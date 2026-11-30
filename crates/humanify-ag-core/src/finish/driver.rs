@@ -588,8 +588,10 @@ fn follow_exports(tree: &mut OutputTree, renames: &mut [super::reconcile::PostSp
                 return None;
             };
             let rel = rel.to_str()?;
-            (rel.ends_with(".js") && !rel.starts_with(METADATA_DIR))
-                .then(|| (rel.to_string(), String::from_utf8_lossy(bytes).into_owned()))
+            let load_order = Path::new(METADATA_DIR).join(crate::emit::cjs::LOAD_ORDER_FILE);
+            (rel.ends_with(".js")
+                && (!rel.starts_with(METADATA_DIR) || path == root.join(load_order)))
+            .then(|| (rel.to_string(), String::from_utf8_lossy(bytes).into_owned()))
         })
         .collect();
     let followed = super::export_names::follow_export_renames(renames, &files);

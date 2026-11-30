@@ -592,3 +592,65 @@ fn every_emitted_file_records_the_lines_of_each_statement() {
     let first = text.lines().nth(b.header_lines as usize).unwrap();
     assert_eq!(first, "var valueB = (0, a.helperH)();", "{text}");
 }
+
+/// Three lazy modules, `c` starting `a` and `b` before its own code.
+fn three_inits(c_calls: &str) -> (String, Vec<&'static str>) {
+    let mut code = String::from("(function (exports, require, module) {\n");
+    code.push_str("  var once = fn => {\n    var done;\n    return () => {\n      if (!done) {\n        done = 1;\n        fn();\n      }\n    };\n  };\n");
+    code.push_str("  var initA = once(() => {\n    console.log(\"a\");\n  });\n");
+    code.push_str("  var initB = once(() => {\n    console.log(\"b\");\n  });\n");
+    code.push_str(&format!(
+        "  var initC = once(() => {{\n{c_calls}    console.log(\"c\");\n  }});\n"
+    ));
+    code.push_str("  initC();\n");
+    let mut order = vec!["h.js", "a.js", "b.js", "c.js", "c.js"];
+    for i in 0..55 {
+        code.push_str(&format!("  var pad{i:02} = {i};\n"));
+        order.push("h.js");
+    }
+    code.push_str("});\n");
+    (code, order)
+}
+
+fn file<'t>(files: &'t [(String, String)], path: &str) -> &'t str {
+    &files.iter().find(|(p, _)| p == path).expect(path).1
+}
+
+#[test]
+fn the_inits_a_module_starts_first_are_listed_in_the_load_order_file() {
+    let (code, order) = three_inits("    initB();\n    initA();\n");
+    let (ok, stdout, stderr, files) = emit_and_run(&code, &order);
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "b\na\nc\n");
+    let c = file(&files, "c.js");
+    assert!(!c.contains("initA") && !c.contains("a.js"), "{c}");
+    assert!(c.contains("  (0, loadOrder.beforeC)();\n"), "{c}");
+    let list = file(&files, ".humanify/load-order.js");
+    let (b, a) = (
+        list.find("    require(\"../b.js\").initB();\n"),
+        list.find("    require(\"../a.js\").initA();\n"),
+    );
+    assert!(b.is_some() && b < a, "{list}");
+}
+
+#[test]
+fn a_module_that_starts_nothing_first_reads_no_load_order() {
+    let (code, order) = three_inits("");
+    let (ok, stdout, _, files) = emit_and_run(&code, &order);
+    assert!(ok);
+    assert_eq!(stdout, "c\n");
+    assert!(!file(&files, "c.js").contains("loadOrder"));
+    assert!(files.iter().all(|(p, _)| !p.ends_with("load-order.js")));
+}
+
+#[test]
+fn a_file_records_the_lines_its_start_list_gave_up() {
+    let (code, order) = three_inits("    initB();\n    initA();\n");
+    let tree = emit_tree(&code, &order);
+    let c = tree.lines.iter().find(|l| l.path == "c.js").unwrap();
+    assert_eq!(
+        c.total() as usize,
+        file(&tree.files, "c.js").lines().count()
+    );
+    assert_eq!(c.lifted, [(3, 1, 2)]);
+}

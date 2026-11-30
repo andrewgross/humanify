@@ -78,3 +78,32 @@ fn a_key_the_file_already_exports_is_left_alone() {
     let changed = follow_export_renames(&[rename("src/a.js", "initNew", "initOld", true)], &files);
     assert_eq!(changed, super::Followed::default());
 }
+
+const LISTS: &str = "\"use strict\";\n\nmodule.exports = {\n  beforeMain() {\n    require(\"../src/a.js\").initNew();\n    require(\"../src/c.js\").initNew();\n  },\n  beforeNew() {\n    require(\"../src/c.js\").initOther();\n  },\n};\n";
+
+#[test]
+fn the_load_order_file_follows_a_renamed_init() {
+    let home =
+        format!("{HOME}var x = (0, loadOrder.beforeNew)();\n").replace("initOld", "initAlpha");
+    let files = tree(&[
+        ("src/a.js", home.as_str()),
+        (".humanify/load-order.js", LISTS),
+    ]);
+    let followed_alpha =
+        follow_export_renames(&[rename("src/a.js", "initNew", "initAlpha", true)], &files);
+    assert_eq!(
+        followed_alpha.changed,
+        vec![
+            (
+                ".humanify/load-order.js".to_string(),
+                "\"use strict\";\n\nmodule.exports = {\n  beforeAlpha() {\n    require(\"../src/c.js\").initOther();\n  },\n  beforeMain() {\n    require(\"../src/a.js\").initAlpha();\n    require(\"../src/c.js\").initNew();\n  },\n};\n"
+                    .to_string()
+            ),
+            (
+                "src/a.js".to_string(),
+                home.replace("\"initNew\"", "\"initAlpha\"")
+                    .replace("beforeNew", "beforeAlpha")
+            ),
+        ]
+    );
+}

@@ -9,7 +9,11 @@ use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
 use oxc_ast::ast::Expression;
 
-use crate::emit::import_alias::parse_require_aliases;
+use humanify_ag_model::js::cmp_utf16;
+
+use crate::emit::cjs::{LOAD_ORDER_FILE, list_key};
+use crate::emit::import_alias::{parse_require_aliases, resolve_relative};
+use crate::place::layout::METADATA_DIR;
 
 use super::reconcile::PostSplitRename;
 use super::relink::parse_or_err;
@@ -97,6 +101,62 @@ fn reads_renamed(
     Some(Some(out))
 }
 
+type Moved<'r> = HashMap<&'r str, HashMap<&'r str, &'r str>>;
+
+/// One line of the load-order file with the moved key it calls renamed.
+fn call_renamed(path: &str, line: &str, moved: &Moved<'_>) -> Option<String> {
+    let (rel, call) = line
+        .trim_start()
+        .strip_prefix("require(\"")?
+        .split_once("\").")?;
+    let to = moved
+        .get(resolve_relative(path, rel)?.as_str())?
+        .get(call.strip_suffix("();")?)?;
+    let indent = &line[..line.len() - line.trim_start().len()];
+    Some(format!("{indent}require(\"{rel}\").{to}();"))
+}
+
+/// The load-order file with each call of a moved key renamed, each list
+/// in `keys` renamed, and the lists in key order.
+fn load_order_followed(
+    path: &str,
+    text: &str,
+    moved: &Moved<'_>,
+    keys: &HashMap<String, String>,
+) -> String {
+    let (mut head, mut lists, mut tail) = (Vec::new(), Vec::new(), Vec::new());
+    for line in text.lines() {
+        let key = line.strip_prefix("  ").and_then(|l| l.strip_suffix("() {"));
+        if let Some(key) = key {
+            let key = keys.get(key).map_or(key, String::as_str);
+            lists.push((key.to_string(), vec![format!("  {key}() {{")]));
+        } else if line == "};" || !tail.is_empty() {
+            tail.push(line.to_string());
+        } else if let Some((_, list)) = lists.last_mut() {
+            list.push(call_renamed(path, line, moved).unwrap_or_else(|| line.to_string()));
+        } else {
+            head.push(line.to_string());
+        }
+    }
+    lists.sort_by(|a, b| cmp_utf16(&a.0, &b.0));
+    let lines = lists.into_iter().flat_map(|l| l.1);
+    let all: Vec<String> = head.into_iter().chain(lines).chain(tail).collect();
+    format!("{}\n", all.join("\n"))
+}
+
+/// The lists to rename: each renamed init's list, by its current name,
+/// unless the load-order file already has a list of the new name.
+fn renamed_lists(text: &str, renames: &[PostSplitRename]) -> BTreeMap<String, (String, String)> {
+    let has = |key: &str| text.contains(&format!("\n  {key}() {{\n"));
+    renames
+        .iter()
+        .filter(|r| r.top_level)
+        .map(|r| (list_key(&r.from_name), list_key(&r.to_name), &r.file))
+        .filter(|(from, to, _)| has(from) && !has(to))
+        .map(|(from, to, file)| (from, (to, file.clone())))
+        .collect()
+}
+
 /// What [`follow_export_renames`] did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Followed {
@@ -132,7 +192,12 @@ pub fn follow_export_renames(
             moved.insert(file, keys);
         }
     }
-    if moved.is_empty() {
+    let load_order = format!("{METADATA_DIR}/{LOAD_ORDER_FILE}");
+    let lists = files
+        .get(&load_order)
+        .map(|text| renamed_lists(text, renames))
+        .unwrap_or_default();
+    if moved.is_empty() && lists.is_empty() {
         return Followed::default();
     }
     for (file, text) in files {
@@ -153,6 +218,20 @@ pub fn follow_export_renames(
             Some(Some(text)) => {
                 changed.insert(file, text);
             }
+        }
+    }
+    for (from, (to, file)) in &lists {
+        if let Some((file, text)) = files.get_key_value(file) {
+            let current = changed.get(file.as_str()).unwrap_or(text);
+            let text = current.replace(&format!(".{from})();"), &format!(".{to})();"));
+            changed.insert(file, text);
+        }
+    }
+    if let Some((path, text)) = files.get_key_value(&load_order) {
+        let keys = lists.into_iter().map(|(from, to)| (from, to.0)).collect();
+        let followed = load_order_followed(path, text, &moved, &keys);
+        if followed != *text {
+            changed.insert(path, followed);
         }
     }
     Followed {

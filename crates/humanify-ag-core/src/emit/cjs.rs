@@ -168,6 +168,10 @@ pub struct FileLines {
     pub header_lines: u32,
     /// `(bundle statement index, lines it takes)`, in emitted order.
     pub statements: Vec<(usize, u32)>,
+    /// `(bundle statement index, line within the statement, lines)`: a
+    /// run of lines the statement had in the bundle text that the file
+    /// holds as one line (its start list, written to the load-order file).
+    pub lifted: Vec<(usize, u32, u32)>,
 }
 
 impl FileLines {
@@ -215,6 +219,18 @@ struct CrossBinding {
     decl_file: usize,
     /// Written from a file other than its own — needs a setter.
     writable: bool,
+}
+
+/// The inits one module's init calls before its own code, written to
+/// the load-order file in place of the module's file.
+struct StartList {
+    /// The list's name in the load-order file.
+    key: String,
+    /// The calls' span in the bundle text.
+    start: u32,
+    end: u32,
+    /// Each call's init and the file that declares it.
+    calls: Vec<(String, usize)>,
 }
 
 struct BundleContext {
@@ -284,11 +300,61 @@ struct Plan<'a, 's> {
     /// ([`Plan::adopt_prior_entry_order`]).
     entry: Option<Vec<usize>>,
     bundle_context: Option<BundleContext>,
+    /// statement index → its start list, when it has one.
+    start_lists: Vec<Option<StartList>>,
+    /// Where the callee of every listed call starts.
+    listed_sites: HashSet<u32>,
+    /// The name files bind the load-order file to, and its path.
+    load_order: (String, String),
     /// (start, end) → identifier node (IdentifierReference /
     /// BindingIdentifier): violation targets come back as spans.
     ident_at: HashMap<(u32, u32), NodeId>,
     /// name → the binding `getBinding` resolves from the wrapper scope.
     lookup: HashMap<String, BindingId>,
+}
+
+/// The name and body of `var name = helper(() => { … })`: the shape of a
+/// lazily started module's init.
+fn init_body<'b, 'a>(statement: &'b Statement<'a>) -> Option<(&'b str, &'b [Statement<'a>])> {
+    let Statement::VariableDeclaration(declaration) = statement else {
+        return None;
+    };
+    let [declarator] = declaration.declarations.as_slice() else {
+        return None;
+    };
+    let BindingPattern::BindingIdentifier(id) = &declarator.id else {
+        return None;
+    };
+    let Some(Expression::CallExpression(call)) = &declarator.init else {
+        return None;
+    };
+    let [argument] = call.arguments.as_slice() else {
+        return None;
+    };
+    let body: &FunctionBody<'a> = match argument.as_expression()? {
+        Expression::ArrowFunctionExpression(arrow) => match &arrow.body {
+            oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => body,
+            _ => return None,
+        },
+        Expression::FunctionExpression(function) => function.body.as_deref()?,
+        _ => return None,
+    };
+    matches!(call.callee, Expression::Identifier(_)).then_some((id.name.as_str(), &body.statements))
+}
+
+/// The load-order file's name in the metadata folder.
+pub const LOAD_ORDER_FILE: &str = "load-order.js";
+
+/// The name of an init's start list: `initFoo` gives `beforeFoo`.
+pub(crate) fn list_key(init: &str) -> String {
+    let rest = init.strip_prefix("init").unwrap_or(init);
+    let mut chars = rest.chars();
+    let first: String = chars
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .collect();
+    format!("before{first}{}", chars.as_str())
 }
 
 /// Binary-search the top-level statement index containing a position.
@@ -349,6 +415,71 @@ impl Plan<'_, '_> {
 
     fn slice(&self, start: u32, end: u32) -> &str {
         &self.input.code[start as usize..end as usize]
+    }
+
+    // -- start lists ----------------------------------------------------------------
+
+    /// The file declaring the init a statement of an init body calls
+    /// with no argument, and the init's name.
+    fn listed_call(&self, statement: &Statement<'_>) -> Option<(u32, String, usize)> {
+        let Statement::ExpressionStatement(e) = statement else {
+            return None;
+        };
+        let Expression::CallExpression(call) = &e.expression else {
+            return None;
+        };
+        let Expression::Identifier(callee) = &call.callee else {
+            return None;
+        };
+        if !call.arguments.is_empty() || call.optional {
+            return None;
+        }
+        let binding = self.input.scopes.binding(self.get_binding(&callee.name)?);
+        let at = callee.span.start;
+        let declared = stmt_index_of(&self.ranges, binding.id_span.start)?;
+        let reads_it = binding.refs.iter().any(|r| r.span.start == at);
+        let is_init = init_body(&self.statements[declared]).is_some();
+        (reads_it && is_init && binding.kind != BindingKind::Param)
+            .then(|| (at, callee.name.to_string(), self.stmt_file[declared]))
+    }
+
+    /// Find every init's leading init calls and replace them, in the
+    /// init, with one call of its list in the load-order file.
+    fn find_start_lists(&mut self) {
+        let mut name = "loadOrder".to_string();
+        while self.input.code.contains(&name) {
+            name.push('_');
+        }
+        let mut keys = HashSet::new();
+        let mut lists = Vec::with_capacity(self.statements.len());
+        for statement in self.statements {
+            let found = init_body(statement).and_then(|(init, body)| {
+                let calls: Vec<(u32, String, usize)> =
+                    body.iter().map_while(|s| self.listed_call(s)).collect();
+                let last = body.get(calls.len().checked_sub(1)?)?.span().end;
+                let mut key = list_key(init);
+                while !keys.insert(key.clone()) {
+                    key.push('_');
+                }
+                Some((key, body[0].span().start, last, calls))
+            });
+            lists.push(found);
+        }
+        for (idx, found) in lists.into_iter().enumerate() {
+            let list = found.map(|(key, start, end, calls)| {
+                self.listed_sites.extend(calls.iter().map(|c| c.0));
+                let text = format!("(0, {name}.{key})();");
+                self.add_edit(idx, Edit { start, end, text });
+                StartList {
+                    key,
+                    start,
+                    end,
+                    calls: calls.into_iter().map(|c| (c.1, c.2)).collect(),
+                }
+            });
+            self.start_lists.push(list);
+        }
+        self.load_order.0 = name;
     }
 
     // -- edits -------------------------------------------------------------------
@@ -420,6 +551,12 @@ impl Plan<'_, '_> {
             let Some((stmt, file)) = self.file_at(site.span.start) else {
                 continue;
             };
+            if self.listed_sites.contains(&site.span.start) {
+                // Called from the load-order file, not from this one.
+                let exported = self.exports.entry(decl_file).or_default();
+                exported.insert(name.to_string());
+                continue;
+            }
             if file == decl_file {
                 continue;
             }
@@ -1423,6 +1560,11 @@ impl Plan<'_, '_> {
                 compute_relative_import_path(path, &bc.file_name)
             ));
         }
+        if stmt_idxs.iter().any(|i| self.start_lists[*i].is_some()) {
+            let (name, lists) = &self.load_order;
+            let from = compute_relative_import_path(path, lists);
+            header.push(format!("const {name} = require(\"{from}\");"));
+        }
         let rel = |decl: usize| compute_relative_import_path(path, &self.input.files[decl]);
         let (head_reqs, lazy_reqs) = self.require_lists(file);
         for decl in head_reqs {
@@ -1450,6 +1592,10 @@ impl Plan<'_, '_> {
                 .zip(&body)
                 .map(|(idx, text)| (*idx, line_count(text)))
                 .collect(),
+            lifted: stmt_idxs
+                .iter()
+                .filter_map(|idx| self.lifted_lines(*idx))
+                .collect(),
         };
         let sections: Vec<String> = [header, body]
             .into_iter()
@@ -1457,6 +1603,39 @@ impl Plan<'_, '_> {
             .map(|s| s.join("\n"))
             .collect();
         Ok((format!("{}\n", sections.join("\n\n")), lines))
+    }
+
+    /// Where statement `idx`'s start list stood in the bundle text: the
+    /// statement, the line within it, and how many lines.
+    fn lifted_lines(&self, idx: usize) -> Option<(usize, u32, u32)> {
+        let list = self.start_lists[idx].as_ref()?;
+        let breaks = |from: u32, to: u32| self.slice(from, to).matches('\n').count() as u32;
+        let at = breaks(self.ranges[idx].0, list.start);
+        Some((idx, at, breaks(list.start, list.end) + 1))
+    }
+
+    /// The load-order file: every start list under its name, by name.
+    fn load_order_source(&self) -> String {
+        let path = &self.load_order.1;
+        let mut lists: Vec<&StartList> = self.start_lists.iter().flatten().collect();
+        lists.sort_by(|a, b| cmp_utf16(&a.key, &b.key));
+        let mut lines = vec![
+            "\"use strict\";".to_string(),
+            String::new(),
+            "// Generated: the modules each module starts before its own code,".to_string(),
+            "// in order.".to_string(),
+            "module.exports = {".to_string(),
+        ];
+        for list in lists {
+            lines.push(format!("  {}() {{", list.key));
+            for (name, decl) in &list.calls {
+                let from = compute_relative_import_path(path, &self.input.files[*decl]);
+                lines.push(format!("    require(\"{from}\").{name}();"));
+            }
+            lines.push("  },".to_string());
+        }
+        lines.push("};".to_string());
+        format!("{}\n", lines.join("\n"))
     }
 
     /// `neutralizeLeadingString`: a headerless file whose first statement
@@ -1620,6 +1799,9 @@ fn new_plan<'a, 's>(input: &'s RunnableInput<'a, 's>) -> Result<Plan<'a, 's>, Em
         deferred: HashSet::new(),
         entry: None,
         bundle_context: None,
+        start_lists: Vec::new(),
+        listed_sites: HashSet::new(),
+        load_order: (String::new(), String::new()),
         ident_at,
     })
 }
@@ -1641,6 +1823,10 @@ fn build_import_scope(plan: &Plan<'_, '_>) -> ImportScope {
         };
         let decl_file = plan.stmt_file[decl_stmt];
         for site in &b.refs {
+            if plan.listed_sites.contains(&site.span.start) {
+                rewritten.insert(site.node);
+                continue;
+            }
             if let Some((_, f)) = plan.file_at(site.span.start)
                 && f != decl_file
             {
@@ -1927,6 +2113,7 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
     let mut plan = new_plan(input)?;
     // Runnable-form only: the shipped ledger keeps the original order.
     relocate_namespace_augmentations(&mut plan);
+    plan.find_start_lists();
     let scope = build_import_scope(&plan);
     plan.aliases = build_import_aliases(input.files, &scope, input.prior_aliases)?;
     let bindings: Vec<(String, BindingId)> = plan.wrapper_scope_bindings().to_vec();
@@ -1969,6 +2156,10 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
         bc.file_name = pick_free_file(&format!("{METADATA_DIR}/_bundle.js"), &taken);
         taken.insert(bc.file_name.clone());
     }
+    if plan.start_lists.iter().any(Option::is_some) {
+        plan.load_order.1 = pick_free_file(&format!("{METADATA_DIR}/{LOAD_ORDER_FILE}"), &taken);
+        taken.insert(plan.load_order.1.clone());
+    }
     let entry = pick_free_file("index.js", &taken);
     let idxs_of: HashMap<usize, &[usize]> =
         by_file.iter().map(|(f, v)| (*f, v.as_slice())).collect();
@@ -1986,6 +2177,9 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
     }
     if let Some(bc) = &plan.bundle_context {
         files.push((bc.file_name.clone(), BUNDLE_RUNTIME.to_string()));
+    }
+    if !plan.load_order.1.is_empty() {
+        files.push((plan.load_order.1.clone(), plan.load_order_source()));
     }
     files.push((entry.clone(), plan.entry_source(&entry)));
     Ok(RunnableTree {
