@@ -130,6 +130,9 @@ fn linker_name(text: LinkerText) -> &'static str {
     }
 }
 
+/// The linker kind of the line a file holds in place of its start list.
+const START_LIST: &str = "startList";
+
 fn unit_at(source: Option<Source>, line: u32) -> Unit {
     let mut unit = Unit {
         line,
@@ -203,6 +206,22 @@ struct Place<'a> {
     /// The written statement has the same lines as in the named text.
     same_lines: bool,
     functions: bool,
+    /// Lines of the named text (first, count) the written statement
+    /// holds as one line: its start list.
+    lifted: Option<(u32, u32)>,
+}
+
+impl Place<'_> {
+    /// Where a line of the named text stands in the written file, when
+    /// the file has it.
+    fn written(&self, line: u32) -> Option<u32> {
+        let at = self.at + (line - self.lines.0);
+        match self.lifted {
+            Some((first, count)) if line >= first + count => Some(at - (count - 1)),
+            Some((first, _)) if line > first => None,
+            _ => Some(at),
+        }
+    }
 }
 
 impl Input<'_> {
@@ -385,13 +404,25 @@ impl Marked {
             return self.leaf(place, marks);
         };
         let mut unit = unit_at(own.and_then(|m| m.source), place.at);
-        let line_in_file = |line: u32| place.at + (line - first);
         self.add_functions(&mut unit, place, (first, first_inner - 1))?;
         let ends = inner.iter().skip(1).map(|next| next - 1).chain([last]);
         for (&from, to) in inner.iter().zip(ends) {
+            let Some(at) = place.written(from) else {
+                continue;
+            };
+            if place.lifted.is_some_and(|(lifted, _)| lifted == from) {
+                unit.body.push(Unit {
+                    line: at,
+                    at: unit.at,
+                    linker: Some(START_LIST.to_string()),
+                    ..Unit::default()
+                });
+                continue;
+            }
             unit.body.push(self.unit(&Place {
                 lines: (from, to),
-                at: line_in_file(from),
+                at,
+                lifted: None,
                 ..*place
             })?);
         }
@@ -484,6 +515,7 @@ fn whole_text(run: &Run<'_>, marked: &Marked) -> Result<FileEntry, LayoutError> 
             at: lines.0 + 1,
             same_lines: true,
             functions: true,
+            lifted: None,
         })?);
     }
     Ok(FileEntry { units })
@@ -508,12 +540,16 @@ fn split_file(
         let (start, end) = split.spans[statement];
         let first = line_of(shipped_starts, start);
         let last = line_of(shipped_starts, end.saturating_sub(1).max(start));
+        let lifted = lines.lifted.iter().find(|l| l.0 == statement);
+        let lifted = lifted.map(|&(_, line, count)| (first + line, count));
+        let held = lifted.map_or(0, |(_, count)| count - 1);
         let mut unit = marked.unit(&Place {
             path: &lines.path,
             lines: (first, last),
             at,
-            same_lines: last - first + 1 == count,
+            same_lines: last - first + 1 == count + held,
             functions: false,
+            lifted,
         })?;
         if let Some(ledger) = split.ledger {
             unit.n = Some(statement as u32);

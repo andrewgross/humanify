@@ -169,6 +169,7 @@ fn a_statement_written_with_other_lines_is_one_unit_without_rows() {
         path: "src/a.js".into(),
         header_lines: 0,
         statements: vec![(0, 5), (1, 1)],
+        lifted: Vec::new(),
     }];
     let run = Run {
         named_text: ".humanify/humanified.js",
@@ -190,10 +191,19 @@ fn a_statement_written_with_other_lines_is_one_unit_without_rows() {
 /// Two chunks linked by hand: `a.js` holds `x();`, and the linker wrote
 /// `b.js` an init that calls `a.js`'s and runs `y();`.
 fn linked() -> (&'static str, LinkMap) {
-    let code = "var ia=w(()=>{x()});var ib=w(()=>{ia();y()});";
+    let (code, map) = linked_calling(1);
+    (code.leak(), map)
+}
+
+/// [`linked`], with `b.js`'s init calling `a.js`'s `calls` times.
+fn linked_calling(calls: usize) -> (String, LinkMap) {
+    let code = format!(
+        "var ia=w(()=>{{x()}});var ib=w(()=>{{{}y()}});",
+        "ia();".repeat(calls)
+    );
     let at = |needle: &str| code.find(needle).unwrap() as u32;
-    let mark = |from: &str, len: usize, chunk, text| LinkMark {
-        out: at(from),
+    let mark = |out: u32, len: usize, chunk, text| LinkMark {
+        out,
         len: len as u32,
         chunk,
         text,
@@ -205,6 +215,26 @@ fn linked() -> (&'static str, LinkMap) {
         len: 3,
         edited: false,
     };
+    let first_call = at("ia();");
+    let mut marks = vec![
+        mark(at("var ia"), "var ia=w(()=>{".len(), 0, LinkerText::Init),
+        mark(at("});var ib"), 3, 0, LinkerText::Init),
+        mark(at("var ib"), "var ib=w(()=>{".len(), 1, LinkerText::Init),
+    ];
+    for n in 0..calls as u32 {
+        marks.push(mark(
+            first_call + 5 * n,
+            5,
+            1,
+            LinkerText::Call { target: n },
+        ));
+    }
+    marks.push(mark(
+        code.rfind("});").unwrap() as u32,
+        3,
+        1,
+        LinkerText::Init,
+    ));
     let map = LinkMap {
         files: vec!["a.js".into(), "b.js".into()],
         runs: vec![run("x()", 0, 7), run("y()", 1, 40)],
@@ -220,20 +250,49 @@ fn linked() -> (&'static str, LinkMap) {
                 chunk: 1,
             },
         ],
-        marks: vec![
-            mark("var ia", "var ia=w(()=>{".len(), 0, LinkerText::Init),
-            mark("});var ib", 3, 0, LinkerText::Init),
-            mark("var ib", "var ib=w(()=>{".len(), 1, LinkerText::Init),
-            mark("ia();", 5, 1, LinkerText::Call { target: 0 }),
-            LinkMark {
-                out: code.rfind("});").unwrap() as u32,
-                len: 3,
-                chunk: 1,
-                text: LinkerText::Init,
-            },
-        ],
+        marks,
     };
     (code, map)
+}
+
+#[test]
+fn a_start_list_written_as_one_line_keeps_the_lines_after_it() {
+    let (code, map) = linked_calling(3);
+    let f = formatted(&code);
+    let second = f.text.find("var ib").unwrap() as u32;
+    let spans = [(0, second - 1), (second, f.text.len() as u32)];
+    let files = [FileLines {
+        path: "src/b.js".into(),
+        header_lines: 2,
+        statements: vec![(1, 4)],
+        lifted: vec![(1, 1, 3)],
+    }];
+    let run = Run {
+        input: Input {
+            link: Some(&map),
+            name: "a.js",
+            unpack: None,
+        },
+        named_text: ".humanify/humanified.js",
+        split: Some(Split {
+            spans: &spans,
+            files: &files,
+            line_count: &|_| 6,
+            ledger: None,
+        }),
+        ..one_file(&f, None)
+    };
+    let got = value(&layout_of(&run).unwrap());
+    assert_eq!(
+        got["files"]["src/b.js"]["units"],
+        json!([
+            {"at": [1, null], "linker": "init", "line": 3,
+             "body": [
+                {"at": [1, null], "linker": "startList", "line": 4},
+                {"at": [1, 40], "line": 5},
+             ]},
+        ])
+    );
 }
 
 #[test]
@@ -414,6 +473,7 @@ fn split_layout(ledger: Option<&SplitLedger>) -> Layout {
         path: "src/a.js".into(),
         header_lines: 1,
         statements: vec![(1, 1), (0, 3)],
+        lifted: Vec::new(),
     }];
     let run = Run {
         text: text(&f, &shipped),
