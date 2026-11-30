@@ -342,8 +342,11 @@ fn init_body<'b, 'a>(statement: &'b Statement<'a>) -> Option<(&'b str, &'b [Stat
     matches!(call.callee, Expression::Identifier(_)).then_some((id.name.as_str(), &body.statements))
 }
 
+/// The load-order file's name in the metadata folder.
+pub const LOAD_ORDER_FILE: &str = "load-order.js";
+
 /// The name of an init's start list: `initFoo` gives `beforeFoo`.
-fn list_key(init: &str) -> String {
+pub(crate) fn list_key(init: &str) -> String {
     let rest = init.strip_prefix("init").unwrap_or(init);
     let mut chars = rest.chars();
     let first: String = chars
@@ -2154,7 +2157,7 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
         taken.insert(bc.file_name.clone());
     }
     if plan.start_lists.iter().any(Option::is_some) {
-        plan.load_order.1 = pick_free_file(&format!("{METADATA_DIR}/load-order.js"), &taken);
+        plan.load_order.1 = pick_free_file(&format!("{METADATA_DIR}/{LOAD_ORDER_FILE}"), &taken);
         taken.insert(plan.load_order.1.clone());
     }
     let entry = pick_free_file("index.js", &taken);

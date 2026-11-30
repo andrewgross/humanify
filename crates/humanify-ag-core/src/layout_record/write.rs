@@ -440,7 +440,6 @@ impl Marked {
             self.add_functions(&mut unit, place, place.lines)?;
             return Ok(unit);
         };
-        let line_in_file = |line: u32| place.at + (line - place.lines.0);
         let mut current = source;
         for group in marks.chunk_by(|a, b| a.line == b.line) {
             let line = group[0].line;
@@ -449,10 +448,13 @@ impl Marked {
                 continue;
             }
             current = first;
+            let Some(written) = place.written(line) else {
+                continue;
+            };
             if first.and_then(Source::file) != Some(file) {
                 return Err(LayoutError::AnotherInputFile {
                     path: place.path.to_string(),
-                    line: line_in_file(line),
+                    line: written,
                 });
             }
             let byte = match first {
@@ -460,7 +462,7 @@ impl Marked {
                 _ => None,
             };
             unit.rows.push(Row::Origin {
-                line: line_in_file(line),
+                line: written,
                 byte,
             });
         }
@@ -480,7 +482,9 @@ impl Marked {
         }
         let file = unit.at.map(|at| at.0);
         for f in self.functions_in(lines) {
-            let line = place.at + (f.line - place.lines.0);
+            let Some(line) = place.written(f.line) else {
+                continue;
+            };
             if f.source.and_then(Source::file) != file {
                 return Err(LayoutError::AnotherInputFile {
                     path: place.path.to_string(),

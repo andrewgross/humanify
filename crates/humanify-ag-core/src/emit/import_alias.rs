@@ -217,7 +217,7 @@ pub(super) fn build_import_aliases(
 /// The module path a relative `require` in `importer` resolves to (the
 /// inverse of [`super::paths::compute_relative_import_path`]); None when
 /// it climbs out of the tree.
-fn resolve_relative(importer: &str, rel: &str) -> Option<String> {
+pub(crate) fn resolve_relative(importer: &str, rel: &str) -> Option<String> {
     let mut parts: Vec<&str> = importer.split('/').collect();
     parts.pop();
     for seg in rel.split('/') {

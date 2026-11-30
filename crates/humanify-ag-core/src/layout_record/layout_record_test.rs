@@ -540,3 +540,32 @@ fn a_layout_whose_positions_leave_a_gap_holds_no_readable_ledger() {
         LedgerViewError::Positions { statements: 2 }
     );
 }
+
+#[test]
+fn an_input_statement_with_a_start_list_keeps_the_rows_after_it() {
+    let f = formatted("(function(){var i=e(()=>{p();q();z=1;w=2})})();");
+    let at = |needle: &str| f.text.find(needle).unwrap() as u32;
+    let spans = [(at("var i"), at("  });") + 5)];
+    let files = [FileLines {
+        path: "src/a.js".into(),
+        header_lines: 1,
+        statements: vec![(0, 5)],
+        lifted: vec![(0, 1, 2)],
+    }];
+    let run = Run {
+        named_text: ".humanify/humanified.js",
+        split: Some(Split {
+            spans: &spans,
+            files: &files,
+            line_count: &|_| 6,
+            ledger: None,
+        }),
+        ..one_file(&f, None)
+    };
+    let got = value(&layout_of(&run).unwrap());
+    assert_eq!(
+        got["files"]["src/a.js"]["units"],
+        json!([{"at": [0, 12], "line": 2,
+                "rows": [[3, 25], [4, 33], [5, 37]]}])
+    );
+}
