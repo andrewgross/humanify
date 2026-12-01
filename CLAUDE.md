@@ -304,7 +304,9 @@ input bytes each output line came from. Labels fall into five groups:
 - **real**: from input code that changed, is new or was removed, with no
   like line on the other side (a line at another indentation counts here);
   a require or export line that such a line uses; linker text of an input
-  file that is new.
+  file that is new; an unchanged line whose name now refers to other code
+  (`repointed`: the old name is still declared, the new one is declared in
+  changed input).
 - **kept**: from changed input code, but the other side has the same line
   under other names (same hunk, in order) or in another hunk. Part real
   edit, part names that did not carry over.

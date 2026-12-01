@@ -367,19 +367,55 @@ fn an_export_table_entry_is_matched_by_its_key() {
     assert_eq!(labeller.label(false, "src/m.js", 3), Label::LinkerChanged);
 }
 
-/// A tree of one file whose two statements the layout names.
-fn named_tree(text: &str, names: [&str; 2], second_at: u32) -> Tree {
+/// A tree of one file whose statements the layout names: each is
+/// (input offset, first line, name).
+fn named_units(text: &str, statements: &[(u32, u32, &str)]) -> Tree {
     use serde_json::json;
-    let units = json!([
-        {"at": [0, 0], "line": 1, "names": [names[0]]},
-        {"at": [0, second_at], "line": 4, "names": [names[1]]},
-    ]);
+    let unit =
+        |(at, line, name): &(u32, u32, &str)| json!({"at": [0, at], "line": line, "names": [name]});
+    let units: Vec<_> = statements.iter().map(unit).collect();
     let layout = json!({
         "format": 1, "inputs": ["a.js"], "priorLayout": null, "namedText": "",
         "files": {"src/m.js": {"units": units}}, "priorAmbiguous": [],
     });
     let files = BTreeMap::from([("src/m.js".to_string(), text.as_bytes().to_vec())]);
     Tree::from_parts(files, Some(&layout.to_string())).unwrap()
+}
+
+fn named_tree(text: &str, names: [&str; 2], second_at: u32) -> Tree {
+    named_units(text, &[(0, 1, names[0]), (second_at, 4, names[1])])
+}
+
+#[test]
+fn a_caller_that_now_calls_a_new_function_while_the_old_one_stays_is_repointed() {
+    let old = "function a(x){return x+1}function c(){return a(1)}";
+    let new =
+        "function a(x,y){return x+y}function w(x){return a(x,1)+a(x,2)}function c(){return w(1)}";
+    let truth = Truth::compare(
+        vec![InputFile::parse("a.js", old)],
+        vec![InputFile::parse("a.js", new)],
+    );
+    let twice = "function addTwice(x) {\n  return add(x, 1) + add(x, 2);\n}\n";
+    let caller = |name: &str| format!("function c() {{\n  return {name}(1);\n}}\n");
+    let at = |text: &str, what: &str| text.find(what).unwrap() as u32;
+    let from = named_units(
+        &format!("function add(x) {{\n  return x + 1;\n}}\n{}", caller("add")),
+        &[(0, 1, "add"), (at(old, "function c"), 4, "c")],
+    );
+    let to = named_units(
+        &format!(
+            "function add(x, y) {{\n  return x + y;\n}}\n{twice}{}",
+            caller("addTwice")
+        ),
+        &[
+            (0, 1, "add"),
+            (at(new, "function w"), 4, "addTwice"),
+            (at(new, "function c"), 7, "c"),
+        ],
+    );
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(false, "src/m.js", 5), Label::Repointed);
+    assert_eq!(labeller.label(true, "src/m.js", 8), Label::Repointed);
 }
 
 #[test]

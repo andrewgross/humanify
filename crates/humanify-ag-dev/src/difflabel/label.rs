@@ -50,10 +50,11 @@ pub enum Label {
     ModuleRecord,
     SharedLine,
     RenamedByChange,
+    Repointed,
 }
 
 impl Label {
-    pub const ALL: [Label; 37] = [
+    pub const ALL: [Label; 38] = [
         Label::InputChanged,
         Label::InputReindented,
         Label::KeptRenamed,
@@ -91,6 +92,7 @@ impl Label {
         Label::ModuleRecord,
         Label::SharedLine,
         Label::RenamedByChange,
+        Label::Repointed,
     ];
 
     /// `(name, group, what it means)`.
@@ -275,6 +277,11 @@ impl Label {
                 "renamed-by-change",
                 "noise",
                 "unchanged input, only identifiers differ, and a differing name is declared in changed input: the name did not carry over the edit",
+            ),
+            Label::Repointed => (
+                "repointed",
+                "real",
+                "unchanged input whose name now refers to other code: the old name is still declared, and the new one is declared in changed input",
             ),
             Label::LoadOrder => (
                 "load-order",
@@ -628,6 +635,41 @@ impl<'a> Labeller<'a> {
         local && self.side(to_side).inside_changed(input, offset)
     }
 
+    /// Whether a name that differs between two lines of one unchanged
+    /// unit refers to other code: the older name is declared in both
+    /// trees, and the newer one only in the newer tree, in changed input.
+    fn repointed(&self, to_side: bool, texts: (&str, &str)) -> bool {
+        let (from, to) = (self.tree(false), self.tree(true));
+        let new_code = |name: &str| {
+            let at = to.declared_at(name);
+            at.is_some_and(|(file, byte)| {
+                self.truth.to.at(to.input_name(file), byte) == Standing::Changed
+            })
+        };
+        words(texts.0).zip(words(texts.1)).any(|(mine, theirs)| {
+            let (old, new) = if to_side {
+                (theirs, mine)
+            } else {
+                (mine, theirs)
+            };
+            old != new
+                && from.declared_at(old).is_some()
+                && to.declared_at(old).is_some()
+                && from.declared_at(new).is_none()
+                && new_code(new)
+        })
+    }
+
+    fn renamed(&self, to_side: bool, texts: (&str, &str), input: &str, offset: u32) -> Label {
+        if self.repointed(to_side, texts) {
+            Label::Repointed
+        } else if self.renamed_by_change(to_side, texts, input, offset) {
+            Label::RenamedByChange
+        } else {
+            Label::Renamed
+        }
+    }
+
     fn unchanged(&self, to_side: bool, pair: u32, at: UnitLine<'a>, input: &str) -> Label {
         let side = usize::from(to_side);
         let (Some(mine), Some(theirs)) = (
@@ -645,9 +687,7 @@ impl<'a> Labeller<'a> {
         };
         let other = self.text(!to_side, &theirs[i]);
         match compare(text, other, theirs[i].path == at.path) {
-            Label::Renamed if self.renamed_by_change(to_side, (text, other), input, at.offset) => {
-                Label::RenamedByChange
-            }
+            Label::Renamed => self.renamed(to_side, (text, other), input, at.offset),
             label => label,
         }
     }
