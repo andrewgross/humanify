@@ -107,3 +107,15 @@ fn the_load_order_file_follows_a_renamed_init() {
         ]
     );
 }
+
+#[test]
+fn a_rename_in_a_file_that_does_not_use_the_list_leaves_the_list_alone() {
+    let files = tree(&[
+        ("src/a.js", "var x = (0, loadOrder.beforeNew)();\n"),
+        ("src/b.js", "var initAlpha = 1;\n"),
+        (".humanify/load-order.js", LISTS),
+    ]);
+    let followed =
+        follow_export_renames(&[rename("src/b.js", "initNew", "initAlpha", true)], &files);
+    assert_eq!(followed, super::Followed::default());
+}

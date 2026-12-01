@@ -144,15 +144,25 @@ fn load_order_followed(
     format!("{}\n", all.join("\n"))
 }
 
-/// The lists to rename: each renamed init's list, by its current name,
-/// unless the load-order file already has a list of the new name.
-fn renamed_lists(text: &str, renames: &[PostSplitRename]) -> BTreeMap<String, (String, String)> {
+/// The lists to rename: the list of each renamed init, by its current
+/// name, when the init's file calls it and the load-order file has no
+/// list of the new name.
+fn renamed_lists(
+    text: &str,
+    renames: &[PostSplitRename],
+    files: &BTreeMap<String, String>,
+) -> BTreeMap<String, (String, String)> {
     let has = |key: &str| text.contains(&format!("\n  {key}() {{\n"));
+    let calls = |file: &str, key: &str| {
+        files
+            .get(file)
+            .is_some_and(|t| t.contains(&format!(".{key})();")))
+    };
     renames
         .iter()
         .filter(|r| r.top_level)
         .map(|r| (list_key(&r.from_name), list_key(&r.to_name), &r.file))
-        .filter(|(from, to, _)| has(from) && !has(to))
+        .filter(|(from, to, file)| has(from) && !has(to) && calls(file, from))
         .map(|(from, to, file)| (from, (to, file.clone())))
         .collect()
 }
@@ -195,7 +205,7 @@ pub fn follow_export_renames(
     let load_order = format!("{METADATA_DIR}/{LOAD_ORDER_FILE}");
     let lists = files
         .get(&load_order)
-        .map(|text| renamed_lists(text, renames))
+        .map(|text| renamed_lists(text, renames, files))
         .unwrap_or_default();
     if moved.is_empty() && lists.is_empty() {
         return Followed::default();
