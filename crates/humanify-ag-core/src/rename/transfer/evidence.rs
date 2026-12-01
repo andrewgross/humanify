@@ -25,6 +25,7 @@ use serde_json::Value;
 use super::TransferError;
 use crate::graph::UnifiedGraph;
 use crate::hash::serialize::SymbolTables;
+use crate::matching::cascade::prior_copies;
 use crate::matching::statement_align::{
     SideIndex, build_side_index, placeholder_table, row_json_in,
 };
@@ -176,9 +177,16 @@ pub fn collect_evidence(
     prior_state: &RenameState,
 ) -> Result<TransferEvidence, TransferError> {
     let function_result = stage.function_result;
-    let exact = exact_transfers(stage, fresh, prior, fresh_state)?;
+    let mut exact = exact_transfers(stage, fresh, prior, fresh_state)?;
     let class_names = class_name_pairs(stage, fresh, prior, fresh_state);
     let close = close_infos(stage, fresh, prior, fresh_state, prior_state);
+    exact.extend(repeated_copy_transfers(
+        stage,
+        fresh,
+        prior,
+        fresh_state,
+        &close,
+    ));
     let (binding_renames, cascade_renames, matched_prior_binding_ids) =
         binding_renames(stage, fresh, prior, fresh_state, &close)?;
     let consumed: HashSet<&str> = binding_renames
@@ -230,6 +238,88 @@ fn exact_transfers(
         exact.push((new_fn, translated));
     }
     Ok(exact)
+}
+
+/// Fewer prior copies than this say too little about a text's names.
+const MIN_PRIOR_COPIES: usize = 2;
+
+/// Whether every name of the fresh arrow function is declared inside it.
+fn arrow_owning_its_names(fresh: &SideRows<'_, '_>, f: usize) -> bool {
+    let span = fresh.graph.functions[f].span;
+    let arrow = fresh.row_node(f).is_some_and(|node| {
+        matches!(
+            fresh.semantic.nodes().kind(node),
+            AstKind::ArrowFunctionExpression(_)
+        )
+    });
+    let Some(json) = fresh.row_json(f) else {
+        return false;
+    };
+    let scoping = fresh.semantic.scoping();
+    let inside = |symbol: SymbolId| {
+        let declared = scoping.symbol_span(symbol);
+        span.start <= declared.start && declared.end <= span.end
+    };
+    arrow
+        && placeholder_table(json, fresh.tables)
+            .iter()
+            .all(|(_, symbol, _)| symbol.is_some_and(inside))
+}
+
+/// The one prior function to take names from when every prior copy of
+/// the text carries the same names.
+fn copy_with_shared_names(prior: &SideRows<'_, '_>, copies: &[String]) -> Option<usize> {
+    let names = |id: &String| -> Option<Vec<(String, String)>> {
+        let json = prior.row_json(prior.fn_of_session(id)?)?;
+        let table = placeholder_table(json, prior.tables);
+        Some(
+            table
+                .into_iter()
+                .map(|(slot, _, name)| (slot, name))
+                .collect(),
+        )
+    };
+    let first = names(copies.first()?)?;
+    let alike = copies.len() >= MIN_PRIOR_COPIES
+        && copies[1..]
+            .iter()
+            .all(|id| names(id).as_ref() == Some(&first));
+    alike.then(|| prior.fn_of_session(&copies[0])).flatten()
+}
+
+/// Names for the arrow functions the matcher paired with nothing whose
+/// text the prior holds in several copies, all under one set of names:
+/// whichever copy it were paired with, these are the names.
+fn repeated_copy_transfers(
+    stage: &MatchStage<'_, '_>,
+    fresh: &SideRows<'_, '_>,
+    prior: &SideRows<'_, '_>,
+    fresh_state: &RenameState,
+    close: &[CloseInfo],
+) -> Vec<ExactTransfer> {
+    let matches = &stage.function_result.matches;
+    let paired: HashSet<&str> = matches
+        .iter_ordered()
+        .map(|(_, new)| new.as_str())
+        .collect();
+    let close: HashSet<usize> = close.iter().map(|c| c.fresh_fn).collect();
+    let mut out = Vec::new();
+    for (f, row) in fresh.graph.functions.iter().enumerate() {
+        if paired.contains(row.session_id.as_str())
+            || close.contains(&f)
+            || !arrow_owning_its_names(fresh, f)
+        {
+            continue;
+        }
+        let copies = prior_copies(stage.prior.index, stage.fresh.index, &row.session_id);
+        let Some(prior_fn) = copy_with_shared_names(prior, &copies) else {
+            continue;
+        };
+        if let Ok(Some(pairs)) = translate_prior_names(prior, prior_fn, fresh, f, fresh_state) {
+            out.push((f, Some(pairs)));
+        }
+    }
+    out
 }
 
 /// The class-name testimony of every exact-matched method.

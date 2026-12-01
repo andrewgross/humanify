@@ -409,3 +409,58 @@ use(new q(), 2);
     );
     assert_eq!(names, ["q"]);
 }
+
+/// How many bindings the prior transfer of `fresh` named `name`.
+fn count_named(prior: &str, fresh: &str, name: &str) -> usize {
+    let input = PriorMatchInput {
+        layout: crate::toolchain::BundleLayout::SingleWrapperFunction,
+        fresh,
+        prior,
+        never_rename: crate::rename::eligibility::NeverRename::UNIVERSAL,
+        same_program_check: true,
+    };
+    match_prior_version(input, |stage| {
+        let (outcome, _) = apply_prior_version(
+            stage,
+            &Default::default(),
+            crate::rename::name_profile::NameProfile::Bun,
+        )
+        .map_err(|e| e.to_string())?;
+        let applied = outcome.rename.applied_renames();
+        Ok::<_, String>(applied.iter().filter(|r| r.new_name == name).count())
+    })
+    .expect("the pair matches")
+}
+
+const REPEATED_PRIOR: &str = r#"function drainAll(list) { return list.map(timer => timer.clear()); }
+function drainSome(list) { return list.filter(timer => timer.clear()); }
+function drainEach(list) { return list.forEach(timer => timer.clear()); }
+drainAll(drainSome(drainEach(1)));
+"#;
+
+#[test]
+fn a_new_copy_of_a_callback_takes_the_one_name_every_previous_copy_had() {
+    let fresh = r#"function a(x) { return x.map(e => e.clear()); }
+function b(y) { return y.filter(e => e.clear()); }
+function c(z) { return z.forEach(e => e.clear()); }
+function d(q) { return q.some(e => e.clear(), 1); }
+a(b(c(d(1))));
+"#;
+    assert_eq!(count_named(REPEATED_PRIOR, fresh, "timer"), 4);
+}
+
+#[test]
+fn a_new_copy_takes_no_name_when_the_previous_copies_disagree() {
+    let prior = REPEATED_PRIOR.replace(
+        "list.map(timer => timer.clear())",
+        "list.map(job => job.clear())",
+    );
+    let fresh = r#"function a(x) { return x.map(e => e.clear(), 2); }
+function b(y) { return y.filter(e => e.clear(), 2); }
+function c(z) { return z.forEach(e => e.clear(), 2); }
+function d(q) { return q.some(e => e.clear(), 1); }
+a(b(c(d(1))));
+"#;
+    assert_eq!(count_named(&prior, fresh, "timer"), 0);
+    assert_eq!(count_named(&prior, fresh, "job"), 0);
+}
