@@ -127,3 +127,42 @@ fn files_that_only_re_export_pair_by_their_export_names() {
     assert_eq!(t.paired_file(false, "chunk-a.js"), Some("chunk-r.js"));
     assert_eq!(t.paired_file(false, "chunk-b.js"), Some("chunk-q.js"));
 }
+
+const TWICE: &str =
+    "var s=1;function a(x){return x+1}var m=s+2;function b(x){return x+1}var e=m*3;";
+
+#[test]
+fn a_repeated_text_between_the_same_unchanged_neighbours_is_paired() {
+    let t = truth(TWICE, TWICE);
+    let Standing::Unchanged(first) = at(&t, TWICE, "function a", false) else {
+        panic!("a is unchanged");
+    };
+    assert_eq!(
+        at(&t, TWICE, "function a", true),
+        Standing::Unchanged(first)
+    );
+    assert!(matches!(
+        at(&t, TWICE, "function b", true),
+        Standing::Unchanged(second) if second != first
+    ));
+}
+
+#[test]
+fn a_copy_added_to_a_repeated_text_whose_copies_are_all_paired_is_changed() {
+    let to = format!("{TWICE}var z=e-4;function c(x){{return x+1}}");
+    let t = truth(TWICE, &to);
+    assert!(matches!(
+        at(&t, &to, "function b", true),
+        Standing::Unchanged(_)
+    ));
+    assert_eq!(at(&t, &to, "function c", true), Standing::Changed);
+}
+
+#[test]
+fn a_repeated_text_inside_a_changed_unit_reads_as_the_changed_unit() {
+    let from = "function f(){a(()=>{return});return 1}function h(){b(()=>{return});return 2}";
+    let to = "function f(){a(()=>{return});return 5}function h(){b(()=>{return});return 6}";
+    let t = truth(from, to);
+    assert_eq!(at(&t, to, "()=>{return}", true), Standing::Changed);
+    assert_eq!(at(&t, from, "()=>{return}", false), Standing::Changed);
+}

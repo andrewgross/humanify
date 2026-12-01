@@ -6,6 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::truth::Side;
 use super::{Origin, Standing, Tree, Truth};
 
+const LOAD_ORDER_PATH: &str = ".humanify/load-order.js";
+const MODULE_RECORD_PATH: &str = "vendor/_bun-modules.json";
+const ENTRY_PATH: &str = "index.js";
+
 /// Why a line is in the diff. Every changed line gets exactly one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Label {
@@ -32,10 +36,24 @@ pub enum Label {
     LinkerChanged,
     LinkerUnpaired,
     NoOrigin,
+    RequireForChange,
+    RequireForKept,
+    RequireFollowsNoise,
+    ExportForChange,
+    ExportForKept,
+    ExportFollowsNoise,
+    ExportMoved,
+    LinkerNewFile,
+    LoadOrder,
+    EntryMoved,
+    EntryNewFile,
+    ModuleRecord,
+    SharedLine,
+    RenamedByChange,
 }
 
 impl Label {
-    pub const ALL: [Label; 23] = [
+    pub const ALL: [Label; 37] = [
         Label::InputChanged,
         Label::InputReindented,
         Label::KeptRenamed,
@@ -59,6 +77,20 @@ impl Label {
         Label::LinkerChanged,
         Label::LinkerUnpaired,
         Label::NoOrigin,
+        Label::RequireForChange,
+        Label::RequireForKept,
+        Label::RequireFollowsNoise,
+        Label::ExportForChange,
+        Label::ExportForKept,
+        Label::ExportFollowsNoise,
+        Label::ExportMoved,
+        Label::LinkerNewFile,
+        Label::LoadOrder,
+        Label::EntryMoved,
+        Label::EntryNewFile,
+        Label::ModuleRecord,
+        Label::SharedLine,
+        Label::RenamedByChange,
     ];
 
     /// `(name, group, what it means)`.
@@ -132,9 +164,13 @@ impl Label {
             Label::RequireEdge => (
                 "require-edge",
                 "wiring",
-                "a require of a module the file does not require on the other side",
+                "a require the file did not have, with no changed line known to use it",
             ),
-            Label::Export => ("export-line", "wiring", "an export line the pipeline wrote"),
+            Label::Export => (
+                "export-line",
+                "wiring",
+                "an export line with no changed line known to read it",
+            ),
             Label::PipelineWritten => (
                 "pipeline-written",
                 "wiring",
@@ -168,12 +204,82 @@ impl Label {
             Label::LinkerUnpaired => (
                 "linker-unpaired",
                 "unknown",
-                "linker text of an input file that has no paired file in the other version",
+                "linker text of an unpaired input file that shares code with the other version: the bundler grouped the code into other chunks",
             ),
             Label::NoOrigin => (
                 "no-origin",
                 "unknown",
                 "a file or line the layout record does not cover",
+            ),
+            Label::RequireForChange => (
+                "require-for-change",
+                "real",
+                "a require the file did not have, used by a line of changed input",
+            ),
+            Label::RequireForKept => (
+                "require-for-kept",
+                "kept",
+                "a require the file did not have, used by a kept line and by no line of plain change",
+            ),
+            Label::RequireFollowsNoise => (
+                "require-follows-noise",
+                "noise",
+                "a require the file did not have, used only by noise lines",
+            ),
+            Label::ExportForChange => (
+                "export-for-change",
+                "real",
+                "an export line read by a line of changed input",
+            ),
+            Label::ExportForKept => (
+                "export-for-kept",
+                "kept",
+                "an export line read by a kept line and by no line of plain change",
+            ),
+            Label::ExportFollowsNoise => (
+                "export-follows-noise",
+                "noise",
+                "an export line read only by noise lines",
+            ),
+            Label::ExportMoved => (
+                "export-moved",
+                "noise",
+                "an export line the file has on both sides, at another position",
+            ),
+            Label::LinkerNewFile => (
+                "linker-new-file",
+                "real",
+                "linker text of an input file none of whose code is in the other version",
+            ),
+            Label::EntryMoved => (
+                "entry-moved",
+                "noise",
+                "the entry file's require of a file both trees have, at another position",
+            ),
+            Label::EntryNewFile => (
+                "entry-new-file",
+                "real",
+                "the entry file's require of a file only this tree has",
+            ),
+            Label::ModuleRecord => (
+                "module-record",
+                "wiring",
+                "a line of the vendor module record: names the bundle gave",
+            ),
+            Label::SharedLine => (
+                "shared-line",
+                "real",
+                "the closing line of unchanged code inside changed code, printed differently: the rest of the line is the changed code's",
+            ),
+            Label::RenamedByChange => (
+                "renamed-by-change",
+                "noise",
+                "unchanged input, only identifiers differ, and a differing name is declared in changed input: the name did not carry over the edit",
+            ),
+            Label::LoadOrder => (
+                "load-order",
+                "wiring",
+                "a line of the load-order file: the bundler's start order",
             ),
         }
     }
@@ -232,10 +338,10 @@ pub(super) fn masked(line: &str) -> String {
     out
 }
 
-/// The other tree's require lines of a path it may not have.
-fn require_lines_in<'a>(tree: &'a Tree, path: &str) -> Vec<Place<'a>> {
+/// The other tree's lines of one wiring kind in a path it may not have.
+fn wiring_lines_in<'a>(tree: &'a Tree, path: &str, kind: Label) -> Vec<Place<'a>> {
     match tree.files_with_rows().find(|p| *p == path) {
-        Some(own) => require_lines(tree, own),
+        Some(own) => wiring_lines(tree, own, kind),
         None => Vec::new(),
     }
 }
@@ -275,6 +381,22 @@ fn init_callee(text: &str) -> Option<&str> {
     named.then(|| callee.rsplit('.').next().unwrap_or(callee))
 }
 
+/// The identifier-like words of a line.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    text.split(move |c| !word(c)).filter(|w| !w.is_empty())
+}
+
+/// The key of an export table's entry: `KEY: () => value,`.
+fn table_key(text: &str) -> Option<&str> {
+    let (key, _) = text.trim_start().split_once(": () => ")?;
+    let named = !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$'));
+    named.then_some(key)
+}
+
 fn is_init_call(text: &str) -> bool {
     init_callee(text).is_some()
 }
@@ -312,12 +434,12 @@ fn linker_lines(tree: &Tree) -> BTreeMap<u32, Vec<Place<'_>>> {
     out
 }
 
-/// A file's require lines.
-fn require_lines<'a>(tree: &'a Tree, path: &'a str) -> Vec<Place<'a>> {
+/// A file's lines of one wiring kind: its require or its export lines.
+fn wiring_lines<'a>(tree: &'a Tree, path: &'a str, kind: Label) -> Vec<Place<'a>> {
     tree.lines_with_origin(path)
         .filter(|(line, origin)| {
             let text = tree.line(path, *line).unwrap_or("");
-            *origin == Origin::Pipeline && wiring(text) == Label::RequireEdge
+            *origin == Origin::Pipeline && wiring(text) == kind
         })
         .map(|(line, _)| (path, line))
         .collect()
@@ -465,7 +587,48 @@ impl<'a> Labeller<'a> {
         }
     }
 
-    fn unchanged(&self, to_side: bool, pair: u32, at: UnitLine<'a>) -> Label {
+    fn side(&self, to_side: bool) -> &'a Side {
+        if to_side {
+            &self.truth.to
+        } else {
+            &self.truth.from
+        }
+    }
+
+    /// Whether a name that differs between two lines of one unchanged
+    /// unit belongs to changed input: a top-level name declared there,
+    /// or a local of the changed code the unit is inside.
+    fn renamed_by_change(
+        &self,
+        to_side: bool,
+        texts: (&str, &str),
+        input: &str,
+        offset: u32,
+    ) -> bool {
+        let declared_in_change = |to_side: bool, name: &str| -> Option<bool> {
+            let tree = self.tree(to_side);
+            let (file, byte) = tree.declared_at(name)?;
+            let standing = self.side(to_side).at(tree.input_name(file), byte);
+            Some(standing == Standing::Changed)
+        };
+        let mut local = false;
+        for (mine, theirs) in words(texts.0).zip(words(texts.1)) {
+            if mine == theirs {
+                continue;
+            }
+            match (
+                declared_in_change(to_side, mine),
+                declared_in_change(!to_side, theirs),
+            ) {
+                (Some(true), _) | (_, Some(true)) => return true,
+                (None, None) => local = true,
+                _ => {}
+            }
+        }
+        local && self.side(to_side).inside_changed(input, offset)
+    }
+
+    fn unchanged(&self, to_side: bool, pair: u32, at: UnitLine<'a>, input: &str) -> Label {
         let side = usize::from(to_side);
         let (Some(mine), Some(theirs)) = (
             self.unit_lines[side].get(&pair),
@@ -477,13 +640,15 @@ impl<'a> Labeller<'a> {
         if mine.len() != theirs.len() {
             return self.against_set(to_side, pair, theirs, at.path, text);
         }
-        match mine.binary_search(&at) {
-            Ok(i) => compare(
-                text,
-                self.text(!to_side, &theirs[i]),
-                theirs[i].path == at.path,
-            ),
-            Err(_) => Label::NoOrigin,
+        let Ok(i) = mine.binary_search(&at) else {
+            return Label::NoOrigin;
+        };
+        let other = self.text(!to_side, &theirs[i]);
+        match compare(text, other, theirs[i].path == at.path) {
+            Label::Renamed if self.renamed_by_change(to_side, (text, other), input, at.offset) => {
+                Label::RenamedByChange
+            }
+            label => label,
         }
     }
 
@@ -536,7 +701,11 @@ impl<'a> Labeller<'a> {
             (of(side, Some(file)), of(1 - side, partner))
         };
         if self.truth.paired_file(to_side, name).is_none() {
-            return Label::LinkerUnpaired;
+            return if self.truth.has_unchanged_code(to_side, name) {
+                Label::LinkerUnpaired
+            } else {
+                Label::LinkerNewFile
+            };
         }
         let text = self.tree(to_side).line(at.0, at.1).unwrap_or("");
         let key = |side: bool, text: &str| self.linker_key(side, text);
@@ -565,17 +734,13 @@ impl<'a> Labeller<'a> {
     /// init call calls, else the line with its names set aside.
     fn linker_key(&self, to_side: bool, text: &str) -> String {
         self.called_chunk(to_side, text)
+            .or_else(|| table_key(text).map(|key| format!("entry {key}")))
             .unwrap_or_else(|| masked(text))
     }
 
     fn require(&self, to_side: bool, at: Place<'a>) -> Label {
-        let lines = || {
-            (
-                require_lines(self.tree(to_side), at.0),
-                require_lines_in(self.tree(!to_side), at.0),
-            )
-        };
         let key = |_: bool, text: &str| require_target(text);
+        let lines = || self.wiring_lines(to_side, at.0, Label::RequireEdge);
         match self.found(to_side, format!("require {}", at.0), at, lines, &key) {
             Found::SameText => Label::RequireMoved,
             Found::SameKey => Label::RequireRenamed,
@@ -583,10 +748,47 @@ impl<'a> Labeller<'a> {
         }
     }
 
+    fn wiring_lines(
+        &self,
+        to_side: bool,
+        path: &'a str,
+        kind: Label,
+    ) -> (Vec<Place<'a>>, Vec<Place<'a>>) {
+        (
+            wiring_lines(self.tree(to_side), path, kind),
+            wiring_lines_in(self.tree(!to_side), path, kind),
+        )
+    }
+
+    fn export(&self, to_side: bool, at: Place<'a>) -> Label {
+        let key = |_: bool, _: &str| String::new();
+        let lines = || self.wiring_lines(to_side, at.0, Label::Export);
+        match self.found(to_side, format!("export {}", at.0), at, lines, &key) {
+            Found::SameText => Label::ExportMoved,
+            Found::SameKey | Found::Missing => Label::Export,
+        }
+    }
+
     fn pipeline(&self, to_side: bool, at: Place<'a>) -> Label {
         match wiring(self.tree(to_side).line(at.0, at.1).unwrap_or("")) {
             Label::RequireEdge => self.require(to_side, at),
+            Label::Export => self.export(to_side, at),
             other => other,
+        }
+    }
+
+    /// The label of a line the layout record does not cover.
+    fn uncovered(&self, to_side: bool, path: &str, line: u32) -> Label {
+        let text = self.tree(to_side).line(path, line).unwrap_or("");
+        let required = text
+            .strip_prefix("require(\"./")
+            .and_then(|rest| rest.strip_suffix("\");"));
+        match (path, required) {
+            (LOAD_ORDER_PATH, _) => Label::LoadOrder,
+            (MODULE_RECORD_PATH, _) => Label::ModuleRecord,
+            (ENTRY_PATH, Some(file)) if self.tree(!to_side).has(file) => Label::EntryMoved,
+            (ENTRY_PATH, Some(_)) => Label::EntryNewFile,
+            _ => Label::NoOrigin,
         }
     }
 
@@ -599,12 +801,20 @@ impl<'a> Labeller<'a> {
             &self.truth.from
         };
         match tree.origin(path, line) {
-            None => Label::NoOrigin,
+            None => self.uncovered(to_side, path, line),
             Some(Origin::Pipeline) => self.pipeline(to_side, (path, line)),
             Some(Origin::Linker(file)) => self.linker(to_side, file, (path, line)),
             Some(Origin::At(file, offset)) => match side.at(tree.input_name(file), offset) {
                 Standing::Unchanged(pair) => {
-                    self.unchanged(to_side, pair, UnitLine { offset, path, line })
+                    let at = UnitLine { offset, path, line };
+                    let label = self.unchanged(to_side, pair, at, tree.input_name(file));
+                    let closes = tree
+                        .line(path, line)
+                        .is_some_and(|t| t.trim_start().starts_with(['}', ')', ']']));
+                    let shared = label == Label::Reshaped
+                        && closes
+                        && side.inside_changed(tree.input_name(file), offset);
+                    if shared { Label::SharedLine } else { label }
                 }
                 Standing::Duplicate => Label::InputDuplicate,
                 Standing::Changed => Label::InputChanged,

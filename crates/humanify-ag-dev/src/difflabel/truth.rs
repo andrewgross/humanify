@@ -44,6 +44,13 @@ type Name = (u32, FreeName);
 /// A candidate pair's outside names side by side, each with its vote.
 type NamePairs = Vec<(Name, Name, u32)>;
 
+/// A settled pair of units and its outside names.
+type Settled = ((UnitRef, UnitRef), NamePairs);
+
+/// A repeated text paired by its neighbours gives the next round new
+/// neighbours.
+const NEIGHBOUR_ROUNDS: usize = 4;
+
 /// A declaration's own name outvotes every reader of it.
 const OWN_NAME_VOTE: u32 = 1 << 20;
 
@@ -249,8 +256,27 @@ impl Side {
             .map(|u| u.start)
     }
 
+    /// Whether the outermost unchanged unit holding the byte is inside
+    /// another unit, which is then not unchanged.
+    pub fn inside_changed(&self, file: &str, offset: u32) -> bool {
+        let Some(&f) = self.by_name.get(file) else {
+            return false;
+        };
+        let units = &self.files[f].units;
+        let mut at = self.files[f].innermost(offset);
+        let mut outermost = None;
+        while let Some(unit) = at {
+            if matches!(self.standing[f][unit as usize], Standing::Unchanged(_)) {
+                outermost = Some(unit);
+            }
+            at = units[unit as usize].parent;
+        }
+        outermost.is_some_and(|unit| units[unit as usize].parent.is_some())
+    }
+
     /// What the inputs say about the byte: the outermost unchanged unit
-    /// holding it, else its smallest unit's standing.
+    /// holding it, else its smallest unit's standing. A repeated text
+    /// inside a changed unit reads as that unit.
     pub fn at(&self, file: &str, offset: u32) -> Standing {
         let Some(&f) = self.by_name.get(file) else {
             return Standing::UnknownFile;
@@ -261,12 +287,92 @@ impl Side {
         let mut found = self.standing[f][innermost as usize];
         let mut at = self.files[f].units[innermost as usize].parent;
         while let Some(unit) = at {
-            if let unchanged @ Standing::Unchanged(_) = self.standing[f][unit as usize] {
-                found = unchanged;
+            match self.standing[f][unit as usize] {
+                unchanged @ Standing::Unchanged(_) => found = unchanged,
+                Standing::Changed if found == Standing::Duplicate => found = Standing::Changed,
+                _ => {}
             }
             at = self.files[f].units[unit as usize].parent;
         }
         found
+    }
+}
+
+/// Per file and unit: the pair numbers of the nearest unchanged unit
+/// starting before it and of the nearest starting after it.
+fn neighbours(side: &Side) -> Vec<Vec<(Option<u32>, Option<u32>)>> {
+    let pair = |s: &Standing| match s {
+        Standing::Unchanged(pair) => Some(*pair),
+        _ => None,
+    };
+    let nearest = |standing: &mut dyn Iterator<Item = &Standing>| -> Vec<Option<u32>> {
+        let mut last = None;
+        let mut out = Vec::new();
+        for s in standing {
+            out.push(last);
+            last = pair(s).or(last);
+        }
+        out
+    };
+    let of_file = |standing: &Vec<Standing>| {
+        let before = nearest(&mut standing.iter());
+        let mut after = nearest(&mut standing.iter().rev());
+        after.reverse();
+        before.into_iter().zip(after).collect()
+    };
+    side.standing.iter().map(of_file).collect()
+}
+
+type Texts = BTreeMap<u128, Vec<UnitRef>>;
+
+/// The units of a repeated text that stand between the same unchanged
+/// neighbours in both versions, as many in one as in the other, paired
+/// in order.
+fn pairs_by_neighbours(sides: (&Side, &Side), texts: (&Texts, &Texts)) -> Vec<(UnitRef, UnitRef)> {
+    type Place = (u128, Option<u32>, Option<u32>);
+    let placed = |side: &Side, texts: &Texts| -> BTreeMap<Place, Vec<UnitRef>> {
+        let around = neighbours(side);
+        let mut out: BTreeMap<Place, Vec<UnitRef>> = BTreeMap::new();
+        for (key, units) in texts {
+            for unit in units {
+                let (before, after) = around[unit.0 as usize][unit.1 as usize];
+                let open = side.standing[unit.0 as usize][unit.1 as usize] == Standing::Duplicate;
+                if open && (before.is_some() || after.is_some()) {
+                    out.entry((*key, before, after)).or_default().push(*unit);
+                }
+            }
+        }
+        out
+    };
+    let (from, to) = (placed(sides.0, texts.0), placed(sides.1, texts.1));
+    let mut out = Vec::new();
+    for (place, a) in &from {
+        match to.get(place) {
+            Some(b) if a.len() == b.len() => out.extend(a.iter().copied().zip(b.iter().copied())),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A repeated text whose every copy in one version is paired: the
+/// copies the other version has left over are new there, or gone.
+fn settle_leftovers(side: &Side, other: &mut Side, texts: (&Texts, &Texts)) {
+    for (key, units) in texts.0 {
+        let paired = |u: &UnitRef| {
+            matches!(
+                side.standing[u.0 as usize][u.1 as usize],
+                Standing::Unchanged(_)
+            )
+        };
+        if !units.iter().all(paired) {
+            continue;
+        }
+        for unit in texts.1.get(key).into_iter().flatten() {
+            if other.standing[unit.0 as usize][unit.1 as usize] == Standing::Duplicate {
+                other.set(*unit, Standing::Changed);
+            }
+        }
     }
 }
 
@@ -283,26 +389,54 @@ impl Truth {
             a.iter().for_each(|u| from.set(*u, Standing::Duplicate));
             b.iter().for_each(|u| to.set(*u, Standing::Duplicate));
         }
-        let names = humanify_ag_core::par::map_ordered(&candidates, |(a, b)| {
-            name_pairs(&from, &to, *a, *b)
-        });
-        let mut pairs = 0;
+        let mut truth = Truth { from, to, pairs: 0 };
+        let mut settled = truth.settle_candidates(&candidates, Vec::new());
         let mut shared: BTreeMap<(u32, u32), u32> = BTreeMap::new();
-        for ((a, b), _) in candidates
-            .iter()
-            .zip(settle(&names))
-            .filter(|(_, alive)| *alive)
-        {
-            from.set(*a, Standing::Unchanged(pairs));
-            to.set(*b, Standing::Unchanged(pairs));
+        for ((a, b), _) in &settled {
             *shared.entry((a.0, b.0)).or_default() += 1;
-            pairs += 1;
         }
         let shared: Vec<_> = shared.into_iter().map(|((a, b), n)| (a, b, n)).collect();
-        pair_files(&mut from, &mut to, &shared);
-        let by_texts = shared_texts(&from, &to);
-        pair_files(&mut from, &mut to, &by_texts);
-        Truth { from, to, pairs }
+        pair_files(&mut truth.from, &mut truth.to, &shared);
+        let by_texts = shared_texts(&truth.from, &truth.to);
+        pair_files(&mut truth.from, &mut truth.to, &by_texts);
+        for _ in 0..NEIGHBOUR_ROUNDS {
+            let repeated = pairs_by_neighbours((&truth.from, &truth.to), (&texts_from, &texts_to));
+            let before = truth.pairs;
+            settled = truth.settle_candidates(&repeated, settled);
+            if truth.pairs == before {
+                break;
+            }
+        }
+        settle_leftovers(&truth.from, &mut truth.to, (&texts_from, &texts_to));
+        settle_leftovers(&truth.to, &mut truth.from, (&texts_to, &texts_from));
+        truth
+    }
+
+    /// Mark as unchanged the candidates whose outside names agree with
+    /// each other and with the pairs settled before; all settled pairs
+    /// come back, each with its names.
+    fn settle_candidates(
+        &mut self,
+        candidates: &[(UnitRef, UnitRef)],
+        settled: Vec<Settled>,
+    ) -> Vec<Settled> {
+        let names = humanify_ag_core::par::map_ordered(candidates, |(a, b)| {
+            name_pairs(&self.from, &self.to, *a, *b)
+        });
+        let earlier = settled.len();
+        let mut all: Vec<Option<NamePairs>> = settled.iter().map(|s| Some(s.1.clone())).collect();
+        all.extend(names);
+        let alive = settle(&all);
+        let mut out = settled;
+        for (i, (a, b)) in candidates.iter().enumerate() {
+            if let (true, Some(names)) = (alive[earlier + i], all[earlier + i].take()) {
+                self.from.set(*a, Standing::Unchanged(self.pairs));
+                self.to.set(*b, Standing::Unchanged(self.pairs));
+                self.pairs += 1;
+                out.push(((*a, *b), names));
+            }
+        }
+        out
     }
 
     /// `(paired, from files, to files)`.
@@ -329,6 +463,18 @@ impl Truth {
                 Some((f.name.as_str(), to.name.as_str()))
             })
             .collect()
+    }
+
+    /// Whether any unit of an input file is paired with a unit of the
+    /// other version.
+    pub fn has_unchanged_code(&self, to_side: bool, name: &str) -> bool {
+        let side = if to_side { &self.to } else { &self.from };
+        side.by_name.get(name).is_some_and(|f| {
+            let units = side.standing[*f].iter();
+            units
+                .into_iter()
+                .any(|s| matches!(s, Standing::Unchanged(_)))
+        })
     }
 
     /// The other version's file an input file is paired with.

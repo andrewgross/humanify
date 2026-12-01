@@ -282,11 +282,14 @@ pub fn label_trees(trees: (&Path, &Path), inputs: (&Path, &Path)) -> Result<Labe
         .map(|(hunk, to_side, path, line)| ChangedLine {
             hunk: *hunk,
             to_side: *to_side,
+            path,
+            line: *line,
             text: text(*to_side, path, *line),
             label: labeller.label(*to_side, path, *line),
         })
         .collect();
     refine(&mut labelled);
+    super::users::refine(&from, &to, &mut labelled);
     for ((_, to_side, path, line), row) in changed.iter().zip(&labelled) {
         let side = if *to_side { '+' } else { '-' };
         let name = row.label.describe().0;

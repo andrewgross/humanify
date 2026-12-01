@@ -8,6 +8,7 @@ mod report;
 mod tree;
 mod truth;
 mod units;
+mod users;
 
 pub use label::{Label, Labeller};
 pub use report::{GROUPS, NOT_ADDING_UP, label_trees, read_input, run};

@@ -5,6 +5,8 @@ fn line(hunk: u32, to_side: bool, text: &str) -> ChangedLine<'_> {
     ChangedLine {
         hunk,
         to_side,
+        path: "",
+        line: 0,
         text,
         label: Label::InputChanged,
     }
