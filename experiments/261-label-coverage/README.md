@@ -79,11 +79,11 @@ two trees.
 
 ## Findings
 
-- **The largest cause of noise is a name that does not survive an
-  edit.** When upstream edits a function, the pipeline names it anew,
-  and every unchanged caller changes with it. One edited helper changed
-  19 lines of one file on the first hop. The same holds for a local of
-  an edited function that unchanged callbacks inside it use.
+- **CORRECTED by exp262: the largest noise label was mostly real
+  change.** This read "the largest cause of noise is a name that does
+  not survive an edit". The run log shows the edited function kept its
+  name. Upstream added a wrapper and pointed the callers at it, so 120
+  of the 157 and 44 of the 74 `renamed-by-change` lines are real.
 - **One repeated callback accounts for about 40 lines of plain
   `renamed`.** A one-line callback that occurs dozens of times took
   another parameter name in every copy on the second hop.
@@ -96,6 +96,6 @@ two trees.
 
 - `input-duplicate` left: new top-level statements that read like
   existing ones, next to edits.
-- A changed function that keeps its callers could keep its name.
+- (Withdrawn by exp262: an edited function already keeps its name.)
 - A file's blank line after its header in a new file is still
   `pipeline-written`.
