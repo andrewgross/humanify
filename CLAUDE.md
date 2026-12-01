@@ -302,17 +302,25 @@ held to its tree by `cargo dev layout check` and by e2e) to know which
 input bytes each output line came from. Labels fall into five groups:
 
 - **real**: from input code that changed, is new or was removed, with no
-  like line on the other side (a line at another indentation counts here).
+  like line on the other side (a line at another indentation counts here);
+  a require or export line that such a line uses; linker text of an input
+  file that is new.
 - **kept**: from changed input code, but the other side has the same line
   under other names (same hunk, in order) or in another hunk. Part real
   edit, part names that did not carry over.
 - **noise**: from unchanged input (renamed, moved, printed differently,
-  linker text reordered or renamed).
-- **wiring**: require and export lines whose cause is not known yet, and
-  init calls of a chunk the file does not call on the other side (the
-  bundler grouped the code into other chunks).
-- **unknown**: duplicated input text, unpaired input files, files the layout
-  record does not cover.
+  linker text reordered or renamed), and a require or export line that
+  only noise lines use. `renamed-by-change` is the part of renamed whose
+  differing name is declared in changed input.
+- **wiring**: require and export lines with no changed line known to use
+  them, the load-order file, the vendor module record.
+- **unknown**: repeated input text with no certain pair, linker text of an
+  input file whose code went to other chunks, files the layout record does
+  not cover.
+
+A require or export line is labelled last, from the labels of the changed
+lines that use it. Repeated input text is paired when its copies stand
+between the same unchanged neighbours in both versions.
 
 `eval score` writes one label card per pair (`<v>.json`) and a summary table
 of the groups; the walk report shows the same groups per hop. There are no

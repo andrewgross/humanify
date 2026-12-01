@@ -30,6 +30,9 @@ pub struct Tree {
     rows: BTreeMap<String, Vec<(u32, Origin)>>,
     /// Per init function's name, the input file it is the init of.
     init_chunks: BTreeMap<String, u32>,
+    /// Per name a split statement declares, the input byte the statement
+    /// starts at.
+    declared: BTreeMap<String, (u32, u32)>,
 }
 
 fn text_file(bytes: Vec<u8>) -> Option<TextFile> {
@@ -85,6 +88,19 @@ fn init_chunks(layout: &Layout) -> BTreeMap<String, u32> {
         .collect()
 }
 
+/// Each name a statement with input text declares, with where the
+/// statement starts in the input.
+fn declared(layout: &Layout) -> BTreeMap<String, (u32, u32)> {
+    let units = layout.files.values().flat_map(FileEntry::all_units);
+    let placed = units.filter_map(|u| match u.at {
+        Some((file, Some(byte))) => Some(((file, byte), &u.names)),
+        _ => None,
+    });
+    placed
+        .flat_map(|(at, names)| names.iter().map(move |n| (n.clone(), at)))
+        .collect()
+}
+
 /// A file's rows: the pipeline's lines first, then each unit's.
 fn rows_of(entry: &FileEntry) -> Vec<(u32, Origin)> {
     let mut rows = vec![(1, Origin::Pipeline)];
@@ -114,6 +130,7 @@ impl Tree {
         let rows = layout.iter().flat_map(|l| &l.files);
         Ok(Tree {
             init_chunks: layout.as_ref().map(init_chunks).unwrap_or_default(),
+            declared: layout.as_ref().map(declared).unwrap_or_default(),
             rows: rows.map(|(path, e)| (path.clone(), rows_of(e))).collect(),
             files: files.into_iter().map(|(p, b)| (p, text_file(b))).collect(),
             layout,
@@ -164,6 +181,11 @@ impl Tree {
     /// The input file an init function of this name is the init of.
     pub fn init_chunk(&self, name: &str) -> Option<u32> {
         self.init_chunks.get(name).copied()
+    }
+
+    /// Where in the input the statement declaring a top-level name starts.
+    pub fn declared_at(&self, name: &str) -> Option<(u32, u32)> {
+        self.declared.get(name).copied()
     }
 
     /// Every line of a file with its origin.

@@ -222,3 +222,183 @@ fn unchanged_input_at_another_indentation_was_nested_differently() {
     assert_eq!(labeller.label(true, "src/m.js", 2), Label::InputReindented);
     assert_eq!(labeller.label(false, "src/m.js", 3), Label::InputReindented);
 }
+
+#[test]
+fn an_export_line_the_file_has_on_both_sides_only_moved() {
+    let export = |name: &str| {
+        format!("Object.defineProperty(module.exports, \"{name}\", {{ get: () => {name} }});\n")
+    };
+    let from_text = format!("{}{}", export("a"), export("b"));
+    let to_text = format!("{}{}{}", export("b"), export("a"), export("c"));
+    let from = tree(&[("src/m.js", &from_text)], r#"{"src/m.js":[[1]]}"#);
+    let to = tree(&[("src/m.js", &to_text)], r#"{"src/m.js":[[1]]}"#);
+    let truth = truth();
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 1), Label::ExportMoved);
+    assert_eq!(labeller.label(false, "src/m.js", 2), Label::ExportMoved);
+    assert_eq!(labeller.label(true, "src/m.js", 3), Label::Export);
+}
+
+#[test]
+fn linker_text_of_an_unpaired_file_is_new_only_when_none_of_its_code_is_paired() {
+    let unit = |n: u32| format!("function f{n}(x){{return x+{n}}}");
+    let file = |name: &str, units: &[u32]| {
+        let text: String = units.iter().map(|n| unit(*n)).collect();
+        InputFile::parse(name, &text)
+    };
+    let truth = Truth::compare(
+        vec![file("one.js", &[1, 2, 3])],
+        vec![
+            file("uno.js", &[1, 2]),
+            file("split.js", &[3]),
+            file("fresh.js", &[4]),
+        ],
+    );
+    let linker = |inputs: &[&str], file: u32| {
+        let rows = format!(r#"{{"src/m.js":[[1,{file},null]]}}"#);
+        let files = BTreeMap::from([("src/m.js".to_string(), b"var a;\n".to_vec())]);
+        Tree::from_parts(
+            files,
+            Some(&crate::difflabel::layout_of_rows(inputs, &rows)),
+        )
+        .unwrap()
+    };
+    let inputs = ["uno.js", "split.js", "fresh.js"];
+    let from = linker(&["one.js"], 0);
+    let label = |file: u32| {
+        let to = linker(&inputs, file);
+        Labeller::new(&truth, &from, &to).label(true, "src/m.js", 1)
+    };
+    assert_eq!(label(1), Label::LinkerUnpaired);
+    assert_eq!(label(2), Label::LinkerNewFile);
+}
+
+#[test]
+fn a_line_of_the_load_order_file_is_labelled_as_load_order() {
+    let to = tree(
+        &[(".humanify/load-order.js", "module.exports = {};\n")],
+        "{}",
+    );
+    let (truth, from) = (truth(), from_tree());
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(
+        labeller.label(true, ".humanify/load-order.js", 1),
+        Label::LoadOrder
+    );
+}
+
+#[test]
+fn an_entry_require_is_labelled_by_whether_the_other_tree_has_the_file() {
+    let entry = |order: [&str; 2]| {
+        format!(
+            "// Entry\nrequire(\"./src/{}.js\");\nrequire(\"./src/{}.js\");\n",
+            order[0], order[1]
+        )
+    };
+    let (from_entry, to_entry) = (entry(["m", "old"]), entry(["new", "m"]));
+    let from = tree(&[("index.js", &from_entry), ("src/m.js", "x\n")], "{}");
+    let to = tree(
+        &[
+            ("index.js", &to_entry),
+            ("src/m.js", "x\n"),
+            ("src/new.js", "y\n"),
+            ("vendor/_bun-modules.json", "{}\n"),
+        ],
+        "{}",
+    );
+    let truth = truth();
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "index.js", 2), Label::EntryNewFile);
+    assert_eq!(labeller.label(true, "index.js", 3), Label::EntryMoved);
+    assert_eq!(labeller.label(false, "index.js", 3), Label::EntryNewFile);
+    assert_eq!(labeller.label(true, "index.js", 1), Label::NoOrigin);
+    assert_eq!(
+        labeller.label(true, "vendor/_bun-modules.json", 1),
+        Label::ModuleRecord
+    );
+}
+
+#[test]
+fn an_unchanged_functions_closing_line_shared_with_changed_code_is_real() {
+    let truth = Truth::compare(
+        vec![InputFile::parse(
+            "a.js",
+            "function p(){q(()=>{return 1},[a]);}",
+        )],
+        vec![InputFile::parse(
+            "a.js",
+            "function p(){q(()=>{return 1},[a,b]);}",
+        )],
+    );
+    let text = |deps: &str| {
+        format!("function p() {{\n  q(() => {{\n    return 1;\n  }}, [{deps}]);\n}}\n")
+    };
+    let rows = r#"{"src/m.js":[[1,0,0],[2,0,15]]}"#;
+    let from = tree(&[("src/m.js", &text("a"))], rows);
+    let to = tree(&[("src/m.js", &text("a, b"))], rows);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 4), Label::SharedLine);
+    assert_eq!(labeller.label(false, "src/m.js", 4), Label::SharedLine);
+}
+
+#[test]
+fn an_export_table_entry_is_matched_by_its_key() {
+    let table =
+        |entries: &str| format!("__export(ns, {{\n{entries}}});\nfunction alpha(x) {{\n}}\n");
+    let rows = r#"{"src/m.js":[[1,0,null],[5,0,0]]}"#;
+    let from = tree(
+        &[(
+            "src/m.js",
+            &table("  KEPT: () => one,\n  GONE: () => gone,\n"),
+        )],
+        rows,
+    );
+    let to = tree(
+        &[(
+            "src/m.js",
+            &table("  FRESH: () => fresh,\n  KEPT: () => uno,\n"),
+        )],
+        rows,
+    );
+    let truth = truth();
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 2), Label::LinkerChanged);
+    assert_eq!(labeller.label(true, "src/m.js", 3), Label::LinkerRenamed);
+    assert_eq!(labeller.label(false, "src/m.js", 3), Label::LinkerChanged);
+}
+
+/// A tree of one file whose two statements the layout names.
+fn named_tree(text: &str, names: [&str; 2], second_at: u32) -> Tree {
+    use serde_json::json;
+    let units = json!([
+        {"at": [0, 0], "line": 1, "names": [names[0]]},
+        {"at": [0, second_at], "line": 4, "names": [names[1]]},
+    ]);
+    let layout = json!({
+        "format": 1, "inputs": ["a.js"], "priorLayout": null, "namedText": "",
+        "files": {"src/m.js": {"units": units}}, "priorAmbiguous": [],
+    });
+    let files = BTreeMap::from([("src/m.js".to_string(), text.as_bytes().to_vec())]);
+    Tree::from_parts(files, Some(&layout.to_string())).unwrap()
+}
+
+#[test]
+fn an_unchanged_line_whose_other_name_is_declared_in_changed_code_is_renamed_by_the_change() {
+    let input = |n: u32| format!("function a(x){{return x+{n}}}function c(){{return a(1)}}");
+    let truth = Truth::compare(
+        vec![InputFile::parse("a.js", &input(1))],
+        vec![InputFile::parse("a.js", &input(2))],
+    );
+    let text = |name: &str, n: u32, local: &str| {
+        format!(
+            "function {name}(x) {{\n  return x + {n};\n}}\nfunction c() {{\n  var {local} = 1;\n  return {name}(1);\n}}\n"
+        )
+    };
+    let at = input(1).find("function c").unwrap() as u32;
+    let from = named_tree(&text("add", 1, "one"), ["add", "c"], at);
+    let to = named_tree(&text("addTwo", 2, "uno"), ["addTwo", "c"], at);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 6), Label::RenamedByChange);
+    assert_eq!(labeller.label(false, "src/m.js", 6), Label::RenamedByChange);
+    assert_eq!(labeller.label(true, "src/m.js", 5), Label::Renamed);
+}

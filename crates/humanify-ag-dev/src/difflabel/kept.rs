@@ -11,6 +11,8 @@ pub struct ChangedLine<'a> {
     /// The diff hunk the line is in, numbered over the whole diff.
     pub hunk: u32,
     pub to_side: bool,
+    pub path: &'a str,
+    pub line: u32,
     pub text: &'a str,
     pub label: Label,
 }
@@ -67,7 +69,7 @@ const NAME_MARK: char = '\u{1}';
 const MIN_LENGTH: usize = 16;
 const MIN_NAMES: usize = 3;
 
-fn word_char(c: char) -> bool {
+pub(super) fn word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '$'
 }
 
