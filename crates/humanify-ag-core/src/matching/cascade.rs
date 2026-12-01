@@ -805,6 +805,19 @@ fn bucket_session_ids<'g>(index: &FingerprintIndex<'g>, hash: &str) -> Vec<Strin
         .collect()
 }
 
+/// The prior functions whose structural hash a fresh function shares.
+pub(crate) fn prior_copies(
+    old_index: &FingerprintIndex<'_>,
+    new_index: &FingerprintIndex<'_>,
+    fresh_id: &str,
+) -> Vec<String> {
+    let Some(entry) = new_index.entry_of_session(fresh_id) else {
+        return Vec::new();
+    };
+    let hash = new_index.entries[entry].fingerprint.structural_hash();
+    bucket_session_ids(old_index, hash)
+}
+
 // ---------------------------------------------------------------------------
 // resolveMatch (:597) + resolveDeepStages (:703)
 // ---------------------------------------------------------------------------
