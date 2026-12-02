@@ -29,7 +29,7 @@ const STUB_RUN_DEADLINE: Duration = Duration::from_secs(4 * 3600);
 pub fn config_text(out: &Path, names_index: Option<&str>) -> String {
     let o = text(out);
     let mut t = format!(
-        "[llm]\nretries = 0\n[split]\nenabled = true\n[diagnostics]\nlog_file = \"{o}/run.log\"\ndiagnostics_file = \"{o}/diag.json\"\n"
+        "[llm]\nretries = 0\n[split]\nenabled = true\n[diagnostics]\nlog_file = \"{o}/run.log\"\ndiagnostics_file = \"{o}/diag.json\"\nstats_json = \"{o}/stats.json\"\n"
     );
     if let Some(index) = names_index {
         t.push_str(&format!(

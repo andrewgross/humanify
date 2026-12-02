@@ -188,8 +188,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::hash::forms::{
-    ALIGN_CONTENT, ALIGN_EXACT, ALIGN_GROUP, ALIGN_UNIT, CanonicalForm, Locals, Numbers, Strings,
-    Walk,
+    ALIGN_CONTENT, ALIGN_EXACT, ALIGN_GROUP, ALIGN_UNIT, CanonicalForm, Locals, Numbers, Privates,
+    Strings, Walk,
 };
 use crate::hash::serialize::{
     LiteralClass, MemberNodeNames, SKIP_KEYS, SymbolTables, identifier_role, json_escape,
@@ -1330,6 +1330,9 @@ pub struct BodyAlignment {
     pub aligned_statements: usize,
     /// Top-level statements in the NEW body (denominator for coverage).
     pub total_new_statements: usize,
+    /// Each private member use inside an aligned statement: its `#name`
+    /// node in the NEW text and the name the prior statement had there.
+    pub private_names: Vec<(Span, String)>,
 }
 
 /// Computes body-local name transfers for a close-matched pair by
@@ -1354,6 +1357,7 @@ pub fn compute_body_local_transfers(
         hints: Vec::new(),
         aligned_statements: pairs.len(),
         total_new_statements,
+        private_names: aligned_private_names(&pairs),
     };
     if pairs.is_empty() {
         return result;
@@ -1427,6 +1431,19 @@ pub fn compute_body_local_transfers(
         });
     }
     result
+}
+
+/// The prior name of every private member use in the aligned statements,
+/// in source order of the new text.
+fn aligned_private_names(pairs: &[AlignedUnitPair<'_>]) -> Vec<(Span, String)> {
+    let mut found: Vec<(String, Span, String)> = Vec::new();
+    for pair in pairs {
+        crate::twins::gates::collect_private_pairs(pair.next.value, pair.prior.value, &mut found);
+    }
+    let mut names: Vec<(Span, String)> = found.into_iter().map(|(_, at, was)| (at, was)).collect();
+    names.sort_by(|a, b| (a.0.start, &a.1).cmp(&(b.0.start, &b.1)));
+    names.dedup();
+    names
 }
 
 // ---------------------------------------------------------------------------
@@ -1789,6 +1806,9 @@ struct Tokenizer<'a> {
     /// shingles and the switch-case test signature keep them verbatim
     /// ([`ALIGN_CONTENT`], [`ALIGN_EXACT`]).
     keep: bool,
+    /// The form's private-name setting, and each private name's slot.
+    privates: Privates,
+    private_slots: HashMap<String, usize>,
     /// Indices into `parts` of every number/bigint literal token — what
     /// [`UnitWalk::numbers_masked`] masks for the alignment group key.
     number_tokens: Vec<usize>,
@@ -1814,10 +1834,27 @@ impl<'a> Tokenizer<'a> {
             label_slots: HashMap::new(),
             counter: 0,
             keep: form.strings == Strings::Exact,
+            privates: form.privates,
+            private_slots: HashMap::new(),
             number_tokens: Vec::new(),
             tables,
             chain: false,
         }
+    }
+
+    /// A private name's token. Under [`Privates::Slots`] it is a slot
+    /// numbered by first occurrence in this walk, keyed by the name alone:
+    /// a unit is walked without its class, so a re-lettered member reads
+    /// the same on both sides.
+    fn private_token(&mut self, name: &str) -> String {
+        match self.privates {
+            Privates::Slots => {}
+            Privates::Blinded => return "P=#".to_string(),
+            Privates::Verbatim | Privates::Masked => return format!("P=#{name}"),
+        }
+        let next = self.private_slots.len();
+        let slot = *self.private_slots.entry(name.to_string()).or_insert(next);
+        format!("P=#${slot}")
     }
 
     fn serialize_value(&mut self, value: &Value, parent: Option<&Value>, key: &str) {
@@ -1856,11 +1893,11 @@ impl<'a> Tokenizer<'a> {
             return;
         }
 
-        // Private names: member keys, not scope bindings (verbatim — the
-        // shingle walk runs with `privateNamesAsSlots` off).
+        // Private names: member keys, not scope bindings.
         if node_type == "PrivateIdentifier" {
             let name = map.get("name").and_then(Value::as_str).unwrap_or("");
-            self.parts.push(format!("P=#{name}"));
+            let token = self.private_token(name);
+            self.parts.push(token);
             return;
         }
 
