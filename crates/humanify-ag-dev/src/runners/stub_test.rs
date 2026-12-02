@@ -11,7 +11,7 @@ fn the_config_is_stub_run_mts_s() {
     let names = config_text(Path::new("/o"), Some("/ix"));
     assert_eq!(
         names,
-        "[llm]\nretries = 0\n[split]\nenabled = true\n[diagnostics]\nlog_file = \"/o/run.log\"\ndiagnostics_file = \"/o/diag.json\"\n[library]\nmatching = \"names\"\nindex = \"/ix\"\n[library.lookup]\nagreement = false\n"
+        "[llm]\nretries = 0\n[split]\nenabled = true\n[diagnostics]\nlog_file = \"/o/run.log\"\ndiagnostics_file = \"/o/diag.json\"\nstats_json = \"/o/stats.json\"\n[library]\nmatching = \"names\"\nindex = \"/ix\"\n[library.lookup]\nagreement = false\n"
     );
     assert!(!config_text(Path::new("/o"), None).contains("[library]"));
 }
@@ -35,7 +35,8 @@ fn the_binary_asks_the_stub_and_gets_every_name_renamed() {
         run(&ctx, &bin, &bundle, &out, None, Some("/ix")).unwrap(),
         0
     );
-    assert!(out.join("run.toml").is_file());
+    let config = std::fs::read_to_string(out.join("run.toml")).unwrap();
+    assert!(config.contains("stats_json = "), "{config}");
     let answer = std::fs::read_to_string(rec.root.join("answer")).unwrap();
     assert!(answer.contains("\"chat.completion\""), "{answer}");
     assert_eq!(

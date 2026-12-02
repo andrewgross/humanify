@@ -149,7 +149,7 @@ pub struct TransferEvidence {
     /// match order. `None` = every slot already named alike.
     pub exact: Vec<ExactTransfer>,
     /// The previous names of private members used in exact-matched
-    /// functions.
+    /// functions and in the aligned statements of close-matched ones.
     pub private_spellings: Vec<PriorSpelling>,
     /// (fresh method row, its class's name pair) per exact-matched method
     /// of a declared class, in match order: testimony for the class name.
@@ -246,7 +246,8 @@ fn exact_transfers(
 }
 
 /// The previous name of every private member use inside an exact-matched
-/// function, in source order.
+/// function or an aligned statement of a close-matched one, in source
+/// order.
 fn private_spellings(
     stage: &MatchStage<'_, '_>,
     fresh: &SideRows<'_, '_>,
@@ -262,9 +263,14 @@ fn private_spellings(
             crate::twins::gates::collect_private_pairs(new, old, &mut found);
         }
     }
-    found.sort_by(|a, b| (a.1.start, &a.2).cmp(&(b.1.start, &b.2)));
+    let mut found: Vec<(oxc_span::Span, String)> =
+        found.into_iter().map(|(_, at, was)| (at, was)).collect();
+    for pair in stage.close_pairs {
+        found.extend(pair.private_names.iter().cloned());
+    }
+    found.sort_by(|a, b| (a.0.start, &a.1).cmp(&(b.0.start, &b.1)));
     found.dedup();
-    let spelling = |(_, span, name): (String, oxc_span::Span, String)| PriorSpelling { span, name };
+    let spelling = |(span, name): (oxc_span::Span, String)| PriorSpelling { span, name };
     found.into_iter().map(spelling).collect()
 }
 

@@ -35,6 +35,7 @@ use std::collections::HashMap;
 
 use oxc_ast::AstKind;
 use oxc_semantic::Semantic;
+use oxc_span::Span;
 use serde_json::Value;
 
 use humanify_ag_model::dump::{
@@ -107,7 +108,14 @@ pub struct ClosePairContext {
     /// None — positional), then the body-local alignment pairs (each
     /// carrying its slot's resolved symbol).
     pub name_transfers: Vec<TransferPair>,
+    /// The prior name of each private member use in the pair's aligned
+    /// statements (the `#name` node in the fresh text); empty when
+    /// uncorroborated.
+    pub private_names: Vec<(Span, String)>,
 }
+
+/// One pair's dump row, its name transfers and its private names.
+type PairRow = (ClosePairRow, Vec<TransferPair>, Vec<(Span, String)>);
 
 /// [`close_dump`] plus the per-pair transfer contexts.
 pub fn close_dump_with_context(
@@ -207,7 +215,7 @@ pub fn close_dump_with_context(
             // maps — no row, no stats counter.
             continue;
         };
-        let (row, name_transfers) = pair_row(
+        let (row, name_transfers, private_names) = pair_row(
             sides,
             pair,
             PairRowCtx {
@@ -225,6 +233,7 @@ pub fn close_dump_with_context(
             fresh_id: pair.fresh_id.clone(),
             corroborated: row.verdict != "uncorroborated",
             name_transfers,
+            private_names,
         });
         pair_rows.push(row);
     }
@@ -294,7 +303,7 @@ fn pair_row(
     sides: &CloseDumpSides<'_>,
     pair: &close::CloseMatchPair,
     ctx: PairRowCtx<'_>,
-) -> Result<(ClosePairRow, Vec<TransferPair>), CloseDumpError> {
+) -> Result<PairRow, CloseDumpError> {
     let prior_span = sides.prior_graph.functions[ctx.prior_row].span;
     let fresh_span = sides.fresh_graph.functions[ctx.fresh_row].span;
     // The function INDEX row (the shingle sets' addressing) — the graph row
@@ -422,7 +431,12 @@ fn pair_row(
         hints,
         snaps,
     };
-    Ok((row, name_transfers))
+    let private_names = if verdict == Corroboration::Uncorroborated {
+        Vec::new()
+    } else {
+        alignment.private_names
+    };
+    Ok((row, name_transfers, private_names))
 }
 
 fn verdict_label(verdict: Corroboration) -> &'static str {

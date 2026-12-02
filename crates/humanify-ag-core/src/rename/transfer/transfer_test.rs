@@ -536,3 +536,41 @@ new A().reset(1);
         [("#b".to_string(), "field2".to_string())]
     );
 }
+
+#[test]
+fn a_private_member_used_in_an_unchanged_line_of_an_edited_method_reports_its_previous_spelling() {
+    let prior = r#"class SessionCache {
+  #count = 0;
+  #items = [];
+  #limit = 9;
+  add(item, source) {
+    this.#items.push({ item, source, at: Date.now() });
+    if (source.remote) { source.release(item); }
+    this.#count += 1;
+    return this.#count + this.#limit;
+  }
+}
+new SessionCache().add(1, {});
+"#;
+    let fresh = r#"class A {
+  #a = 0;
+  #b = [];
+  #c = 9;
+  add(e, t) {
+    this.#b.push({ item: e, source: t, at: Date.now() });
+    if (t.remote) { t.release(e); }
+    this.#a += 2;
+    return this.#a + this.#c;
+  }
+}
+new A().add(1, {});
+"#;
+    let found = private_spellings(prior, fresh);
+    let named = |member: &str| -> Vec<&str> {
+        let of_member = found.iter().filter(|(now, _)| now == member);
+        of_member.map(|(_, was)| was.as_str()).collect()
+    };
+    assert_eq!(named("#b"), ["items"]);
+    assert_eq!(named("#c"), ["limit"]);
+    assert_eq!(named("#a"), ["count", "count"]);
+}

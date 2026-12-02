@@ -30,8 +30,9 @@
 //!    `#accessor1`).
 //!
 //! With a previous version, a member first takes the name its uses had
-//! there: the uses inside functions matched exactly, when they all had
-//! one name and no other unnamed member of the class had it. A numbered
+//! there: the uses inside functions matched exactly and inside the
+//! unchanged lines of edited functions, when they all had one name and
+//! no other unnamed member of the class had it. A numbered
 //! member therefore keeps its number when a member is added above it.
 //!
 //! Within each source the first occurrence in source order wins. A

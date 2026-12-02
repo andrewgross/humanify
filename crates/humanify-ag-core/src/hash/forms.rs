@@ -400,17 +400,19 @@ pub const KPI_STATEMENT: CanonicalForm = CanonicalForm {
 // ---------------------------------------------------------------------------
 
 /// The align unit hash and placeholder table (TS `hashPathWithMapping`),
-/// also the snap gate's definition hash.
+/// also the snap gate's definition hash. A private name is a slot of the
+/// unit, keyed by the name alone (a unit is walked without its class), so
+/// a line that only re-letters a private member aligns.
 pub const ALIGN_UNIT: CanonicalForm = CanonicalForm {
     name: "align-unit",
-    version: 1,
+    version: 2,
     stamped_in: None,
     walk: Walk::AlignTokens,
     locals: Locals::Slots,
     strings: Strings::Blurred,
     numbers: Numbers::Exact,
     property_names: PropertyNames::Verbatim,
-    privates: Privates::Verbatim,
+    privates: Privates::Slots,
     free_names: FreeNames::Verbatim,
     transforms: TransformSet::NONE,
     parent_names: ParentNames::Babel,
@@ -434,10 +436,11 @@ pub const ALIGN_EXACT: CanonicalForm = CanonicalForm {
 };
 
 /// The binding content shingles (TS `computeContentShingles`): strings
-/// exact, slot ordinals blinded.
+/// exact, slot ordinals and private names blinded.
 pub const ALIGN_CONTENT: CanonicalForm = CanonicalForm {
     name: "align-content",
     locals: Locals::SlotsUnnumbered,
+    privates: Privates::Blinded,
     strings: Strings::Exact,
     ..ALIGN_UNIT
 };
