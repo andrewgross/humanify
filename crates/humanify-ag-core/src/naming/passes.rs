@@ -27,10 +27,11 @@
 //!   deferred — [`sweep::sweep_minted_names`] (anchor `fresh`). The sweep
 //!   DEFERS (`isSweepDeferred`) when `namingFloor && namingFloorSweep &&
 //!   reconcilePriorDiff && priorVersionCode && !sourceMap`;
-//! - `generate`: [`crate::naming::waves::render::render_program_with`] with
-//!   the private-member edits ([`crate::naming::private_members::private_member_edits`]:
-//!   the statement twins' carried spellings, then every still-minted
-//!   `#name` named from its class, exp224);
+//! - `generate`: the private members are named
+//!   ([`crate::naming::private_members::name_private_members`]: the
+//!   statement twins' carried spellings, the previous names, then every
+//!   still-minted `#name` named from its class), then
+//!   [`crate::naming::waves::render::render_program_with`] prints;
 //! - when `reconcilePriorDiff && prior && !sourceMap && outputValid`:
 //!   [`crate::naming::reconcile::step::run_prior_diff_reconciliation`]
 //!   (an Err is "did not run": ship the generated text);

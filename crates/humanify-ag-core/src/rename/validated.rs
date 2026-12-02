@@ -254,6 +254,22 @@ pub enum Decision {
     Exhausted,
 }
 
+/// Whether `name` is a class-private member's (`#name`).
+pub fn is_private_name(name: &str) -> bool {
+    name.starts_with('#')
+}
+
+/// Whether the binding now called `old_name` may be called `new_name`: a
+/// class-private member takes a private name that is a legal identifier
+/// other than `constructor`, everything else a valid rename target.
+fn is_valid_target_for(old_name: &str, new_name: &str) -> bool {
+    match (old_name.strip_prefix('#'), new_name.strip_prefix('#')) {
+        (Some(_), Some(word)) => word != "constructor" && target::is_valid_identifier(word),
+        (None, None) => is_valid_rename_target(new_name),
+        _ => false,
+    }
+}
+
 /// The rename state of one parsed text: the Babel scope view, the name
 /// overlay, the current scope maps, the carried-names registry, the ask
 /// ledger and the trail. The ONLY writer of names.
@@ -342,6 +358,13 @@ impl RenameState {
                     .collect()
             })
             .collect();
+        let mut maps = maps;
+        for (scope, members) in view.private_maps.iter().enumerate() {
+            let after = maps[scope].len() as u64;
+            for (i, (name, b)) in members.iter().enumerate() {
+                maps[scope].insert(name.clone(), (after + i as u64, *b));
+            }
+        }
         let next_order = maps.iter().map(|m| m.len() as u64).max().unwrap_or(0);
         RenameState {
             names: vec![None; view.bindings.len()],
@@ -397,8 +420,22 @@ impl RenameState {
     /// `Object.entries(scope.bindings)` — current names in Babel's map
     /// order (registration order; a rename moves the name to the end).
     pub fn bindings_in(&self, scope: BScopeId) -> Vec<(String, BindingId)> {
+        self.entries_in(scope, false)
+    }
+
+    /// The class-private members `scope` declares, under their current
+    /// names (`#name`), in the order [`RenameState::bindings_in`] gives
+    /// variables. Empty for a scope that is not a class.
+    pub fn private_members_in(&self, scope: BScopeId) -> Vec<(String, BindingId)> {
+        self.entries_in(scope, true)
+    }
+
+    /// One scope's entries of one namespace: the class-private members or
+    /// everything else.
+    fn entries_in(&self, scope: BScopeId, private: bool) -> Vec<(String, BindingId)> {
         let mut entries: Vec<(u64, &String, BindingId)> = self.maps[scope.0 as usize]
             .iter()
+            .filter(|(n, _)| is_private_name(n) == private)
             .map(|(n, &(o, b))| (o, n, b))
             .collect();
         entries.sort();
@@ -417,7 +454,7 @@ impl RenameState {
     pub fn renamed_names_in(&self, scope: BScopeId) -> Vec<String> {
         let mut entries: Vec<(u64, &String)> = self.maps[scope.0 as usize]
             .iter()
-            .filter(|&(_, &(_, b))| self.names[b.0 as usize].is_some())
+            .filter(|&(n, &(_, b))| !is_private_name(n) && self.names[b.0 as usize].is_some())
             .map(|(n, &(o, _))| (o, n))
             .collect();
         entries.sort();
@@ -652,7 +689,7 @@ impl RenameState {
         old_name: &str,
         new_name: &str,
     ) -> Option<RejectionReason> {
-        if !is_valid_rename_target(new_name) {
+        if !is_valid_target_for(old_name, new_name) {
             return Some(RejectionReason::InvalidTarget);
         }
         let Some(binding) = self.binding_in(scope, old_name) else {
@@ -987,7 +1024,7 @@ impl RenameState {
     /// only callers validated first, and the assertion keeps it that way.
     fn rebind(&mut self, scope: BScopeId, old_name: &str, new_name: &str, binding: BindingId) {
         assert!(
-            is_valid_rename_target(new_name),
+            is_valid_target_for(old_name, new_name),
             "invalid rename target {new_name:?} reached the applier — callers must validate first"
         );
         self.bump_version(scope.0 as usize);
@@ -1095,8 +1132,8 @@ impl RenameState {
             .iter()
             .enumerate()
             .filter_map(|(i, n)| {
-                n.as_ref()
-                    .map(|n| (self.view.binding(BindingId(i as u32)).symbol, n.clone()))
+                let symbol = self.view.binding(BindingId(i as u32)).symbol?;
+                n.as_ref().map(|n| (symbol, n.clone()))
             })
             .collect();
         symbol_names.sort_by_key(|(s, _)| s.index());

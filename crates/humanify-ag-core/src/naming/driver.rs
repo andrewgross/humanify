@@ -934,6 +934,7 @@ impl NamingOutcome {
                 derived: self.private_names.derived as u64,
                 numbered: self.private_names.numbered as u64,
                 carried: self.private_names.carried as u64,
+                refused: self.private_names.refused as u64,
             }),
             naming_floor: self.floor.map(|f| NamingFloorStats {
                 derived: f.derived as u64,

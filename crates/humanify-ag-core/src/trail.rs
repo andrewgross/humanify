@@ -69,6 +69,9 @@ pub enum Tier {
     /// by content (`naming::module_names::init_identity`, exp232): the
     /// prior's own name, before the module step plans its asks.
     ModuleIdentity,
+    /// A class-private member's name (`naming::private_members`): the
+    /// previous version's, or one its class implies.
+    PrivateMember,
 }
 
 impl Tier {
@@ -100,6 +103,7 @@ impl Tier {
             Tier::ModuleNaming => "module-naming",
             Tier::Restoration => "restoration",
             Tier::ModuleIdentity => "module-identity",
+            Tier::PrivateMember => "private-member",
         }
     }
 }

@@ -5,25 +5,26 @@
 
 use oxc_allocator::Allocator;
 
-use super::{PriorSpelling, PrivateNameCounts, private_member_edits};
-use crate::naming::waves::generate::Replacement;
+use super::{PriorSpelling, PrivateNameCounts, name_private_members};
 use crate::rename::name_profile::NameProfile;
+use crate::rename::validated::RenameState;
 use crate::twins::gates::PrivateRenameSet;
 
-/// The text with the pass's edits applied (spans are byte offsets into
-/// `text`).
-fn apply(text: &str, edits: &[Replacement]) -> String {
-    let mut sorted: Vec<&Replacement> = edits.iter().collect();
-    sorted.sort_by_key(|r| r.span.start);
-    let mut out = String::new();
-    let mut at = 0usize;
-    for r in sorted {
-        out.push_str(&text[at..r.span.start as usize]);
-        out.push_str(&r.text);
-        at = r.span.end as usize;
-    }
-    out.push_str(&text[at..]);
-    out
+/// The text after the pass named its private members.
+fn named(
+    text: &str,
+    twins: &[PrivateRenameSet],
+    spellings: &[PriorSpelling],
+    profile: NameProfile,
+) -> (String, PrivateNameCounts) {
+    let allocator = Allocator::default();
+    let ingest = crate::prior::parse_side(&allocator, text, "input.js").expect("parses");
+    let semantic = ingest.semantic();
+    let mut state = RenameState::new(semantic, crate::trail::Anchor::Fresh, profile);
+    let counts = name_private_members(semantic, &mut state, twins, spellings);
+    assert_eq!(counts.refused, 0, "a decided name was refused");
+    let out = crate::naming::waves::render::render_program_with(semantic, &state, &[]);
+    (out, counts)
 }
 
 fn run_with(
@@ -31,10 +32,7 @@ fn run_with(
     twins: &[PrivateRenameSet],
     profile: NameProfile,
 ) -> (String, PrivateNameCounts) {
-    let allocator = Allocator::default();
-    let ingest = crate::prior::parse_side(&allocator, text, "input.js").expect("parses");
-    let (edits, counts) = private_member_edits(ingest.semantic(), twins, &[], profile);
-    (apply(text, &edits), counts)
+    named(text, twins, &[], profile)
 }
 
 fn run(text: &str) -> String {
@@ -192,8 +190,8 @@ fn a_twin_carried_name_is_kept() {
         new_name: "registryCache".into(),
         node_spans: vec![oxc_span::Span::new(start, start + 2)],
     }];
-    let (edits, counts) = private_member_edits(ingest.semantic(), &twins, &[], NameProfile::Bun);
-    let out = apply(text, &edits);
+    drop(ingest);
+    let (out, counts) = named(text, &twins, &[], NameProfile::Bun);
     assert!(
         out.contains("#map = new Map();\n  #registryCache;"),
         "{out}"
@@ -221,6 +219,7 @@ fn counts_say_how_each_member_was_named() {
             derived: 1,
             numbered: 1,
             carried: 0,
+            refused: 0,
         }
     );
 }
@@ -263,9 +262,8 @@ fn run_carrying(text: &str, said: &[(&str, usize, &str)]) -> (String, PrivateNam
             }
         })
         .collect();
-    let (edits, counts) =
-        private_member_edits(ingest.semantic(), &[], &spellings, NameProfile::Bun);
-    (apply(text, &edits), counts)
+    drop(ingest);
+    named(text, &[], &spellings, NameProfile::Bun)
 }
 
 const SHIFTED: &str = "class A {\n  #a = 0;\n  #b = null;\n  #c = null;\n  clear() {\n    this.#c = null;\n  }\n  drop() {\n    this.#c = null;\n  }\n}\n";

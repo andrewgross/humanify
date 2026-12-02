@@ -397,6 +397,7 @@ pub fn holder_phrase(holder: NameHolder) -> String {
         BindingKind::Hoisted => "function",
         BindingKind::Module => "import",
         BindingKind::Local => "local name",
+        BindingKind::Private => "private member",
     };
     match holder {
         NameHolder::SameScope(k) => format!("another {} in the same scope", word(k)),

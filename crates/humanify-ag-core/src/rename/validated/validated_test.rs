@@ -914,3 +914,128 @@ fn finish_hands_on_the_exhausted_names() {
         assert_eq!(outcome.exhausted_names, vec!["O_".to_string()]);
     });
 }
+
+// ---------------------------------------------------------------------------
+// Class-private members
+// ---------------------------------------------------------------------------
+
+/// Rename the private member `old` of the nth class to `new` and return
+/// the verdict with the rendered text.
+fn rename_private(code: &str, nth_class: usize, old: &str, new: &str) -> (RenameAttempt, String) {
+    with_semantic(code, false, |semantic| {
+        let mut state = RenameState::new(
+            semantic,
+            Anchor::Fresh,
+            crate::rename::name_profile::NameProfile::Bun,
+        );
+        let view = state.view();
+        let mut classes: Vec<BScopeId> = (0..view.scopes.len() as u32)
+            .map(BScopeId)
+            .filter(|s| {
+                matches!(
+                    view.scope(*s).ty,
+                    crate::rename::validated::scopes::ScopeType::ClassDeclaration
+                        | crate::rename::validated::scopes::ScopeType::ClassExpression
+                )
+            })
+            .collect();
+        classes.sort_by_key(|s| view.scope(*s).span.start);
+        let request = RenameRequest {
+            scope: classes[nth_class],
+            old_name: old,
+            new_name: new,
+            expected: None,
+        };
+        let attempt = state.attempt_validated_rename(request, TrailSpec::settling(Tier::Llm));
+        let text = crate::naming::waves::render::render_program_with(semantic, &state, &[]);
+        (attempt, text)
+    })
+}
+
+const COUNTER: &str = "class A {\n  #a = 0;\n  get #b() {\n    return this.#a;\n  }\n  set #b(v) {\n    this.#a = v;\n  }\n  has(o) {\n    return #a in o && o.#b;\n  }\n}\n";
+
+#[test]
+fn a_private_member_is_renamed_at_its_declaration_and_every_use() {
+    let (attempt, text) = rename_private(COUNTER, 0, "#a", "#count");
+    assert_eq!(attempt, RenameAttempt::applied());
+    assert_eq!(text.matches("#count").count(), 4, "{text}");
+    assert!(!text.contains("#a"), "{text}");
+}
+
+#[test]
+fn a_getter_and_setter_pair_is_one_private_member() {
+    let (attempt, text) = rename_private(COUNTER, 0, "#b", "#value");
+    assert_eq!(attempt, RenameAttempt::applied());
+    assert_eq!(text.matches("#value").count(), 3, "{text}");
+    assert!(!text.contains("#b"), "{text}");
+}
+
+#[test]
+fn a_private_member_never_takes_a_name_its_class_has() {
+    let (attempt, _) = rename_private(COUNTER, 0, "#a", "#b");
+    assert_eq!(
+        attempt,
+        RenameAttempt::rejected(RejectionReason::TargetInScope)
+    );
+}
+
+#[test]
+fn a_private_member_never_takes_an_illegal_name() {
+    for name in ["#constructor", "#1x", "count", "#"] {
+        let (attempt, _) = rename_private(COUNTER, 0, "#a", name);
+        assert_eq!(
+            attempt,
+            RenameAttempt::rejected(RejectionReason::InvalidTarget),
+            "{name}"
+        );
+    }
+}
+
+const NESTED: &str = "class Outer {\n  #size = 0;\n  make() {\n    return class {\n      #a = 1;\n      read(o) {\n        return o.#size + this.#a;\n      }\n    };\n  }\n}\n";
+
+#[test]
+fn an_inner_member_never_takes_a_name_whose_outer_member_is_used_inside() {
+    let (attempt, _) = rename_private(NESTED, 1, "#a", "#size");
+    assert_eq!(
+        attempt,
+        RenameAttempt::rejected(RejectionReason::TargetVisible)
+    );
+}
+
+#[test]
+fn an_outer_member_never_takes_a_name_an_inner_class_has_where_it_is_used() {
+    let (attempt, _) = rename_private(NESTED, 0, "#size", "#a");
+    assert_eq!(
+        attempt,
+        RenameAttempt::rejected(RejectionReason::ShadowsChild)
+    );
+}
+
+#[test]
+fn a_variable_and_a_private_member_may_share_a_word() {
+    let code = "class A {\n  #a = 0;\n  get(count) {\n    return this.#a + count;\n  }\n}\n";
+    let (attempt, text) = rename_private(code, 0, "#a", "#count");
+    assert_eq!(attempt, RenameAttempt::applied());
+    assert!(text.contains("this.#count + count"), "{text}");
+}
+
+#[test]
+fn a_scopes_variable_list_leaves_private_members_out() {
+    with_semantic(COUNTER, false, |semantic| {
+        let state = RenameState::new(
+            semantic,
+            Anchor::Fresh,
+            crate::rename::name_profile::NameProfile::Bun,
+        );
+        let view = state.view();
+        for scope in (0..view.scopes.len() as u32).map(BScopeId) {
+            let names = state.bindings_in(scope);
+            assert!(names.iter().all(|(n, _)| !n.starts_with('#')), "{names:?}");
+        }
+        let private: Vec<String> = (0..view.scopes.len() as u32)
+            .flat_map(|s| state.private_members_in(BScopeId(s)))
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(private, ["#a", "#b"]);
+    });
+}

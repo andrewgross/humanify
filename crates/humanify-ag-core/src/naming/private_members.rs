@@ -3,12 +3,10 @@
 //! in every release.
 //!
 //! A minifier re-letters private members on every build (`#a` in one
-//! release is `#w` in the next), and nothing else in the pipeline names
-//! them: they are not scope bindings, so the rename state, the model and
-//! the prior transfer's slot tables never see them. Only the statement
-//! twins carry a prior spelling, and only for a twin statement with
-//! pending work. Every line that touched a private member therefore
-//! changed between releases.
+//! release is `#w` in the next). A private member is a binding of its
+//! class's scope in the rename state (`BindingKind::Private`, named
+//! `#name`), but no wave, sweep or slot table asks about it or carries
+//! it: this pass decides its name.
 //!
 //! The name is DERIVED, never asked: a pure function of what the class
 //! says about the member in spellings a minifier keeps — property keys,
@@ -53,11 +51,9 @@
 //! member's uses inside it), and an outer class never takes a name an
 //! inner class keeps.
 //!
-//! Like the statement twins' rewrites (`naming::waves::render::
-//! private_rename_edits`, which this pass applies first), the result is a
-//! list of text edits the era's generate prints (docs/responsibility.md,
-//! "Known exceptions": the `#` namespace has no validated path and cannot
-//! hit a reserved word or a global).
+//! The statement twins' carried spellings count as the member's name
+//! here. Every decided name is applied through the validated rename, so
+//! the render prints it like any other binding's.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -66,11 +62,13 @@ use oxc_ast::ast::{ClassElement, Expression, MethodDefinitionKind, PropertyKey};
 use oxc_semantic::{NodeId, Semantic};
 use oxc_span::{GetSpan, Span};
 
-use crate::naming::waves::generate::Replacement;
 use crate::naming::waves::render::private_rename_edits;
 use crate::rename::floor::is_minifier_token;
 use crate::rename::name_profile::NameProfile;
+use crate::rename::validated::scopes::{BindingId, BindingKind};
 use crate::rename::validated::target::is_valid_rename_target;
+use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
+use crate::trail::Tier;
 use crate::twins::gates::PrivateRenameSet;
 
 #[cfg(test)]
@@ -90,6 +88,8 @@ pub struct PrivateNameCounts {
     pub numbered: usize,
     /// Renamed to the name the previous version had.
     pub carried: usize,
+    /// Decided names the validated rename refused.
+    pub refused: usize,
 }
 
 /// The name one use of a private member had in the previous version.
@@ -133,6 +133,8 @@ enum Source {
 struct Member {
     /// The current name (after the twins' rewrites).
     name: String,
+    /// Where its first declaration's `#name` starts.
+    declared_at: u32,
     kind: Kind,
     /// 1-based ordinal among the class's members of this kind.
     ordinal: usize,
@@ -153,14 +155,16 @@ struct Class {
     parent: Option<usize>,
 }
 
-/// The private-member renames of a whole text, as edits (the twins'
-/// rewrites included), plus what was done.
-pub fn private_member_edits(
+/// Name every private member of the text `state` was built over: the
+/// twins' carried spellings, the previous names, then each class's own
+/// derivation. Every name is applied through the validated rename.
+pub fn name_private_members(
     semantic: &Semantic<'_>,
+    state: &mut RenameState,
     twins: &[PrivateRenameSet],
     spellings: &[PriorSpelling],
-    profile: NameProfile,
-) -> (Vec<Replacement>, PrivateNameCounts) {
+) -> PrivateNameCounts {
+    let profile = state.name_profile();
     let text = semantic.source_text();
     let twin_edits = private_rename_edits(text, twins);
     let current: HashMap<u32, String> = twin_edits
@@ -188,28 +192,42 @@ pub fn private_member_edits(
         }
     }
     collect_initializer_evidence(semantic, &mut classes, &body_class, &name_at);
-    let counts = decide_names(&mut classes, profile);
-    let mut edits: BTreeMap<u32, Replacement> =
-        twin_edits.into_iter().map(|r| (r.span.start, r)).collect();
-    for occ in &occurrences {
-        let fin = classes[occ.class].members[occ.member]
-            .fin
-            .as_deref()
-            .expect("every member is decided");
-        let original = &text[occ.span.start as usize + 1..occ.span.end as usize];
-        if fin == original {
-            edits.remove(&occ.span.start);
-        } else {
-            edits.insert(
-                occ.span.start,
-                Replacement {
-                    span: occ.span,
-                    text: format!("#{fin}"),
-                },
-            );
+    let mut counts = decide_names(&mut classes, profile);
+    counts.refused = apply_names(state, &classes);
+    counts
+}
+
+/// Rename each member's binding to its decided name. Returns how many
+/// renames the validated rename refused.
+fn apply_names(state: &mut RenameState, classes: &[Class]) -> usize {
+    let view = state.view();
+    let by_declaration: HashMap<u32, BindingId> = (0..view.bindings.len() as u32)
+        .map(BindingId)
+        .filter(|b| view.binding(*b).kind == BindingKind::Private)
+        .map(|b| (view.binding(b).id_span.start, b))
+        .collect();
+    let mut refused = 0;
+    for member in classes.iter().flat_map(|c| &c.members) {
+        let fin = member.fin.as_deref().expect("every member is decided");
+        let Some(&binding) = by_declaration.get(&member.declared_at) else {
+            continue;
+        };
+        let (old_name, new_name) = (state.name_of(binding).to_string(), format!("#{fin}"));
+        if old_name == new_name {
+            continue;
+        }
+        let request = RenameRequest {
+            scope: state.scope_of_binding(binding),
+            old_name: &old_name,
+            new_name: &new_name,
+            expected: Some(binding),
+        };
+        let spec = TrailSpec::settling(Tier::PrivateMember);
+        if !state.attempt_validated_rename(request, spec).applied {
+            refused += 1;
         }
     }
-    (edits.into_values().collect(), counts)
+    refused
 }
 
 /// The previous names said of each `#name` node, by the node's start.
@@ -255,7 +273,7 @@ fn carry_previous(class: &mut Class, taken: &mut HashSet<String>, profile: NameP
 }
 
 /// A class's private member declarations: (current name, kind), in order.
-type Declared = Vec<(String, Kind)>;
+type Declared = Vec<(String, Kind, u32)>;
 
 /// Every class with its private members, in source order, and the map
 /// from a class BODY node to its class index.
@@ -284,7 +302,7 @@ fn collect_classes(
                 _ => continue,
             };
             if let PropertyKey::PrivateIdentifier(p) = key {
-                members.push((name_at(p.span, &p.name), kind));
+                members.push((name_at(p.span, &p.name), kind, p.span.start));
             }
         }
         found.push((class.span, class.body.node_id(), members));
@@ -307,7 +325,7 @@ fn collect_classes(
             parent: stack.last().copied(),
         };
         let mut per_kind: HashMap<&'static str, usize> = HashMap::new();
-        for (name, kind) in declared {
+        for (name, kind, declared_at) in declared {
             if class.by_name.contains_key(&name) {
                 continue; // the second half of a getter/setter pair
             }
@@ -316,6 +334,7 @@ fn collect_classes(
             class.by_name.insert(name.clone(), class.members.len());
             class.members.push(Member {
                 name,
+                declared_at,
                 kind,
                 ordinal: *ordinal,
                 evidence: Vec::new(),
