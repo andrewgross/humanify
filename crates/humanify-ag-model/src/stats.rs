@@ -211,6 +211,7 @@ pub struct PrivateNameStats {
     pub kept: u64,
     pub derived: u64,
     pub numbered: u64,
+    pub carried: u64,
 }
 
 /// `RenamePluginResult.namingFloor` (plugin.ts floorStats).

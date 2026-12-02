@@ -133,7 +133,7 @@ one of them is in the Rust crate `crates/humanify-ag-dev` (`cargo dev`); the TS
   Since exp224 the ONE owner of every private-name edit is
   `naming::private_members::private_member_edits` (Rust): it applies the
   statement twins' carried spellings (`naming::waves::render::private_rename_edits`)
-  and then names every still-minted `#name` from its class (accessor, object
+  and the previous names of uses in exactly matched functions, and then names every still-minted `#name` from its class (accessor, object
   key, property read, global constructor, else kind + ordinal), unique per
   class and never capturing across nested classes; legality is
   `is_valid_rename_target` minus `constructor`.

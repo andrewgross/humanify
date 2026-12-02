@@ -481,3 +481,58 @@ k(2);
     assert_eq!(count_named(&prior, fresh, "job"), 1);
     assert_eq!(count_named(&prior, fresh, "timer"), 4);
 }
+
+/// The previous spellings the transfer found for private members of `fresh`.
+fn private_spellings(prior: &str, fresh: &str) -> Vec<(String, String)> {
+    let input = PriorMatchInput {
+        layout: crate::toolchain::BundleLayout::SingleWrapperFunction,
+        fresh,
+        prior,
+        never_rename: crate::rename::eligibility::NeverRename::UNIVERSAL,
+        same_program_check: true,
+    };
+    match_prior_version(input, |stage| {
+        let (outcome, _) = apply_prior_version(
+            stage,
+            &Default::default(),
+            crate::rename::name_profile::NameProfile::Bun,
+        )
+        .map_err(|e| e.to_string())?;
+        let at = |s: &crate::naming::private_members::PriorSpelling| {
+            fresh[s.span.start as usize..s.span.end as usize].to_string()
+        };
+        Ok::<_, String>(
+            outcome
+                .private_spellings
+                .iter()
+                .map(|s| (at(s), s.name.clone()))
+                .collect(),
+        )
+    })
+    .expect("the pair matches")
+}
+
+#[test]
+fn a_private_member_used_in_a_matched_method_reports_its_previous_spelling() {
+    let prior = r#"class SessionCache {
+  #count = 0;
+  #field2 = null;
+  reset(seed) { this.#field2 = seed; return seed + 1; }
+  size() { return this.#count * 2 + 1; }
+}
+new SessionCache().reset(1);
+"#;
+    let fresh = r#"class A {
+  #a = 0;
+  #n = [];
+  #b = null;
+  reset(e) { this.#b = e; return e + 1; }
+  size() { return this.#a * 2 + this.#n.length; }
+}
+new A().reset(1);
+"#;
+    assert_eq!(
+        private_spellings(prior, fresh),
+        [("#b".to_string(), "field2".to_string())]
+    );
+}

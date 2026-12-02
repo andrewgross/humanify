@@ -29,6 +29,7 @@ use crate::matching::cascade::prior_copies;
 use crate::matching::statement_align::{
     SideIndex, build_side_index, placeholder_table, row_json_in,
 };
+use crate::naming::private_members::PriorSpelling;
 use crate::prior::MatchStage;
 use crate::rename::validated::RenameState;
 use crate::rename::validated::scopes::{BScopeId, BindingId};
@@ -147,6 +148,9 @@ pub struct TransferEvidence {
     /// applyExactMatches: (fresh fn row, translated pairs) per match, in
     /// match order. `None` = every slot already named alike.
     pub exact: Vec<ExactTransfer>,
+    /// The previous names of private members used in exact-matched
+    /// functions.
+    pub private_spellings: Vec<PriorSpelling>,
     /// (fresh method row, its class's name pair) per exact-matched method
     /// of a declared class, in match order: testimony for the class name.
     pub class_names: Vec<(usize, TransferPair)>,
@@ -207,6 +211,7 @@ pub fn collect_evidence(
         .collect();
     Ok(TransferEvidence {
         exact,
+        private_spellings: private_spellings(stage, fresh, prior),
         class_names,
         close,
         binding_renames,
@@ -238,6 +243,29 @@ fn exact_transfers(
         exact.push((new_fn, translated));
     }
     Ok(exact)
+}
+
+/// The previous name of every private member use inside an exact-matched
+/// function, in source order.
+fn private_spellings(
+    stage: &MatchStage<'_, '_>,
+    fresh: &SideRows<'_, '_>,
+    prior: &SideRows<'_, '_>,
+) -> Vec<PriorSpelling> {
+    let mut found: Vec<(String, oxc_span::Span, String)> = Vec::new();
+    for (prior_id, new_id) in stage.function_result.matches.iter_ordered() {
+        let rows = (prior.fn_of_session(prior_id), fresh.fn_of_session(new_id));
+        let (Some(prior_fn), Some(new_fn)) = rows else {
+            continue;
+        };
+        if let (Some(old), Some(new)) = (prior.row_json(prior_fn), fresh.row_json(new_fn)) {
+            crate::twins::gates::collect_private_pairs(new, old, &mut found);
+        }
+    }
+    found.sort_by(|a, b| (a.1.start, &a.2).cmp(&(b.1.start, &b.2)));
+    found.dedup();
+    let spelling = |(_, span, name): (String, oxc_span::Span, String)| PriorSpelling { span, name };
+    found.into_iter().map(spelling).collect()
 }
 
 /// Fewer prior copies than this say too little about a text's names.

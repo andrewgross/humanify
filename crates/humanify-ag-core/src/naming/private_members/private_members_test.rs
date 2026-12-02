@@ -5,7 +5,7 @@
 
 use oxc_allocator::Allocator;
 
-use super::{PrivateNameCounts, private_member_edits};
+use super::{PriorSpelling, PrivateNameCounts, private_member_edits};
 use crate::naming::waves::generate::Replacement;
 use crate::rename::name_profile::NameProfile;
 use crate::twins::gates::PrivateRenameSet;
@@ -33,7 +33,7 @@ fn run_with(
 ) -> (String, PrivateNameCounts) {
     let allocator = Allocator::default();
     let ingest = crate::prior::parse_side(&allocator, text, "input.js").expect("parses");
-    let (edits, counts) = private_member_edits(ingest.semantic(), twins, profile);
+    let (edits, counts) = private_member_edits(ingest.semantic(), twins, &[], profile);
     (apply(text, &edits), counts)
 }
 
@@ -192,7 +192,7 @@ fn a_twin_carried_name_is_kept() {
         new_name: "registryCache".into(),
         node_spans: vec![oxc_span::Span::new(start, start + 2)],
     }];
-    let (edits, counts) = private_member_edits(ingest.semantic(), &twins, NameProfile::Bun);
+    let (edits, counts) = private_member_edits(ingest.semantic(), &twins, &[], NameProfile::Bun);
     let out = apply(text, &edits);
     assert!(
         out.contains("#map = new Map();\n  #registryCache;"),
@@ -220,6 +220,7 @@ fn counts_say_how_each_member_was_named() {
             kept: 1,
             derived: 1,
             numbered: 1,
+            carried: 0,
         }
     );
 }
@@ -245,4 +246,61 @@ fn a_method_with_a_parameter_names_no_field() {
 fn an_accessor_wins_over_a_method() {
     let text = "class A {\n  #a = 0;\n  peek() {\n    return this.#a;\n  }\n  get size() {\n    return this.#a;\n  }\n}\n";
     assert!(run(text).contains("#size = 0;"), "{}", run(text));
+}
+
+/// The text named with previous spellings at the nth occurrence of each
+/// given `#name`.
+fn run_carrying(text: &str, said: &[(&str, usize, &str)]) -> (String, PrivateNameCounts) {
+    let allocator = Allocator::default();
+    let ingest = crate::prior::parse_side(&allocator, text, "input.js").expect("parses");
+    let spellings: Vec<PriorSpelling> = said
+        .iter()
+        .map(|(token, nth, name)| {
+            let start = text.match_indices(token).nth(*nth).expect("occurs").0 as u32;
+            PriorSpelling {
+                span: oxc_span::Span::new(start, start + token.len() as u32),
+                name: (*name).to_string(),
+            }
+        })
+        .collect();
+    let (edits, counts) =
+        private_member_edits(ingest.semantic(), &[], &spellings, NameProfile::Bun);
+    (apply(text, &edits), counts)
+}
+
+const SHIFTED: &str = "class A {\n  #a = 0;\n  #b = null;\n  #c = null;\n  clear() {\n    this.#c = null;\n  }\n  drop() {\n    this.#c = null;\n  }\n}\n";
+
+#[test]
+fn a_numbered_member_keeps_its_previous_number_when_a_field_is_added_above_it() {
+    let (out, counts) = run_carrying(SHIFTED, &[("#c", 1, "field2"), ("#c", 2, "field2")]);
+    assert!(
+        out.contains("#field1 = 0;\n  #field3 = null;\n  #field2 = null;"),
+        "{out}"
+    );
+    assert!(!out.contains("#c"), "{out}");
+    assert_eq!(counts.carried, 1);
+}
+
+#[test]
+fn a_member_whose_uses_had_two_previous_spellings_is_named_as_before() {
+    let (out, counts) = run_carrying(SHIFTED, &[("#c", 1, "field2"), ("#c", 2, "field9")]);
+    assert!(out.contains("#field3 = null;\n  clear"), "{out}");
+    assert_eq!(counts.carried, 0);
+}
+
+#[test]
+fn two_members_with_one_previous_spelling_are_named_as_before() {
+    let text =
+        "class A {\n  #a = 0;\n  #b = 1;\n  x() {\n    this.#a = 2;\n    this.#b = 3;\n  }\n}\n";
+    let (out, counts) = run_carrying(text, &[("#a", 1, "field7"), ("#b", 1, "field7")]);
+    assert!(out.contains("#field1 = 0;\n  #field2 = 1;"), "{out}");
+    assert_eq!(counts.carried, 0);
+}
+
+#[test]
+fn a_previous_spelling_an_enclosing_class_uses_is_not_taken() {
+    let text = "class A {\n  #size = 0;\n  make() {\n    return class {\n      #a = 1;\n      x() {\n        this.#a = 2;\n      }\n    };\n  }\n}\n";
+    let (out, counts) = run_carrying(text, &[("#a", 1, "size")]);
+    assert!(out.contains("#field1 = 1;"), "{out}");
+    assert_eq!(counts.carried, 0);
 }

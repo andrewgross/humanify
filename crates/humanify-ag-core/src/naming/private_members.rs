@@ -31,6 +31,11 @@
 //!    that kind, in declaration order (`#field2`, `#method1`,
 //!    `#accessor1`).
 //!
+//! With a previous version, a member first takes the name its uses had
+//! there: the uses inside functions matched exactly, when they all had
+//! one name and no other unnamed member of the class had it. A numbered
+//! member therefore keeps its number when a member is added above it.
+//!
 //! Within each source the first occurrence in source order wins. A
 //! derived word that is not a legal rename target
 //! (`rename::validated::target::is_valid_rename_target`), is
@@ -54,7 +59,7 @@
 //! "Known exceptions": the `#` namespace has no validated path and cannot
 //! hit a reserved word or a global).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use oxc_ast::AstKind;
 use oxc_ast::ast::{ClassElement, Expression, MethodDefinitionKind, PropertyKey};
@@ -83,6 +88,17 @@ pub struct PrivateNameCounts {
     pub derived: usize,
     /// Renamed by kind and ordinal.
     pub numbered: usize,
+    /// Renamed to the name the previous version had.
+    pub carried: usize,
+}
+
+/// The name one use of a private member had in the previous version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PriorSpelling {
+    /// The `#name` node in this version's text.
+    pub span: Span,
+    /// The previous name, without the `#`.
+    pub name: String,
 }
 
 /// A member's kind, which names its ordinal fallback.
@@ -122,6 +138,8 @@ struct Member {
     ordinal: usize,
     /// Candidate words: (source, source position, word).
     evidence: Vec<(Source, u32, String)>,
+    /// The previous names its uses had.
+    previous: BTreeSet<String>,
     /// The final name, once decided.
     fin: Option<String>,
 }
@@ -140,6 +158,7 @@ struct Class {
 pub fn private_member_edits(
     semantic: &Semantic<'_>,
     twins: &[PrivateRenameSet],
+    spellings: &[PriorSpelling],
     profile: NameProfile,
 ) -> (Vec<Replacement>, PrivateNameCounts) {
     let text = semantic.source_text();
@@ -159,6 +178,13 @@ pub fn private_member_edits(
     for occ in &occurrences {
         if let Some(ev) = evidence_at(semantic, occ.node) {
             classes[occ.class].members[occ.member].evidence.push(ev);
+        }
+    }
+    let said = spellings_by_start(spellings);
+    for occ in &occurrences {
+        if let Some(names) = said.get(&occ.span.start) {
+            let member = &mut classes[occ.class].members[occ.member];
+            member.previous.extend(names.iter().map(|n| (*n).clone()));
         }
     }
     collect_initializer_evidence(semantic, &mut classes, &body_class, &name_at);
@@ -184,6 +210,48 @@ pub fn private_member_edits(
         }
     }
     (edits.into_values().collect(), counts)
+}
+
+/// The previous names said of each `#name` node, by the node's start.
+fn spellings_by_start(spellings: &[PriorSpelling]) -> HashMap<u32, BTreeSet<&String>> {
+    let mut said: HashMap<u32, BTreeSet<&String>> = HashMap::new();
+    for spelling in spellings {
+        said.entry(spelling.span.start)
+            .or_default()
+            .insert(&spelling.name);
+    }
+    said
+}
+
+/// Give each undecided member the one previous name all its uses had,
+/// when no other undecided member of the class has that name and the
+/// class may take it. Returns how many members took one.
+fn carry_previous(class: &mut Class, taken: &mut HashSet<String>, profile: NameProfile) -> usize {
+    let only = |m: &Member| -> Option<String> {
+        let mut names = m.previous.iter();
+        match (names.next(), names.next()) {
+            (Some(name), None) if m.fin.is_none() => Some(name.clone()),
+            _ => None,
+        }
+    };
+    let mut claims: BTreeMap<String, usize> = BTreeMap::new();
+    for m in &class.members {
+        if m.fin.is_none() {
+            for name in &m.previous {
+                *claims.entry(name.clone()).or_default() += 1;
+            }
+        }
+    }
+    let mut carried = 0;
+    for m in &mut class.members {
+        let Some(name) = only(m) else { continue };
+        if claims[&name] == 1 && !taken.contains(&name) && usable_word(&name, profile) {
+            taken.insert(name.clone());
+            m.fin = Some(name);
+            carried += 1;
+        }
+    }
+    carried
 }
 
 /// A class's private member declarations: (current name, kind), in order.
@@ -251,6 +319,7 @@ fn collect_classes(
                 kind,
                 ordinal: *ordinal,
                 evidence: Vec::new(),
+                previous: BTreeSet::new(),
                 fin: None,
             });
         }
@@ -503,6 +572,7 @@ fn decide_names(classes: &mut [Class], profile: NameProfile) -> PrivateNameCount
                 m.fin = Some(m.name.clone());
             }
         }
+        counts.carried += carry_previous(class, &mut taken, profile);
         for m in &mut class.members {
             if m.fin.is_some() {
                 continue;

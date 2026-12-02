@@ -1014,7 +1014,11 @@ fn row_span_of_fn_node(nodes: &AstNodes<'_>, fn_id: oxc_semantic::NodeId) -> Spa
 /// the equal canonical hash (same serialization, same structure). Walked
 /// in JSON key order on both sides (the trees are isomorphic, so the key
 /// sets agree); returns (fresh name, fresh node span, prior name).
-fn collect_private_pairs(fresh: &Value, prior: &Value, out: &mut Vec<(String, Span, String)>) {
+pub(crate) fn collect_private_pairs(
+    fresh: &Value,
+    prior: &Value,
+    out: &mut Vec<(String, Span, String)>,
+) {
     match (fresh, prior) {
         (Value::Object(f), Value::Object(p)) => {
             let f_type = f.get("type").and_then(Value::as_str);
