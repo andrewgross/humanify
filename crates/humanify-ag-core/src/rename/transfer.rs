@@ -200,6 +200,9 @@ pub struct TransferOutcome {
     pub binding_state: Vec<Lifecycle>,
     pub binding_suggested: Vec<Option<String>>,
     pub private_renames: Vec<PrivateRenameSet>,
+    /// The previous names of private members used in exact-matched
+    /// functions.
+    pub private_spellings: Vec<crate::naming::private_members::PriorSpelling>,
     pub votes_dump: Vec<votes_dump::VoteDumpRow>,
     pub stats_twin: TransferStats,
     pub stats_exact: TransferStats,
@@ -321,6 +324,7 @@ pub fn run_transfer_pipeline(
         binding_state: run.binding_state,
         binding_suggested: run.binding_suggested,
         private_renames: run.private_renames,
+        private_spellings: evidence.private_spellings.clone(),
         votes_dump: run.votes_dump,
         stats_twin: run.stats_twin,
         stats_exact: run.stats_exact,

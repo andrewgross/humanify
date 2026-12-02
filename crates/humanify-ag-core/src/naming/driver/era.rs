@@ -342,6 +342,7 @@ struct WaveStart {
     close: Vec<Option<CloseContext>>,
     suggested: Vec<Option<String>>,
     private: Vec<PrivateRenameSet>,
+    private_spellings: Vec<crate::naming::private_members::PriorSpelling>,
     single_epoch: bool,
     /// The lazy-init helpers the toolchain recognised (fresh-text names):
     /// the plumbing the pipeline names itself (`naming::plumbing`).
@@ -434,6 +435,7 @@ pub fn prior_era<P: NameProvider>(
         close,
         suggested: outcome.binding_suggested,
         private: outcome.private_renames,
+        private_spellings: outcome.private_spellings,
         single_epoch: false,
         lazy_init_helpers: crate::naming::plumbing::lazy_init_helpers_of(
             opts.module_wrappers,
@@ -575,6 +577,7 @@ pub fn fresh_era<P: NameProvider>(
         close: vec![None; n_fns],
         suggested: vec![None; n_bindings],
         private: Vec::new(),
+        private_spellings: Vec::new(),
         single_epoch: true,
         lazy_init_helpers,
     };
@@ -919,6 +922,7 @@ fn run_era<P: NameProvider>(
     let (privates, private_names) = crate::naming::private_members::private_member_edits(
         semantic,
         &start.private,
+        &start.private_spellings,
         opts.name_profile,
     );
     era.private_names = private_names;
