@@ -266,9 +266,9 @@ fn arrow_owning_its_names(fresh: &SideRows<'_, '_>, f: usize) -> bool {
             .all(|(_, symbol, _)| symbol.is_some_and(inside))
 }
 
-/// The one prior function to take names from when every prior copy of
-/// the text carries the same names.
-fn copy_with_shared_names(prior: &SideRows<'_, '_>, copies: &[String]) -> Option<usize> {
+/// The one prior function to take names from when every one of the
+/// copies carries the same names.
+fn copy_with_shared_names(prior: &SideRows<'_, '_>, copies: &[&String]) -> Option<usize> {
     let names = |id: &String| -> Option<Vec<(String, String)>> {
         let json = prior.row_json(prior.fn_of_session(id)?)?;
         let table = placeholder_table(json, prior.tables);
@@ -280,16 +280,17 @@ fn copy_with_shared_names(prior: &SideRows<'_, '_>, copies: &[String]) -> Option
         )
     };
     let first = names(copies.first()?)?;
-    let alike = copies.len() >= MIN_PRIOR_COPIES
-        && copies[1..]
-            .iter()
-            .all(|id| names(id).as_ref() == Some(&first));
-    alike.then(|| prior.fn_of_session(&copies[0])).flatten()
+    let alike = copies[1..]
+        .iter()
+        .all(|id| names(id).as_ref() == Some(&first));
+    alike.then(|| prior.fn_of_session(copies[0])).flatten()
 }
 
 /// Names for the arrow functions the matcher paired with nothing whose
-/// text the prior holds in several copies, all under one set of names:
-/// whichever copy it were paired with, these are the names.
+/// text the prior holds in several copies. The copies that count are
+/// the prior ones left unpaired too, or all of them when none is left:
+/// when they carry one set of names, whichever copy the function were
+/// paired with, these are its names.
 fn repeated_copy_transfers(
     stage: &MatchStage<'_, '_>,
     fresh: &SideRows<'_, '_>,
@@ -302,6 +303,9 @@ fn repeated_copy_transfers(
         .iter_ordered()
         .map(|(_, new)| new.as_str())
         .collect();
+    let paired_prior: HashSet<&str> = (matches.iter_ordered().map(|(old, _)| old.as_str()))
+        .chain(close.iter().map(|c| c.prior_id.as_str()))
+        .collect();
     let close: HashSet<usize> = close.iter().map(|c| c.fresh_fn).collect();
     let mut out = Vec::new();
     for (f, row) in fresh.graph.functions.iter().enumerate() {
@@ -312,7 +316,16 @@ fn repeated_copy_transfers(
             continue;
         }
         let copies = prior_copies(stage.prior.index, stage.fresh.index, &row.session_id);
-        let Some(prior_fn) = copy_with_shared_names(prior, &copies) else {
+        let unpaired = |id: &&String| !paired_prior.contains(id.as_str());
+        let mut open: Vec<&String> = copies.iter().filter(unpaired).collect();
+        if open.is_empty() {
+            open = copies.iter().collect();
+        }
+        let enough = copies.len() >= MIN_PRIOR_COPIES;
+        let Some(prior_fn) = enough
+            .then(|| copy_with_shared_names(prior, &open))
+            .flatten()
+        else {
             continue;
         };
         if let Ok(Some(pairs)) = translate_prior_names(prior, prior_fn, fresh, f, fresh_state) {

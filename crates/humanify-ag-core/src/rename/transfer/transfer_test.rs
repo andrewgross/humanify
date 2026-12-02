@@ -464,3 +464,20 @@ a(b(c(d(1))));
     assert_eq!(count_named(&prior, fresh, "timer"), 0);
     assert_eq!(count_named(&prior, fresh, "job"), 0);
 }
+
+#[test]
+fn a_previous_copy_that_found_its_pair_does_not_speak_for_the_unpaired_ones() {
+    let prior = format!(
+        "{REPEATED_PRIOR}function keep(list) {{ return list.find(job => job.clear(), \"kept\"); }}\nkeep(2);\n"
+    );
+    let fresh = r#"function a(x) { return x.map(e => e.clear(), 2); }
+function b(y) { return y.filter(e => e.clear(), 2); }
+function c(z) { return z.forEach(e => e.clear(), 2); }
+function d(q) { return q.some(e => e.clear(), 1); }
+a(b(c(d(1))));
+function k(l) { return l.find(j => j.clear(), "kept"); }
+k(2);
+"#;
+    assert_eq!(count_named(&prior, fresh, "job"), 1);
+    assert_eq!(count_named(&prior, fresh, "timer"), 4);
+}
