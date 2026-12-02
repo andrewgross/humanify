@@ -170,6 +170,8 @@ pub enum BindingKind {
     Param,
     Local,
     Module,
+    /// A class-private member (`#name`), owned by its class's scope.
+    Private,
 }
 
 impl BindingKind {
@@ -182,6 +184,7 @@ impl BindingKind {
             BindingKind::Param => "param",
             BindingKind::Local => "local",
             BindingKind::Module => "module",
+            BindingKind::Private => "private",
         }
     }
 }
@@ -234,8 +237,9 @@ pub struct Site {
 /// current names).
 #[derive(Clone, Debug)]
 pub struct BabelBinding {
-    /// The oxc symbol of the binding's first declaration.
-    pub symbol: SymbolId,
+    /// The oxc symbol of the binding's first declaration; a class-private
+    /// member has none.
+    pub symbol: Option<SymbolId>,
     /// The crawl-time (original) name.
     pub name: String,
     pub kind: BindingKind,
@@ -286,6 +290,9 @@ pub struct BabelScopes {
     /// Per scope, the crawl-time `scope.bindings` map in `Object.keys`
     /// order: (name, binding).
     pub initial_maps: Vec<Vec<(String, BindingId)>>,
+    /// Per scope, the class-private members it declares, in declaration
+    /// order: (`#name`, binding). Empty for a scope that is not a class.
+    pub private_maps: Vec<Vec<(String, BindingId)>>,
     /// `path.scope` per oxc node.
     node_scope: Vec<BScopeId>,
     /// oxc symbol → the Babel binding its first declaration registered.
@@ -307,6 +314,7 @@ impl BabelScopes {
         builder.build_scopes();
         builder.register_bindings();
         builder.collect_sites();
+        builder.register_private_members();
         builder.finish()
     }
 
@@ -389,6 +397,8 @@ struct Builder<'s, 'a> {
     bindings: Vec<BabelBinding>,
     /// Per scope: name → (order key, binding). Crawl-time.
     maps: Vec<BTreeMap<String, (u64, BindingId)>>,
+    /// Per scope: the class-private members it declares, in order.
+    private_maps: Vec<Vec<(String, BindingId)>>,
     symbol_binding: Vec<Option<BindingId>>,
     /// Redeclaration violations, keyed by the violation node's id (order).
     redecl_sites: Vec<(NodeId, BindingId, Site, Span)>,
@@ -410,6 +420,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             own_scope: vec![None; nodes.len()],
             bindings: Vec::new(),
             maps: Vec::new(),
+            private_maps: Vec::new(),
             symbol_binding: vec![None; semantic.scoping().symbols_len()],
             redecl_sites: Vec::new(),
             globals: BTreeSet::new(),
@@ -620,7 +631,7 @@ impl<'s, 'a> Builder<'s, 'a> {
         let bid = BindingId(self.bindings.len() as u32);
         let export_ancestor = self.export_ancestor(event.path_node);
         self.bindings.push(BabelBinding {
-            symbol: event.symbol,
+            symbol: Some(event.symbol),
             name: event.name.clone(),
             kind: event.kind,
             owner: event.owner,
@@ -654,6 +665,83 @@ impl<'s, 'a> Builder<'s, 'a> {
             self.maps[alias.0 as usize].insert(event.name, (event.order, bid));
         }
         self.link_symbol(event.symbol, bid);
+    }
+
+    // -- class-private members ------------------------------------------------
+
+    /// Register every class's private members as bindings of the class's
+    /// scope, then every other `#name` node as a reference of the member
+    /// the innermost declaring class gives it.
+    fn register_private_members(&mut self) {
+        self.private_maps = vec![Vec::new(); self.scopes.len()];
+        let nodes = self.nodes;
+        for node in nodes.iter() {
+            let AstKind::Class(class) = node.kind() else {
+                continue;
+            };
+            let Some(owner) = self.own_scope[node.id().index()] else {
+                continue;
+            };
+            for element in &class.body.body {
+                if let Some(PropertyKey::PrivateIdentifier(key)) = element.property_key() {
+                    self.register_private_member(owner, key.node_id(), key.span, &key.name);
+                }
+            }
+        }
+        for node in nodes.iter() {
+            let AstKind::PrivateIdentifier(private) = node.kind() else {
+                continue;
+            };
+            let scope = self.node_scope[node.id().index()];
+            let name = format!("#{}", private.name);
+            let Some(binding) = self.resolve_private(&name, scope) else {
+                continue;
+            };
+            if self.bindings[binding.0 as usize].id_span != private.span {
+                let site = self.identifier_site(node.id(), private.span, scope);
+                self.bindings[binding.0 as usize].refs.push(site);
+            }
+        }
+    }
+
+    fn register_private_member(&mut self, owner: BScopeId, node: NodeId, span: Span, name: &str) {
+        let name = format!("#{name}");
+        let declared = &self.private_maps[owner.0 as usize];
+        if declared.iter().any(|(n, _)| *n == name) {
+            return; // the second half of a getter/setter pair
+        }
+        let bid = BindingId(self.bindings.len() as u32);
+        self.bindings.push(BabelBinding {
+            symbol: None,
+            name: name.clone(),
+            kind: BindingKind::Private,
+            owner,
+            id_span: span,
+            path_node: node,
+            refs: Vec::new(),
+            violations: Vec::new(),
+            violation_targets: Vec::new(),
+            export_ancestor: None,
+            specifier_referenced: false,
+            export_declaration_id: false,
+            exports_own_name: false,
+            initialized_declarator: None,
+        });
+        self.private_maps[owner.0 as usize].push((name, bid));
+    }
+
+    /// The member `name` of the innermost class scope, from `scope` up,
+    /// that declares it.
+    fn resolve_private(&self, name: &str, scope: BScopeId) -> Option<BindingId> {
+        let mut cur = Some(scope);
+        while let Some(s) = cur {
+            let declared = &self.private_maps[s.0 as usize];
+            if let Some((_, b)) = declared.iter().find(|(n, _)| n == name) {
+                return Some(*b);
+            }
+            cur = self.scopes[s.0 as usize].parent;
+        }
+        None
     }
 
     fn link_symbol(&mut self, symbol: SymbolId, binding: BindingId) {
@@ -1065,6 +1153,7 @@ impl<'s, 'a> Builder<'s, 'a> {
             scopes: self.scopes,
             bindings: self.bindings,
             initial_maps,
+            private_maps: self.private_maps,
             node_scope: self.node_scope,
             symbol_binding: self.symbol_binding,
             globals: self.globals,

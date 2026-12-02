@@ -654,8 +654,8 @@ fn run_era<P: NameProvider>(
             let binding = start.rename.view().binding(id);
             let statement = statement_of_span(&body_spans, binding.id_span);
             let name = start.rename.name_of(id).to_string();
-            if let Some(statement) = statement {
-                frozen.push((statement, binding.symbol.index() as u32, name.clone()));
+            if let (Some(statement), Some(symbol)) = (statement, binding.symbol) {
+                frozen.push((statement, symbol.index() as u32, name.clone()));
             }
             // exp166: the freeze holds only what the index restored —
             // held exactly as Site A's restorations are, since no row skip
@@ -919,19 +919,18 @@ fn run_era<P: NameProvider>(
     let ph = crate::profiling::phase("era:generate");
     // The twins' carried spellings, then every still-minted private
     // member's derived name (exp224, `naming::private_members`).
-    let (privates, private_names) = crate::naming::private_members::private_member_edits(
+    era.private_names = crate::naming::private_members::name_private_members(
         semantic,
+        &mut state,
         &start.private,
         &start.private_spellings,
-        opts.name_profile,
     );
-    era.private_names = private_names;
-    let generated = render_program_with(semantic, &state, &privates);
+    let generated = render_program_with(semantic, &state, &[]);
     // The moved modules' spans in the generated text, for the passes that
     // re-parse it (the prior-diff reconcile arm the same library hold
     // there). Zero work for every run that placed nothing.
     if !library_layout.spans.is_empty() || !library_layout.restored_spans.is_empty() {
-        let edits = program_edits(semantic, &state, &privates);
+        let edits = program_edits(semantic, &state, &[]);
         let fold = |spans: &[(u32, u32)]| -> Vec<(u32, u32)> {
             spans
                 .iter()
@@ -963,7 +962,7 @@ fn run_era<P: NameProvider>(
             let retained: std::collections::HashSet<_> = rows.fns.iter().map(|f| f.scope).collect();
             state.recrawl_order(|s| s == program || retained.contains(&s));
         }
-        let rendered = program_edits(semantic, &state, &privates);
+        let rendered = program_edits(semantic, &state, &[]);
         build_rename_ledger(semantic.source_text(), &state, &rendered)
     });
     era.generated = Some(generated);
@@ -1054,7 +1053,7 @@ impl RestoredHolds {
         if let Some(f) = self.innermost(graph, id_span.start, id_span.end) {
             start.transferred[f].insert(name.to_string());
         }
-        if let Some(&j) = self.module_binding_of.get(&symbol)
+        if let Some(&j) = symbol.and_then(|s| self.module_binding_of.get(&s))
             && start.binding_state[j].is_pending()
         {
             start.binding_state[j]

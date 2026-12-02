@@ -84,9 +84,10 @@ transfer's pairing of setup bodies can rotate names between neighbours,
 and an edited setup body would otherwise be asked anew.
 
 Stage 9's generate also names class-PRIVATE members (exp224,
-`naming::private_members`): they are not scope bindings, so no wave, no
-prior slot table and no sweep sees them, and the minifier re-letters them
-every build. With a previous version a member first takes the name its
+`naming::private_members`): a private member is a binding of its class's
+scope (`BindingKind::Private`), renamed through the validated rename like
+any other, but no wave, prior slot table or sweep asks about it yet, and
+the minifier re-letters them every build. With a previous version a member first takes the name its
 uses in exactly matched functions had there. Every other still-minted `#name` takes a name derived from its own
 class — the public accessor that only returns or writes it, an object key
 reading it, a property read assigned to it, a global constructor it is
