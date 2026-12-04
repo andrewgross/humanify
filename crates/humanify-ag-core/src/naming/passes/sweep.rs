@@ -25,6 +25,13 @@
 //! is the declared approximation, and the same split runs through the
 //! coverage meter (`naming::report::coverage`).
 //!
+//! CLASS-PRIVATE MEMBERS are not targets of the ledger lookup: the
+//! private-member pass hands over the ones it could not name
+//! ([`sweep_private_members`]). They run through the same requests,
+//! answer checks, applies and re-asks; only their groups differ
+//! (`private_groups`: one class's members together, each shown by its
+//! declaration, assignments and uses, in the module-level prompt).
+//!
 //! Targets group by the node whose code frames them (their own
 //! function / class, else the enclosing function, else the declaring
 //! statement); one request per group, every prompt pre-built; responses
@@ -43,7 +50,7 @@ use std::sync::Arc;
 
 use humanify_ag_model::llm::{
     BatchRenameRequest, CacheKeyParams, CallSite, LlmCall, LlmErrorKind, NameProvider, Renames,
-    cache_key_of,
+    StrMap, cache_key_of,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
@@ -51,18 +58,24 @@ use oxc_semantic::{NodeId, Semantic};
 use oxc_span::{GetSpan, Span};
 
 use super::census::{MintedBinding, collect_eligible_bindings};
+
+mod private_groups;
 use crate::artifact_dump::{Dispatch, DispatchLog, RecordMode};
 use crate::ingest::Ingest;
 use crate::modules::soundness::{EvalWithTaint, collect_eval_with_taint};
-use crate::naming::prompts::{render_system_prompt, render_user_prompt};
+use crate::naming::prompts::{
+    ModuleLevelInput, build_module_level_rename_body, build_module_level_rename_prompt,
+    build_module_level_retry_prefix, render_system_prompt, render_user_prompt,
+};
 use crate::naming::waves::batch::WaveTunables;
 use crate::naming::waves::generate::TextView;
 use crate::naming::waves::processor::{answer_refusal, disclose_reject};
 use crate::naming::waves::render::{Occurrences, program_edits, render_program};
 use crate::rename::eligibility::Eligibility;
 use crate::rename::floor::{MinifiedStems, is_convention_carveout, is_sweep_answer_acceptable};
+use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::scopes::{BScopeId, BindingId};
-use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
+use crate::rename::validated::{RenameRequest, RenameState, TrailSpec, is_private_name};
 use crate::trail::{Anchor, Attempt, Outcome, StrategyTrail, Tier};
 
 /// The run's rename decisions, keyed by NAME — the join the DEFERRED
@@ -320,6 +333,47 @@ struct SweepGroup {
     code: String,
     targets: Vec<MintedBinding>,
     used_names: VisibleNames,
+    /// Class-private members only: what the ask shows per member, in
+    /// place of one code window.
+    profile: Option<ModuleLevelInput>,
+}
+
+impl SweepGroup {
+    /// The group's request: `base` as it is for a code group; for a
+    /// member group the per-member prompt, under the retry disclosure
+    /// `base` carries.
+    fn request(&self, base: BatchRenameRequest, profile: NameProfile) -> BatchRenameRequest {
+        let Some(input) = &self.profile else {
+            return base;
+        };
+        let input = ModuleLevelInput {
+            identifiers: base.identifiers.clone(),
+            used_names: base.used_names.clone(),
+            ..input.clone()
+        };
+        let mut user = build_module_level_rename_prompt(&input, |_| false);
+        let mut body = None;
+        if let (Some(true), Some(failures)) = (base.is_retry, base.failures.as_ref()) {
+            let none = StrMap::default();
+            let prefix = build_module_level_retry_prefix(
+                base.previous_attempt.as_ref().unwrap_or(&none),
+                failures,
+                base.prior_rejects.as_ref(),
+                profile,
+            );
+            user = format!("{prefix}\n{user}");
+            body = Some(format!(
+                "{prefix}\n{}",
+                build_module_level_rename_body(&input, |_| false)
+            ));
+        }
+        BatchRenameRequest {
+            system_prompt: Some(input.subject.system_prompt().to_string()),
+            user_prompt: Some(user),
+            prompt_body: body,
+            ..base
+        }
+    }
 }
 
 /// What the sweep shows, and what it could not show.
@@ -443,6 +497,8 @@ fn build_groups(
     targets: Vec<MintedBinding>,
     max_lines: usize,
 ) -> BuiltGroups {
+    let (members, targets): (Vec<MintedBinding>, Vec<MintedBinding>) =
+        targets.into_iter().partition(|t| is_private_name(&t.name));
     let mut order: Vec<Span> = Vec::new();
     let mut by_key: HashMap<(u32, u32), Vec<MintedBinding>> = HashMap::new();
     for t in targets {
@@ -485,8 +541,19 @@ fn build_groups(
                     code,
                     used_names: used_names.clone(),
                     targets: shown,
+                    profile: None,
                 });
             }
+        }
+    }
+    for group in private_groups::build_private_groups(semantic, state, &view, &occ, members) {
+        let (shown, refused) = split_shown(&group.code, group.targets);
+        built.not_shown.extend(refused);
+        if !shown.is_empty() {
+            built.groups.push(SweepGroup {
+                targets: shown,
+                ..group
+            });
         }
     }
     built
@@ -719,6 +786,8 @@ fn apply_group_response(
     let mut reasks = Vec::new();
     let profile = state.name_profile();
     let asked: Vec<String> = group.targets.iter().map(|t| t.name.clone()).collect();
+    let hashed = with_hashes(renames, &asked);
+    let renames = hashed.as_ref().unwrap_or(renames);
     let keyed =
         crate::naming::answer_keys::key_answer(renames, &asked, &|k| group.used_names.contains(k));
     for target in &group.targets {
@@ -737,9 +806,9 @@ fn apply_group_response(
         // word (Fix A, 2026-10-03) or handing a multi-letter minified
         // name back as itself (round 2) is refused like an invalid
         // answer — a disclosed re-ask, then EXHAUSTED; never applied.
-        if let Some((junk, code)) = suggestion
-            .and_then(|s| answer_refusal(&target.name, s, reask.stems).map(|code| (s, code)))
-        {
+        if let Some((junk, code)) = suggestion.and_then(|s| {
+            answer_refusal(word(&target.name), word(s), reask.stems).map(|code| (s, code))
+        }) {
             skipped += 1;
             let row = Attempt::new(Tier::CoverageSweep, Outcome::Rejected)
                 .proposed(junk.to_string())
@@ -756,8 +825,8 @@ fn apply_group_response(
             );
             continue;
         }
-        let Some(new_name) =
-            suggestion.filter(|s| *s != target.name && is_sweep_answer_acceptable(profile, s))
+        let Some(new_name) = suggestion
+            .filter(|s| *s != target.name && is_sweep_answer_acceptable(profile, word(s)))
         else {
             skipped += 1;
             let reason = match suggestion {
@@ -807,6 +876,38 @@ fn apply_group_response(
         }
     }
     (named, skipped, reasks)
+}
+
+/// A name without the `#` of a class-private member.
+fn word(name: &str) -> &str {
+    name.strip_prefix('#').unwrap_or(name)
+}
+
+/// An answer about class-private members with the `#` the model left off
+/// a key or a name put back; None when the group asks about none.
+fn with_hashes(renames: &Renames, asked: &[String]) -> Option<Renames> {
+    if !asked.iter().any(|a| is_private_name(a)) {
+        return None;
+    }
+    let hashed = |s: &str| format!("#{}", word(s));
+    Some(Renames::from_entries(renames.entries().iter().map(
+        |(key, name)| {
+            let key = if asked.contains(key) || !asked.contains(&hashed(key)) {
+                key.clone()
+            } else {
+                hashed(key)
+            };
+            let private = is_private_name(&key);
+            let name = name.as_deref().map(|n| {
+                if private && !n.is_empty() {
+                    hashed(n)
+                } else {
+                    n.to_string()
+                }
+            });
+            (key, name)
+        },
+    )))
 }
 
 /// Classify the state's bindings by provenance — the meter's per-binding
@@ -883,17 +984,68 @@ pub fn sweep_minted_names<P: NameProvider>(
     decided: Option<&DecidedNames>,
     stems: &MinifiedStems,
 ) -> SweepResult {
-    let reask_limit = tunables.reask_limit;
     let targets = collect_sweep_targets(semantic, state, eligible, taint, decided);
-    if targets.is_empty() {
-        // Nothing to ask — but the meter still classifies the state: an
-        // empty target set IS the finding (everything has a record).
-        return SweepResult {
-            provenance: Some(classify_bindings(semantic, state, eligible, taint, decided)),
-            exhausted_names: state.exhausted_names(),
-            ..SweepResult::default()
-        };
+    // With nothing to ask the meter still classifies the state: an empty
+    // target set IS the finding (everything has a record).
+    let result = if targets.is_empty() {
+        SweepResult::default()
+    } else {
+        sweep_targets(
+            semantic, state, targets, provider, log, anchor, params, window, tunables, stems,
+        )
+    };
+    SweepResult {
+        provenance: Some(classify_bindings(semantic, state, eligible, taint, decided)),
+        exhausted_names: state.exhausted_names(),
+        ..result
     }
+}
+
+/// Ask the model about the class-private members `members` (the ones no
+/// previous name and no rule of the class named), a class's members
+/// together, each shown by its declaration, assignments and uses. A
+/// member the model does not name keeps its minted name.
+#[allow(clippy::too_many_arguments)]
+pub fn sweep_private_members<P: NameProvider>(
+    semantic: &Semantic<'_>,
+    state: &mut RenameState,
+    members: &[BindingId],
+    provider: &P,
+    log: &mut DispatchLog,
+    anchor: crate::trail::Anchor,
+    params: &CacheKeyParams,
+    window: usize,
+    tunables: &WaveTunables,
+    stems: &MinifiedStems,
+) -> SweepResult {
+    if members.is_empty() {
+        return SweepResult::default();
+    }
+    let targets = members
+        .iter()
+        .map(|&b| private_groups::member_target(state, b))
+        .collect();
+    sweep_targets(
+        semantic, state, targets, provider, log, anchor, params, window, tunables, stems,
+    )
+}
+
+/// One request per group of `targets`, applied in group-build order, then
+/// the disclosed re-asks.
+#[allow(clippy::too_many_arguments)]
+fn sweep_targets<P: NameProvider>(
+    semantic: &Semantic<'_>,
+    state: &mut RenameState,
+    targets: Vec<MintedBinding>,
+    provider: &P,
+    log: &mut DispatchLog,
+    anchor: crate::trail::Anchor,
+    params: &CacheKeyParams,
+    window: usize,
+    tunables: &WaveTunables,
+    stems: &MinifiedStems,
+) -> SweepResult {
+    let reask_limit = tunables.reask_limit;
     let BuiltGroups { groups, not_shown } =
         build_groups(semantic, state, targets, tunables.code_window_lines);
     let mut result = SweepResult {
@@ -907,12 +1059,15 @@ pub fn sweep_minted_names<P: NameProvider>(
     for chunk in groups.chunks(window.max(1)) {
         let mut calls = Vec::with_capacity(chunk.len());
         for g in chunk {
-            let request = BatchRenameRequest {
-                code: g.code.clone(),
-                identifiers: g.targets.iter().map(|t| t.name.clone()).collect(),
-                used_names: g.used_names.list(),
-                ..BatchRenameRequest::default()
-            };
+            let request = g.request(
+                BatchRenameRequest {
+                    code: g.code.clone(),
+                    identifiers: g.targets.iter().map(|t| t.name.clone()).collect(),
+                    used_names: g.used_names.list(),
+                    ..BatchRenameRequest::default()
+                },
+                state.name_profile(),
+            );
             calls.push(sweep_call(
                 &g.targets,
                 state,
@@ -970,11 +1125,7 @@ pub fn sweep_minted_names<P: NameProvider>(
             &mut result,
         );
     }
-    SweepResult {
-        provenance: Some(classify_bindings(semantic, state, eligible, taint, decided)),
-        exhausted_names: state.exhausted_names(),
-        ..result
-    }
+    result
 }
 
 /// One sweep dispatch: its prompts for the provider, its row to the log AT
@@ -1173,18 +1324,21 @@ fn sweep_reask<P: NameProvider>(
             let refused =
                 crate::naming::waves::processor::refused_answers(&identifiers, &prev, Some(&prior));
             let visible = g.used_names.list();
-            let request = BatchRenameRequest {
-                code: g.code.clone(),
-                used_names: crate::naming::waves::processor::build_retry_used_names(
-                    &refused, &visible, &visible,
-                ),
-                identifiers,
-                is_retry: Some(true),
-                previous_attempt: Some(humanify_ag_model::llm::StrMap(prev.0.clone())),
-                failures: Some(failures),
-                prior_rejects: Some(prior),
-                ..BatchRenameRequest::default()
-            };
+            let request = g.request(
+                BatchRenameRequest {
+                    code: g.code.clone(),
+                    used_names: crate::naming::waves::processor::build_retry_used_names(
+                        &refused, &visible, &visible,
+                    ),
+                    identifiers,
+                    is_retry: Some(true),
+                    previous_attempt: Some(StrMap(prev.0.clone())),
+                    failures: Some(failures),
+                    prior_rejects: Some(prior),
+                    ..BatchRenameRequest::default()
+                },
+                state.name_profile(),
+            );
             round_calls.push(sweep_call(
                 &g.targets, state, request, ask, anchor, log, result, params,
             ));
@@ -1192,6 +1346,7 @@ fn sweep_reask<P: NameProvider>(
                 code: g.code.clone(),
                 used_names: g.used_names.clone(),
                 targets: g.targets.clone(),
+                profile: g.profile.clone(),
             });
             // One bounded window of rendered prompts at a time (finding #65).
             if round_calls.len() == window.max(1) {
@@ -1344,5 +1499,7 @@ pub fn run_deferred_sweep<P: NameProvider>(
 
 #[cfg(test)]
 mod answer_key_test;
+#[cfg(test)]
+mod private_test;
 #[cfg(test)]
 mod sweep_test;

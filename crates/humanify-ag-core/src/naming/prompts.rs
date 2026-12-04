@@ -65,6 +65,22 @@ Guidelines:
 
 Respond with ONLY a JSON object mapping each original name to a descriptive name.";
 
+/// The system prompt of the ask about class-private members: the
+/// module-level ask's, worded for members.
+pub const PRIVATE_MEMBER_RENAME_SYSTEM_PROMPT: &str = "You are an expert JavaScript developer helping to deobfuscate minified code.
+
+Your task is to analyze the class-private members of one class and suggest meaningful, descriptive names for the minified ones.
+
+Guidelines:
+- Name a field for what it holds and a method for what it does, in camelCase
+- Keep the leading # of every name
+- Be specific but concise
+- Every identifier in the list MUST have a mapping
+- All suggested names MUST be unique (no duplicates)
+- Never use reserved words (if, for, class, etc.) or the name constructor
+
+Respond with ONLY a JSON object mapping each original name to a descriptive name.";
+
 /// Cap on the used-names list a function prompt shows.
 const USED_NAMES_CAP: usize = 50;
 /// Cap on per-identifier prior-name hints rendered in a rename prompt.
@@ -100,10 +116,42 @@ impl<'de> serde::Deserialize<'de> for ArrayRecord {
     }
 }
 
+/// What a module-level ask is about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AskSubject {
+    /// Top-level bindings of a module.
+    #[default]
+    ModuleBindings,
+    /// Class-private members (`#name`) of one class.
+    PrivateMembers,
+}
+
+impl AskSubject {
+    fn lead(self) -> &'static str {
+        match self {
+            AskSubject::ModuleBindings => {
+                "Analyze these top-level module identifiers and suggest descriptive names.\n\n"
+            }
+            AskSubject::PrivateMembers => {
+                "Analyze these class-private members of one class and suggest descriptive names. Keep the leading # of each name.\n\n"
+            }
+        }
+    }
+
+    /// The system prompt of an ask about this subject.
+    pub fn system_prompt(self) -> &'static str {
+        match self {
+            AskSubject::ModuleBindings => MODULE_LEVEL_RENAME_SYSTEM_PROMPT,
+            AskSubject::PrivateMembers => PRIVATE_MEMBER_RENAME_SYSTEM_PROMPT,
+        }
+    }
+}
+
 /// The module-level builders' inputs (`buildModuleLevelRenameBody`'s
 /// arguments bar the eligibility predicate).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModuleLevelInput {
+    pub subject: AskSubject,
     /// Each asked identifier's OWN declaration (2026-10-04: a substring
     /// search over the batch's declarations could show a neighbour's
     /// declaration that merely mentions the id).
@@ -563,9 +611,7 @@ pub fn build_module_level_rename_body(
     input: &ModuleLevelInput,
     is_droppable: impl Fn(&str) -> bool,
 ) -> String {
-    let mut p = String::from(
-        "Analyze these top-level module identifiers and suggest descriptive names.\n\n",
-    );
+    let mut p = String::from(input.subject.lead());
     if input
         .suggested_names
         .as_ref()

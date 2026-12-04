@@ -167,6 +167,7 @@ fn retry_lists_missing_identifiers() {
 fn module_body_caps_used_names() {
     let used: Vec<String> = (0..8000).map(|i| format!("descriptiveName{i}")).collect();
     let input = ModuleLevelInput {
+        subject: Default::default(),
         declarations: map(&[("ab", "var ab = 1;")]),
         assignment_context: ArrayRecord(vec![("ab".into(), vec![])]),
         usage_examples: ArrayRecord(vec![("ab".into(), vec![])]),
@@ -586,6 +587,7 @@ Names already in use (MUST avoid ALL of these): taken\n\
 #[test]
 fn snapshot_module_level_prompt() {
     let input = ModuleLevelInput {
+        subject: Default::default(),
         declarations: map(&[("ab", "var ab = 1;")]),
         assignment_context: ArrayRecord(vec![("ab".into(), strings(&["ab = 2;"]))]),
         usage_examples: ArrayRecord(vec![("ab".into(), strings(&["f(ab)"]))]),

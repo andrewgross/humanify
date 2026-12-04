@@ -86,7 +86,7 @@ impl NamingGraph {
 /// Cap on call sites recorded per function (MAX_CALL_SITES).
 const MAX_CALL_SITES: usize = 5;
 /// Cap on assignment + usage snippets per module binding.
-const MAX_CONTEXT_SNIPPETS: usize = 10;
+pub(crate) const MAX_CONTEXT_SNIPPETS: usize = 10;
 
 /// Build the naming graph (`buildUnifiedGraph`'s wave-side extras).
 pub fn build_naming_graph(
@@ -407,7 +407,7 @@ fn sibling_spans(nodes: &AstNodes<'_>, stmt: NodeId) -> Option<Vec<Span>> {
 /// babel `isStatement` over an oxc node (the Statement alias). An
 /// expression-bodied arrow has no FunctionBody in oxc 0.150 (its body is
 /// the expression), so every FunctionBody is babel's BlockStatement.
-fn is_babel_statement(nodes: &AstNodes<'_>, id: NodeId) -> bool {
+pub(crate) fn is_babel_statement(nodes: &AstNodes<'_>, id: NodeId) -> bool {
     match nodes.kind(id) {
         AstKind::ExpressionStatement(_)
         | AstKind::BlockStatement(_)
@@ -596,7 +596,7 @@ fn declaration_snippet(nodes: &AstNodes<'_>, decl: NodeId, id: (u32, u32)) -> Sn
 /// declarator has an init and there are several, breaks the declarators
 /// onto indented lines (`commaSeparatorWithNewline` — inline in the head
 /// because `isFor(parent)` suppressed it).
-fn statement_snippet(
+pub(crate) fn statement_snippet(
     nodes: &AstNodes<'_>,
     stmt: NodeId,
     mention: Option<(u32, u32)>,

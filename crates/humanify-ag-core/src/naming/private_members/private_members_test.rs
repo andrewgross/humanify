@@ -21,7 +21,7 @@ fn named(
     let ingest = crate::prior::parse_side(&allocator, text, "input.js").expect("parses");
     let semantic = ingest.semantic();
     let mut state = RenameState::new(semantic, crate::trail::Anchor::Fresh, profile);
-    let counts = name_private_members(semantic, &mut state, twins, spellings);
+    let counts = name_private_members(semantic, &mut state, twins, spellings, |_, _| {});
     assert_eq!(counts.refused, 0, "a decided name was refused");
     let out = crate::naming::waves::render::render_program_with(semantic, &state, &[]);
     (out, counts)
@@ -218,6 +218,7 @@ fn counts_say_how_each_member_was_named() {
             kept: 1,
             derived: 1,
             numbered: 1,
+            asked: 0,
             carried: 0,
             refused: 0,
         }

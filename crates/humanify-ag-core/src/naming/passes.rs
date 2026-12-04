@@ -29,8 +29,9 @@
 //!   reconcilePriorDiff && priorVersionCode && !sourceMap`;
 //! - `generate`: the private members are named
 //!   ([`crate::naming::private_members::name_private_members`]: the
-//!   statement twins' carried spellings, the previous names, then every
-//!   still-minted `#name` named from its class), then
+//!   statement twins' carried spellings, the previous names, a name from
+//!   the class, the model's answer ([`sweep::sweep_private_members`]),
+//!   else a number), then
 //!   [`crate::naming::waves::render::render_program_with`] prints;
 //! - when `reconcilePriorDiff && prior && !sourceMap && outputValid`:
 //!   [`crate::naming::reconcile::step::run_prior_diff_reconciliation`]
