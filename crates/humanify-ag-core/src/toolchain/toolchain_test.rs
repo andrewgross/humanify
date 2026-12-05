@@ -510,6 +510,10 @@ fn the_module_grammar_names_the_module_helper_and_the_lazy_init_helpers() {
         ),
         vec!["__esm".to_string()]
     );
+    assert_eq!(
+        lazy("var vi=(a,c,d)=>()=>{if(a)try{c=a(a=0)}catch(e){d=[e]}if(d)throw d[0];return c};"),
+        vec!["vi".to_string()]
+    );
     assert!(lazy("var memo = (f, r) => () => r;").is_empty());
 }
 

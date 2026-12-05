@@ -64,10 +64,12 @@ pub struct FossilExtract {
 }
 
 /// The helper's thunk shape: `(fn, res) => () => ...` — a two-parameter
-/// arrow whose body is a zero-arg thunk (:57). esbuild >= 0.28 adds a
-/// third parameter that keeps the first error, `(fn, res, err) => () =>
-/// { if (err) throw err[0]; try { … } catch … }`: accepted only with that
-/// guard as the thunk's FIRST statement, so a three-parameter memoizer is
+/// arrow whose body is a zero-arg thunk (:57). esbuild >= 0.28 and Bun >=
+/// 1.4.1 add a third parameter that keeps the first error and throws it
+/// again on every later call — esbuild's `{ if (err) throw err[0]; try {
+/// … } catch … }`, Bun's `{ if (fn) try { … } catch (e) { err = [e] } if
+/// (err) throw err[0]; return res }`: accepted only with that rethrow
+/// among the thunk's own statements, so a three-parameter memoizer is
 /// never one.
 fn thunk_of(init: &Value) -> Option<&Value> {
     if init.get("type").and_then(Value::as_str) != Some("ArrowFunctionExpression") {
@@ -88,17 +90,44 @@ fn thunk_of(init: &Value) -> Option<&Value> {
     }
     if params.len() == 3 {
         let err = ident_name(params.get(2))?;
-        let first = unwrap_paren(body.get("body")?)
-            .get("body")?
-            .as_array()?
-            .first()?;
-        if first.get("type").and_then(Value::as_str) != Some("IfStatement")
-            || ident_name(first.get("test")) != Some(err)
-        {
+        let stmts = unwrap_paren(body.get("body")?).get("body")?.as_array()?;
+        if !stmts.iter().any(|s| is_stored_error_rethrow(s, err)) {
             return None;
         }
     }
     Some(body)
+}
+
+/// `if (err) throw err[0];` — the consequent bare or the only statement
+/// of a block.
+fn is_stored_error_rethrow(stmt: &Value, err: &str) -> bool {
+    if node_type(stmt) != "IfStatement" || ident_name(stmt.get("test")) != Some(err) {
+        return false;
+    }
+    let Some(mut thrower) = stmt.get("consequent") else {
+        return false;
+    };
+    if node_type(thrower) == "BlockStatement" {
+        match thrower
+            .get("body")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+        {
+            Some([only]) => thrower = only,
+            _ => return false,
+        }
+    }
+    let Some(thrown) = thrower.get("argument").map(unwrap_paren) else {
+        return false;
+    };
+    node_type(thrower) == "ThrowStatement"
+        && node_type(thrown) == "MemberExpression"
+        && ident_name(thrown.get("object")) == Some(err)
+        && thrown
+            .get("property")
+            .and_then(|p| p.get("value"))
+            .and_then(Value::as_u64)
+            == Some(0)
 }
 
 /// The statement lists a block-bodied thunk runs its work in: its own
@@ -151,7 +180,8 @@ fn ident_name(v: Option<&Value>) -> Option<&str> {
 /// The `__esm` helper SHAPE (:82): a two-parameter arrow whose body is a
 /// zero-arg thunk ending in an identifier — the RAW form's sequence
 /// (bun's and esbuild's, exp075-verified against real 0.27.2 output), or
-/// esbuild's beautified form on the SHIPPED text the split reads: an
+/// the statement form (esbuild's beautified on the SHIPPED text the split
+/// reads; Bun's error-keeping helper, raw and formatted): an
 /// if-guard on the FIRST parameter and a bare `return <second parameter>`.
 /// The beautified recognition is deliberately TIGHT (both parameter names
 /// must appear in exactly those roles) so ordinary memoizer-shaped code

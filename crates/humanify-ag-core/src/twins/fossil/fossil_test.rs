@@ -473,3 +473,81 @@ var i = g(() => {
     let ex = extract_fossil_modules(&values, &hashes).expect("extract");
     assert_eq!(ex.modules.len(), 1);
 }
+
+/// Bun >= 1.4.1 keeps an init's error: a THIRD parameter holds it and
+/// every later call throws it again (Claude Code 2.1.287's prelude,
+/// minified, with its CommonJS helper beside it).
+const BUN_141_HELPERS: &str = "var v=(a,c)=>()=>(c||a((c={exports:{}}).exports,c),c.exports);var vi=(a,c,d)=>()=>{if(a)try{c=a(a=0)}catch(e){d=[e]}if(d)throw d[0];return c};";
+
+#[test]
+fn the_rethrowing_bun_helper_is_an_init_helper() {
+    let code = format!(
+        "{BUN_141_HELPERS}var p;var W=vi(()=>{{p=crypto}});var q;var X=vi(()=>{{W();q=2}});"
+    );
+    let (hashes, values) = inventory_of(&code);
+    let helpers = super::lazy_init_helper_names(&values);
+    assert_eq!(
+        helpers.into_iter().collect::<Vec<_>>(),
+        vec!["vi".to_string()]
+    );
+    let ex = extract_fossil_modules(&values, &hashes).expect("extract");
+    assert_eq!(ex.modules.len(), 2);
+    assert_eq!(ex.modules[1].imports, vec![0]);
+}
+
+#[test]
+fn the_formatted_rethrowing_bun_helper_is_an_init_helper() {
+    // The formatter's rendering of the helper, under names a model gave.
+    let code = "\
+var lazyInitializer = (initialValue, result, errorArray) => () => {
+  if (initialValue) {
+    try {
+      result = initialValue(initialValue = 0);
+    } catch (caughtError) {
+      errorArray = [caughtError];
+    }
+  }
+  if (errorArray) {
+    throw errorArray[0];
+  }
+  return result;
+};
+var p;
+var W = lazyInitializer(() => {
+  p = crypto;
+});
+";
+    let (hashes, values) = inventory_of(code);
+    let helpers = super::lazy_init_helper_names(&values);
+    assert_eq!(
+        helpers.into_iter().collect::<Vec<_>>(),
+        vec!["lazyInitializer".to_string()]
+    );
+    let ex = extract_fossil_modules(&values, &hashes).expect("extract");
+    assert_eq!(ex.modules.len(), 1);
+}
+
+#[test]
+fn a_three_parameter_memoizer_is_not_an_init_helper() {
+    // Each has the helper's outline and lacks one of its roles: no stored
+    // error thrown again, a guard that returns, a guard on another name,
+    // a throw of something else.
+    for memo in [
+        "(fn, res, arg) => () => { if (fn) { res = fn(arg); } return res; }",
+        "(fn, res, alt) => () => { if (fn) { res = fn(fn = 0); } if (alt) { return alt[0]; } return res; }",
+        "(fn, res, err) => () => { if (fn) { res = fn(fn = 0); } if (res) { throw err[0]; } return res; }",
+        "(fn, res, err) => () => { if (fn) { res = fn(fn = 0); } if (err) { throw res; } return res; }",
+        "(fn, res, err) => () => { if (err) { throw err[0]; } return fn; }",
+    ] {
+        let code = format!(
+            "var memo = {memo};\nvar seed;\nvar init_thing = memo(() => {{ seed = 1; }});\n"
+        );
+        let (hashes, values) = inventory_of(&code);
+        assert!(
+            super::lazy_init_helper_names(&values).is_empty(),
+            "not a helper: {memo}"
+        );
+        let ex = extract_fossil_modules(&values, &hashes).expect("extract");
+        assert!(ex.modules.is_empty(), "no phantom modules: {memo}");
+    }
+}
