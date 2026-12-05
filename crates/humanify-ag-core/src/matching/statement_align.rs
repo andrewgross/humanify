@@ -174,7 +174,7 @@
 //! remnant only — a few pairs per version hop — so the clone cost is
 //! noise.
 
-use crate::ingest::node_type;
+use crate::ingest::{node_type, unparen_json};
 use std::collections::{BTreeSet, HashMap};
 
 use oxc_ast::AstKind;
@@ -1498,20 +1498,6 @@ fn resolve_binding_content<'j>(side: &AlignSide<'_, 'j>, symbol: SymbolId) -> Op
     let assignment_span = enclosing_assignment_span(side, first)?;
     let assignment = find_json_by_span_index(side, assignment_span, Some("AssignmentExpression"))?;
     assignment.get("right").filter(|v| !v.is_null())
-}
-
-/// babel has no paren nodes — strip oxc-only ParenthesizedExpression
-/// wrappers at the JSON level.
-fn unparen_json(value: &Value) -> &Value {
-    let mut value = value;
-    while let Value::Object(map) = value
-        && map.get("type").and_then(Value::as_str) == Some("ParenthesizedExpression")
-        && let Some(inner) = map.get("expression")
-        && !inner.is_null()
-    {
-        value = inner;
-    }
-    value
 }
 
 /// The enclosing AssignmentExpression of a write reference's identifier —

@@ -68,6 +68,20 @@ pub fn node_type(node: &serde_json::Value) -> &str {
         .unwrap_or("")
 }
 
+/// An ESTree JSON expression with every paren wrapper skipped: oxc keeps
+/// `ParenthesizedExpression` nodes, Babel's tree has none. The JSON twin
+/// of [`crate::babel_view::unparen`].
+pub fn unparen_json(value: &serde_json::Value) -> &serde_json::Value {
+    let mut cur = value;
+    while node_type(cur) == "ParenthesizedExpression" {
+        match cur.get("expression") {
+            Some(inner) => cur = inner,
+            None => break,
+        }
+    }
+    cur
+}
+
 /// Parse oxc's ESTree JSON text. The AST nests hundreds deep, past
 /// serde_json's default recursion limit; unbounded depth is safe (the
 /// input is oxc's own serialization of a program that parsed). Malformed

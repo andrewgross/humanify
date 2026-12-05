@@ -48,7 +48,7 @@
 //! symbol tables: an identifier occurrence is bound iff its span start
 //! holds a declaration or a resolved reference.
 
-use crate::ingest::node_type;
+use crate::ingest::{node_type, unparen_json};
 use serde_json::Value;
 
 use super::StructuralFeatures;
@@ -284,7 +284,7 @@ fn collect_call_patterns(
     if spine_optional(map) {
         return;
     }
-    let callee = json_unparen(map.get("callee").unwrap_or(&Value::Null));
+    let callee = unparen_json(map.get("callee").unwrap_or(&Value::Null));
     match node_type(callee) {
         // A bound callee whose name collides with a known global must not
         // leak its current name into the feature (:233-236).
@@ -313,7 +313,7 @@ fn collect_member_callee(callee: &Value, walk: &mut FeatureWalk<'_>) {
     let Some(prop_name) = map.get("property").and_then(identifier_name) else {
         return;
     };
-    let object = json_unparen(map.get("object").unwrap_or(&Value::Null));
+    let object = unparen_json(map.get("object").unwrap_or(&Value::Null));
     if node_type(object) == "Identifier"
         && let Some(obj_name) = identifier_name(object)
         && is_fingerprint_global(obj_name)
@@ -348,19 +348,6 @@ fn identifier_name(value: &Value) -> Option<&str> {
     } else {
         None
     }
-}
-
-/// The JSON twin of `babel_view::unparen`: strip paren wrappers the way
-/// babel's parser never produces them.
-fn json_unparen(value: &Value) -> &Value {
-    let mut cur = value;
-    while node_type(cur) == "ParenthesizedExpression" {
-        match cur.get("expression") {
-            Some(e) => cur = e,
-            None => break,
-        }
-    }
-    cur
 }
 
 /// Whether this member/call node is babel-Optional-typed: its own
