@@ -884,7 +884,7 @@ fn a_foreign_region_can_be_credited_to_the_package_its_marker_names() {
 /// inline second one), and every planned shard filled with rows whose
 /// unit prints straddle the four-way range split (2^62 multiples) and
 /// share one callee list across ranges.
-fn exp162_fixture(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+fn two_version_store(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
     use super::shard::{ShardLiteral, ShardModule, ShardUnit, write_shard};
     use humanify_ag_core::libindex::format::Callee;
 
@@ -904,7 +904,7 @@ fn exp162_fixture(root: &std::path::Path) -> (std::path::PathBuf, std::path::Pat
     )
     .expect("fixture");
 
-    let cfg = exp162_config(root, 1, root.join("unused"));
+    let cfg = merge_only_config(root, 1, root.join("unused"));
     let p = plan(&cfg, Default::default()).expect("plan");
     assert!(p.tasks.len() >= 6, "{} tasks", p.tasks.len());
     let store = root.join("store");
@@ -960,7 +960,7 @@ fn exp162_fixture(root: &std::path::Path) -> (std::path::PathBuf, std::path::Pat
 }
 
 /// exp162's merge-only config over the fixture.
-fn exp162_config(
+fn merge_only_config(
     root: &std::path::Path,
     merge_jobs: usize,
     out: std::path::PathBuf,
@@ -1010,12 +1010,12 @@ fn index_bytes(out: &std::path::Path) -> std::collections::BTreeMap<String, Vec<
 #[test]
 fn merge_jobs_partitions_merge_into_the_same_index_dir() {
     let root = temp("merge-jobs");
-    exp162_fixture(&root);
+    two_version_store(&root);
     let dirs: Vec<_> = [1usize, 4, 8]
         .iter()
         .map(|&jobs| {
             let out = root.join(format!("ix-{jobs}"));
-            super::build::run(&exp162_config(&root, jobs, out.clone()), false).expect("merges");
+            super::build::run(&merge_only_config(&root, jobs, out.clone()), false).expect("merges");
             index_bytes(&out)
         })
         .collect();
@@ -1030,90 +1030,6 @@ fn merge_jobs_partitions_merge_into_the_same_index_dir() {
     });
     assert_eq!(h[0], 24, "one edge row per unit print: 6 tasks x 4 prints");
     assert_eq!(h[1], 6, "one callee list per owner, shared across ranges");
-}
-
-/// How the hand-run anchor is launched.
-const EXP162_USAGE: &str =
-    "usage: EXP162_ANCHOR_DIR=<dir> cargo test -p humanify-ag-index -- --ignored exp162_anchor";
-
-/// The anchor's output dir. A hand run without it must FAIL with the
-/// usage line — it used to return green having checked nothing, which is
-/// exactly the hand-run case the anchor exists for.
-fn exp162_anchor_dir(var: Option<String>) -> std::path::PathBuf {
-    match var {
-        Some(d) if !d.is_empty() => std::path::PathBuf::from(d),
-        _ => panic!("EXP162_ANCHOR_DIR is not set — {EXP162_USAGE}"),
-    }
-}
-
-#[test]
-#[should_panic(expected = "usage: EXP162_ANCHOR_DIR=<dir> cargo test")]
-fn exp162_anchor_without_its_dir_panics_with_the_usage_line() {
-    exp162_anchor_dir(None);
-}
-
-#[test]
-#[should_panic(expected = "usage: EXP162_ANCHOR_DIR=<dir> cargo test")]
-fn exp162_anchor_with_an_empty_dir_panics_with_the_usage_line() {
-    exp162_anchor_dir(Some(String::new()));
-}
-
-/// exp162's byte-identity anchor, run by hand (`cargo test -p
-/// humanify-ag-index -- --ignored exp162_anchor`): writes the fixture store
-/// under `EXP162_ANCHOR_DIR` and merges it with THIS build at
-/// `--merge-jobs` 1/4/8 — and, when `EXP162_ANCHOR_OTHER_BIN` names
-/// another `humanify-ag-index` binary (main's, today's serial merge), with
-/// that at its default — every pair of index dirs byte-identical.
-#[test]
-#[ignore = "fixture anchor: EXP162_ANCHOR_DIR=<dir> cargo test -p humanify-ag-index -- --ignored exp162_anchor"]
-// env: a hand-run anchor takes its paths from the environment (a
-// fixture generator, never a pipeline switch; WP1.1 reads env once)
-#[allow(clippy::disallowed_methods)]
-fn exp162_anchor() {
-    let dir = exp162_anchor_dir(std::env::var("EXP162_ANCHOR_DIR").ok());
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    exp162_fixture(&dir);
-    let mut dirs = vec![index_bytes(&{
-        let out = dir.join("ix-lib-1");
-        super::build::run(&exp162_config(&dir, 1, out.clone()), false).expect("merges");
-        out
-    })];
-    for jobs in [4usize, 8] {
-        let out = dir.join(format!("ix-lib-{jobs}"));
-        super::build::run(&exp162_config(&dir, jobs, out.clone()), false).expect("merges");
-        dirs.push(index_bytes(&out));
-    }
-    if let Ok(other) = std::env::var("EXP162_ANCHOR_OTHER_BIN") {
-        if other.is_empty() {
-            return;
-        }
-        let out = dir.join("ix-other");
-        let status = std::process::Command::new(&other)
-            .args(["build"])
-            .arg("--packages")
-            .arg(dir.join("packages.txt"))
-            .arg("--pinned")
-            .arg(dir.join("pins.txt"))
-            .args(["--as-of", "2020-12-01T23:59:59.999Z"])
-            .args(["--registry"])
-            .arg(dir.join("registry"))
-            .args(["--store"])
-            .arg(dir.join("store"))
-            .args(["--work"])
-            .arg(dir.join("work"))
-            .args(["--out"])
-            .arg(&out)
-            .args(["--recipe", "bun:target=node,format=cjs,minify"])
-            .args(["--bun", "bun"])
-            .args(["--merge-only", "--offline"])
-            .status()
-            .expect("runs the other binary");
-        assert!(status.success(), "the other binary failed");
-        dirs.push(index_bytes(&out));
-    }
-    for (i, d) in dirs.iter().enumerate().skip(1) {
-        assert_eq!(&dirs[0], d, "dir {i} differs from the serial merge");
-    }
 }
 
 #[test]

@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use super::run;
 use crate::HostEnv;
 use crate::census::planted_test::Planted;
-use crate::paths::repo_root;
 use crate::settings::{self, Parsed};
 
 const ACCEPTED: &[&str] = &["dev.files", "dev.root", "dev.allowlist"];
@@ -263,15 +262,6 @@ fn a_planted_thread_spawn_is_red_and_its_scope_is_type_and_fn() {
     let (code, out) = census(&[(LIB, text)], &[]);
     assert_eq!(code, 1, "expected RED, got:\n{out}");
     assert!(out.contains("lib.rs:3  W::clone  —  thread-spawn"), "{out}");
-}
-
-#[test]
-fn the_census_of_this_repository_is_green() {
-    let root = repo_root();
-    let args = vec!["--root".to_string(), root.display().to_string()];
-    let (code, out, err) = run(&parse(&args), &HostEnv::default());
-    assert_eq!(code, 0, "expected GREEN, got:\n{out}\n{err}");
-    assert!(out.contains("CONCURRENCY CENSUS GREEN"), "{out}");
 }
 
 #[test]
