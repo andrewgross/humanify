@@ -86,14 +86,15 @@ and an edited setup body would otherwise be asked anew.
 Stage 9 also names class-PRIVATE members (exp224,
 `naming::private_members`), read from the rename state's class scopes:
 the names that need no model before the first wave, so every prompt
-shows them, and the rest (the model, then a number) at generate. A private member is a binding of its class's
+shows them; the rest are targets of the coverage sweep with the leftover
+variables, and get a number when the sweep leaves them. A private member is a binding of its class's
 scope (`BindingKind::Private`), renamed through the validated rename like
 any other; the minifier re-letters them every build. With a previous
 version a member first takes the name its uses in matched functions had
 there. Every other still-minted `#name` takes a name derived from its own
 class — the public accessor that only returns or writes it, an object key
 reading it, a property read assigned to it, a global constructor it is
-built from. A member with neither is put to the model by the sweep's
+built from. A member with neither is asked about by the sweep's
 member groups (its declaration, assignments and uses, one class's members
 per request), and one the model does not name gets its kind and ordinal
 (`#field2`).

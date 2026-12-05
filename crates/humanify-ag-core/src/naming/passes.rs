@@ -31,10 +31,11 @@
 //!   ([`crate::naming::private_members::name_known_private_members`]:
 //!   the statement twins' carried spellings, the previous names, a name
 //!   from the class), so every prompt shows them;
-//! - `generate`: the private members still unnamed
-//!   ([`crate::naming::private_members::name_remaining_private_members`]:
-//!   the model's answer ([`sweep::sweep_private_members`]), else a
-//!   number), then
+//! - `generate`: unless the sweep is deferred, the private members it
+//!   left unnamed get a number
+//!   ([`crate::naming::private_members::number_unnamed_private_members`];
+//!   a still-unnamed member is a sweep target like a leftover variable,
+//!   and the deferred sweep numbers what it leaves), then
 //!   [`crate::naming::waves::render::render_program_with`] prints;
 //! - when `reconcilePriorDiff && prior && !sourceMap && outputValid`:
 //!   [`crate::naming::reconcile::step::run_prior_diff_reconciliation`]

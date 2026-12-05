@@ -3,11 +3,11 @@
 //! A minifier re-letters private members on every build (`#a` in one
 //! release is `#w` in the next). A private member is a binding of its
 //! class's scope in the rename state (`BindingKind::Private`, named
-//! `#name`); no wave asks about it: this module decides its name, in two
-//! steps over the members the state lists. The names that need no model
-//! are applied before the first wave, so every prompt shows them; the
-//! model's answer and the number come after the waves, when the code the
-//! ask shows has its names.
+//! `#name`); no wave asks about it. This module decides the names that
+//! need no model, over the members the state lists, before the first
+//! wave, so every prompt shows them. A member still unnamed is a target
+//! of the coverage sweep like any leftover variable, and this module
+//! numbers the ones the sweep leaves.
 //!
 //! In order: the name its uses had in the previous version; a word the
 //! class itself implies; the model's answer; a number. The implied word
@@ -27,9 +27,9 @@
 //!    a local class's name is the model's answer and can change, so it
 //!    is not a source;
 //!
-//! A member none of these names is handed to the caller's ask (the
-//! sweep's member groups, `naming::passes::sweep`), which shows the model
-//! its declaration, assignments and uses. A member the model does not
+//! A member none of these names is asked about by the sweep (its member
+//! groups, `naming::passes::sweep`), which shows the model its
+//! declaration, assignments and uses. A member the model does not
 //! name gets its kind and ordinal among the class's private members of
 //! that kind, in declaration order (`#field2`, `#method1`,
 //! `#accessor1`).
@@ -200,46 +200,19 @@ pub fn name_known_private_members(
     counts
 }
 
-/// Name the private members still unnamed: `ask` renames the ones it can
-/// in `state`, and whatever is left gets a number. Adds to `counts`.
-pub fn name_remaining_private_members(
+/// Number every private member still unnamed after the sweep asked about
+/// it. Returns (members numbered, renames the validated rename refused).
+pub fn number_unnamed_private_members(
     semantic: &Semantic<'_>,
     state: &mut RenameState,
-    counts: &mut PrivateNameCounts,
-    ask: impl FnOnce(&mut RenameState, &[BindingId]),
-) {
+) -> (usize, usize) {
     let profile = state.name_profile();
     let mut classes = collect_classes(semantic, state, &HashMap::new());
     for class in &mut classes {
         keep_named(class, profile);
     }
-    let unnamed: Vec<BindingId> = classes
-        .iter()
-        .flat_map(|c| &c.members)
-        .filter(|m| m.fin.is_none())
-        .map(|m| m.binding)
-        .collect();
-    if !unnamed.is_empty() {
-        ask(state, &unnamed);
-    }
-    counts.asked = take_answers(state, &mut classes);
-    counts.numbered = number_rest(&mut classes, profile);
-    counts.refused += apply_names(state, &classes);
-}
-
-/// The names the ask gave: an undecided member whose binding now has a
-/// name that is not minted ends with it. Returns how many did.
-fn take_answers(state: &RenameState, classes: &mut [Class]) -> usize {
-    let profile = state.name_profile();
-    let mut asked = 0;
-    for member in classes.iter_mut().flat_map(|c| &mut c.members) {
-        let word = &state.name_of(member.binding)[1..];
-        if member.fin.is_none() && !is_minifier_token(profile, word) {
-            member.fin = Some(word.to_string());
-            asked += 1;
-        }
-    }
-    asked
+    let numbered = number_rest(&mut classes, profile);
+    (numbered, apply_names(state, &classes))
 }
 
 /// Rename each decided member's binding to its name. Returns how many

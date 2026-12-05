@@ -27,15 +27,28 @@ use crate::rename::validated::scopes::{BScopeId, BindingId};
 /// Members one request asks about.
 const MEMBERS_PER_ASK: usize = 10;
 
-/// The sweep's target for one private member.
-pub(super) fn member_target(state: &RenameState, binding: BindingId) -> MintedBinding {
-    MintedBinding {
-        name: state.name_of(binding).to_string(),
-        family: MintedFamily::VarOther,
-        derived_from: None,
-        ref_count: state.view().binding(binding).refs.len(),
-        binding,
-    }
+/// Whether the private member is still unnamed: its name is minted.
+pub(super) fn is_unnamed(state: &RenameState, binding: BindingId) -> bool {
+    is_minifier_token(state.name_profile(), &state.name_of(binding)[1..])
+}
+
+/// The sweep's private-member targets: every member still unnamed that
+/// is not library-held, classes in scope order, members as declared.
+pub(super) fn member_targets(state: &RenameState) -> Vec<MintedBinding> {
+    let view = state.view();
+    view.private_maps
+        .iter()
+        .flatten()
+        .map(|&(_, binding)| binding)
+        .filter(|&b| is_unnamed(state, b) && !state.is_library_held(b))
+        .map(|binding| MintedBinding {
+            name: state.name_of(binding).to_string(),
+            family: MintedFamily::VarOther,
+            derived_from: None,
+            ref_count: view.binding(binding).refs.len(),
+            binding,
+        })
+        .collect()
 }
 
 /// One group per class (split every [`MEMBERS_PER_ASK`] members), classes

@@ -286,6 +286,7 @@ pub fn run_naming<P: NameProvider>(
         params: &config.params,
         naming_floor: config.naming_floor,
         pre_generate_sweep: config.naming_floor_sweep && !deferred,
+        number_private_members: !deferred,
         skip_libraries: config.skip_libraries,
         library: input.library,
         rename_ledger: config.emit_rename_ledger,
@@ -343,8 +344,7 @@ pub fn run_naming<P: NameProvider>(
         library,
         library_functions,
         floor,
-        private_names,
-        private_ask,
+        mut private_names,
         pre_sweep,
         exhausted_names: era_exhausted,
         prior,
@@ -376,6 +376,7 @@ pub fn run_naming<P: NameProvider>(
         .collect();
     let mut reports = processor.reports.clone();
     reports.extend(library.reports.clone());
+    private_names.asked = pre_sweep.as_ref().map_or(0, |s| s.private_named);
     let mut out = NamingOutcome {
         generated,
         reconcile: None,
@@ -385,19 +386,9 @@ pub fn run_naming<P: NameProvider>(
         code: None,
         census: None,
         trail,
-        misses: waves.misses
-            + [&pre_sweep, &private_ask]
-                .into_iter()
-                .flatten()
-                .map(|s| s.misses)
-                .sum::<usize>(),
-        errors: waves.errors
-            + [&pre_sweep, &private_ask]
-                .into_iter()
-                .flatten()
-                .map(|s| s.errors)
-                .sum::<usize>(),
-        private_ask_requests: private_ask.as_ref().map_or(0, |s| s.groups),
+        misses: waves.misses + pre_sweep.as_ref().map_or(0, |s| s.misses),
+        errors: waves.errors + pre_sweep.as_ref().map_or(0, |s| s.errors),
+        private_ask_requests: pre_sweep.as_ref().map_or(0, |s| s.private_groups),
         waves,
         pre_sweep,
         floor,
@@ -538,6 +529,10 @@ pub fn run_naming<P: NameProvider>(
                     f.swept += o.sweep.named;
                     f.skipped += o.sweep.skipped;
                 }
+                out.private_names.asked += o.sweep.private_named;
+                out.private_names.numbered += o.private_numbered;
+                out.private_names.refused += o.private_refused;
+                out.private_ask_requests += o.sweep.private_groups;
                 out.deferred_sweep = Some((
                     anchor,
                     PassRun {
