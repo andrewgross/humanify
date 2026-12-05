@@ -169,6 +169,10 @@ pub struct EraDump {
     pub ordinal_moved_files: Vec<(String, Vec<(u32, u32)>)>,
     /// What the exact conversion did (None without a bridge).
     pub conversion: Option<crate::naming::module_names::RegionConversion>,
+    /// The neighbour runs as the era converted them, and the statements
+    /// they moved: `(era statement, vendor path)`.
+    pub runs: Vec<crate::naming::module_names::ClaimedRun>,
+    pub run_statements: Vec<(usize, String)>,
 }
 
 /// The era's restoration over its claimed statements: per statement, the

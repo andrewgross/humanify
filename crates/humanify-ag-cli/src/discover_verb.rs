@@ -82,7 +82,11 @@ fn rule_name(library: &Library) -> &'static str {
 
 /// Run the verb on `code`; the output document (`libraryDiscovery` null and
 /// `noDiscovery` saying why when the adapter ran none).
-pub fn discover(code: &str, args: &DiscoverArgs<'_>) -> Result<Value, VerbError> {
+pub fn discover(
+    code: &str,
+    link: Option<&humanify_ag_core::unpack::chunk_link::LinkMap>,
+    args: &DiscoverArgs<'_>,
+) -> Result<Value, VerbError> {
     use humanify_ag_model::detection::{BundlerType, SELECTABLE_BUNDLERS};
     let detection = humanify_ag_core::detect::detect_bundle(code);
     let toolchain = humanify_ag_core::toolchain::resolve_toolchain(
@@ -126,11 +130,15 @@ pub fn discover(code: &str, args: &DiscoverArgs<'_>) -> Result<Value, VerbError>
     };
     std::fs::create_dir_all(&work_dir).map_err(|e| VerbError::Mkdir(work_dir.clone(), e))?;
     let adapter = toolchain.unpack.piece;
+    let origin = link.map(|map| move |start: u32, end: u32| map.first_source_in(start, end));
     let run = humanify_ag_core::unpack::AdapterRun {
         library_discovery: Some(humanify_ag_core::libdetect::discovery::DiscoveryRequest {
             list_units: true,
             unit_prints: args.unit_prints,
             call_context: args.call_context,
+            input_origin: origin
+                .as_ref()
+                .map(|f| f as humanify_ag_core::libdetect::runs::InputOrigin<'_>),
             ..args.library.discovery_request(index.as_ref())
         }),
         ..humanify_ag_core::unpack::AdapterRun::new(
@@ -217,13 +225,12 @@ pub fn discover(code: &str, args: &DiscoverArgs<'_>) -> Result<Value, VerbError>
 
 /// The verb: read the input, run, write `out` (or stdout).
 pub fn run_discover(args: &DiscoverArgs<'_>, out: Option<&str>) -> Result<(), VerbError> {
-    let code = humanify_ag_core::unpack::input::read_input(
+    let bundle = humanify_ag_core::unpack::input::read_input(
         std::path::Path::new(args.input),
         &crate::output_tree::Disk,
     )
-    .map_err(VerbError::Input)?
-    .text;
-    let doc = discover(&code, args)?;
+    .map_err(VerbError::Input)?;
+    let doc = discover(&bundle.text, bundle.link_map.as_ref(), args)?;
     let text = serde_json::to_string(&doc)? + "\n";
     match out {
         Some(path) => std::fs::write(path, text).map_err(|e| VerbError::Write(path.into(), e)),

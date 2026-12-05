@@ -50,6 +50,9 @@ pub struct PlacementGate<'a, 'n> {
     /// pre-fills before any match or fresh name. The split refuses a
     /// non-empty layout under any other regime.
     pub library: &'a [(usize, String)],
+    /// The names mode's neighbour runs: `(statement index, vendor path)`
+    /// per statement that leaves a module which stays (fossil regime).
+    pub library_statements: &'a [(usize, String)],
     /// The factory statements (body indexes) the unpack kept as the app's
     /// OWN modules (exp172): the cluster regime groups them with the app
     /// instead of vendoring them. Empty: none.
@@ -108,6 +111,7 @@ pub fn assign_regime(
                     min_folder_files: MIN_FOLDER_FILES,
                     trail: Some(trail),
                     library: gate.library,
+                    library_statements: gate.library_statements,
                 },
             )?;
             let s = &assigned.stats;

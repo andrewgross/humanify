@@ -712,6 +712,8 @@ fn build_tree(
     // then library detection picks the files the per-file stages process.
     let out_dir = config.io.output_dir.as_str();
     let ph = phase("unpack+vendor");
+    let input_origin =
+        input_link_map.map(|map| move |start: u32, end: u32| map.first_source_in(start, end));
     let mut unpacked = unpack_bundle(
         bundled_code,
         tree,
@@ -727,8 +729,14 @@ fn build_tree(
         // wholly claimed factories at the index's vendor paths, and
         // nothing else reads them. The request builder attaches the
         // answers itself (the discover verb builds the same request).
-        (config.library.matching != LibraryMatching::Off && library.skipped.is_none())
-            .then(|| config.library.discovery_request(library.index.as_ref())),
+        (config.library.matching != LibraryMatching::Off && library.skipped.is_none()).then(|| {
+            humanify_ag_core::libdetect::discovery::DiscoveryRequest {
+                input_origin: input_origin
+                    .as_ref()
+                    .map(|f| f as humanify_ag_core::libdetect::runs::InputOrigin<'_>),
+                ..config.library.discovery_request(library.index.as_ref())
+            }
+        }),
         profiler,
         renderer,
     )
@@ -883,6 +891,7 @@ fn build_tree(
             // exp156: the naming stage's layout — which modules the names
             // mode placed at the index's vendor paths.
             library: &outcome.library_layout.moved,
+            library_statements: &outcome.library_layout.moved_statements,
             // exp172: the app's own CommonJS modules, by raw name.
             app_modules: &app_module_vars,
         };
@@ -1244,6 +1253,8 @@ impl RunReports<'_> {
                 "ordinalRegions": dump.ordinal_regions,
                 "ordinalMovedFiles": dump.ordinal_moved_files,
                 "conversion": dump.conversion,
+                "runs": dump.runs,
+                "runStatements": dump.run_statements,
             });
             extra.insert("eraRestoration".into(), json);
         }

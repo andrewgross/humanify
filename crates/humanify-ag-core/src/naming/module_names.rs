@@ -110,6 +110,33 @@ pub struct ClaimedRegion {
     pub raw_spans: Vec<(u32, u32)>,
 }
 
+/// One neighbour run (`libdetect::runs`): statements of one chunk, all
+/// one package's, inside a module that does not move as a whole. The
+/// unpack hands it over on the [`EraBridge`] by RAW statement spans
+/// (`statements` empty); the era converts it onto its own statements
+/// ([`convert_runs`]).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimedRun {
+    pub package: String,
+    pub statements: Vec<usize>,
+    pub raw_spans: Vec<(u32, u32)>,
+}
+
+impl ClaimedRun {
+    /// The discovery report's runs, by the raw spans of the statements
+    /// that can move.
+    pub fn from_report(rows: &[crate::libdetect::runs::PlacementRunRow]) -> Vec<ClaimedRun> {
+        rows.iter()
+            .map(|row| ClaimedRun {
+                package: row.package.clone(),
+                statements: Vec::new(),
+                raw_spans: row.statements.iter().map(|s| (s.start, s.end)).collect(),
+            })
+            .collect()
+    }
+}
+
 /// The exact bridge from RAW bundle coordinates to the naming era's
 /// statements (exp166). The unpack knows each retained container
 /// statement's raw span and where the edit list puts it in the runtime
@@ -131,6 +158,8 @@ pub struct EraBridge {
     /// name)` per edit, raw order — the identifiers the index actually
     /// answered, which names mode alone keeps the model off.
     pub restored: Vec<(u32, String)>,
+    /// The neighbour runs (`libdetect::runs`), by raw statement span.
+    pub runs: Vec<ClaimedRun>,
 }
 
 impl EraBridge {
@@ -277,6 +306,35 @@ pub fn convert_regions(
     (out, stats)
 }
 
+/// The runs onto THIS era's statements, through the same bridge as
+/// [`convert_regions`]. A raw statement no era statement came from is
+/// left out; the rest of the run still stands, since any part of a run
+/// is one package's code.
+pub fn convert_runs(runs: &[ClaimedRun], era_raw: &[Option<(u32, u32)>]) -> Vec<ClaimedRun> {
+    let mut era_of: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    for (i, raw) in era_raw.iter().enumerate() {
+        if let Some(raw) = raw {
+            era_of.entry(*raw).or_default().push(i);
+        }
+    }
+    runs.iter()
+        .map(|run| {
+            let mut converted = ClaimedRun {
+                package: run.package.clone(),
+                statements: Vec::new(),
+                raw_spans: Vec::new(),
+            };
+            for raw in &run.raw_spans {
+                for &i in era_of.get(raw).into_iter().flatten() {
+                    converted.statements.push(i);
+                    converted.raw_spans.push(*raw);
+                }
+            }
+            converted
+        })
+        .collect()
+}
+
 /// What the names-mode placement decided for the era's modules
 /// (library-names plan step 4, exp156): the wholly claimed lazy modules
 /// that MOVE to `vendor/<package>/<file>` (with the module's index in the
@@ -287,6 +345,11 @@ pub fn convert_regions(
 pub struct LibraryLayout {
     /// `(module index, vendor path)` per moved module, module order.
     pub moved: Vec<(usize, String)>,
+    /// `(statement index, vendor path)` per statement a neighbour run
+    /// moves out of a module that stays, statement order.
+    pub moved_statements: Vec<(usize, String)>,
+    /// The runs as this era sees them.
+    pub runs: Vec<ClaimedRun>,
     /// The FREEZE (exp166): the declaration spans of the bindings the
     /// index restored — every hold over the run (the transfer, the waves,
     /// the reconcile, the sweep) reads these. Not the moved statements
@@ -352,11 +415,12 @@ pub struct LibraryLayout {
 pub fn plan_library_modules(
     source: &ModuleSource<'_>,
     regions: &[ClaimedRegion],
+    runs: &[ClaimedRun],
     prior_packages: &std::collections::BTreeMap<String, String>,
 ) -> LibraryLayout {
     use crate::place::library_layout::{LayoutInput, RegionInput, plan};
     let mut layout = LibraryLayout::default();
-    if regions.is_empty() {
+    if regions.is_empty() && runs.is_empty() {
         return layout;
     }
     let body = source.body;
@@ -392,9 +456,6 @@ pub fn plan_library_modules(
             },
         ));
     }
-    if joined.is_empty() {
-        return layout;
-    }
     let answers = std::collections::BTreeMap::new();
     let families = crate::libindex::families::PackageFamilies::shipped();
     let planned = plan(&LayoutInput {
@@ -416,7 +477,80 @@ pub fn plan_library_modules(
             layout.moved_files.push((path.clone(), file));
         }
     }
+    plan_runs(&mut layout, runs, &extract, body, &spans);
     layout
+}
+
+/// The neighbour runs' part of the plan: each run's statements that sit
+/// in a module which stays, the module's init aside (it is the module's
+/// file), go to the path the planner gives the run — a synthetic name
+/// from the content of the statements that move.
+fn plan_runs(
+    layout: &mut LibraryLayout,
+    runs: &[ClaimedRun],
+    extract: &FossilExtract,
+    body: &[Value],
+    spans: &[(u32, u32)],
+) {
+    use crate::place::library_layout::{LayoutInput, Placement, RegionInput, plan};
+    let moved_modules: HashSet<usize> = layout.moved.iter().map(|(m, _)| *m).collect();
+    let mut may_move = vec![false; body.len()];
+    for (i, module) in extract.modules.iter().enumerate() {
+        if moved_modules.contains(&i) {
+            continue;
+        }
+        for &s in &module.statements {
+            may_move[s] = s != module.init_index;
+        }
+    }
+    let mut taken = vec![false; body.len()];
+    let mut moving: Vec<(Vec<usize>, RegionInput)> = Vec::new();
+    for run in runs {
+        let mut statements: Vec<usize> = run
+            .statements
+            .iter()
+            .copied()
+            .filter(|&s| may_move.get(s).copied().unwrap_or(false) && !taken[s])
+            .collect();
+        statements.sort_unstable();
+        statements.dedup();
+        if statements.is_empty() {
+            continue;
+        }
+        statements.iter().for_each(|&s| taken[s] = true);
+        let hashes: Vec<String> = statements
+            .iter()
+            .map(|&s| crate::hash::statement_hash::statement_hash(&body[s]))
+            .collect();
+        let region = RegionInput {
+            // Every statement of a run is the run's package's: the run's
+            // extent was decided upstream (`libdetect::runs`).
+            claims: vec![Some(run.package.clone()); statements.len()],
+            module: None,
+            sort_key: content_key_of_hashes(&hashes),
+            carried: None,
+        };
+        moving.push((statements, region));
+    }
+    let answers = std::collections::BTreeMap::new();
+    let families = crate::libindex::families::PackageFamilies::shipped();
+    let planned = plan(&LayoutInput {
+        regions: moving.iter().map(|(_, region)| region.clone()).collect(),
+        module_answers: &answers,
+        families: &families,
+    });
+    for ((statements, _), placement) in moving.iter().zip(&planned.regions) {
+        let Placement::Move { path } = placement else {
+            continue;
+        };
+        let file: Vec<(u32, u32)> = statements.iter().map(|&s| spans[s]).collect();
+        layout.moved_spans.extend(&file);
+        layout.moved_files.push((path.clone(), file));
+        layout
+            .moved_statements
+            .extend(statements.iter().map(|&s| (s, path.clone())));
+    }
+    layout.moved_statements.sort();
 }
 
 /// Join every region to the era module it sits in, per region (`None` =

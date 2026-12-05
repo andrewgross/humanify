@@ -184,7 +184,7 @@ const VERBS: &[Verb] = &[
     },
     Verb {
         words: &["run", "stub"],
-        usage: "run stub <bin> <bundle> <out> [<prior.js>] [--library-index D] [--pipeline-set library.matching=off]",
+        usage: "run stub <bin> <bundle> <out> [<prior.js>] [--library-index D] [--pipeline-set library.matching=off] [--pipeline-set library.own_packages=a,b]",
         proves: "what the binary does on a bundle with every name answered by the one stub (no LLM)",
         cannot_prove: "anything about LLM naming quality",
         settings: &["run.pipeline_set", "eval.library_index"],

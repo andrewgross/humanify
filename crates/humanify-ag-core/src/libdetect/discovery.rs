@@ -496,6 +496,9 @@ pub struct Discovery {
     /// The own packages' claims, set apart from [`Self::claims`]: the
     /// app's code, which the index knows as a package (`own_fence`).
     pub self_claims: BTreeMap<u32, Claim>,
+    /// Per unit, what the neighbour-run rule reads beside the claims
+    /// ([`super::runs`]); filled by [`discover_in_bundle`].
+    pub run_facts: Vec<super::runs::UnitFact>,
 }
 
 impl Discovery {
@@ -2667,6 +2670,7 @@ pub fn discover_with(
         restoration_applications: Vec::new(),
         own_packages: BTreeSet::new(),
         self_claims: BTreeMap::new(),
+        run_facts: Vec::new(),
     }
 }
 
@@ -2709,6 +2713,13 @@ pub struct DiscoveryRequest<'x> {
     /// (`placementGroups`, library-names plan step 4, exp156). The FIRST
     /// thing the pipeline asks for — a names-mode run only.
     pub placement_groups: bool,
+    /// Where each byte of the bundle text came from, when the input was
+    /// several chunks linked into one program: the neighbour runs
+    /// ([`super::runs`]) are cut per chunk, in the chunk's own order.
+    pub input_origin: Option<super::runs::InputOrigin<'x>>,
+    /// The packages the run declares as the app's own
+    /// (`library.own_packages`): they claim nothing ([`set_own_apart`]).
+    pub own_packages: &'x [String],
     /// The claimed units' restoration answers (exp160,
     /// [`Discovery::restorations`]) — a names-mode run only.
     pub restoration: bool,
@@ -2847,6 +2858,22 @@ pub fn library_regions(graph: &ReferenceGraph, found: &Discovery) -> crate::grap
     )
 }
 
+/// `found` with the packages the run declares as the app's own set apart
+/// (`library.own_packages`), exactly as the fence sets apart the package
+/// the entry rule finds: their claims become [`Discovery::self_claims`]
+/// and no index name is restored on them.
+pub fn set_own_apart(found: Discovery, declared: &[String]) -> Discovery {
+    let own: BTreeSet<String> = declared.iter().cloned().collect();
+    let mut found = own_fence::set_apart(found, &own);
+    found
+        .restorations
+        .retain(|_, row| !own.contains(&row.package));
+    found
+        .restoration_applications
+        .retain(|row| !own.contains(&row.package));
+    found
+}
+
 /// One statement of a placement group: its RAW span (bundle-text
 /// coordinates, the coordinate system every claim row uses) and the fold
 /// over its claims — `None` unclaimed, `Some(INNER_CONTESTED)` when the
@@ -2954,18 +2981,30 @@ fn discover_unscoped(
         })
         .collect();
     seeds.extend(evidence_seeds(code, semantic, &graph));
-    let Some(lookup) = lookup else {
-        let found = discover_with(&graph, &seeds, &families, options, profile, None);
-        let own = own_fence::own_packages_of(ingest, &graph, statements, &found);
-        return (graph, own_fence::set_apart(found, &own));
-    };
-    if options.banner_names == BannerNames::Known {
-        seeds = known_banner_names(seeds, lookup.index);
-    }
     let units =
         crate::cut::units::container_units(statements, factories, &facts, options.factory_bodies);
     let tables = crate::hash::serialize::SymbolTables::build(semantic);
     let blurred = facts.grammar.blurred_literals(statements, semantic);
+    let statement_spans: Vec<(u32, u32)> = statements
+        .iter()
+        .map(|s| {
+            let span = oxc_span::GetSpan::span(s);
+            (span.start, span.end)
+        })
+        .collect();
+    let Some(lookup) = lookup else {
+        let found = discover_with(&graph, &seeds, &families, options, profile, None);
+        let own = own_fence::own_packages_of(ingest, &graph, statements, &found);
+        let mut found = own_fence::set_apart(found, &own);
+        let prints = crate::libindex::units::unit_prints(&units, &tables, &blurred);
+        found.run_facts = super::runs::unit_facts(&graph, &statement_spans, |u| {
+            prints[u as usize].as_ref().map_or(0, |p| p.whole.nodes)
+        });
+        return (graph, found);
+    };
+    if options.banner_names == BannerNames::Known {
+        seeds = known_banner_names(seeds, lookup.index);
+    }
     // exp160: the restoration capture keeps each matched print's slot
     // mapping beside it (Site B's application coordinates) — built only
     // in names mode (`restoration`); every other mode drops the mappings
@@ -3043,6 +3082,9 @@ fn discover_unscoped(
     let own = own_fence::own_packages_of(ingest, &graph, statements, &found);
     let found = own_fence::set_apart(found, &own);
     let census = |mut found: Discovery| {
+        found.run_facts = super::runs::unit_facts(&graph, &statement_spans, |u| {
+            prints[u as usize].as_ref().map_or(0, |p| p.whole.nodes)
+        });
         if lookup.census {
             found.call_context = looker.call_context_rows(lookup.index, &lookup.rules);
         }
@@ -3889,6 +3931,10 @@ pub struct DiscoveryReport {
     /// ([`DiscoveryRequest::placement_groups`]; matching level `names`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub placement_groups: Vec<PlacementGroupRow>,
+    /// The neighbour runs that qualify to move ([`super::runs`]), asked
+    /// for with the placement groups.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub placement_runs: Vec<super::runs::PlacementRunRow>,
     /// The captured restoration answers (exp160), one per print hash in
     /// hash order, only when the lookup asked for them
     /// ([`IndexLookup::restoration`]; matching level `names`).

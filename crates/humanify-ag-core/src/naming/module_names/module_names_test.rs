@@ -683,6 +683,7 @@ fn bridged(raw: &str, restored: &[(&str, &str)]) -> (String, EraBridge, Vec<(u32
         factories: Vec::new(),
         runtime_file: "runtime.js".into(),
         restored,
+        runs: Vec::new(),
     };
     (formatted.text, bridge, formatted.statement_origins)
 }
@@ -938,6 +939,7 @@ fn era_layout_with_prior(
             grammar: crate::toolchain::ModuleWrapperGrammar::BunAndEsbuild,
         },
         regions,
+        &[],
         prior,
     )
 }
@@ -1457,4 +1459,164 @@ fn a_target_another_binding_holds_is_refused() {
     );
     let code = out.code.expect("shipped");
     assert!(code.contains("var initModalState = __esm("), "{code}");
+}
+
+// ---- neighbour runs: part of a module moves ----------------------------------
+
+use crate::naming::module_names::ClaimedRun;
+
+/// One module that mixes a library with app code: the helper (0), five
+/// library functions (1..=5), an app function (6), the module's init (7);
+/// then a module that is all library (8, 9).
+const MIXED_BUNDLE: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function l1(x) {\n  return x + \"lib-one\";\n}\n\
+function l2(x) {\n  return l1(x) + \"lib-two\";\n}\n\
+function l3(x) {\n  return l2(x) + \"lib-three\";\n}\n\
+function l4(x) {\n  return l3(x) + \"lib-four\";\n}\n\
+function l5(x) {\n  return l4(x) + \"lib-five\";\n}\n\
+function app(x) {\n  return l5(x) + \"the-app\";\n}\n\
+var mApp = W(() => {\n  app(1);\n});\n\
+function o1(x) {\n  return x + \"other-one\";\n}\n\
+var mOther = W(() => {\n  o1(2);\n});\n";
+
+fn run_of(package: &str, statements: &[usize]) -> ClaimedRun {
+    ClaimedRun {
+        package: package.to_string(),
+        statements: statements.to_vec(),
+        raw_spans: Vec::new(),
+    }
+}
+
+fn era_layout_with_runs(
+    source: &str,
+    regions: &[ClaimedRegion],
+    runs: &[ClaimedRun],
+) -> LibraryLayout {
+    let body = era_body(source);
+    plan_library_modules(
+        &ModuleSource {
+            body: &body,
+            text: source,
+            grammar: crate::toolchain::ModuleWrapperGrammar::BunAndEsbuild,
+        },
+        regions,
+        runs,
+        &Default::default(),
+    )
+}
+
+fn run_paths(layout: &LibraryLayout) -> Vec<String> {
+    let mut paths: Vec<String> = layout
+        .moved_statements
+        .iter()
+        .map(|(_, path)| path.clone())
+        .collect();
+    paths.dedup();
+    paths
+}
+
+#[test]
+fn a_run_inside_a_mixed_module_moves_its_statements_and_nothing_else() {
+    let layout = era_layout_with_runs(MIXED_BUNDLE, &[], &[run_of("zod", &[1, 2, 3, 4, 5])]);
+    assert!(layout.moved.is_empty(), "no whole module moves");
+    let statements: Vec<usize> = layout.moved_statements.iter().map(|(s, _)| *s).collect();
+    assert_eq!(statements, vec![1, 2, 3, 4, 5]);
+    let paths = run_paths(&layout);
+    assert_eq!(paths.len(), 1, "one run, one file: {paths:?}");
+    assert!(
+        paths[0].starts_with("vendor/zod/module-") && paths[0].ends_with(".js"),
+        "{paths:?}"
+    );
+    assert!(crate::place::library_layout::is_synthetic_vendor_path(
+        &paths[0]
+    ));
+}
+
+#[test]
+fn a_run_s_file_is_named_by_its_own_content() {
+    let first = era_layout_with_runs(MIXED_BUNDLE, &[], &[run_of("zod", &[1, 2, 3, 4, 5])]);
+    // The same statements with other code before them: the same name.
+    let shifted = format!("function early(x) {{\n  return x + \"early\";\n}}\n{MIXED_BUNDLE}");
+    let second = era_layout_with_runs(&shifted, &[], &[run_of("zod", &[2, 3, 4, 5, 6])]);
+    assert_eq!(run_paths(&first), run_paths(&second));
+    // Other statements: another name.
+    let other = era_layout_with_runs(MIXED_BUNDLE, &[], &[run_of("zod", &[1, 2, 3, 4])]);
+    assert_ne!(run_paths(&first), run_paths(&other));
+}
+
+#[test]
+fn two_runs_of_two_packages_land_in_their_own_folders() {
+    let layout = era_layout_with_runs(
+        MIXED_BUNDLE,
+        &[],
+        &[run_of("zod", &[1, 2, 3]), run_of("jose", &[4, 5])],
+    );
+    let paths = run_paths(&layout);
+    assert_eq!(paths.len(), 2, "{paths:?}");
+    assert!(paths[0].starts_with("vendor/zod/") && paths[1].starts_with("vendor/jose/"));
+}
+
+#[test]
+fn a_run_inside_a_module_that_moves_whole_is_left_to_the_module() {
+    // The second module (statements 8 and 9) is wholly claimed and moves;
+    // a run over its function adds nothing.
+    let layout = era_layout_with_runs(
+        MIXED_BUNDLE,
+        &[claimed_all(&[8, 9], "ms")],
+        &[run_of("ms", &[8]), run_of("zod", &[1, 2, 3, 4, 5])],
+    );
+    assert_eq!(layout.moved.len(), 1, "{:?}", layout.moved);
+    let statements: Vec<usize> = layout.moved_statements.iter().map(|(s, _)| *s).collect();
+    assert_eq!(statements, vec![1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn a_run_never_takes_a_module_s_init() {
+    // Statement 7 is the mixed module's init: the module's other
+    // statements may leave, the init stays with the module's file.
+    let layout = era_layout_with_runs(MIXED_BUNDLE, &[], &[run_of("zod", &[5, 6, 7])]);
+    let statements: Vec<usize> = layout.moved_statements.iter().map(|(s, _)| *s).collect();
+    assert_eq!(statements, vec![5, 6]);
+}
+
+#[test]
+fn runs_move_nothing_when_the_markers_do_not_describe_the_bundle() {
+    let plain =
+        "function l1(x) {\n  return x + \"lib-one\";\n}\nfunction l2(x) {\n  return l1(x);\n}\n";
+    let layout = era_layout_with_runs(plain, &[], &[run_of("zod", &[0, 1])]);
+    assert!(layout.moved_statements.is_empty());
+}
+
+#[test]
+fn a_run_on_the_bridge_reaches_the_layout_by_its_raw_statements() {
+    // The naming stage is handed the run by raw spans, on the bridge: the
+    // five library functions of the mixed module move, the app's function
+    // and every module's init stay.
+    let (fresh, mut bridge, origins) = bridged(MIXED_BUNDLE, &[]);
+    let raw = raw_statements(MIXED_BUNDLE);
+    bridge.runs = vec![ClaimedRun {
+        package: "zod".to_string(),
+        statements: Vec::new(),
+        raw_spans: raw[1..=5].to_vec(),
+    }];
+    let provider = ModuleProvider::new(by_purpose);
+    let out = run_bridged(&fresh, &provider, &[], &bridge, &origins);
+    assert!(out.library_layout.moved.is_empty());
+    let statements: Vec<usize> = out
+        .library_layout
+        .moved_statements
+        .iter()
+        .map(|(s, _)| *s)
+        .collect();
+    assert_eq!(statements, vec![1, 2, 3, 4, 5]);
+    assert!(
+        out.library_layout
+            .moved_statements
+            .iter()
+            .all(|(_, path)| path.starts_with("vendor/zod/module-")),
+        "{:?}",
+        out.library_layout.moved_statements
+    );
+    assert_eq!(out.library_layout.runs.len(), 1);
+    assert_eq!(out.library_layout.runs[0].statements, vec![1, 2, 3, 4, 5]);
 }

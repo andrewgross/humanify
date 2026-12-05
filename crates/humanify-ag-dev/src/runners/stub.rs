@@ -11,6 +11,8 @@
 //! Names mode (the default) reads the prebuilt index: pairs.json's
 //! `libraryIndex` (the index the eval hands its names launches) unless
 //! `--library-index` names another — never a run-time build.
+//! `--pipeline-set library.own_packages=a,b` names the packages that ship
+//! the app's own code.
 
 use std::path::Path;
 use std::time::Duration;
@@ -26,15 +28,20 @@ const STUB_RUN_DEADLINE: Duration = Duration::from_secs(4 * 3600);
 /// The run's `--config` file (stub-run.mts's, byte for byte: no retries,
 /// split on, the log and diagnostics files, and in names mode the index
 /// with the structural rule).
-pub fn config_text(out: &Path, names_index: Option<&str>) -> String {
+pub fn config_text(out: &Path, names_index: Option<&str>, own_packages: &[String]) -> String {
     let o = text(out);
     let mut t = format!(
         "[llm]\nretries = 0\n[split]\nenabled = true\n[diagnostics]\nlog_file = \"{o}/run.log\"\ndiagnostics_file = \"{o}/diag.json\"\nstats_json = \"{o}/stats.json\"\n"
     );
     if let Some(index) = names_index {
         t.push_str(&format!(
-            "[library]\nmatching = \"names\"\nindex = \"{index}\"\n[library.lookup]\nagreement = false\n"
+            "[library]\nmatching = \"names\"\nindex = \"{index}\"\n"
         ));
+        if !own_packages.is_empty() {
+            let quoted: Vec<String> = own_packages.iter().map(|p| format!("\"{p}\"")).collect();
+            t.push_str(&format!("own_packages = [{}]\n", quoted.join(", ")));
+        }
+        t.push_str("[library.lookup]\nagreement = false\n");
     }
     t
 }
@@ -48,11 +55,12 @@ pub fn run(
     out: &Path,
     prior: Option<&Path>,
     names_index: Option<&str>,
+    own_packages: &[String],
 ) -> Result<i32, String> {
     remove(out);
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let toml = out.join("run.toml");
-    write(&toml, &config_text(out, names_index))?;
+    write(&toml, &config_text(out, names_index, own_packages))?;
     let stub = StubServer::answering(renamed);
     let mut args: Vec<String> = vec![
         text(bundle),

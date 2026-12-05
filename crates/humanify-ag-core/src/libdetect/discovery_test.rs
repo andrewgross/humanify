@@ -1965,15 +1965,21 @@ fn packages_of(
     set.into_iter().collect()
 }
 
-#[test]
-fn a_bundle_never_claims_its_own_package() {
-    let (_, _, found) = own_package_run("module.exports={};initCli();");
+/// `cli` is the bundle's own: lodash alone claims, the CLI's rows are set
+/// apart.
+fn assert_cli_is_set_apart(found: &Discovery) {
     assert_eq!(packages_of(&found.claims), vec!["lodash".to_string()]);
     assert_eq!(packages_of(&found.self_claims), vec!["cli".to_string()]);
     assert_eq!(
         found.own_packages.iter().cloned().collect::<Vec<_>>(),
         vec!["cli".to_string()]
     );
+}
+
+#[test]
+fn a_bundle_never_claims_its_own_package() {
+    let (_, _, found) = own_package_run("module.exports={};initCli();");
+    assert_cli_is_set_apart(&found);
 }
 
 #[test]
@@ -2046,4 +2052,230 @@ fn a_library_reading_its_own_manifest_inside_the_bundle_stays_claimed() {
         vec!["lodash".to_string(), "swc".to_string()]
     );
     assert!(found.self_claims.is_empty() && found.own_packages.is_empty());
+}
+
+/// The entry rule needs an entry that is one wrapped module. A bundle
+/// whose own code runs at the top level (every chunked Bun build: the
+/// linked entry chunk is plain statements) gives it nothing to read, so
+/// a package that ships the app's code keeps its claims — unless the run
+/// says which packages are the app's own.
+#[test]
+fn a_declared_own_package_never_claims_whatever_the_entry_looks_like() {
+    use crate::libdetect::discovery::set_own_apart;
+    let (_, _, found) = own_package_run("var out=initCli();console.log(out,c2);");
+    assert!(
+        found.own_packages.is_empty(),
+        "the entry rule is silent on a top-level entry"
+    );
+    assert_cli_is_set_apart(&set_own_apart(found, &["cli".to_string()]));
+}
+
+#[test]
+fn declaring_no_own_package_changes_nothing() {
+    use crate::libdetect::discovery::set_own_apart;
+    let (_, _, found) = own_package_run("var out=initCli();console.log(out,c2);");
+    let claims = found.claims.clone();
+    let found = set_own_apart(found, &[]);
+    assert_eq!(found.claims, claims);
+    assert!(found.self_claims.is_empty() && found.own_packages.is_empty());
+}
+
+// ---- neighbour runs -------------------------------------------------------
+
+/// Seven library functions that call each other, an app function, then
+/// two more library functions: one chunk, no module wrapper.
+fn run_bundle(extra: &str) -> (String, ReferenceGraph, Discovery) {
+    use crate::libdetect::discovery::{BundlePieces, discover_in_bundle};
+    use crate::toolchain::{BundleLayout, InteropHelpers, ModuleWrapperGrammar};
+    let lib = |i: usize| {
+        format!(
+            "function lib{i}(a){{return a.split(\" \").map((w)=>w.trim()+{i}).filter(Boolean).concat(lib{}(a));}}\n",
+            (i + 1) % 9
+        )
+    };
+    let mut code = String::new();
+    for i in 0..3 {
+        code.push_str(&lib(i));
+    }
+    code.push_str("var small;\n");
+    for i in 3..7 {
+        code.push_str(&lib(i));
+    }
+    code.push_str("function app(a){return a.split(\",\").map((w)=>w.length*2).filter(Boolean).join(\"-\");}\n");
+    for i in 7..9 {
+        code.push_str(&lib(i));
+    }
+    code.push_str(extra);
+    let allocator = Allocator::default();
+    let ingest = Ingest::parse(&allocator, &code, "input.js");
+    assert!(ingest.errors.is_empty(), "must parse: {:?}", ingest.errors);
+    let pieces = BundlePieces {
+        layout: BundleLayout::SingleWrapperFunction,
+        grammar: ModuleWrapperGrammar::BunAndEsbuild,
+        interop: InteropHelpers::Bun,
+    };
+    let claims: Vec<(u32, String)> = (0..9)
+        .map(|i| {
+            (
+                code.find(&format!("function lib{i}(")).unwrap() as u32,
+                "zod".to_string(),
+            )
+        })
+        .collect();
+    let (graph, found) = discover_in_bundle(
+        &code,
+        &ingest,
+        pieces,
+        &[],
+        &claims,
+        None,
+        DiscoveryOptions::default(),
+    );
+    (code, graph, found)
+}
+
+#[test]
+fn a_run_of_claimed_statements_is_listed_with_the_small_statement_inside_it() {
+    use crate::libdetect::runs::placement_runs;
+    let (code, graph, found) = run_bundle("");
+    let runs = placement_runs(&graph, &found, None);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let run = &runs[0];
+    assert_eq!((run.package.as_str(), run.claimed), ("zod", 7));
+    let texts: Vec<&str> = run
+        .statements
+        .iter()
+        .map(|s| &code[s.start as usize..s.end as usize])
+        .collect();
+    assert_eq!(texts.len(), 8, "seven functions and `var small;`");
+    assert!(texts[0].starts_with("function lib0(") && texts[7].starts_with("function lib6("));
+    assert_eq!(texts[3], "var small;");
+    // The small statement carries no claim; the claimed ones the run's.
+    assert_eq!(run.statements[3].package, None);
+    assert_eq!(run.statements[0].package.as_deref(), Some("zod"));
+    // The two functions after the app's are under the floor of five.
+    assert!(!texts.iter().any(|t| t.starts_with("function lib7(")));
+    assert!(run.held.is_empty());
+}
+
+#[test]
+fn an_own_package_forms_no_run() {
+    use crate::libdetect::discovery::set_own_apart;
+    use crate::libdetect::runs::placement_runs;
+    let (_, graph, found) = run_bundle("");
+    let found = set_own_apart(found, &["zod".to_string()]);
+    assert_eq!(placement_runs(&graph, &found, None), Vec::new());
+}
+
+#[test]
+fn runs_are_cut_per_chunk_in_the_chunk_s_own_order() {
+    use crate::libdetect::runs::placement_runs;
+    let (code, graph, found) = run_bundle("");
+    // Two chunks: the first four statements, then the rest. Neither half
+    // holds five claimed neighbours.
+    let cut = code.find("function lib3(").unwrap() as u32;
+    let origin = move |start: u32, _end: u32| Some((u32::from(start >= cut), start));
+    assert_eq!(placement_runs(&graph, &found, Some(&origin)), Vec::new());
+    // A statement the linker wrote (no input byte) is not part of the
+    // chunk: it neither joins nor ends a run.
+    let small = code.find("var small;").unwrap() as u32;
+    let origin = move |start: u32, _end: u32| (start != small).then_some((0, start));
+    let runs = placement_runs(&graph, &found, Some(&origin));
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].statements.len(), 7);
+}
+
+#[test]
+fn statements_of_a_linker_init_count_for_the_run_and_stay_where_they_are() {
+    use crate::libdetect::runs::placement_runs;
+    // `b` is the lazy-init helper of the test facts... the linked shape:
+    // declarations outside, the chunk's statements that run code inside
+    // one init the linker wrote.
+    let (code, graph, mut found) = run_bundle(
+        "var he=(e,t)=>()=>(e&&(t=e(e=0)),t);\nvar v1,v2;\nvar initChunk=he(()=>{v1=lib0(\"a b\").concat(lib1(\"c d\")).map((w)=>w+1).filter(Boolean);v2=lib2(\"e f\").concat(lib3(\"g h\")).map((w)=>w+2).filter(Boolean);});\n",
+    );
+    let unit_at = |text: &str| graph.unit_at(code.find(text).unwrap() as u32).unwrap();
+    let zod = found.claims[&unit_at("function lib0(")].clone();
+    found.claims.insert(unit_at("v1=lib0"), zod.clone());
+    found.claims.insert(unit_at("v2=lib2"), zod);
+    // The init's opening is linker text; its body statements sit, in the
+    // input, right after `lib8`.
+    let app = code.find("function app(").unwrap() as u32;
+    let code_is_app = move |start: u32| start == app;
+    let helper = code.find("var he=").unwrap() as u32;
+    let init = code.find("var initChunk").unwrap() as u32;
+    let body = code.find("v1=lib0").unwrap() as u32;
+    let lib7 = code.find("function lib7(").unwrap() as u32;
+    let origin = move |start: u32, end: u32| {
+        if start >= body {
+            Some((0, start))
+        } else if start >= init {
+            (end > body).then_some((0, body))
+        } else if start >= lib7 {
+            Some((0, start))
+        } else {
+            Some((1, start))
+        }
+    };
+    let runs: Vec<_> = placement_runs(&graph, &found, Some(&origin))
+        .into_iter()
+        .filter(|r| r.chunk == 0)
+        .collect();
+    // lib7, lib8 and the two init statements are four claims: under the
+    // floor. Nothing of chunk 0 moves.
+    assert_eq!(runs, Vec::new());
+    // With `lib6` in the chunk too there are five. The functions can
+    // move; the init's statements are part of the run and stay.
+    let lib6 = code.find("function lib6(").unwrap() as u32;
+    let origin = move |start: u32, end: u32| {
+        if start >= body {
+            Some((0, start))
+        } else if start >= helper {
+            // The helper, the hoisted `var v1,v2;` and the init's opening
+            // are the linker's text.
+            (start >= init && end > body).then_some((0, body))
+        } else if start >= lib6 && !code_is_app(start) {
+            Some((0, start))
+        } else {
+            Some((1, start))
+        }
+    };
+    let runs: Vec<_> = placement_runs(&graph, &found, Some(&origin))
+        .into_iter()
+        .filter(|r| r.chunk == 0)
+        .collect();
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].claimed, 5);
+    assert_eq!(runs[0].statements.len(), 3, "lib6, lib7, lib8");
+    assert_eq!(runs[0].held.len(), 2, "the init's two statements");
+}
+
+#[test]
+fn a_claim_the_module_rule_grew_does_not_make_a_run() {
+    use crate::libdetect::runs::placement_runs;
+    // The MODULE rule fills a module whose other claims are one package's.
+    // Since a module can be a whole chunk, its claim on a statement says
+    // nothing a run can stand on: three of the seven claims are its work
+    // here, and the four that remain are under the floor.
+    let (code, graph, mut found) = run_bundle("");
+    let unit_at = |text: &str| graph.unit_at(code.find(text).unwrap() as u32).unwrap();
+    for name in ["function lib1(", "function lib3(", "function lib5("] {
+        found.claims.get_mut(&unit_at(name)).unwrap().rule = Rule::Module;
+    }
+    assert_eq!(placement_runs(&graph, &found, None), Vec::new());
+}
+
+#[test]
+fn a_small_statement_the_module_rule_claimed_still_sits_inside_a_run() {
+    use crate::libdetect::runs::placement_runs;
+    let (code, graph, mut found) = run_bundle("");
+    let unit_at = |text: &str| graph.unit_at(code.find(text).unwrap() as u32).unwrap();
+    let mut claim = found.claims[&unit_at("function lib0(")].clone();
+    claim.rule = Rule::Module;
+    found.claims.insert(unit_at("var small;"), claim);
+    let runs = placement_runs(&graph, &found, None);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].claimed, 7, "the seven functions");
+    assert_eq!(runs[0].statements.len(), 8);
+    assert_eq!(runs[0].statements[3].package, None, "`var small;`");
 }
