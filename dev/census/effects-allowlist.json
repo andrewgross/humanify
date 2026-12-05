@@ -1005,7 +1005,13 @@
     },
     {
       "file": "crates/humanify-ag-io/src/tree.rs",
-      "scope": "read_into",
+      "scope": "list_into",
+      "construct": "fs",
+      "role": "shell"
+    },
+    {
+      "file": "crates/humanify-ag-io/src/tree.rs",
+      "scope": "read_tree",
       "construct": "fs",
       "role": "shell"
     },

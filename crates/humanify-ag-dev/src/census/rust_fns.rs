@@ -130,38 +130,33 @@ fn skipped_dir(name: &str) -> bool {
     name == "target" || name == "node_modules" || name.starts_with('.')
 }
 
-fn walk(dir: &Path, root: &Path, out: &mut Vec<Source>) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if path.is_dir() {
-            if !skipped_dir(&name) {
-                walk(&path, root, out)?;
-            }
-        } else if name.ends_with(".rs") {
-            let text =
-                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let rel = path.strip_prefix(root).unwrap_or(&path);
-            out.push(Source {
-                rel: rel.to_string_lossy().replace('\\', "/"),
-                text,
-            });
-        }
+/// The root-relative path of every `.rs` file under `<root>/crates` in the
+/// working tree, sorted (none when there is no `crates` folder).
+pub fn rs_files(root: &Path) -> Result<Vec<String>, String> {
+    let crates = root.join("crates");
+    if !crates.is_dir() {
+        return Ok(Vec::new());
     }
-    Ok(())
+    let files = humanify_ag_io::tree::list_files(&crates, &|name| !skipped_dir(name))
+        .map_err(|e| e.to_string())?;
+    Ok(files
+        .into_iter()
+        .filter(|rel| rel.ends_with(".rs"))
+        .map(|rel| format!("crates/{rel}"))
+        .collect())
 }
 
 /// Every `.rs` file under `<root>/crates` in the working tree, sorted.
 pub fn worktree_sources(root: &Path) -> Result<Vec<Source>, String> {
-    let crates = root.join("crates");
-    let mut out = Vec::new();
-    if crates.is_dir() {
-        walk(&crates, root, &mut out)?;
-    }
-    out.sort_by(|a, b| a.rel.cmp(&b.rel));
-    Ok(out)
+    rs_files(root)?
+        .into_iter()
+        .map(|rel| {
+            let path = root.join(&rel);
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok(Source { rel, text })
+        })
+        .collect()
 }
 
 /// Every `.rs` file under `crates/` at git revision `rev` of the repo at
