@@ -71,7 +71,7 @@ mod discover_verb_test;
 #[cfg(test)]
 mod kill_switches_test;
 #[cfg(test)]
-mod launch_parity_test;
+mod launch_goldens_test;
 #[cfg(test)]
 mod library_config_test;
 #[cfg(test)]

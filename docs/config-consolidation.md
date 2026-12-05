@@ -100,10 +100,9 @@ JavaScript `parseInt`, `12abc` → 12, until step 3 typed them.)
 tests, the `env-reads` command and `util::parse_number` are deleted; the
 pipeline is declared for clap in `surface.rs` (`CommandOptions` derives
 `clap::Args`). Usage errors still exit 1. Every launch the harness makes
-parses to the settings the port gave it — `launch_parity_test.rs` against a
-fixture captured from the port at `587e211f` (53 command lines: both launch
-goldens, e2e.ts, ask-trace.ts, run.sh `--pipeline-arg`, neutrality.sh, the
-crate's integration tests, one row per flag). The accidents, old → new:
+is accepted and configures a run — `launch_goldens_test.rs`, over the
+harness's launch goldens (the capture from the port that first held this
+was retired with the records it matched). The accidents, old → new:
 
 | accident (commander port)                                                    | now                                                                                |
 | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |

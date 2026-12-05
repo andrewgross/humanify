@@ -26,10 +26,9 @@
 //! that disagrees with the `--config` file is refused, naming both. A
 //! removed or renamed spelling is simply unknown to the parser.
 //!
-//! Every launch the harness makes parses to the settings the commander
-//! port gave it (launch_parity_test.rs, captured from the port at
-//! 587e211f). Usage errors exit 1, never clap's default 2: the pipeline
-//! keeps exit 2 out of its contract. The rendered help is pinned by
+//! Every launch the harness makes is accepted and configures a run
+//! (launch_goldens_test.rs). Usage errors exit 1 where clap's default is 2:
+//! the pipeline keeps exit 2 out of its contract. The rendered help is pinned by
 //! test/golden/help/humanify-ag.txt (`--help`) and humanify-ag-short.txt (`-h`).
 
 use std::sync::LazyLock;
