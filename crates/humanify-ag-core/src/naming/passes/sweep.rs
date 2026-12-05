@@ -25,12 +25,13 @@
 //! is the declared approximation, and the same split runs through the
 //! coverage meter (`naming::report::coverage`).
 //!
-//! CLASS-PRIVATE MEMBERS are not targets of the ledger lookup: the
-//! private-member pass hands over the ones it could not name
-//! ([`sweep_private_members`]). They run through the same requests,
-//! answer checks, applies and re-asks; only their groups differ
+//! CLASS-PRIVATE MEMBERS are targets too, by their own rule: a member
+//! whose name is still minted and is not library-held (the private-member
+//! pass named the rest before the waves). They run through the same
+//! requests, answer checks, applies and re-asks; only their groups differ
 //! (`private_groups`: one class's members together, each shown by its
-//! declaration, assignments and uses, in the module-level prompt).
+//! declaration, assignments and uses, in the module-level prompt). The
+//! deferred sweep numbers the members it leaves unnamed.
 //!
 //! Targets group by the node whose code frames them (their own
 //! function / class, else the enclosing function, else the declaring
@@ -153,6 +154,7 @@ pub fn collect_sweep_targets(
         .entries
         .into_iter()
         .filter(|e| is_sweep_candidate(state, taint, decided, e))
+        .chain(private_groups::member_targets(state))
         .collect()
 }
 
@@ -631,8 +633,12 @@ pub struct BindingProvenance {
 #[derive(Clone, Debug, Default)]
 pub struct SweepResult {
     pub named: usize,
+    /// Of [`Self::named`], the class-private members.
+    pub private_named: usize,
     pub skipped: usize,
     pub groups: usize,
+    /// Of [`Self::groups`], the private-member groups.
+    pub private_groups: usize,
     pub dispatches: Vec<SweepDispatch>,
     pub misses: usize,
     pub errors: usize,
@@ -1001,35 +1007,6 @@ pub fn sweep_minted_names<P: NameProvider>(
     }
 }
 
-/// Ask the model about the class-private members `members` (the ones no
-/// previous name and no rule of the class named), a class's members
-/// together, each shown by its declaration, assignments and uses. A
-/// member the model does not name keeps its minted name.
-#[allow(clippy::too_many_arguments)]
-pub fn sweep_private_members<P: NameProvider>(
-    semantic: &Semantic<'_>,
-    state: &mut RenameState,
-    members: &[BindingId],
-    provider: &P,
-    log: &mut DispatchLog,
-    anchor: crate::trail::Anchor,
-    params: &CacheKeyParams,
-    window: usize,
-    tunables: &WaveTunables,
-    stems: &MinifiedStems,
-) -> SweepResult {
-    if members.is_empty() {
-        return SweepResult::default();
-    }
-    let targets = members
-        .iter()
-        .map(|&b| private_groups::member_target(state, b))
-        .collect();
-    sweep_targets(
-        semantic, state, targets, provider, log, anchor, params, window, tunables, stems,
-    )
-}
-
 /// One request per group of `targets`, applied in group-build order, then
 /// the disclosed re-asks.
 #[allow(clippy::too_many_arguments)]
@@ -1046,10 +1023,16 @@ fn sweep_targets<P: NameProvider>(
     stems: &MinifiedStems,
 ) -> SweepResult {
     let reask_limit = tunables.reask_limit;
+    let members: Vec<BindingId> = targets
+        .iter()
+        .filter(|t| is_private_name(&t.name))
+        .map(|t| t.binding)
+        .collect();
     let BuiltGroups { groups, not_shown } =
         build_groups(semantic, state, targets, tunables.code_window_lines);
     let mut result = SweepResult {
         groups: groups.len(),
+        private_groups: groups.iter().filter(|g| g.profile.is_some()).count(),
         ..SweepResult::default()
     };
     refuse_not_shown(state, not_shown, &mut result);
@@ -1125,6 +1108,10 @@ fn sweep_targets<P: NameProvider>(
             &mut result,
         );
     }
+    result.private_named = members
+        .iter()
+        .filter(|&&b| !private_groups::is_unnamed(state, b))
+        .count();
     result
 }
 
@@ -1404,6 +1391,10 @@ pub struct DeferredSweepOutcome {
     /// The rename ledger's stage for this pass (`--rename-ledger`, only
     /// when a rename applied): its renames over the text it parsed.
     pub ledger: Option<crate::rename::validated::ledger::RenameLedger>,
+    /// Private members the sweep left unnamed, numbered here.
+    pub private_numbered: usize,
+    /// Of those, the numbers the validated rename refused.
+    pub private_refused: usize,
 }
 
 /// The deferred sweep's input does not parse: the parser's first
@@ -1479,8 +1470,10 @@ pub fn run_deferred_sweep<P: NameProvider>(
         Some(decided),
         stems,
     );
+    let (private_numbered, private_refused) =
+        crate::naming::private_members::number_unnamed_private_members(semantic, &mut state);
     drop(ph);
-    let code = (sweep.named > 0).then(|| render_program(semantic, &state));
+    let code = (sweep.named + private_numbered > 0).then(|| render_program(semantic, &state));
     let ledger = (ledger && code.is_some()).then(|| {
         let rendered = program_edits(semantic, &state, &[]);
         crate::rename::validated::ledger::build_rename_ledger(
@@ -1494,6 +1487,8 @@ pub fn run_deferred_sweep<P: NameProvider>(
         code,
         trail: state.finish().trail,
         ledger,
+        private_numbered,
+        private_refused,
     })
 }
 

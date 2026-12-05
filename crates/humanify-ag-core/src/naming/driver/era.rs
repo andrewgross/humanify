@@ -70,6 +70,9 @@ pub struct EraOptions<'o> {
     pub naming_floor: bool,
     /// `namingFloorSweep && !isSweepDeferred`: the sweep runs pre-generate.
     pub pre_generate_sweep: bool,
+    /// The era numbers the private members still unnamed at generate;
+    /// false when a deferred sweep asks about them first.
+    pub number_private_members: bool,
     /// `skipLibraries` (default true) and the file's library
     /// classification (None = no banner regions).
     pub skip_libraries: bool,
@@ -260,8 +263,6 @@ pub struct NamingEra {
     pub floor: Option<FloorCounts>,
     /// The class-private member namer's counts (exp224).
     pub private_names: crate::naming::private_members::PrivateNameCounts,
-    /// The model ask about the private members no rule named.
-    pub private_ask: Option<SweepResult>,
     /// The pre-generate coverage sweep (fresh-anchored), when it ran.
     pub pre_sweep: Option<SweepResult>,
     /// The era state's retry-exhausted still-unrenamed names (the wave
@@ -859,7 +860,6 @@ fn run_era<P: NameProvider>(
         library_functions,
         floor: None,
         private_names: Default::default(),
-        private_ask: None,
         pre_sweep: None,
         exhausted_names: Vec::new(),
         prior,
@@ -928,31 +928,15 @@ fn run_era<P: NameProvider>(
     });
     drop(ph);
     let ph = crate::profiling::phase("era:generate");
-    // The private members no rule named: the model, then a number.
-    let mut private_ask = None;
-    crate::naming::private_members::name_remaining_private_members(
-        semantic,
-        &mut state,
-        &mut private_names,
-        |state, members| {
-            if opts.naming_floor {
-                private_ask = Some(crate::naming::passes::sweep::sweep_private_members(
-                    semantic,
-                    state,
-                    members,
-                    provider,
-                    log,
-                    crate::trail::Anchor::Fresh,
-                    opts.params,
-                    opts.prompt_window,
-                    &opts.tunables,
-                    &stems,
-                ));
-            }
-        },
-    );
+    // The private members the sweep left unnamed get a number; a
+    // deferred sweep numbers them itself, after it asked.
+    if opts.number_private_members {
+        let (numbered, refused) =
+            crate::naming::private_members::number_unnamed_private_members(semantic, &mut state);
+        private_names.numbered = numbered;
+        private_names.refused += refused;
+    }
     era.private_names = private_names;
-    era.private_ask = private_ask;
     let generated = render_program_with(semantic, &state, &[]);
     // The moved modules' spans in the generated text, for the passes that
     // re-parse it (the prior-diff reconcile arm the same library hold

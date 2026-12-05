@@ -6,7 +6,7 @@
 use oxc_allocator::Allocator;
 
 use super::{
-    PriorSpelling, PrivateNameCounts, name_known_private_members, name_remaining_private_members,
+    PriorSpelling, PrivateNameCounts, name_known_private_members, number_unnamed_private_members,
 };
 use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::RenameState;
@@ -24,7 +24,9 @@ fn named(
     let semantic = ingest.semantic();
     let mut state = RenameState::new(semantic, crate::trail::Anchor::Fresh, profile);
     let mut counts = name_known_private_members(semantic, &mut state, twins, spellings);
-    name_remaining_private_members(semantic, &mut state, &mut counts, |_, _| {});
+    let (numbered, refused) = number_unnamed_private_members(semantic, &mut state);
+    counts.numbered = numbered;
+    counts.refused += refused;
     assert_eq!(counts.refused, 0, "a decided name was refused");
     let out = crate::naming::waves::render::render_program_with(semantic, &state, &[]);
     (out, counts)
