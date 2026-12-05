@@ -67,7 +67,7 @@ fn tally(votes: &mut Votes, name: &str, exact: bool) {
     }
 }
 
-/// TS `getTopVote`: the unique top name at or above the floor, else None.
+/// The unique top name at or above the floor, else None.
 pub fn get_top_vote<'v>(
     votes: impl IntoIterator<Item = (&'v str, u64)>,
     min_votes: u64,
@@ -90,7 +90,7 @@ pub fn get_top_vote<'v>(
     top
 }
 
-/// TS `rankVoteSuggestion`: the unique top by (exact, then total), below-
+/// The unique top by (exact, then total), below-
 /// floor names (under the run's name profile) excluded from candidacy; a
 /// tie abstains.
 pub fn rank_vote_suggestion(votes: &Votes, profile: NameProfile) -> Option<String> {
@@ -126,7 +126,6 @@ pub struct PinRequest<'r> {
     pub tier: Tier,
 }
 
-/// TS `SingleVotePinResult`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PinResult {
     Pinned {
@@ -137,7 +136,7 @@ pub enum PinResult {
     NotPinned { blocked: Option<String> },
 }
 
-/// TS `trySingleVotePin`: the precision ladder, applying the rename on
+/// The precision ladder, applying the rename on
 /// success. `fresh_role` is computed lazily, once the vote gates pass.
 pub fn try_single_vote_pin(
     rename: &mut RenameState,
@@ -229,7 +228,7 @@ fn route(
     Route::Other
 }
 
-/// TS `propagateExternalReferences`: tally the refs (exact → close → twin
+/// Tally the refs (exact → close → twin
 /// — the canonical insertion order), snapshot the dump, then run the
 /// module, function-name and closure ladders in that order.
 pub fn propagate_external_references(
@@ -348,7 +347,7 @@ fn tallies_view(t: &Tallies) -> dump::TallyView<'_> {
     }
 }
 
-/// TS `countNameClaimants`: distinct nodes each proposed name has votes
+/// Distinct nodes each proposed name has votes
 /// on, across BOTH the module and the function-head vote maps.
 fn count_name_claimants(t: &Tallies) -> HashMap<String, u64> {
     let mut claimants: HashMap<String, u64> = HashMap::new();
@@ -404,7 +403,6 @@ fn rename_attempt(
     }
 }
 
-/// TS `applyPropagatedModuleBindings`.
 fn apply_propagated_module_bindings(
     run: &mut TransferRun<'_, '_>,
     module_votes: &[(usize, Votes)],
@@ -460,7 +458,6 @@ fn apply_propagated_module_bindings(
     }
 }
 
-/// TS `tryModuleSingleVotePin`.
 fn try_module_single_vote_pin(
     run: &mut TransferRun<'_, '_>,
     row: usize,
@@ -501,7 +498,7 @@ fn try_module_single_vote_pin(
     }
 }
 
-/// TS `suggestFromVotes`: a binding that cleared neither the floor nor the
+/// A binding that cleared neither the floor nor the
 /// pin ladder gets its ranked vote as the batch's `suggestedName` hint.
 fn suggest_from_votes(run: &mut TransferRun<'_, '_>, row: usize, votes: &Votes) {
     if run.binding_suggested[row].is_some() {
@@ -520,7 +517,6 @@ fn suggest_from_votes(run: &mut TransferRun<'_, '_>, row: usize, votes: &Votes) 
     record_on(run, trail_binding, &name, a);
 }
 
-/// TS `applyPropagatedFunctionNames`.
 fn apply_propagated_function_names(
     run: &mut TransferRun<'_, '_>,
     entries: &[FnNameEntry],
@@ -638,7 +634,7 @@ fn release_wrapped_holder(
     }
 }
 
-/// TS `tryFunctionNamePin`: close-matched functions are excluded (their
+/// Close-matched functions are excluded (their
 /// content changed — the prior name stays an LLM suggestion).
 fn try_function_name_pin(
     run: &mut TransferRun<'_, '_>,
@@ -682,7 +678,7 @@ fn try_function_name_pin(
     }
 }
 
-/// TS `applyPropagatedClosureCaptures`: a plain unique top vote renames a
+/// A plain unique top vote renames a
 /// close-matched function's captured local, unless the function already
 /// holds that name from an earlier tier.
 fn apply_propagated_closure_captures(run: &mut TransferRun<'_, '_>, entries: &[ClosureEntry]) {

@@ -53,10 +53,10 @@ fn minifier_signal(
     }
 }
 
-/// TS `SignalPattern`: a test over the scanned text + the pattern label.
+/// A test over the scanned text + the pattern label.
 type SignalPattern = (fn(&str) -> bool, &'static str);
 
-/// TS `matchPatterns` (pattern-helper.ts): one signal per matching
+/// One signal per matching
 /// pattern, in table order, all of one strength.
 fn match_patterns(
     code: &str,
@@ -274,7 +274,7 @@ fn has_exports_close(code: &str) -> bool {
     })
 }
 
-/// TS `detectBrowserify`: nothing when `__webpack_require__` appears;
+/// Nothing when `__webpack_require__` appears;
 /// else `/\[0\]\.call\(/` + `/\.exports\s*\}/` (a shape), then
 /// `/installedModules/` — one common word, so a weak token: `likely`, a
 /// verdict the toolchain does not act on (review R19).
@@ -428,7 +428,7 @@ fn has_create_require_import(code: &str) -> bool {
     })
 }
 
-/// TS `detectBunBundler`: the `// @bun` banner (the strongest signal
+/// The `// @bun` banner (the strongest signal
 /// there is); else the `{exports:{}}` factory + the `createRequire` import
 /// together (a shape); else Bun's own `__export` registrar as the bundle's
 /// first ([`first_export_registrar`]: `configurable` + `set`, which
@@ -511,7 +511,7 @@ fn has_bool_coercion(code: &str) -> bool {
     })
 }
 
-/// TS `detectTerser`: the universal-minification fallback, tier unknown.
+/// The universal-minification fallback, tier unknown.
 pub fn detect_terser(code: &str) -> Vec<DetectionSignal> {
     let mut signals = Vec::new();
     if code.contains("void 0") {
@@ -547,7 +547,6 @@ fn has_esbuild_banner(head: &str) -> bool {
     })
 }
 
-/// TS `detectEsbuildMinifier`.
 pub fn detect_esbuild_minifier(code: &str) -> Vec<DetectionSignal> {
     if has_esbuild_banner(js_prefix(code, 200)) {
         return vec![minifier_signal(
@@ -560,7 +559,7 @@ pub fn detect_esbuild_minifier(code: &str) -> Vec<DetectionSignal> {
     Vec::new()
 }
 
-/// TS `detectBunMinifier`: more than 10 matches of `/\$[a-zA-Z][a-zA-Z0-9]/g`.
+/// More than 10 matches of `/\$[a-zA-Z][a-zA-Z0-9]/g`.
 /// A match cannot contain a `$`, so the global scan's non-overlapping
 /// matches are exactly the `$` positions that satisfy the pattern.
 pub fn detect_bun_minifier(code: &str) -> Vec<DetectionSignal> {
@@ -585,7 +584,7 @@ pub fn detect_bun_minifier(code: &str) -> Vec<DetectionSignal> {
     Vec::new()
 }
 
-/// TS `detectSwcMinifier`: `\b(?:m1|m2|...)\b`. The backtracking
+/// `\b(?:m1|m2|...)\b`. The backtracking
 /// alternation matches iff some marker occurs word-bounded on both sides.
 /// The markers are swc's helper names that Babel does not share — the
 /// one swc list's `detection_marker` entries
@@ -606,7 +605,7 @@ pub fn detect_swc_minifier(code: &str) -> Vec<DetectionSignal> {
     Vec::new()
 }
 
-/// TS `detectMinifier`: terser, esbuild, bun, swc — in that order.
+/// Terser, esbuild, bun, swc — in that order.
 pub fn detect_minifier(code: &str) -> Vec<DetectionSignal> {
     let mut signals = detect_terser(code);
     signals.extend(detect_esbuild_minifier(code));

@@ -1,6 +1,6 @@
 //! Statement-level content alignment for close-matched function pairs
 //! (WP2.2 part 2) — TS original: `src/prior-version/statement-align.ts`
-//! (539 LOC), ported whole. TS `computeBodyLocalTransfers` (:493) is the
+//! (539 LOC), ported whole. TS `computeBodyLocalTransfers` is the
 //! single entry point, here [`compute_body_local_transfers`].
 //!
 //! Close matches transfer only function name + params through signature
@@ -197,7 +197,7 @@ use crate::hash::serialize::{
 use super::SHINGLE_SIMILARITY_FLOOR;
 use crate::similarity::{jaccard, shingle_windows};
 
-/// TS `MAX_ALIGN_DEPTH` (:123): recursion budget for descending into
+/// Recursion budget for descending into
 /// changed container statements. Each else-if link of a chain costs one
 /// level (if → alternate-if → ...), and real bundles nest
 /// transport-style chains inside try blocks 5-6 branches deep — the old
@@ -282,10 +282,10 @@ fn row_function_span(row_json: &Value, row_span: Span) -> Span {
 }
 
 // ---------------------------------------------------------------------------
-// The alignment walk (statement-align.ts :40-299)
+// The alignment walk
 // ---------------------------------------------------------------------------
 
-/// One hashed alignment unit — TS `HashedStatement` (:40). The unit is a
+/// One hashed alignment unit — TS `HashedStatement`. The unit is a
 /// statement JSON node (or an arrow's returned expression); `mapping` is
 /// the canonical walk's placeholder table in FIRST-OCCURRENCE order (the
 /// TS's `mapping` Map insertion order) with the slot's resolved symbol.
@@ -312,7 +312,7 @@ struct HashedUnit<'v> {
     slot_index: HashMap<String, usize>,
 }
 
-/// One aligned (prior, fresh) unit pair — TS `AlignedPair` (:74).
+/// One aligned (prior, fresh) unit pair — TS `AlignedPair`.
 #[derive(Debug, Clone)]
 struct AlignedUnitPair<'v> {
     prior: HashedUnit<'v>,
@@ -348,7 +348,7 @@ fn alignment_units(row_json: &Value) -> Vec<&Value> {
         return vec![];
     };
     if statements.len() == 1 && node_type(&statements[0]) == "ReturnStatement" {
-        // TS `if (!Array.isArray(argument) && argument.node)` — a bare
+        // A bare
         // `return;` (argument null/absent) keeps the statement.
         let argument = statements[0].get("argument");
         if let Some(arg) = argument.filter(|v| !v.is_null()) {
@@ -1014,10 +1014,9 @@ fn switch_case_pairs<'v>(
 }
 
 // ---------------------------------------------------------------------------
-// Occurrence classification (statement-align.ts :301-365)
+// Occurrence classification
 // ---------------------------------------------------------------------------
 
-/// TS `OccurrenceKind` (:301).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OccurrenceKind {
     /// Binding owned by THIS function (not a nested one) and declared
@@ -1157,14 +1156,14 @@ fn defined_by_aligned_write(
     write.start >= statement_span.start && write.end <= statement_span.end
 }
 
-/// TS `classifyOccurrence` (:320). See [`OccurrenceKind`].
+/// See [`OccurrenceKind`].
 fn classify_occurrence(
     side: &AlignSide<'_, '_>,
     symbol: SymbolId,
     statement_span: Span,
 ) -> OccurrenceKind {
     let decl_span = decl_span_of(side, symbol);
-    // TS `!declPath.isDescendant(fn.path)`: the declaration is not inside
+    // The declaration is not inside
     // the function. Span equality (the row's own FunctionDeclaration
     // node) is NOT a descendant — babel's isDescendant excludes self.
     // The comparison target is the FUNCTION node (the `value` function
@@ -1183,7 +1182,6 @@ fn classify_occurrence(
         Some(owner) if owner == side.fn_span => {}
         Some(_) => return OccurrenceKind::Nested,
     }
-    // TS `declPath === statementPath || declPath.isDescendant(statementPath)`.
     if decl_span.start >= statement_span.start && decl_span.end <= statement_span.end {
         return OccurrenceKind::Anchored;
     }
@@ -1194,10 +1192,10 @@ fn classify_occurrence(
 }
 
 // ---------------------------------------------------------------------------
-// Evidence + the snap gate (statement-align.ts :367-465)
+// Evidence + the snap gate
 // ---------------------------------------------------------------------------
 
-/// TS `BindingEvidence` (:367) — keyed by the slot's resolved BINDING
+/// Keyed by the slot's resolved BINDING
 /// (oxc `SymbolId`, stored on the entry); name-keyed evidence collapsed
 /// same-named sibling bindings onto one key — their (different) prior
 /// names then failed unanimity and ALL of them were dropped. The slot
@@ -1297,7 +1295,7 @@ pub struct NameHint {
     pub snap_eligible: bool,
 }
 
-/// TS `TransferPair` (rename/lifecycle.ts) as this module emits it:
+/// TS `TransferPair` as this module emits it:
 /// `old_name` is the minified name in the NEW version and `new_name` the
 /// PRIOR name it inherits — the TS field names, kept verbatim.
 #[derive(Debug, Clone, PartialEq)]
@@ -1308,7 +1306,6 @@ pub struct TransferPair {
     pub binding: Option<SymbolId>,
 }
 
-/// TS `BodyAlignment` (:467).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BodyAlignment {
     /// Binding-carried pairs for anchored, per-binding-unanimous names.
@@ -1443,7 +1440,7 @@ fn aligned_private_names(pairs: &[AlignedUnitPair<'_>]) -> Vec<(Span, String)> {
 // The snap gate's content comparison (binding-role.ts + function-graph.ts)
 // ---------------------------------------------------------------------------
 
-/// TS `resolveBindingContentPath` (function-graph.ts :409): the node
+/// The node
 /// holding a binding's hashable content — a class declaration's own body,
 /// a declarator's init, or — for forward-declared vars — the RHS of the
 /// first assignment. `None` when the binding has no content (declared,

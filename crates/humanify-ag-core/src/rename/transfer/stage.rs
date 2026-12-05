@@ -197,8 +197,8 @@ pub(super) fn statement_twins(
     )
 }
 
-/// What `matchPriorVersion` has settled when the statement twins run
-/// (prior-version.ts :360-431): the transfer evidence — the binding
+/// What `matchPriorVersion` has settled when the statement twins run:
+/// the transfer evidence — the binding
 /// cascade's renames with the fn-var renames appended, exact THEN
 /// corroborated close (the TS `moduleBindingRenames` ALIASES
 /// `bindingCascade.renames`, so the push lands in the array the twins

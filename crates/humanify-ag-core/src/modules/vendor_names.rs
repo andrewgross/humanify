@@ -1,10 +1,5 @@
-//! Vendor naming (WPB.2-adjacent — the unpack adapter's naming + the
-//! manifest write). TS originals: `src/unpack/adapters/bun.ts` (the
-//! file-name derivation + the manifest assembly + the prior-manifest
-//! loaders), `src/shared/cjs-factory.ts` (the filename floor), `src/
-//! shared/unique-name.ts` (case-folding uniquify), `src/unpack/manifest-
-//! order.ts` (annotateHashOrdinals + orderByPriorManifest), `src/unpack/
-//! vendor-namer.ts` (the LLM fallback pass).
+//! Vendor naming: each vendor module's file name on disk, the vendor
+//! manifest, and the model's pass over the modules nothing identified.
 //!
 //! The DETERMINISTIC ladder (carry-over → declared pair → content pair →
 //! declared identity → fallback) lives in the parent
@@ -15,15 +10,9 @@
 //! post-cascade LLM pass over the hash-named leftovers.
 //!
 //! The LLM boundary is a trait (`VendorNamer`): the core pass is pure
-//! orchestration and never touches a network. `ProviderVendorNamer` adapts
-//! any `humanify_ag_model::llm::NameProvider`; the CLI wires humanify-ag-llm's
-//! replay-only client over the LLM cache the oracle runs wrote (the key is
-//! `humanify_ag_model::llm::cache_key_of`, the cache I/O humanify-ag-llm's — one
-//! owner each, WP4.1). WITHOUT a namer
-//! the pass is skipped — the TS behaves the same way (the pass only runs
-//! when `options?.vendorNamer`) — so parity then only holds for runs WITH
-//! the namer; with the cache-replay wiring the names are the ones the
-//! oracle's run got, because the cache replays its answers.
+//! orchestration and touches no network. `ProviderVendorNamer` adapts
+//! any `humanify_ag_model::llm::NameProvider`. Without a namer the pass is
+//! skipped.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -37,7 +26,7 @@ use crate::place::layout::VENDOR_DIR;
 use super::{CarriedName, FactoryRecord, NameSource, hash_fallback_name, is_hash_fallback_name};
 
 // ---------------------------------------------------------------------------
-// The filename floor (shared/cjs-factory.ts)
+// The filename floor
 // ---------------------------------------------------------------------------
 
 /// A binding fit to become a vendor filename: at least 3 identifier chars
@@ -73,7 +62,7 @@ pub fn vendor_stem_for(candidate: &str, body_text: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// File-name sanitization (adapters/bun.ts)
+// File-name sanitization
 // ---------------------------------------------------------------------------
 
 /// Sanitize a cascade name into something safe to use as a filename.
@@ -105,7 +94,7 @@ pub fn sanitize_fs_path(name: &str) -> String {
         .join("/")
 }
 
-/// `uniqueCaseInsensitiveName(stem, usedLower, ext)` (shared/unique-name.ts),
+/// `uniqueCaseInsensitiveName(stem, usedLower, ext)`,
 /// the one owner for every writer into the split tree: `stem` + `ext` made
 /// unique among the names in `used` UNDER CASE-FOLDING, appending `-2`,
 /// `-3`, … before the extension on a collision (`foo.js` → `foo-2.js`). A
@@ -770,7 +759,7 @@ pub fn load_prior_manifest_factories(
 }
 
 // ---------------------------------------------------------------------------
-// The LLM fallback pass (vendor-namer.ts)
+// The LLM fallback pass
 // ---------------------------------------------------------------------------
 
 /// One batch naming request (`VendorNameRequest`).

@@ -204,7 +204,7 @@ impl RenameLedgerBundle {
     }
 }
 
-/// `BIG_SOURCE_BYTES` (babel-utils.ts): a source at least this long
+/// `BIG_SOURCE_BYTES`: a source at least this long
 /// (JS `.length`) is a full bundle, and parsing it through the TS parse
 /// funnel clears Babel's module-level path/scope cache first.
 pub const BIG_SOURCE_BYTES: usize = 5_000_000;

@@ -18,7 +18,7 @@
 //! cache) and hands on a re-rendered text plus the continued strategy
 //! trail.
 //!
-//! ## What the driver (`naming::driver`) runs, and when (plugin.ts)
+//! ## What the driver (`naming::driver`) runs, and when
 //!
 //! - after the waves + library prefix, when `namingFloor`:
 //!   [`floor_passes::derive_expression_inner_names`] then

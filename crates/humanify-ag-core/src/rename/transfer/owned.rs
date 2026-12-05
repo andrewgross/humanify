@@ -34,7 +34,7 @@ use crate::rename::validated::scopes::{BScopeId, BindingId, ScopeType};
 
 use super::rows::{FnKind, FnRow, Rows};
 
-/// TS `BindingInfo`: a collected binding with the scope that owns it.
+/// A collected binding with the scope that owns it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindingInfo {
     pub name: String,
@@ -42,12 +42,12 @@ pub struct BindingInfo {
     pub scope: BScopeId,
 }
 
-/// TS `collectOwnedBindingInfos`: the LLM path's owned bindings.
+/// The LLM path's owned bindings.
 pub fn collect_owned_binding_infos(state: &RenameState, f: &FnRow) -> Vec<BindingInfo> {
     collect_owned_bindings(state, f, false)
 }
 
-/// TS `buildOwnedBindingMap`: owned name → the scope that owns it, in
+/// Owned name → the scope that owns it, in
 /// insertion order (first name wins).
 pub fn build_owned_binding_map(state: &RenameState, f: &FnRow) -> Vec<(String, BScopeId)> {
     collect_owned_bindings(state, f, true)
@@ -122,7 +122,7 @@ fn collect_owned_bindings(
     out
 }
 
-/// TS `collectShadowedBlockBindings`: every scope inside the function
+/// Every scope inside the function
 /// (nested functions skipped, the function's own scope excluded) and its
 /// OWN bindings whose current name is still eligible — no name dedup
 /// (sibling blocks reusing a name each report).

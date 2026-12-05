@@ -1,4 +1,4 @@
-//! `buildDiagnosticsReport` (src/rename/diagnostics.ts) — the
+//! `buildDiagnosticsReport` — the
 //! `--diagnostics` JSON: per-identifier outcomes from the rename reports,
 //! the strategy trail with its funnel (the TS `StrategyTrailReport` shape:
 //! raw UTF-16 declaration spans and Babel `line:col` locs in each row's

@@ -39,18 +39,18 @@ use crate::graph::UnifiedGraph;
 use crate::hash::forms::MATCH_KEY;
 use crate::hash::serialize::{SymbolTables, canonical_serialize};
 
-/// TS `MAX_ENCLOSING_STMT_LINES` (:29): enclosing statements above this loc
+/// Enclosing statements above this loc
 /// span carry too much unrelated code (and cost too much to hash) to serve
 /// as identity evidence. UNMEASURED WHEN CHOSEN (exp079) — see the TS doc.
 pub const MAX_ENCLOSING_STMT_LINES: u32 = 50;
 
-/// TS `STMT_SPAN_BUCKETS` (types.ts :681) — the reporting buckets, ordered;
+/// The reporting buckets, ordered;
 /// the cap falls between the 3rd and 4th.
 pub const STMT_SPAN_BUCKETS: [&str; 8] = [
     "1-9", "10-24", "25-49", "50-99", "100-199", "200-499", "500+", "unknown",
 ];
 
-/// TS `spanBucket` (:92), as the index into [`STMT_SPAN_BUCKETS`].
+/// TS `spanBucket`, as the index into [`STMT_SPAN_BUCKETS`].
 pub fn span_bucket(span_lines: Option<u32>) -> usize {
     match span_lines {
         None => 7,
@@ -64,7 +64,7 @@ pub fn span_bucket(span_lines: Option<u32>) -> usize {
     }
 }
 
-/// TS `statementUsability` (:42)'s verdict. The TS's `noLoc` reason cannot
+/// TS `statementUsability`'s verdict. The TS's `noLoc` reason cannot
 /// occur here (oxc spans are always present), so it is folded away; `noNode`
 /// covers the absent-statement case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,13 +75,12 @@ pub enum StmtUsability {
 }
 
 impl StmtUsability {
-    /// TS `.usable`.
     pub fn usable(&self) -> bool {
         matches!(self, StmtUsability::Ok { .. })
     }
 }
 
-/// TS `statementUsability` (:42): is a statement usable as identity
+/// Is a statement usable as identity
 /// evidence, and how big is it? THE owner of the cap — the hash path and the
 /// abstain diagnostics both ask this, so a counter reporting "excluded by
 /// the cap" cannot drift from the rule that actually excluded it. The TS
@@ -120,13 +119,12 @@ pub struct FnStmtContext {
     pub stmt_node_id: Option<NodeId>,
     /// The statement node's span (the usability question's input).
     pub stmt_span: Option<Span>,
-    /// TS `stmt.node === fn.path.node`.
     pub is_own_statement: bool,
-    /// TS `statementUsability(stmt?.node)` — computed on the STATEMENT, so
+    /// Computed on the STATEMENT, so
     /// an own-statement function measures its own lines (the bucket ignores
     /// it, the reason does not).
     pub usability: StmtUsability,
-    /// TS `enclosingStatementHash(fn)` (:85): null when the function IS its
+    /// Null when the function IS its
     /// own statement, the statement exceeds the cap, or (TS-only) hashing
     /// threw.
     pub hash: Option<String>,
@@ -143,7 +141,7 @@ pub struct BindingStmtContext {
     pub prev_sibling: Option<Span>,
     /// The next sibling statement's span (TS `getNextSibling`).
     pub next_sibling: Option<Span>,
-    /// TS `bindingNeighborContextHash` (:380): the neighboring statements'
+    /// The neighboring statements'
     /// hashes (`prev|next`, `^`/`$` for absent sides), null when neither
     /// side hashes.
     pub hash: Option<String>,
@@ -222,7 +220,7 @@ impl StatementContexts {
             let stmt_span = stmt_node_id.map(|id| nodes.get_node(id).span());
             let is_own_statement = stmt_node_id.is_some() && stmt_node_id == row_node_id;
             let usability = statement_usability(stmt_span, &line_starts);
-            // TS `enclosingStatementHash` (:85): own statement → null; the
+            // Own statement → null; the
             // cap and the hash land in pass 2.
             let hash_span = if is_own_statement { None } else { stmt_span };
             if let Some(span) = hash_span {
@@ -298,7 +296,7 @@ impl StatementContexts {
         }
     }
 
-    /// TS `getEnclosingStmtHash` (:349) for one index node: functions read
+    /// TS `getEnclosingStmtHash` for one index node: functions read
     /// their enclosing statement, bindings their neighbor context.
     pub fn context_hash(&self, node: super::IndexNode) -> Option<&str> {
         match node {
@@ -330,7 +328,7 @@ impl StatementContexts {
     }
 }
 
-/// TS `hashStatementPath` (:58) for every wanted statement span: the
+/// TS `hashStatementPath` for every wanted statement span: the
 /// usability cap, then the canonical hash of the statement's JSON subtree.
 /// A span that is unusable or has no JSON node answers None (absent).
 /// The hashes are pure per-statement maps and run on the pool.

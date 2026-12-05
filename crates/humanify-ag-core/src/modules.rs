@@ -6,9 +6,9 @@
 //! factories differ in exactly two wrapper shapes — the factory argument
 //! arrives as an OBJECT with one keyed method (whose key is the module's
 //! original source path) and the unminified helper writes its
-//! `{ exports: {} }` marker spaced. Submodules: `wrapper`
-//! (wrapper-detection.ts), `soundness` (soundness.ts),
-//! `known_globals` (known-globals.ts).
+//! `{ exports: {} }` marker spaced. Submodules: `wrapper`,
+//! `soundness`,
+//! `known_globals`.
 //!
 //! A bundler wraps every CJS module in a `var X = HELPER(fn)` factory
 //! that survives minification; factories are essentially guaranteed
@@ -87,7 +87,7 @@ const MARKER_HEAD: &[u8] = b"{exports:";
 const MARKER_TAIL: &[u8] = b"{}}";
 
 /// Scan the source for the factory-body marker and recover the binding that
-/// declares the helper (bun-helpers.ts:30-56): the LEFTMOST match of
+/// declares the helper: the LEFTMOST match of
 /// `(?:(?:var|let|const)\s+|,)([$\w]+)\s*=\s*[^;]*$` over the bounded
 /// lookback window (2000 chars — a bounded window keeps a miss from
 /// re-slicing an ever-growing prefix of a 20MB source). `.match()` without

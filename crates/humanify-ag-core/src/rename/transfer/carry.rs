@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-/// TS `MatcherCarry`: the source text of every prior TOP-LEVEL statement,
+/// The source text of every prior TOP-LEVEL statement,
 /// in bundle order (the prior split ledger's `order` indexes it). Empty ⇒
 /// the content-anchor tier abstains.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -18,7 +18,7 @@ pub struct MatcherCarry {
     pub statement_texts: Vec<String>,
 }
 
-/// TS `PriorCarry`: the matcher's carry plus the binding-identity map.
+/// The matcher's carry plus the binding-identity map.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PriorCarry {
     pub matcher: MatcherCarry,
@@ -27,7 +27,6 @@ pub struct PriorCarry {
     pub decisions: crate::matching::decisions::MatchDecisions,
 }
 
-/// TS `emptyMatcherCarry`.
 pub fn empty_matcher_carry() -> MatcherCarry {
     MatcherCarry::default()
 }
@@ -49,7 +48,7 @@ pub fn matcher_carry(prior_text: &str, statement_spans: &[oxc_span::Span]) -> Ma
     }
 }
 
-/// TS `buildPriorMatchMap`: `{final name → prior name}` from the matched
+/// `{final name → prior name}` from the matched
 /// module bindings (final name = the binding's name after every rename
 /// pass). Only FLIPPED bindings count (a pinned name needs nothing to
 /// inherit); a final name seen with two different priors is poisoned and

@@ -1,6 +1,6 @@
 //! The matching cascade (WP2.1 part 2) — TS original:
 //! `src/analysis/fingerprint-index.ts` from `filterByMemberKey` (:143)
-//! through `findNewFunctions` (:1507), ported line-for-line IN MUTATION
+//! through `findNewFunctions`, ported line-for-line IN MUTATION
 //! ORDER. The TS's mutation order is load-bearing: `demoteNonInjectiveMatches`
 //! and `revokeCrossedContainers` deliberately delete from `matches` but NOT
 //! from `resolutions` (the stats-vs-rows discrepancies in the oracle
@@ -28,7 +28,7 @@
 //! `byStructuralHash` bucket lists, which are insertion-ordered `Vec`s in
 //! both implementations.
 //!
-//! THE PROPAGATION HOOK: the TS calls `propagate` (:828-841) after the
+//! THE PROPAGATION HOOK: the TS calls `propagate` after the
 //! stats attribution; the port lives in `crate::propagation` and runs
 //! against the SAME ordered ambiguous map the cascade parked into — see
 //! `match_functions` for the exact wiring.
@@ -48,10 +48,10 @@ use crate::propagation::{AmbiguousMatches, PropagationRungCounts};
 use crate::similarity::jaccard;
 
 // ---------------------------------------------------------------------------
-// Resolutions (fingerprint-index.ts :215, :1266)
+// Resolutions
 // ---------------------------------------------------------------------------
 
-/// TS `Resolution` (:215) — which cascade stage produced a verdict.
+/// Which cascade stage produced a verdict.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolution {
     Identity,
@@ -98,7 +98,7 @@ impl Resolution {
     }
 }
 
-/// TS `MatchedResolution` (:1266) — the stages that produce a match
+/// The stages that produce a match
 /// (everything but "ambiguous"), plus the singleton tier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchedResolution {
@@ -128,7 +128,7 @@ impl MatchedResolution {
         }
     }
 
-    /// TS `RESOLUTION_STAT_KEY` (:1291) — the stats field each stage bumps.
+    /// The stats field each stage bumps.
     fn bump(self, stats: &mut ResolutionStats) {
         match self {
             MatchedResolution::StructuralHashUnique => stats.structural_hash_unique += 1,
@@ -148,7 +148,7 @@ impl MatchedResolution {
 // The stats bag (fingerprint-index.ts :43 emptyResolutionStats; types.ts)
 // ---------------------------------------------------------------------------
 
-/// TS `EnclosingStmtAbstainCounts` (types.ts) — why the enclosing-statement
+/// Why the enclosing-statement
 /// rung did not resolve, plus where its arrivals sat (`reachedSpanBuckets`,
 /// indexed by [`STMT_SPAN_BUCKETS`]; the "unknown" slot is last).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -177,7 +177,7 @@ fn span_buckets<S: serde::Serializer>(counts: &[usize], s: S) -> Result<S::Ok, S
     s.collect_map(STMT_SPAN_BUCKETS.iter().zip(counts))
 }
 
-/// TS `ResolutionStats` (types.ts) — the whole matching pass's counters.
+/// The whole matching pass's counters.
 /// Not used to steer the pipeline; consumed by the parity gate (whole-bag
 /// equality against the TS) and the experiment harnesses.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -210,7 +210,7 @@ pub struct ResolutionStats {
 // Options + result shapes (fingerprint-index.ts :746, types.ts MatchResult)
 // ---------------------------------------------------------------------------
 
-/// TS `resolveAmbiguousCandidate` — the caller-supplied disambiguator: given
+/// The caller-supplied disambiguator: given
 /// an ambiguous old-side id and its candidates, return the single matching
 /// candidate (or None). The TS options field holds a bare function; the type
 /// exists here because clippy reads the bare form as a very complex type.
@@ -233,13 +233,13 @@ pub struct MatchOptions<'o> {
     pub external_ref_evidence: Option<crate::propagation::ExternalRefEvidence>,
 }
 
-/// TS `MatchResult` (types.ts). `matches` is keyed by the PRIOR session id
+/// `matches` is keyed by the PRIOR session id
 /// ("input.js:L:C" / "module:<name>"), valued by the FRESH session id — the
 /// TS convention the artifact dumps and propagation both read.
 #[derive(Debug, Clone, Default)]
 pub struct MatchResult {
     pub matches: MatchMap,
-    /// TS `MatchResult.ambiguous: Map<string, string[]>` — the ORDERED map
+    /// The ORDERED map
     /// (`AmbiguousMatches`), because the map's insertion order is a
     /// propagation decision input. Consumers that only size or look up use
     /// `len`/`contains`/`get`; consumers that iterate sort first unless
@@ -271,13 +271,13 @@ impl MatchResult {
 pub struct PairResolution {
     pub prior: String,
     pub fresh: String,
-    /// TS `tier` — a `MatchedResolution` spelling, or "propagation" for a
+    /// A `MatchedResolution` spelling, or "propagation" for a
     /// pair the propagation post-pass closed, or "ordinal"/"interchangeable"
     /// for the tail tiers.
     pub tier: String,
 }
 
-/// One rejection row with its class (fingerprint-index.ts :853).
+/// One rejection row with its class.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PairRejection {
     pub prior: String,
@@ -286,7 +286,7 @@ pub struct PairRejection {
     pub candidates: Option<Vec<String>>,
 }
 
-/// TS `pairRejections`' kind union (:853-856).
+/// TS `pairRejections`' kind union.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RejectionKind {
@@ -341,7 +341,7 @@ impl<'a, 'g> Side<'a, 'g> {
             })
     }
 
-    /// TS `getEnclosingStmtHash` (:349): the function's enclosing-statement
+    /// The function's enclosing-statement
     /// hash or the binding's neighbor-context hash, from the precomputed
     /// contexts.
     fn context_hash(&self, session_id: &str) -> Option<&str> {
@@ -349,7 +349,7 @@ impl<'a, 'g> Side<'a, 'g> {
         self.ctx.context_hash(self.index.entries[i].node)
     }
 
-    /// TS `fn.scopeParent?.sessionId` — undefined on a binding side or when
+    /// Undefined on a binding side or when
     /// the row has no scope parent.
     fn scope_parent_session(&self, session_id: &str) -> Option<&str> {
         let row = self.fn_row(session_id)?;
@@ -365,7 +365,7 @@ fn ts_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     a.as_bytes().cmp(b.as_bytes())
 }
 
-/// TS `sessionPosition` (:392): `(Number(parts[1]) || 0, Number(parts[2]) || 0)`
+/// `(Number(parts[1]) || 0, Number(parts[2]) || 0)`
 /// from a `file:line:col` id — "module:x" lands on (0, 0) since `Number`
 /// gives NaN there.
 // default: legacy, untriaged: a Result error becomes a value here
@@ -380,14 +380,14 @@ fn session_position(session_id: &str) -> (i64, i64) {
     (line, col)
 }
 
-/// TS `bySessionPosition` (:397): `al - bl || ac - bc`.
+/// `al - bl || ac - bc`.
 fn by_session_position(a: &str, b: &str) -> std::cmp::Ordering {
     let (al, ac) = session_position(a);
     let (bl, bc) = session_position(b);
     al.cmp(&bl).then(ac.cmp(&bc))
 }
 
-/// TS `arraysEqual` (:1471) — elementwise equality over the sorted arrays.
+/// Elementwise equality over the sorted arrays.
 fn arrays_equal(a: &[String], b: &[String]) -> bool {
     a == b
 }
@@ -396,7 +396,7 @@ fn arrays_equal(a: &[String], b: &[String]) -> bool {
 // The filters (:143-:212)
 // ---------------------------------------------------------------------------
 
-/// TS `filterByMemberKey` (:143). May return [] — every candidate
+/// May return [] — every candidate
 /// contradicting the old memberKey is a contradiction the caller must STOP
 /// on, not fall through.
 ///
@@ -421,7 +421,7 @@ fn filter_by_member_key(
         .collect()
 }
 
-/// TS `filterByCalleeShapes` (:166) — blurred callee structural shapes.
+/// Blurred callee structural shapes.
 fn filter_by_callee_shapes(
     candidates: &[String],
     old_shapes: &[CalleeShape],
@@ -438,7 +438,7 @@ fn filter_by_callee_shapes(
         .collect()
 }
 
-/// TS `filterByCallerShapes` (:178) — blurred caller structural shapes.
+/// Blurred caller structural shapes.
 fn filter_by_caller_shapes(
     candidates: &[String],
     old_shapes: &[CalleeShape],
@@ -455,7 +455,7 @@ fn filter_by_caller_shapes(
         .collect()
 }
 
-/// TS `filterByCalleeHashes` (:190) — exact callee hashes.
+/// Exact callee hashes.
 fn filter_by_callee_hashes(
     candidates: &[String],
     old_hashes: &[String],
@@ -472,7 +472,6 @@ fn filter_by_callee_hashes(
         .collect()
 }
 
-/// TS `filterByTwoHopShapes` (:202).
 fn filter_by_two_hop_shapes(
     candidates: &[String],
     old_shapes: &[String],
@@ -490,10 +489,10 @@ fn filter_by_two_hop_shapes(
 }
 
 // ---------------------------------------------------------------------------
-// The shingle tiebreaker (:234)
+// The shingle tiebreaker
 // ---------------------------------------------------------------------------
 
-/// TS `tryShingleResolve` (:234): Jaccard similarity between the old
+/// Jaccard similarity between the old
 /// function's shingle set and each candidate's; accept the best iff it
 /// clears the floor and beats the runner-up. Strict `>` comparisons — the
 /// EARLIER candidate wins a tie (pool order is decision input).
@@ -540,10 +539,9 @@ fn try_shingle_resolve(
 }
 
 // ---------------------------------------------------------------------------
-// The calleeHash cascade (:290)
+// The calleeHash cascade
 // ---------------------------------------------------------------------------
 
-/// TS `CalleeHashOutcome` (:283).
 enum CalleeHashOutcome {
     Match {
         id: String,
@@ -555,7 +553,7 @@ enum CalleeHashOutcome {
     Ambiguous { pool: Vec<String> },
 }
 
-/// TS `tryCalleeHashCascade` (:290): exact callee hashes, then two-hop
+/// Exact callee hashes, then two-hop
 /// shapes.
 fn try_callee_hash_cascade(
     candidates: &[String],
@@ -592,10 +590,10 @@ fn try_callee_hash_cascade(
 }
 
 // ---------------------------------------------------------------------------
-// The identity resolver (:326)
+// The identity resolver
 // ---------------------------------------------------------------------------
 
-/// TS `tryIdentityResolve` (:326): run the caller-supplied identity
+/// Run the caller-supplied identity
 /// resolver; record the match when unique.
 fn try_identity_resolve(
     old_id: &str,
@@ -616,10 +614,10 @@ fn try_identity_resolve(
 }
 
 // ---------------------------------------------------------------------------
-// The enclosing-statement rung (:417) and its bookkeeping
+// The enclosing-statement rung and its bookkeeping
 // ---------------------------------------------------------------------------
 
-/// TS `recordArrival` (:484): record one arrival at the rung and return its
+/// Record one arrival at the rung and return its
 /// enclosing-statement hash, or None with the reason counted. Classifies
 /// BEFORE asking for the hash — the hash is cached and returns a bare None,
 /// so why it was None is only knowable here, and it asks the same owner the
@@ -673,7 +671,7 @@ fn record_arrival(
     None
 }
 
-/// TS `distinctStatements` (:507): how many distinct enclosing-statement
+/// How many distinct enclosing-statement
 /// NODES the holders sit in (binding holders contribute nothing — the TS's
 /// `index.functions?.get(id)` is undefined there).
 fn distinct_statements(holders: &[String], side: &Side<'_, '_>) -> usize {
@@ -689,7 +687,7 @@ fn distinct_statements(holders: &[String], side: &Side<'_, '_>) -> usize {
     nodes.len()
 }
 
-/// TS `recordParentAgreement` (:524): does a spanning pair's enclosing
+/// Does a spanning pair's enclosing
 /// function agree with a match already made? Undercounts agreement — the
 /// matches map is still filling — so read `disagrees` as a floor on the
 /// error rate, not a rate.
@@ -714,7 +712,7 @@ fn record_parent_agreement(
     }
 }
 
-/// TS `tryEnclosingStatementResolve` (:417): resolve a bucket member by its
+/// Resolve a bucket member by its
 /// enclosing statement's rename-invariant hash. RESOLVER semantics, not a
 /// filter — an enclosing statement legitimately drifts between versions, so
 /// a no-holder falls through to the next stage.
@@ -818,7 +816,7 @@ pub(crate) fn prior_copies(
 }
 
 // ---------------------------------------------------------------------------
-// resolveMatch (:597) + resolveDeepStages (:703)
+// resolveMatch + resolveDeepStages
 // ---------------------------------------------------------------------------
 
 /// What one resolve rung did with the pool it was handed.
@@ -912,7 +910,7 @@ fn rung_caller_shapes(c: &mut RungCtx<'_, '_, '_, '_>, pool: &[String]) -> Step 
     )
 }
 
-/// TS `resolveDeepStages` (:703)'s first half, depth 2: calleeHashes then
+/// TS `resolveDeepStages`'s first half, depth 2: calleeHashes then
 /// twoHopShapes as ONE rung (a contradiction at either parks the pool the
 /// rung started from).
 fn rung_callee_hashes(c: &mut RungCtx<'_, '_, '_, '_>, pool: &[String]) -> Step {
@@ -944,7 +942,7 @@ fn rung_shingle_similarity(c: &mut RungCtx<'_, '_, '_, '_>, pool: &[String]) -> 
 
 /// The cross-version profile's resolve rungs (`matching::rules::RESOLVE`,
 /// whose specs say what each reads), paired with their code, in the TS
-/// `resolveMatch` (:597) + `resolveDeepStages` (:703) order. THE ORDER IS
+/// `resolveMatch` + `resolveDeepStages` order. THE ORDER IS
 /// LOAD-BEARING; `rules_test` holds this list and the spec list in step.
 const RESOLVE_RUNGS: [(&crate::matching::rules::RuleSpec, Rung); 7] = {
     use crate::matching::rules::RESOLVE;
@@ -965,7 +963,7 @@ pub(crate) fn resolve_rung_names() -> Vec<&'static str> {
     RESOLVE_RUNGS.iter().map(|(spec, _)| spec.name).collect()
 }
 
-/// TS `resolveMatch` (:597): the disambiguation cascade — the resolve
+/// The disambiguation cascade — the resolve
 /// rungs in order ([`RESOLVE_RUNGS`]). Each ambiguous park uses the pool
 /// the FAILING rung was handed; a match is inserted here, once.
 #[allow(clippy::too_many_arguments)]
@@ -1012,10 +1010,10 @@ fn resolve_match(
 }
 
 // ---------------------------------------------------------------------------
-// The singleton guard (:1338)
+// The singleton guard
 // ---------------------------------------------------------------------------
 
-/// TS `SingletonVerdict` (:1312). `unguarded` is deliberately distinct from
+/// `unguarded` is deliberately distinct from
 /// `accept`: both let the match through, but they are not the same claim.
 /// `accept` means the guard examined version-stable evidence and found no
 /// contradiction; `unguarded` means there was nothing to examine.
@@ -1026,7 +1024,7 @@ enum SingletonVerdict {
     Unguarded,
 }
 
-/// TS `singletonVerdict` (:1338): contradiction check for zero-corroboration
+/// Contradiction check for zero-corroboration
 /// singleton accepts, using only version-stable signals — memberKey,
 /// propertyAccesses, externalCalls. A signal absent on either side is
 /// missing evidence, not an opposing signal; only explicit disagreement
@@ -1063,10 +1061,10 @@ fn singleton_verdict(
 }
 
 // ---------------------------------------------------------------------------
-// The matching state and the pass loop (:1270, :1367, :1377)
+// The matching state and the pass loop
 // ---------------------------------------------------------------------------
 
-/// TS `MatchingState` (:1270). `resolutions` is deliberately NOT kept in
+/// `resolutions` is deliberately NOT kept in
 /// sync with `matches` by the post-passes — the staleness is load-bearing
 /// (module doc).
 struct MatchingState<'s, 'a, 'g> {
@@ -1074,7 +1072,7 @@ struct MatchingState<'s, 'a, 'g> {
     new: Side<'a, 'g>,
     resolver: Option<AmbiguityResolver<'s>>,
     matches: MatchMap,
-    /// TS `ambiguous: Map<string, string[]>` — ORDERED (see module doc):
+    /// ORDERED (see module doc):
     /// the propagation pass resolves entries in map order, so the insertion
     /// order is a decision input, not a representation detail.
     ambiguous: AmbiguousMatches,
@@ -1087,13 +1085,13 @@ struct MatchingState<'s, 'a, 'g> {
     revoked: Vec<(String, String)>,
 }
 
-/// TS `candidatesForHash` (:1367): new-side hash-bucket candidates for an
+/// New-side hash-bucket candidates for an
 /// old fingerprint.
 fn candidates_for_hash(structural_hash: &str, new_side: &Side<'_, '_>) -> Vec<String> {
     bucket_session_ids(new_side.index, structural_hash)
 }
 
-/// TS `runMatchingPass` (:1377): the per-old-id matching loop — uniqueHash
+/// The per-old-id matching loop — uniqueHash
 /// accept or the disambiguation cascade, in old-index entry order.
 fn run_matching_pass(state: &mut MatchingState<'_, '_, '_>) {
     for entry_idx in 0..state.old.index.entries.len() {
@@ -1155,7 +1153,7 @@ fn run_matching_pass(state: &mut MatchingState<'_, '_, '_>) {
     }
 }
 
-/// TS `demoteNonInjectiveMatches` (:1441): enforce injectivity — a new-side
+/// Enforce injectivity — a new-side
 /// function claimed by more than one old-side function is a contradiction.
 /// Demote every claimant back to ambiguous with its full hash-bucket
 /// candidate list. NOTE: `resolutions` is deliberately NOT deleted here (the
@@ -1198,7 +1196,7 @@ fn demote_non_injective_matches(state: &mut MatchingState<'_, '_, '_>) {
     }
 }
 
-/// TS `crossedContainerIds` (:564): the enclosing-statement-resolved pairs
+/// The enclosing-statement-resolved pairs
 /// whose two containers matched to DIFFERENT things — the pairing crossed
 /// containers. Iterated in old-entry order (the TS's matches insertion
 /// order); the consumer sorts.
@@ -1226,7 +1224,7 @@ fn crossed_container_ids(state: &MatchingState<'_, '_, '_>) -> Vec<String> {
     crossed
 }
 
-/// TS `revokeCrossedContainers` (:579): revoke matches whose pair sits in
+/// Revoke matches whose pair sits in
 /// containers that matched to DIFFERENT things, and return them to the
 /// ambiguous pool for propagation. Runs BEFORE the stats attribution, or
 /// `enclosingStatementResolved` counts matches this pass then took away.
@@ -1255,10 +1253,10 @@ fn revoke_crossed_containers(state: &mut MatchingState<'_, '_, '_>) {
 }
 
 // ---------------------------------------------------------------------------
-// matchFunctions (:784) — THE ORCHESTRATOR
+// matchFunctions — THE ORCHESTRATOR
 // ---------------------------------------------------------------------------
 
-/// TS `matchFunctions` (:784): matches functions from an old version to a
+/// Matches functions from an old version to a
 /// new version using the disambiguation cascade. Mutation order is
 /// load-bearing — pass, demote, REVOKE, stats attribution, stillAmbiguous,
 /// (propagation stub), observation rows.
@@ -1409,10 +1407,10 @@ pub fn match_functions(
 }
 
 // ---------------------------------------------------------------------------
-// The tail tiers: ordinal (:899) and interchangeable pools (:944-:1204)
+// The tail tiers: ordinal and interchangeable pools (:944-:1204)
 // ---------------------------------------------------------------------------
 
-/// TS `resolveAmbiguousByOrdinal` (:899): final tie-break for buckets no
+/// Final tie-break for buckets no
 /// evidence can crack — equal unmatched counts, every member carrying
 /// identical distinguishing features → pair by source order. Runs AFTER
 /// binding alternation and propagation so no genuine evidence is pre-empted.
@@ -1449,7 +1447,7 @@ pub fn resolve_ambiguous_by_ordinal(
     resolved
 }
 
-/// TS `ordinalPairBucket` (:1224): pair one bucket by source order when all
+/// Pair one bucket by source order when all
 /// the ordinal gates hold.
 fn ordinal_pair_bucket(
     hash: &str,
@@ -1510,7 +1508,7 @@ fn ordinal_pair_bucket(
     old_ordered.len()
 }
 
-/// TS `InterchangeablePool` (:944): a certified interchangeable pool —
+/// A certified interchangeable pool —
 /// ambiguous priors sharing one exact candidate set, reciprocal (equal
 /// counts, every candidate unmatched), every member on BOTH sides carrying
 /// the same non-null evidence key. CERTIFIES who may enter a
@@ -1525,7 +1523,7 @@ pub struct InterchangeablePool {
     pub evidence_key: String,
 }
 
-/// TS `certifyInterchangeablePools` (:953). Contested (demoted) priors are
+/// Contested (demoted) priors are
 /// propagation's to re-resolve, never a pool's.
 pub fn certify_interchangeable_pools(
     match_result: &MatchResult,
@@ -1553,7 +1551,7 @@ pub fn certify_interchangeable_pools(
     pools
 }
 
-/// TS `groupPriorsByCandidateSet` (:978): group ambiguous priors by their
+/// Group ambiguous priors by their
 /// sorted candidate-set key. The BTreeMap gives the sorted-key iteration the
 /// TS's `.sort()` produces.
 fn group_priors_by_candidate_set(ambiguous: &AmbiguousMatches) -> BTreeMap<String, Vec<String>> {
@@ -1572,7 +1570,7 @@ fn group_priors_by_candidate_set(ambiguous: &AmbiguousMatches) -> BTreeMap<Strin
     by_candidates
 }
 
-/// TS `certifyOnePool` (:995): the certificate gates for one pool; None when
+/// The certificate gates for one pool; None when
 /// any gate fails.
 fn certify_one_pool(
     candidates: &[String],
@@ -1609,7 +1607,7 @@ fn certify_one_pool(
     })
 }
 
-/// TS `assignInterchangeablePools` (:1029): prior-anchored assignment over
+/// Prior-anchored assignment over
 /// certified interchangeable pools. Inside a certified pool any pairing is
 /// semantically valid, so the pairing maximizes agreement with
 /// ALREADY-MATCHED surroundings. Certification snapshots matched candidates
@@ -1644,7 +1642,7 @@ pub fn assign_interchangeable_pools(
     resolved
 }
 
-/// TS `AnchorNav` (:1061): neighbor/caller/callee lookups for anchor-affinity
+/// Neighbor/caller/callee lookups for anchor-affinity
 /// scoring.
 #[derive(Debug, Default)]
 struct AnchorNav {
@@ -1656,7 +1654,7 @@ struct AnchorNav {
     caller_set: HashMap<String, HashSet<String>>,
 }
 
-/// TS `buildAnchorNav` (:1070): ids sorted by session position (stable —
+/// Ids sorted by session position (stable —
 /// ties keep build order), then the internal-callee edges off the function
 /// rows (a binding index has no `functions` — the TS's `index.functions
 /// ?? []`).
@@ -1711,7 +1709,7 @@ fn build_anchor_nav(side: &Side<'_, '_>) -> AnchorNav {
     nav
 }
 
-/// TS `anchorAffinity` (:1111): agreement between a prior member and a fresh
+/// Agreement between a prior member and a fresh
 /// candidate through already-matched surroundings — neighbors weight 1,
 /// callers/callees weight 2.
 fn anchor_affinity(
@@ -1743,7 +1741,6 @@ fn anchor_affinity(
     score
 }
 
-/// TS `anchorHits` (:1147).
 fn anchor_hits(
     prior_side: Option<&Vec<String>>,
     matches: &HashMap<String, String>,
@@ -1758,7 +1755,7 @@ fn anchor_hits(
         .count()
 }
 
-/// TS `assignOnePool` (:1163): greedy max-affinity assignment; deterministic
+/// Greedy max-affinity assignment; deterministic
 /// tie-break by paired session order (the certificate returns both sides
 /// position-sorted).
 fn assign_one_pool(
@@ -1808,7 +1805,7 @@ fn assign_one_pool(
     resolved
 }
 
-/// TS `evidenceKey` (:1207): the distinguishing-feature vector of one
+/// The distinguishing-feature vector of one
 /// fingerprint, or None when absent. Every feature the cascade itself
 /// distinguishes on, twoHop included — omitting it let two pools narrowed by
 /// DIFFERENT two-hop evidence certify as "identical evidence" and overlap
@@ -1845,10 +1842,10 @@ fn evidence_key(side: &Side<'_, '_>, id: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
-// The observation helpers (:1483, :1507)
+// The observation helpers
 // ---------------------------------------------------------------------------
 
-/// TS `getMatchStats` (:1483) — consumed by the harnesses.
+/// Consumed by the harnesses.
 pub fn get_match_stats(result: &MatchResult) -> MatchStats {
     let matched = result.matches.len();
     let ambiguous = result.ambiguous.len();
@@ -1878,7 +1875,7 @@ pub struct MatchStats {
     pub match_rate: f64,
 }
 
-/// TS `findNewFunctions` (:1507): functions in the new index with no match
+/// Functions in the new index with no match
 /// in the old index — likely added in this version. New-index entry order.
 pub fn find_new_functions(
     _old_index: &FingerprintIndex<'_>,

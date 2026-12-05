@@ -41,7 +41,6 @@ pub struct FossilModule {
     pub source_path: Option<String>,
 }
 
-/// TS `FossilExtract` (:47).
 #[derive(Debug, Default)]
 pub struct FossilExtract {
     pub modules: Vec<FossilModule>,
@@ -50,7 +49,7 @@ pub struct FossilExtract {
 }
 
 /// The helper's thunk shape: `(fn, res) => () => ...` — a two-parameter
-/// arrow whose body is a zero-arg thunk (:57). esbuild >= 0.28 and Bun >=
+/// arrow whose body is a zero-arg thunk. esbuild >= 0.28 and Bun >=
 /// 1.4.1 add a third parameter that keeps the first error and throws it
 /// again on every later call — esbuild's `{ if (err) throw err[0]; try {
 /// … } catch … }`, Bun's `{ if (fn) try { … } catch (e) { err = [e] } if
@@ -136,7 +135,7 @@ fn thunk_statement_lists(thunk: &Value) -> Vec<&Vec<Value>> {
     std::iter::once(stmts).chain(tried).collect()
 }
 
-/// The `(…, ident)` a helper thunk yields, whichever form it takes (:93):
+/// The `(…, ident)` a helper thunk yields, whichever form it takes:
 /// a SEQUENCE — the raw text's form, expression-bodied (bun) or returned
 /// (esbuild, inside a `try` from 0.28) — or esbuild's BEAUTIFIED restructing
 /// of the returned one (the stage-6 formatter unrolls `return fn && (…),
@@ -163,7 +162,7 @@ fn ident_name(v: Option<&Value>) -> Option<&str> {
         .flatten()
 }
 
-/// The `__esm` helper SHAPE (:82): a two-parameter arrow whose body is a
+/// The `__esm` helper SHAPE: a two-parameter arrow whose body is a
 /// zero-arg thunk ending in an identifier — the RAW form's sequence
 /// (bun's and esbuild's, exp075-verified against real 0.27.2 output), or
 /// the statement form (esbuild's beautified on the SHIPPED text the split
@@ -222,7 +221,7 @@ fn is_esm_helper(d: &Value) -> bool {
 }
 
 /// What a top-level statement DECLARES — the names the placement trail is
-/// searched by, and the per-segment `declared` export list (:105).
+/// searched by, and the per-segment `declared` export list.
 pub fn declared_names(stmt: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let stmt_type = node_type(stmt);
@@ -261,7 +260,7 @@ pub fn declared_names(stmt: &Value) -> Vec<String> {
 }
 
 /// The init function inside an `__esm(...)` argument, in either observed
-/// form (:131): bun passes the function directly; esbuild passes an OBJECT
+/// form: bun passes the function directly; esbuild passes an OBJECT
 /// with a single keyed method whose KEY IS THE ORIGINAL SOURCE PATH.
 /// Returns the init's zero-arg-call-terminated shape marker plus the
 /// source path when present.
@@ -315,8 +314,8 @@ fn init_function_of(arg: Option<&Value>) -> (Option<&Value>, Option<String>) {
     }
 }
 
-/// Leading zero-arg identifier calls of an init body — the import edges
-/// (:177). esbuild heads every wrapped module body with `"use strict";`
+/// Leading zero-arg identifier calls of an init body — the import edges.
+/// esbuild heads every wrapped module body with `"use strict";`
 /// (the Directive Prologue), which the scan reads through — the init
 /// calls start after it.
 fn leading_init_calls(init_fn: Option<&Value>) -> Vec<String> {
@@ -465,7 +464,7 @@ pub struct FossilMapError {
     pub statements: usize,
 }
 
-/// Extract the fossil modules of a wrapper body (:298). `hashes` is the
+/// Extract the fossil modules of a wrapper body. `hashes` is the
 /// rename-blind statement hash per statement, SAME ORDER AS `body` — the
 /// caller computes them once for everything (the inventory's own).
 pub fn extract_fossil_modules(
@@ -763,7 +762,7 @@ pub fn marker_coverage(
     c
 }
 
-/// A module's cross-version signature (statement-twin.ts :1017): the
+/// A module's cross-version signature: the
 /// segment's hashes joined in the SORTED order the extraction produced.
 pub fn module_signature(m: &FossilModule) -> String {
     m.hashes.join("|")

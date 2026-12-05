@@ -1,8 +1,8 @@
 //! The CLOSE-match tier (WP2.2 part 1) — TS original: `src/analysis/close-match.ts`
-//! (258 LOC), ported whole: `computeFeatureVector` (:64), `cosineSimilarity`
-//! (:87), `findCloseMatches` (:111), `buildVectorMap` (:145),
-//! `CLOSE_MATCH_TOP_K` (:171), `scorePairs` (:177), `insertTopK` (:198),
-//! `assignGreedy` (:217), `tiedRival` (:238).
+//! (258 LOC), ported whole: `computeFeatureVector`, `cosineSimilarity`,
+//! `findCloseMatches`, `buildVectorMap`,
+//! `CLOSE_MATCH_TOP_K`, `scorePairs`, `insertTopK`,
+//! `assignGreedy`, `tiedRival`.
 //!
 //! Where it sits (prior-version.ts :865-983 `buildCloseMatchContext`): after
 //! the cascade + alternation + tail tiers, the UNMATCHED prior/fresh ids go
@@ -58,14 +58,13 @@ use std::collections::HashSet;
 use super::{FingerprintIndex, SHINGLE_SIMILARITY_FLOOR, StructuralFeatures};
 use crate::similarity::jaccard;
 
-/// TS `CLOSE_MATCH_TOP_K` (:171): max candidates kept per old function —
+/// Max candidates kept per old function —
 /// bounds the pair matrix to O(old x K).
 pub const CLOSE_MATCH_TOP_K: usize = 3;
 
-/// TS `options?.threshold ?? 0.8` (:118).
 pub const DEFAULT_CLOSE_MATCH_THRESHOLD: f64 = 0.8;
 
-/// TS `FeatureVector` (:30-43): fixed-length numeric feature vector,
+/// Fixed-length numeric feature vector,
 /// DECKARD-inspired — function shape without identifier sensitivity.
 /// Counts as f64 IN KEY ORDER ([`FEATURE_KEY_COUNT`]) so the cosine loop
 /// iterates the TS's `FEATURE_KEYS` order by index; the named accessors
@@ -86,7 +85,7 @@ pub struct FeatureVector {
     pub has_rest_param: f64,
 }
 
-/// TS `FEATURE_KEYS` (:45-58) length — the cosine accumulation order.
+/// TS `FEATURE_KEYS` length — the cosine accumulation order.
 pub const FEATURE_KEY_COUNT: usize = 12;
 
 impl FeatureVector {
@@ -109,7 +108,7 @@ impl FeatureVector {
     }
 }
 
-/// TS `computeFeatureVector` (:64) from a fingerprint's structural features
+/// TS `computeFeatureVector` from a fingerprint's structural features
 /// and the callee count.
 pub fn compute_feature_vector(features: &StructuralFeatures, callee_count: usize) -> FeatureVector {
     FeatureVector {
@@ -128,7 +127,7 @@ pub fn compute_feature_vector(features: &StructuralFeatures, callee_count: usize
     }
 }
 
-/// TS `cosineSimilarity` (:87) — 0-1 similarity; 0 when either norm is 0.
+/// 0-1 similarity; 0 when either norm is 0.
 /// See the module doc: bit-exact to the TS by construction.
 fn cosine_similarity(a: &FeatureVector, b: &FeatureVector) -> f64 {
     let ka = a.keys();
@@ -190,11 +189,11 @@ pub struct CloseMatchPair {
     pub prior_id: String,
     /// TS `closeMatches` value — the FRESH session id.
     pub fresh_id: String,
-    /// TS `scores.get(oldId)` — the assigned pair's cosine score.
+    /// The assigned pair's cosine score.
     pub score: f64,
 }
 
-/// TS `CloseMatchResult` (:4-23). `pairs` replaces the two Maps
+/// `pairs` replaces the two Maps
 /// (`closeMatches` + `scores` — one entry per assignment, so a Vec carries
 /// both without a second keying); the skip counters keep their TS
 /// meaning: ids that could not be scored AT ALL because their fingerprint
@@ -209,7 +208,7 @@ pub struct CloseMatchResult {
     pub skipped_new: usize,
 }
 
-/// TS `findCloseMatches` (:111): close matches between unmatched old and
+/// Close matches between unmatched old and
 /// unmatched new functions. Cosine similarity on structural feature
 /// vectors admits a pair; among admitted pairs the one sharing more
 /// content ranks first, then the higher cosine. Each old matches at most one fresh (best above threshold);
@@ -225,7 +224,7 @@ pub fn find_close_matches(
 ) -> CloseMatchResult {
     let threshold = threshold.unwrap_or(DEFAULT_CLOSE_MATCH_THRESHOLD);
     if unmatched_old.is_empty() || unmatched_new.is_empty() {
-        // The TS's early return also zeroes the skip counters (:122-124).
+        // The TS's early return also zeroes the skip counters.
         return CloseMatchResult::default();
     }
 
@@ -245,7 +244,7 @@ pub fn find_close_matches(
     }
 }
 
-/// TS `buildVectorMap` (:145): vectors for the ids that can be scored, in
+/// Vectors for the ids that can be scored, in
 /// id order (the TS Map's insertion order), plus the count of ids that
 /// cannot — the two are not the same fact (see `CloseMatchResult`).
 fn build_vector_map(
@@ -260,13 +259,11 @@ fn build_vector_map(
         let features = entry.and_then(|e| e.fingerprint.features());
         let (entry, features) = match (entry, features) {
             (Some(e), Some(f)) => (e, f),
-            // TS `if (!fp || !features)` (:154).
             _ => {
                 skipped += 1;
                 continue;
             }
         };
-        // TS `fp.calleeHashes?.length ?? fp.calleeShapes?.length ?? 0`
         // (:158): the `??` arms fire only on undefined/null, which the
         // Rust fingerprint type cannot represent (both arrays always
         // present, possibly empty) — the first arm is the whole rule.
@@ -277,7 +274,7 @@ fn build_vector_map(
     (vectors, tokens, skipped)
 }
 
-/// TS `scorePairs` (:177): cosine similarity for (old, new) pairs above
+/// Cosine similarity for (old, new) pairs above
 /// threshold, keeping the top-K per old function. Iteration order (old
 /// vectors then fresh vectors, in list order) is load-bearing — see the
 /// module doc.
@@ -320,7 +317,7 @@ fn score_pairs_by(
     candidates
 }
 
-/// TS `insertTopK` (:198): insert into a descending-sorted list capped at
+/// Insert into a descending-sorted list capped at
 /// `CLOSE_MATCH_TOP_K`. Ties keep first-seen first (`<` is strict, so an
 /// equal score stops the walk and the candidate lands AFTER its equal).
 fn insert_top_k(list: &mut Vec<CloseCandidate>, candidate: CloseCandidate) {
@@ -334,7 +331,7 @@ fn insert_top_k(list: &mut Vec<CloseCandidate>, candidate: CloseCandidate) {
     }
 }
 
-/// TS `assignGreedy` (:217): greedy best-first assignment, each side at
+/// Greedy best-first assignment, each side at
 /// most once, a pair that TIES with another still-available pair sharing
 /// either endpoint ABSTAINS — every cascade tier requires best >
 /// second-best, and resolving an exact tie by Map insertion order would
@@ -342,7 +339,7 @@ fn insert_top_k(list: &mut Vec<CloseCandidate>, candidate: CloseCandidate) {
 /// Equal-score pairs with disjoint endpoints are not in contention and
 /// still match. Returns the assignments in decision order.
 fn assign_greedy(candidates: &mut [CloseCandidate]) -> Vec<CloseMatchPair> {
-    // TS `candidates.sort((a, b) => b.score - a.score)` — STABLE
+    // STABLE
     // (ES2019): equal scores keep candidate order. NaN cannot occur (the
     // cosine's norms are positive by the early return), so the
     // partial_cmp fallback never fires.
@@ -372,7 +369,7 @@ fn assign_greedy(candidates: &mut [CloseCandidate]) -> Vec<CloseMatchPair> {
     out
 }
 
-/// TS `tiedRival` (:238): an UNSPENT equal-score pair sharing an endpoint
+/// An UNSPENT equal-score pair sharing an endpoint
 /// with `candidates[i]`. Scanned both directions — an earlier rival that
 /// abstained because of THIS pair must make this pair abstain too
 /// (mutual). Float EXACT equality (`!==`), safe because both sides
@@ -412,7 +409,7 @@ fn tied_rival(
 // shinglesCorroborate) — the verdict the WP2.2 gate compares.
 // ---------------------------------------------------------------------------
 
-/// TS `CloseMatchStats`'s three buckets (:115-125), exhaustive and
+/// TS `CloseMatchStats`'s three buckets, exhaustive and
 /// mutually exclusive per pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Corroboration {
@@ -427,7 +424,7 @@ pub enum Corroboration {
     Uncorroborated,
 }
 
-/// TS `recordCorroboration` (:835) for one close pair. The short-circuit
+/// TS `recordCorroboration` for one close pair. The short-circuit
 /// is preserved exactly — the shingle sets are consulted only when no
 /// statement aligned — so the counters record which signal actually
 /// fired. `prior_fn` / `fresh_fn` are row indices into the two FUNCTION
@@ -443,7 +440,7 @@ pub fn corroborate(
     if aligned_statements >= 1 {
         return Corroboration::Alignment;
     }
-    // TS `shinglesCorroborate` (:1090): empty shingle sets are missing
+    // Empty shingle sets are missing
     // evidence, not agreement — tiny featureless functions must not pass
     // on vacuous similarity.
     let prior_shingles = prior_index.compute_shingle_set(prior_fn);
