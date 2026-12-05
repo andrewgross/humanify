@@ -201,6 +201,8 @@ pub struct NamingOutcome {
     pub floor: Option<FloorCounts>,
     /// The class-private member namer's counts (exp224).
     pub private_names: crate::naming::private_members::PrivateNameCounts,
+    /// First-round requests the private-member ask sent.
+    pub private_ask_requests: usize,
     pub prior: Option<PriorStats>,
     /// Every report (`allReports`: the processor's, then library prefix).
     pub reports: Vec<RenameReport>,
@@ -342,6 +344,7 @@ pub fn run_naming<P: NameProvider>(
         library_functions,
         floor,
         private_names,
+        private_ask,
         pre_sweep,
         exhausted_names: era_exhausted,
         prior,
@@ -382,8 +385,19 @@ pub fn run_naming<P: NameProvider>(
         code: None,
         census: None,
         trail,
-        misses: waves.misses + pre_sweep.as_ref().map_or(0, |s| s.misses),
-        errors: waves.errors + pre_sweep.as_ref().map_or(0, |s| s.errors),
+        misses: waves.misses
+            + [&pre_sweep, &private_ask]
+                .into_iter()
+                .flatten()
+                .map(|s| s.misses)
+                .sum::<usize>(),
+        errors: waves.errors
+            + [&pre_sweep, &private_ask]
+                .into_iter()
+                .flatten()
+                .map(|s| s.errors)
+                .sum::<usize>(),
+        private_ask_requests: private_ask.as_ref().map_or(0, |s| s.groups),
         waves,
         pre_sweep,
         floor,
@@ -935,6 +949,8 @@ impl NamingOutcome {
                 numbered: self.private_names.numbered as u64,
                 carried: self.private_names.carried as u64,
                 refused: self.private_names.refused as u64,
+                asked: self.private_names.asked as u64,
+                ask_requests: self.private_ask_requests as u64,
             }),
             naming_floor: self.floor.map(|f| NamingFloorStats {
                 derived: f.derived as u64,

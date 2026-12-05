@@ -21,8 +21,9 @@
 use humanify_ag_model::js::{is_js_whitespace, utf16_len, utf16_prefix};
 use oxc_span::Span;
 
-use super::generate::Replacement;
-use super::render::FnPrinter;
+use super::generate::{Replacement, TextView};
+use super::render::{FnPrinter, Occurrences};
+use crate::rename::validated::RenameState;
 use crate::rename::validated::scopes::BindingId;
 
 const MAX_SNIPPET_CHARS: usize = 800;
@@ -69,19 +70,28 @@ pub struct Snippet {
 impl Snippet {
     /// The snippet under the current names, `keep` under their originals.
     pub fn render(&self, p: &FnPrinter<'_, '_>, keep: &[BindingId]) -> String {
-        let mut edits = p.occ.edits_except(p.view.text, p.state, self.span, keep);
+        self.render_in(p.view, p.occ, p.state, keep)
+    }
+
+    /// [`Snippet::render`] without a function printer.
+    pub fn render_in(
+        &self,
+        view: &TextView<'_>,
+        occ: &Occurrences,
+        state: &RenameState,
+        keep: &[BindingId],
+    ) -> String {
+        let mut edits = occ.edits_except(view.text, state, self.span, keep);
         edits.extend(self.layout.iter().cloned());
-        let mut code = p.view.pretty(self.span, &edits, true);
+        let mut code = view.pretty(self.span, &edits, true);
         if self.semicolon {
             code.push(';');
         }
         let mention = self.mention.map(|(at, len)| {
-            let prefix = p.view.pretty(Span::new(self.span.start, at), &edits, true);
+            let prefix = view.pretty(Span::new(self.span.start, at), &edits, true);
             // The mention's own text under the current names (a kept
             // identifier is its original; anything else may have grown).
-            let own = p
-                .view
-                .pretty(Span::new(at, (at + len).min(self.span.end)), &edits, true);
+            let own = view.pretty(Span::new(at, (at + len).min(self.span.end)), &edits, true);
             (prefix.len(), own.len())
         });
         excerpt(&code, mention, self.cap)

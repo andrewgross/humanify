@@ -201,9 +201,10 @@ pub struct TransferStatsByTier {
     pub retry: Option<TransferStats>,
 }
 
-/// The `privateNames` block (exp224): the class-private member namer
-/// (`naming::private_members`), per member — kept (not minted),
-/// derived from the class, or numbered by kind.
+/// The `privateNames` block: the class-private member namer
+/// (`naming::private_members`), per member — kept (not minted), carried
+/// from the previous version, derived from the class, named by the model
+/// (`asked`, over `askRequests` requests), or numbered by kind.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrivateNameStats {
@@ -213,6 +214,8 @@ pub struct PrivateNameStats {
     pub numbered: u64,
     pub carried: u64,
     pub refused: u64,
+    pub asked: u64,
+    pub ask_requests: u64,
 }
 
 /// `RenamePluginResult.namingFloor` (plugin.ts floorStats).

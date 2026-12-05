@@ -75,6 +75,7 @@ fn an_answer_for_an_identifier_the_ask_did_not_show_is_never_applied() {
         code: "var Kq_ = one();".to_string(),
         targets: shown,
         used_names: VisibleNames::default(),
+        profile: None,
     };
     // The model answers the shown target AND one it was never shown.
     let renames = Renames::from_entries(vec![

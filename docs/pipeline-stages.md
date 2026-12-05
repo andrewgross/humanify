@@ -86,13 +86,15 @@ and an edited setup body would otherwise be asked anew.
 Stage 9's generate also names class-PRIVATE members (exp224,
 `naming::private_members`): a private member is a binding of its class's
 scope (`BindingKind::Private`), renamed through the validated rename like
-any other, but no wave, prior slot table or sweep asks about it yet, and
-the minifier re-letters them every build. With a previous version a member first takes the name its
-uses in exactly matched functions had there. Every other still-minted `#name` takes a name derived from its own
+any other; the minifier re-letters them every build. With a previous
+version a member first takes the name its uses in matched functions had
+there. Every other still-minted `#name` takes a name derived from its own
 class — the public accessor that only returns or writes it, an object key
 reading it, a property read assigned to it, a global constructor it is
-built from, else its kind and ordinal (`#field2`) — so an unchanged class
-prints identically in every release, with no prior and no model draw.
+built from. A member with neither is put to the model by the sweep's
+member groups (its declaration, assignments and uses, one class's members
+per request), and one the model does not name gets its kind and ordinal
+(`#field2`).
 
 Stage 3 keeps a CommonJS app's OWN modules in the app (exp172,
 `modules::app_factories`): Bun and esbuild wrap every CommonJS module, app

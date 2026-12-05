@@ -1,19 +1,16 @@
-//! Class-private member names (exp224): every minted `#name` gets a name
-//! the class itself decides, so one class names its members the same way
-//! in every release.
+//! Class-private member names: every minted `#name` gets a real name.
 //!
 //! A minifier re-letters private members on every build (`#a` in one
 //! release is `#w` in the next). A private member is a binding of its
 //! class's scope in the rename state (`BindingKind::Private`, named
-//! `#name`), but no wave, sweep or slot table asks about it or carries
-//! it: this pass decides its name.
+//! `#name`); no wave asks about it: this pass decides its name.
 //!
-//! The name is DERIVED, never asked: a pure function of what the class
-//! says about the member in spellings a minifier keeps — property keys,
-//! public member names, global constructors — and of the member's place
-//! among its class's private members. A class that did not change names
-//! its members identically in every release, with no prior needed and no
-//! model draw to re-roll. In order, the first source that applies:
+//! In order: the name its uses had in the previous version; a word the
+//! class itself implies; the model's answer; a number. The implied word
+//! is a pure function of what the class says about the member in
+//! spellings a minifier keeps — property keys, public member names,
+//! global constructors — so it is the same in every release with no
+//! prior needed. In order, the first source that applies:
 //!
 //! 1. a public accessor that only returns it or only writes it
 //!    (`get size() { return this.#a }` → `#size`);
@@ -25,21 +22,24 @@
 //! 4. a GLOBAL constructor it is built from (`#a = new Map()` → `#map`);
 //!    a local class's name is the model's answer and can change, so it
 //!    is not a source;
-//! 5. otherwise its kind and ordinal among the class's private members of
-//!    that kind, in declaration order (`#field2`, `#method1`,
-//!    `#accessor1`).
+//!
+//! A member none of these names is handed to the caller's ask (the
+//! sweep's member groups, `naming::passes::sweep`), which shows the model
+//! its declaration, assignments and uses. A member the model does not
+//! name gets its kind and ordinal among the class's private members of
+//! that kind, in declaration order (`#field2`, `#method1`,
+//! `#accessor1`).
 //!
 //! With a previous version, a member first takes the name its uses had
 //! there: the uses inside functions matched exactly and inside the
 //! unchanged lines of edited functions, when they all had one name and
-//! no other unnamed member of the class had it. A numbered
-//! member therefore keeps its number when a member is added above it.
+//! no other unnamed member of the class had it. A model-named or
+//! numbered member therefore keeps its name in the next version.
 //!
 //! Within each source the first occurrence in source order wins. A
-//! derived word that is not a legal rename target
-//! (`rename::validated::target::is_valid_rename_target`), is
-//! `constructor` (an early error as a private name) or is itself minted
-//! falls through to the next source; a word already taken in the class
+//! derived word that is not a legal private name
+//! (`rename::validated::is_valid_private_word`: `constructor` is an early
+//! error, a global's name is fine) or is itself minted falls through to the next source; a word already taken in the class
 //! gets a numeric suffix (`#map2`).
 //!
 //! Only a member whose current name is minted (`rename::floor::
@@ -67,8 +67,7 @@ use crate::naming::waves::render::private_rename_edits;
 use crate::rename::floor::is_minifier_token;
 use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::scopes::{BindingId, BindingKind};
-use crate::rename::validated::target::is_valid_rename_target;
-use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
+use crate::rename::validated::{RenameRequest, RenameState, TrailSpec, is_valid_private_word};
 use crate::trail::Tier;
 use crate::twins::gates::PrivateRenameSet;
 
@@ -87,6 +86,8 @@ pub struct PrivateNameCounts {
     pub derived: usize,
     /// Renamed by kind and ordinal.
     pub numbered: usize,
+    /// Renamed to the model's answer.
+    pub asked: usize,
     /// Renamed to the name the previous version had.
     pub carried: usize,
     /// Decided names the validated rename refused.
@@ -157,13 +158,16 @@ struct Class {
 }
 
 /// Name every private member of the text `state` was built over: the
-/// twins' carried spellings, the previous names, then each class's own
-/// derivation. Every name is applied through the validated rename.
+/// twins' carried spellings, the previous names, each class's own
+/// derivation, then `ask` for the members still unnamed (it renames the
+/// ones it can in `state`), and a number for whatever is left. Every
+/// name is applied through the validated rename.
 pub fn name_private_members(
     semantic: &Semantic<'_>,
     state: &mut RenameState,
     twins: &[PrivateRenameSet],
     spellings: &[PriorSpelling],
+    ask: impl FnOnce(&mut RenameState, &[BindingId]),
 ) -> PrivateNameCounts {
     let profile = state.name_profile();
     let text = semantic.source_text();
@@ -193,24 +197,70 @@ pub fn name_private_members(
         }
     }
     collect_initializer_evidence(semantic, &mut classes, &body_class, &name_at);
-    let mut counts = decide_names(&mut classes, profile);
-    counts.refused = apply_names(state, &classes);
+    let mut counts = decide_known(&mut classes, profile);
+    let bindings = bindings_by_declaration(state);
+    counts.refused = apply_names(state, &classes, &bindings);
+    let unnamed: Vec<BindingId> = classes
+        .iter()
+        .flat_map(|c| &c.members)
+        .filter(|m| m.fin.is_none())
+        .filter_map(|m| bindings.get(&m.declared_at).copied())
+        .collect();
+    if !unnamed.is_empty() {
+        ask(state, &unnamed);
+    }
+    counts.asked = take_answers(state, &mut classes, &bindings);
+    counts.numbered = number_rest(&mut classes, profile);
+    counts.refused += apply_names(state, &classes, &bindings);
     counts
 }
 
-/// Rename each member's binding to its decided name. Returns how many
-/// renames the validated rename refused.
-fn apply_names(state: &mut RenameState, classes: &[Class]) -> usize {
+/// Each private member's binding, by where its declaration's `#name`
+/// starts.
+fn bindings_by_declaration(state: &RenameState) -> HashMap<u32, BindingId> {
     let view = state.view();
-    let by_declaration: HashMap<u32, BindingId> = (0..view.bindings.len() as u32)
+    (0..view.bindings.len() as u32)
         .map(BindingId)
         .filter(|b| view.binding(*b).kind == BindingKind::Private)
         .map(|b| (view.binding(b).id_span.start, b))
-        .collect();
+        .collect()
+}
+
+/// The names the ask gave: an undecided member whose binding now has a
+/// name that is not minted ends with it. Returns how many did.
+fn take_answers(
+    state: &RenameState,
+    classes: &mut [Class],
+    bindings: &HashMap<u32, BindingId>,
+) -> usize {
+    let profile = state.name_profile();
+    let mut asked = 0;
+    for member in classes.iter_mut().flat_map(|c| &mut c.members) {
+        let Some(&binding) = bindings.get(&member.declared_at) else {
+            continue;
+        };
+        let word = &state.name_of(binding)[1..];
+        if member.fin.is_none() && !is_minifier_token(profile, word) {
+            member.fin = Some(word.to_string());
+            asked += 1;
+        }
+    }
+    asked
+}
+
+/// Rename each decided member's binding to its name. Returns how many
+/// renames the validated rename refused.
+fn apply_names(
+    state: &mut RenameState,
+    classes: &[Class],
+    bindings: &HashMap<u32, BindingId>,
+) -> usize {
     let mut refused = 0;
     for member in classes.iter().flat_map(|c| &c.members) {
-        let fin = member.fin.as_deref().expect("every member is decided");
-        let Some(&binding) = by_declaration.get(&member.declared_at) else {
+        let Some(fin) = member.fin.as_deref() else {
+            continue;
+        };
+        let Some(&binding) = bindings.get(&member.declared_at) else {
             continue;
         };
         let (old_name, new_name) = (state.name_of(binding).to_string(), format!("#{fin}"));
@@ -552,37 +602,53 @@ fn lower_camel(name: &str) -> String {
         .collect()
 }
 
-/// May `word` be a derived private name?
+/// May `word` be a carried or derived private name?
 fn usable_word(word: &str, profile: NameProfile) -> bool {
-    word != "constructor" && is_valid_rename_target(word) && !is_minifier_token(profile, word)
+    is_valid_private_word(word) && !is_minifier_token(profile, word)
 }
 
-/// Decide every member's final name: classes outermost first, members in
-/// declaration order.
-fn decide_names(classes: &mut [Class], profile: NameProfile) -> PrivateNameCounts {
+/// The names class `c` may not take: every name an enclosing class has,
+/// every name a class nested in it has or keeps, and its own.
+fn taken_names(classes: &[Class], c: usize, profile: NameProfile) -> HashSet<String> {
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut ancestor = classes[c].parent;
+    while let Some(a) = ancestor {
+        taken.extend(classes[a].members.iter().filter_map(|m| m.fin.clone()));
+        ancestor = classes[a].parent;
+    }
+    let span = classes[c].span;
+    let nested = classes[c + 1..]
+        .iter()
+        .take_while(|k| k.span.start < span.end);
+    for m in nested.flat_map(|k| &k.members) {
+        match &m.fin {
+            Some(fin) => taken.insert(fin.clone()),
+            None if !is_minifier_token(profile, &m.name) => taken.insert(m.name.clone()),
+            None => false,
+        };
+    }
+    taken.extend(classes[c].members.iter().filter_map(|m| m.fin.clone()));
+    taken
+}
+
+/// `word`, or `word` with the first number from `from` up that makes it
+/// free of `taken` (`word` alone when `from` is None and it is free).
+fn free_name(word: &str, from: Option<usize>, taken: &HashSet<String>) -> String {
+    if from.is_none() && !taken.contains(word) {
+        return word.to_string();
+    }
+    (from.unwrap_or(2)..)
+        .map(|n| format!("{word}{n}"))
+        .find(|candidate| !taken.contains(candidate))
+        .expect("an unbounded count reaches a free name")
+}
+
+/// Decide what needs no model: classes outermost first, a kept name, the
+/// previous name, then the word the class implies.
+fn decide_known(classes: &mut [Class], profile: NameProfile) -> PrivateNameCounts {
     let mut counts = PrivateNameCounts::default();
     for c in 0..classes.len() {
-        // Names this class may not take: its kept names, every name an
-        // enclosing class ended with, every name a nested class keeps.
-        let mut taken: HashSet<String> = HashSet::new();
-        let mut ancestor = classes[c].parent;
-        while let Some(a) = ancestor {
-            taken.extend(classes[a].members.iter().filter_map(|m| m.fin.clone()));
-            ancestor = classes[a].parent;
-        }
-        let span = classes[c].span;
-        for inner in classes[c + 1..]
-            .iter()
-            .take_while(|k| k.span.start < span.end)
-        {
-            taken.extend(
-                inner
-                    .members
-                    .iter()
-                    .filter(|m| !is_minifier_token(profile, &m.name))
-                    .map(|m| m.name.clone()),
-            );
-        }
+        let mut taken = taken_names(classes, c, profile);
         let class = &mut classes[c];
         for m in &mut class.members {
             counts.members += 1;
@@ -603,37 +669,32 @@ fn decide_names(classes: &mut [Class], profile: NameProfile) -> PrivateNameCount
                 .iter()
                 .map(|(_, _, w)| w.as_str())
                 .find(|w| usable_word(w, profile));
-            let name = match word {
-                Some(w) => {
-                    counts.derived += 1;
-                    let mut n = 1;
-                    loop {
-                        let candidate = if n == 1 {
-                            w.to_string()
-                        } else {
-                            format!("{w}{n}")
-                        };
-                        if !taken.contains(&candidate) {
-                            break candidate;
-                        }
-                        n += 1;
-                    }
-                }
-                None => {
-                    counts.numbered += 1;
-                    let mut n = m.ordinal;
-                    loop {
-                        let candidate = format!("{}{n}", m.kind.word());
-                        if !taken.contains(&candidate) {
-                            break candidate;
-                        }
-                        n += 1;
-                    }
-                }
-            };
+            if let Some(word) = word {
+                counts.derived += 1;
+                let name = free_name(word, None, &taken);
+                taken.insert(name.clone());
+                m.fin = Some(name);
+            }
+        }
+    }
+    counts
+}
+
+/// Number every member still undecided by its kind and ordinal, classes
+/// outermost first. Returns how many were numbered.
+fn number_rest(classes: &mut [Class], profile: NameProfile) -> usize {
+    let mut numbered = 0;
+    for c in 0..classes.len() {
+        let mut taken = taken_names(classes, c, profile);
+        for m in &mut classes[c].members {
+            if m.fin.is_some() {
+                continue;
+            }
+            numbered += 1;
+            let name = free_name(m.kind.word(), Some(m.ordinal), &taken);
             taken.insert(name.clone());
             m.fin = Some(name);
         }
     }
-    counts
+    numbered
 }

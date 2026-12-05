@@ -50,9 +50,10 @@ const MODULE_WORDS: [&str; 26] = [
     "tundra", "upland", "valley", "willow", "yarrow", "zephyr", "basin",
 ];
 
-/// A JS identifier the stub will rename (`/^[A-Za-z_$][\w$]*$/`).
+/// A JS identifier the stub will rename (`/^#?[A-Za-z_$][\w$]*$/`; the
+/// `#` is a class-private member's).
 fn is_identifier(id: &str) -> bool {
-    let mut chars = id.chars();
+    let mut chars = id.strip_prefix('#').unwrap_or(id).chars();
     chars
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')

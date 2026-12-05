@@ -2004,6 +2004,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
             }
         }
         let input = ModuleLevelInput {
+            subject: Default::default(),
             declarations: StrMap(dedup_record(declarations)),
             assignment_context: ArrayRecord(dedup_record(assignment)),
             usage_examples: ArrayRecord(dedup_record(usage)),

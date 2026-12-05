@@ -21,7 +21,7 @@ fn named(
     let ingest = crate::prior::parse_side(&allocator, text, "input.js").expect("parses");
     let semantic = ingest.semantic();
     let mut state = RenameState::new(semantic, crate::trail::Anchor::Fresh, profile);
-    let counts = name_private_members(semantic, &mut state, twins, spellings);
+    let counts = name_private_members(semantic, &mut state, twins, spellings, |_, _| {});
     assert_eq!(counts.refused, 0, "a decided name was refused");
     let out = crate::naming::waves::render::render_program_with(semantic, &state, &[]);
     (out, counts)
@@ -218,6 +218,7 @@ fn counts_say_how_each_member_was_named() {
             kept: 1,
             derived: 1,
             numbered: 1,
+            asked: 0,
             carried: 0,
             refused: 0,
         }
@@ -301,4 +302,18 @@ fn a_previous_spelling_an_enclosing_class_uses_is_not_taken() {
     let (out, counts) = run_carrying(text, &[("#a", 1, "size")]);
     assert!(out.contains("#field1 = 1;"), "{out}");
     assert_eq!(counts.carried, 0);
+}
+
+#[test]
+fn a_previous_name_that_is_also_a_global_is_carried() {
+    let text = "class A {\n  #a = make();\n  x() {\n    return this.#a.encode();\n  }\n}\n";
+    let (out, counts) = run_carrying(text, &[("#a", 1, "crypto")]);
+    assert!(out.contains("#crypto = make();"), "{out}");
+    assert_eq!(counts.carried, 1);
+}
+
+#[test]
+fn a_word_that_is_also_a_global_names_the_member_it_reads() {
+    let out = run("class A {\n  #a;\n  d() {\n    return { crypto: this.#a };\n  }\n}\n");
+    assert!(out.contains("#crypto;"), "{out}");
 }

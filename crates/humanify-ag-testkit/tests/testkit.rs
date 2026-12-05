@@ -60,6 +60,13 @@ fn post(base_url: &str, body: &str) -> String {
 }
 
 #[test]
+fn the_default_policy_renames_a_class_private_member() {
+    let body = chat("#a, #, #9");
+    let answer: serde_json::Value = serde_json::from_str(&renamed(&body)).unwrap();
+    assert_eq!(answer, serde_json::json!({"#a": "#aRenamed"}));
+}
+
+#[test]
 fn the_default_policy_renames_every_asked_identifier() {
     let body = chat("a, $b, 9bad, c_1");
     assert_eq!(asked_identifiers(&body), ["a", "$b", "9bad", "c_1"]);
