@@ -630,11 +630,6 @@ pub const MAX_ALTERNATION_ROUNDS: usize = 3;
 pub struct AlternationOutcome {
     pub function_result: MatchResult,
     pub binding_result: Option<MatchResult>,
-    /// The LAST evidence the loop built (the round that produced the final
-    /// function result, or the one whose re-run made no growth) — the WP2.1
-    /// probe's tracing surface for the propagation rungs. Not part of the
-    /// TS shape (the TS builds it locally); dumped only.
-    pub final_evidence: Option<crate::propagation::ExternalRefEvidence>,
 }
 
 /// TS `alternateFunctionAndBindingMatching` (:1639): alternates the
@@ -655,7 +650,6 @@ pub fn alternate_function_and_binding_matching(
     setup: Option<&BindingMatchSetup<'_>>,
 ) -> AlternationOutcome {
     let mut function_result = initial_function_result;
-    let mut last_evidence: Option<crate::propagation::ExternalRefEvidence> = None;
     let mut binding_result = setup.map(|s| {
         let _ph = crate::profiling::phase("match:bindings");
         run_binding_match_rounds(
@@ -687,7 +681,6 @@ pub fn alternate_function_and_binding_matching(
         let Some(evidence) = evidence else {
             break;
         };
-        last_evidence = Some(evidence.clone());
         let ph = crate::profiling::phase("match:functions");
         let next = match_functions(
             prior_index,
@@ -722,7 +715,6 @@ pub fn alternate_function_and_binding_matching(
     AlternationOutcome {
         function_result,
         binding_result,
-        final_evidence: last_evidence,
     }
 }
 

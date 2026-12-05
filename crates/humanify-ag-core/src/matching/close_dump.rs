@@ -79,21 +79,6 @@ pub enum CloseDumpError {
     RowJsonUnavailable { prior: String, fresh: String },
 }
 
-/// Build the matches-close.json content, or `None` when the tier would not
-/// run at all (one side has no unmatched functions — the TS returns before
-/// the tier and never records; absent-on-both is agreement).
-///
-/// `program_json` is each side's program JSON
-/// ([`crate::ingest::program_estree_json`]) — the rows' JSON and the snap
-/// gate's content lookups.
-pub fn close_dump(
-    sides: &CloseDumpSides<'_>,
-    prior_program_json: &Value,
-    fresh_program_json: &Value,
-) -> Result<Option<MatchesCloseFile>, CloseDumpError> {
-    close_dump_with_context(sides, prior_program_json, fresh_program_json).map(|(file, _)| file)
-}
-
 /// One won close pair as the TRANSFER stage reads it (TS `CloseMatchInfo`,
 /// the fields the mechanical tiers consume), in assignment order — the TS
 /// `closeMatchContext` Map's insertion order.
@@ -114,10 +99,18 @@ pub struct ClosePairContext {
     pub private_names: Vec<(Span, String)>,
 }
 
-/// One pair's dump row, its name transfers and its private names.
-type PairRow = (ClosePairRow, Vec<TransferPair>, Vec<(Span, String)>);
+/// One pair's dump row, its verdict, its name transfers and its private names.
+type PairRow = (
+    ClosePairRow,
+    Corroboration,
+    Vec<TransferPair>,
+    Vec<(Span, String)>,
+);
 
-/// [`close_dump`] plus the per-pair transfer contexts.
+/// The matches-close.json content plus the per-pair transfer contexts;
+/// `(None, [])` when one side has no unmatched functions and the tier does
+/// not run. `program_json` is each side's program JSON
+/// ([`crate::ingest::program_estree_json`]).
 pub fn close_dump_with_context(
     sides: &CloseDumpSides<'_>,
     prior_program_json: &Value,
@@ -215,7 +208,7 @@ pub fn close_dump_with_context(
             // maps — no row, no stats counter.
             continue;
         };
-        let (row, name_transfers, private_names) = pair_row(
+        let (row, verdict, name_transfers, private_names) = pair_row(
             sides,
             pair,
             PairRowCtx {
@@ -227,11 +220,11 @@ pub fn close_dump_with_context(
                 fresh_json_index: &fresh_json_index,
             },
         )?;
-        stats_row_bump(&mut stats, &row.verdict);
+        stats_row_bump(&mut stats, verdict);
         contexts.push(ClosePairContext {
             prior_id: pair.prior_id.clone(),
             fresh_id: pair.fresh_id.clone(),
-            corroborated: row.verdict != "uncorroborated",
+            corroborated: verdict != Corroboration::Uncorroborated,
             name_transfers,
             private_names,
         });
@@ -436,7 +429,7 @@ fn pair_row(
     } else {
         alignment.private_names
     };
-    Ok((row, name_transfers, private_names))
+    Ok((row, verdict, name_transfers, private_names))
 }
 
 fn verdict_label(verdict: Corroboration) -> &'static str {
@@ -447,11 +440,11 @@ fn verdict_label(verdict: Corroboration) -> &'static str {
     }
 }
 
-fn stats_row_bump(stats: &mut CloseStatsRow, verdict: &str) {
+fn stats_row_bump(stats: &mut CloseStatsRow, verdict: Corroboration) {
     match verdict {
-        "alignment" => stats.corroborated_by_alignment += 1,
-        "shingles" => stats.corroborated_by_shingles += 1,
-        _ => stats.uncorroborated += 1,
+        Corroboration::Alignment => stats.corroborated_by_alignment += 1,
+        Corroboration::Shingles => stats.corroborated_by_shingles += 1,
+        Corroboration::Uncorroborated => stats.uncorroborated += 1,
     }
 }
 

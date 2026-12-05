@@ -86,7 +86,7 @@ impl From<PriorMatchError> for String {
 use std::collections::HashMap;
 
 use oxc_allocator::Allocator;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::graph::Eligibility;
 use crate::hash::serialize::SymbolTables;
@@ -155,9 +155,6 @@ pub struct MatchStage<'a, 's> {
     pub binding_setup: Option<&'a crate::matching::alternation::BindingMatchSetup<'a>>,
     pub close_file: Option<&'a humanify_ag_model::dump::MatchesCloseFile>,
     pub close_pairs: &'a [crate::matching::close_dump::ClosePairContext],
-    /// The WP2.1 probe's tracing surface (evidence.json), Null when the
-    /// alternation built none.
-    pub evidence: &'a Value,
 }
 
 /// Run the whole cold match stage over a TS dump's two texts and hand the
@@ -372,20 +369,6 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
         fresh.graph_side,
         setup.as_ref(),
     );
-    // The WP2.1 probe's tracing surface: the last reference-identity
-    // evidence the alternation built — which propagation rung failed for
-    // WHICH pair is bisectable offline.
-    let evidence = outcome
-        .final_evidence
-        .as_ref()
-        .map(|e| {
-            json!({
-                "oldRefs": e.old_refs,
-                "newRefs": e.new_refs,
-                "refMatches": e.ref_matches,
-            })
-        })
-        .unwrap_or(Value::Null);
     let mut function_result = outcome.function_result;
     // The last tiers (prior-version.ts:566-573): ordinal pairing, then the
     // certified interchangeable pools — after every evidence source.
@@ -439,7 +422,6 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
         binding_setup: setup.as_ref(),
         close_file: close_file.as_ref(),
         close_pairs: &close_pairs,
-        evidence: &evidence,
     };
     drop(ph);
     let _ph = phase("naming-era");
