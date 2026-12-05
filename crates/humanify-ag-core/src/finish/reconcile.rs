@@ -346,31 +346,13 @@ pub(crate) fn rewrite_renamed_text(
     apply_substitutions(&owned, &subs)
 }
 
-/// Names a binding pattern declares (`getBindingIdentifiers` over
-/// `id`/`params`/`left`/`elements`/`properties`/`value`/`argument`).
+/// Names a binding pattern declares (oxc's own walk).
 fn pattern_names(p: &BindingPattern<'_>, out: &mut HashSet<String>) {
-    match p {
-        BindingPattern::BindingIdentifier(id) => {
-            out.insert(id.name.to_string());
-        }
-        BindingPattern::AssignmentPattern(ap) => pattern_names(&ap.left, out),
-        BindingPattern::ObjectPattern(op) => {
-            for prop in &op.properties {
-                pattern_names(&prop.value, out);
-            }
-            if let Some(rest) = &op.rest {
-                pattern_names(&rest.argument, out);
-            }
-        }
-        BindingPattern::ArrayPattern(ap) => {
-            for el in ap.elements.iter().flatten() {
-                pattern_names(el, out);
-            }
-            if let Some(rest) = &ap.rest {
-                pattern_names(&rest.argument, out);
-            }
-        }
-    }
+    out.extend(
+        p.get_binding_identifiers()
+            .iter()
+            .map(|id| id.name.to_string()),
+    );
 }
 
 /// `topLevelNames(ast)`: `t.getBindingIdentifiers` of each top-level
