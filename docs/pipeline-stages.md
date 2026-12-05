@@ -83,8 +83,10 @@ exp232) that module's init name from the prior split ledger: the
 transfer's pairing of setup bodies can rotate names between neighbours,
 and an edited setup body would otherwise be asked anew.
 
-Stage 9's generate also names class-PRIVATE members (exp224,
-`naming::private_members`): a private member is a binding of its class's
+Stage 9 also names class-PRIVATE members (exp224,
+`naming::private_members`), read from the rename state's class scopes:
+the names that need no model before the first wave, so every prompt
+shows them, and the rest (the model, then a number) at generate. A private member is a binding of its class's
 scope (`BindingKind::Private`), renamed through the validated rename like
 any other; the minifier re-letters them every build. With a previous
 version a member first takes the name its uses in matched functions had

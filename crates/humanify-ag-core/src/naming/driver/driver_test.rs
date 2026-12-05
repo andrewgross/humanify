@@ -1133,6 +1133,19 @@ fn a_call_site_shows_the_names_already_applied() {
     assert!(!mentions(h, "Co9"), "Co9 was named before h was asked: {h}");
 }
 
+/// A private member the class itself names is named before the first
+/// prompt, so the method's ask reads it.
+#[test]
+fn a_prompt_shows_the_private_names_the_class_implies() {
+    let fresh = "class Q {\n  #a = new Map();\n  add(k, v) {\n    this.#a.set(k, v);\n  }\n}\nconsole.log(new Q());\n";
+    let prompts = prompts_of(fresh, 1);
+    assert!(
+        prompts.iter().any(|p| p.contains("this.#map.set(")),
+        "{prompts:#?}"
+    );
+    assert!(!prompts.iter().any(|p| p.contains("#a")), "{prompts:#?}");
+}
+
 /// Bun's lazy-init helper (`__esm`, minified to `b`) with two module
 /// initializers that call it — the shape of every lazy-init wrapper.
 const LAZY_INIT_BUNDLE: &str = "var b = (e, t) => () => (e && (t = e(e = 0)), t);\nvar r;\nvar o = b(() => {\n  r = 1;\n});\nvar s = b(() => {\n  o();\n});\ns();\nconsole.log(r);\n";
