@@ -576,6 +576,24 @@ impl RenameState {
         self.library_held.insert(binding);
     }
 
+    /// Hold every binding whose declaring identifier lies inside one of
+    /// `spans` (the placed library modules, in this text's coordinates).
+    pub fn hold_library_spans(&mut self, spans: &[(u32, u32)]) {
+        if spans.is_empty() {
+            return;
+        }
+        let inside = |start: u32, end: u32| spans.iter().any(|&(s, e)| start >= s && end <= e);
+        let held: Vec<BindingId> = self
+            .view()
+            .bindings
+            .iter()
+            .enumerate()
+            .filter(|(_, binding)| inside(binding.id_span.start, binding.id_span.end))
+            .map(|(i, _)| BindingId(i as u32))
+            .collect();
+        self.library_held.extend(held);
+    }
+
     /// The plumbing pass's ONE exemption: it owns the lazy-init helper's
     /// mask (`__esm`), applied module-wide over whatever name anything
     /// else chose — the one rename inside a placed module that must run.

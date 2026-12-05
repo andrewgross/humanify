@@ -119,24 +119,7 @@ pub fn run_prior_diff_reconciliation(
     // them — arm the same hold here or the diff would restore the prior's
     // names into library-placed code (the one churn the mode exists to
     // remove). Empty in every other mode.
-    if !library_spans.is_empty() {
-        use crate::rename::validated::scopes::BindingId;
-        let held: Vec<BindingId> = state
-            .view()
-            .bindings
-            .iter()
-            .enumerate()
-            .filter(|(_, binding)| {
-                library_spans
-                    .iter()
-                    .any(|&(s, e)| binding.id_span.start >= s && binding.id_span.end <= e)
-            })
-            .map(|(i, _)| BindingId(i as u32))
-            .collect();
-        for binding in held {
-            state.mark_library_held(binding);
-        }
-    }
+    state.hold_library_spans(library_spans);
     let opts = pipeline_options(prior_text);
     drop(ph);
     let ph = crate::profiling::phase("reconcile:apply");

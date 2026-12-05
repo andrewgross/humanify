@@ -1375,23 +1375,7 @@ pub fn run_deferred_sweep<P: NameProvider>(
     // same hold the naming era arms — this parse builds its own
     // bindings): neither asked (the candidate filter reads the hold)
     // nor renamable here.
-    if !library_spans.is_empty() {
-        let held: Vec<BindingId> = state
-            .view()
-            .bindings
-            .iter()
-            .enumerate()
-            .filter(|(_, binding)| {
-                library_spans
-                    .iter()
-                    .any(|&(s, e)| binding.id_span.start >= s && binding.id_span.end <= e)
-            })
-            .map(|(i, _)| BindingId(i as u32))
-            .collect();
-        for binding in held {
-            state.mark_library_held(binding);
-        }
-    }
+    state.hold_library_spans(library_spans);
     let sweep = sweep_minted_names(
         semantic,
         &mut state,
