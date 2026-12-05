@@ -144,7 +144,7 @@ fn each_expectation_the_run_missed_is_named() {
 }
 
 #[test]
-fn an_unwritten_split_method_reads_undefined_as_e2e_ts_printed_it() {
+fn an_unwritten_split_method_reads_undefined() {
     let e = Expect {
         split_method: Some("module-markers".into()),
         ..expect()

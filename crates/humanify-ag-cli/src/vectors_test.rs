@@ -49,7 +49,7 @@ fn parse_failure(v: &Value) -> OutputParseFailure {
 }
 
 #[test]
-fn error_blocks_match_the_ts_reporters() {
+fn error_blocks_print_the_frozen_text() {
     let v = vectors();
     let eb = &v["errorBlocks"];
     let mut n = 0;
@@ -187,7 +187,7 @@ fn semantic_invariant_messages_match() {
 }
 
 #[test]
-fn divergence_text_matches_over_the_ts_token_streams() {
+fn divergence_text_matches_the_frozen_token_streams() {
     let v = vectors();
     for case in v["divergence"].as_array().unwrap() {
         let got = format_divergence(&strs(&case["before"]), &strs(&case["after"]));
@@ -478,7 +478,7 @@ fn metrics_of(v: &Value) -> humanify_ag_llm::metrics::ProcessingMetrics {
 }
 
 #[test]
-fn progress_sessions_write_the_ts_bytes() {
+fn progress_sessions_write_the_frozen_bytes() {
     let v = vectors();
     let mut steps_checked = 0;
     for script in v["progress"].as_array().unwrap() {

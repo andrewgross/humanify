@@ -11,28 +11,19 @@ use std::time::Duration;
 
 use humanify_ag_testkit::stub_server::{StubResponse, StubServer, dead_endpoint};
 
+use humanify_ag_testkit::ScratchDir as Scratch;
+
 const INPUT: &str = concat!(
     "var dA=(H,_)=>{let q=Object.assign(H);_.forEach($=>$.configure(q));return Object.assign(H,q)};",
     "module.exports={dA};\n"
 );
 
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn provider_errors_are_reported_at_the_default_verbosity() {
-    let dir = std::env::temp_dir().join(format!("humanify-provider-errors-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let s = Scratch(dir);
-    let input = s.0.join("bundle.js");
+    let s = Scratch::new("provider-errors");
+    let input = s.path().join("bundle.js");
     std::fs::write(&input, INPUT).unwrap();
-    let config = s.0.join("humanify.toml");
+    let config = s.path().join("humanify.toml");
     // Library matching off: names (the default) needs a library index
     // since exp174, and this test is about provider errors. Split off: on
     // by default since exp179; this test was written for the one-file run.
@@ -43,7 +34,7 @@ fn provider_errors_are_reported_at_the_default_verbosity() {
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_humanify-ag"))
-        .current_dir(&s.0)
+        .current_dir(s.path())
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HUMANIFY_API_KEY", "k")
@@ -52,7 +43,7 @@ fn provider_errors_are_reported_at_the_default_verbosity() {
         .arg("--config")
         .arg(&config)
         .arg("-o")
-        .arg(s.0.join("out"))
+        .arg(s.path().join("out"))
         .output()
         .unwrap();
     let text = format!(
@@ -95,20 +86,14 @@ struct FailedRun {
 }
 
 fn run_failing(fixture: &str) -> FailedRun {
-    let dir = std::env::temp_dir().join(format!(
-        "humanify-provider-stats-{fixture}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let s = Scratch(dir);
+    let s = Scratch::new(&format!("provider-stats-{fixture}"));
     let input = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../test/e2e/fixtures/{fixture}/build/v1.0.0/build/index.js"
     ));
-    let stats = s.0.join("stats.json");
+    let stats = s.path().join("stats.json");
     let stub = failing_endpoint();
     let endpoint = stub.base_url.clone();
-    let config = s.0.join("humanify.toml");
+    let config = s.path().join("humanify.toml");
     std::fs::write(
         &config,
         format!(
@@ -119,7 +104,7 @@ fn run_failing(fixture: &str) -> FailedRun {
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_humanify-ag"))
-        .current_dir(&s.0)
+        .current_dir(s.path())
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HUMANIFY_API_KEY", "k")
@@ -128,7 +113,7 @@ fn run_failing(fixture: &str) -> FailedRun {
         .arg("--config")
         .arg(&config)
         .arg("-o")
-        .arg(s.0.join("out"))
+        .arg(s.path().join("out"))
         .output()
         .unwrap();
     let text = format!(

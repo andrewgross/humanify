@@ -2558,27 +2558,3 @@ fn literal_tokens(
 
 #[cfg(test)]
 mod statement_align_test;
-
-/// What [`unit_forms_for_pin`] returns: (blurred unit hash, numbers-masked
-/// group hash, literal-keeping hash, placeholder table).
-#[cfg(test)]
-pub(crate) type UnitFormsForPin = (
-    String,
-    String,
-    String,
-    Vec<(String, Option<SymbolId>, String)>,
-);
-
-/// The hash-forms pin (`hash_forms_pin_test`): one unit's align-walk
-/// outputs — the blurred unit hash, the numbers-masked group hash, the
-/// literal-keeping hash and the placeholder table.
-#[cfg(test)]
-pub(crate) fn unit_forms_for_pin(value: &Value, tables: &SymbolTables) -> UnitFormsForPin {
-    let walk = walk_unit(value, tables, &ALIGN_UNIT);
-    (
-        sha256_16(walk.stream(&ALIGN_UNIT)),
-        sha256_16(walk.stream(&ALIGN_GROUP)),
-        unit_hash(value, tables, &ALIGN_EXACT),
-        walk.mapping,
-    )
-}

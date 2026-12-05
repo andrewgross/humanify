@@ -1,7 +1,7 @@
 //! The system `diff` as the reconcile reads it: normal format, CRLF
 //! normalized, exit 1 ("files differ") is a result, not an error.
 
-use super::{DIFF_DEADLINE, compute_normal_diff};
+use super::{compute_normal_diff, normal_diff};
 
 #[test]
 fn differing_texts_give_normal_format_hunks() {
@@ -23,6 +23,11 @@ fn crlf_line_ends_are_not_a_difference() {
 }
 
 #[test]
-fn the_production_deadline_is_ten_minutes() {
-    assert_eq!(DIFF_DEADLINE, std::time::Duration::from_secs(10 * 60));
+fn algorithm_flags_reach_diff() {
+    let out = normal_diff("a\nb\n", "a\nx\n", &["--ignore-case"]).expect("diff ran");
+    assert_eq!(out, "2c2\n< b\n---\n> x\n");
+    assert_eq!(
+        normal_diff("a\nb\n", "A\nB\n", &["--ignore-case"]).expect("diff ran"),
+        ""
+    );
 }

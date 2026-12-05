@@ -5,7 +5,7 @@ fn s(a: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn settings_render_as_pipeline_config_ts_renders_them() {
+fn settings_render_as_the_pipeline_config_text() {
     let text = render_config(&s(&[
         "llm.reasoning_effort=low",
         "llm.concurrency=472",

@@ -2,7 +2,7 @@
 //! `/`-separated relative path, the skipped folders left out, and a
 //! folder that cannot be read reported with its path.
 
-use super::read_tree;
+use super::{list_files, read_tree};
 use crate::scratch::temp_dir;
 
 fn write(root: &std::path::Path, rel: &str, bytes: &[u8]) {
@@ -48,4 +48,18 @@ fn a_missing_root_is_an_error_naming_it() {
         err.to_string()
             .starts_with(&format!("read {}: ", root.display()))
     );
+}
+
+#[test]
+fn listing_names_the_files_reading_would_read_in_path_order() {
+    let root = temp_dir("humanify-io-tree").unwrap();
+    write(&root, "src/b.js", b"b");
+    write(&root, "src.js", b"s");
+    write(&root, "skip/c.js", b"c");
+    let enter = |name: &str| name != "skip";
+    let listed = list_files(&root, &enter).unwrap();
+    assert_eq!(listed, ["src.js", "src/b.js"]);
+    let read: Vec<String> = read_tree(&root, &enter).unwrap().into_keys().collect();
+    assert_eq!(listed, read);
+    std::fs::remove_dir_all(root).unwrap();
 }

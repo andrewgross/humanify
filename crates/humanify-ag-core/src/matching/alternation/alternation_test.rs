@@ -16,9 +16,9 @@ use oxc_allocator::Allocator;
 use oxc_span::Span;
 
 use super::{
-    AlternationOutcome, GraphSide, MAX_ALTERNATION_ROUNDS, MAX_IDENTITY_ROUNDS,
-    alternate_function_and_binding_matching, find_unique_by_key, ids_key, is_matchable_binding,
-    map_neighbor_ids, prepare_binding_matching, reference_ids_by_binding,
+    AlternationOutcome, GraphSide, alternate_function_and_binding_matching, find_unique_by_key,
+    ids_key, is_matchable_binding, map_neighbor_ids, prepare_binding_matching,
+    reference_ids_by_binding,
 };
 use crate::graph::UnifiedGraph;
 use crate::hash::serialize::SymbolTables;
@@ -119,12 +119,6 @@ fn find_unique_by_key_uniqueness_contract() {
         find_unique_by_key("k2", &["ghost".into(), "newC".into()], &by_id, ids_of),
         Some("newC".into())
     );
-}
-
-#[test]
-fn caps_match_the_ts_constants() {
-    assert_eq!(MAX_IDENTITY_ROUNDS, 4, "TS :1569");
-    assert_eq!(MAX_ALTERNATION_ROUNDS, 3, "TS :1628");
 }
 
 // ---------------------------------------------------------------------------

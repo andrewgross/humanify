@@ -200,27 +200,12 @@ fn is_hash_named(name: &str) -> bool {
 }
 
 fn hash_named_vendor_files(tree: &Path) -> std::collections::BTreeSet<String> {
-    fn walk(dir: &Path, root: &Path, out: &mut std::collections::BTreeSet<String>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                walk(&p, root, out);
-            } else if p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(is_hash_named)
-            {
-                out.insert(p.strip_prefix(root).map(text).unwrap_or_default());
-            }
-        }
-    }
-    let mut out = std::collections::BTreeSet::new();
-    let root = tree.join("vendor");
-    walk(&root, &root, &mut out);
-    out
+    let named = |path: &String| path.rsplit('/').next().is_some_and(is_hash_named);
+    humanify_ag_io::tree::list_files(&tree.join("vendor"), &|_| true)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(named)
+        .collect()
 }
 
 /// The vendor structural-hash turnover of a hop: hash-named vendor files

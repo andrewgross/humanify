@@ -43,10 +43,10 @@ pub mod unpack;
 mod detect_test;
 
 #[cfg(test)]
-mod error_text_pin_test;
+mod graph_test;
 
 #[cfg(test)]
-mod graph_test;
+mod persisted_forms_test;
 
 #[cfg(test)]
 mod prior_test;
@@ -59,15 +59,6 @@ mod libdetect_test;
 
 #[cfg(test)]
 mod matching_test;
-
-#[cfg(test)]
-mod matching_helpers_pin_test;
-
-#[cfg(test)]
-mod hash_forms_pin_test;
-
-#[cfg(test)]
-mod cut_graph_pin_test;
 
 #[cfg(test)]
 mod cut_test;

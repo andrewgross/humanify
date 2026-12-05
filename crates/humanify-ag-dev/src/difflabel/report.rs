@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::kept::{ChangedLine, refine};
 use super::{InputFile, Label, Labeller, Tree, Truth};
-use crate::eval::difftool::Differ;
+use crate::runners::tree_diff::LINE_DIFF_FLAGS;
 use crate::runners::tree_diff::{DIAGNOSTIC_ONLY, changed_lines_in_trees};
 
 const SURFACES: [&str; 4] = ["src", "vendor", "metadata", "other"];
@@ -97,7 +97,6 @@ type Changed<'a> = (u32, bool, &'a str, u32);
 
 /// Every changed line, hunks numbered over the whole diff.
 fn changed<'a>(
-    roots: (&Path, &Path),
     from: &'a Tree,
     to: &'a Tree,
     not_text: &mut u64,
@@ -117,9 +116,10 @@ fn changed<'a>(
         }
         let of_file = match (a, b) {
             (Some(a), Some(b)) if a == b => continue,
-            (Some(_), Some(_)) => {
-                hunks(&Differ.normal_diff(&roots.0.join(path), &roots.1.join(path))?)?
-            }
+            (Some(a), Some(b)) => hunks(
+                &humanify_ag_io::diff::normal_diff(a, b, LINE_DIFF_FLAGS)
+                    .map_err(|e| e.to_string())?,
+            )?,
             _ => vec![(
                 (1..=from.line_count(path).unwrap_or(0)).collect(),
                 (1..=to.line_count(path).unwrap_or(0)).collect(),
@@ -272,7 +272,7 @@ pub fn label_trees(trees: (&Path, &Path), inputs: (&Path, &Path)) -> Result<Labe
     let mut not_text = 0;
     let mut tally = Tally::default();
     let mut lines = String::new();
-    let changed = changed(trees, &from, &to, &mut not_text)?;
+    let changed = changed(&from, &to, &mut not_text)?;
     let text = |to_side: bool, path: &str, line: u32| -> &str {
         let tree = if to_side { &to } else { &from };
         tree.line(path, line).unwrap_or("")

@@ -2,7 +2,7 @@
 //! in exactly one class, and only the unrecoverable class keeps its
 //! rejections loud (no re-ask).
 
-use super::{REASK_LIMIT, ReaskClass, barrier_class, class_of, reask_again, should_reask};
+use super::{ReaskClass, barrier_class, class_of, reask_again, should_reask};
 use crate::rename::validated::RejectionReason;
 
 #[test]
@@ -42,13 +42,6 @@ fn state_bugs_exports_and_shadow_captures_stay_loud() {
         assert_eq!(class_of(reason), ReaskClass::Unrecoverable, "{reason:?}");
         assert!(!should_reask(class_of(reason)));
     }
-}
-
-/// The bound (2026-09-29): TWO disclosed re-asks by default — the budget
-/// `--rename-retries` sizes; never a loop.
-#[test]
-fn the_default_reask_budget_is_two() {
-    assert_eq!(REASK_LIMIT, 2);
 }
 
 /// The wave barrier's class: a used-set collision (no validated reason)

@@ -273,7 +273,7 @@ fn slow_server_times_out() {
 /// values dropped, a bare string yields one entry PER CHARACTER, `null`
 /// throws into the regex fallback, a repeated key keeps its first slot.
 #[test]
-fn content_parsing_matches_the_ts_probe() {
+fn content_parsing_matches_the_frozen_cases() {
     let path = format!(
         "{}/../../test/parity/wp41-js-vectors.json",
         env!("CARGO_MANIFEST_DIR")

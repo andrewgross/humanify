@@ -25,6 +25,12 @@ pub struct DiffError(pub String);
 /// it: the pre-split step as a WARNING, the post-split pass as a counted,
 /// warned `diff_failed` (audit R3).
 pub fn compute_normal_diff(prior_text: &str, new_text: &str) -> Result<String, DiffError> {
+    normal_diff(prior_text, new_text, &[])
+}
+
+/// [`compute_normal_diff`] with `diff`'s algorithm `flags` (the harness
+/// counts changed lines with `--minimal`).
+pub fn normal_diff(prior_text: &str, new_text: &str, flags: &[&str]) -> Result<String, DiffError> {
     let dir = tempdir().map_err(DiffError)?;
     let prior_path = dir.join("prior.js");
     let new_path = dir.join("new.js");
@@ -34,7 +40,7 @@ pub fn compute_normal_diff(prior_text: &str, new_text: &str) -> Result<String, D
         std::fs::write(&new_path, new_text.replace("\r\n", "\n"))
             .map_err(|e| format!("write new: {e}"))?;
         let mut command = std::process::Command::new("diff");
-        command.arg(&prior_path).arg(&new_path);
+        command.args(flags).arg(&prior_path).arg(&new_path);
         let out = crate::subprocess::run(&mut command, None, DIFF_DEADLINE)
             .map_err(|e| format!("diff failed (status null): {e}"))?;
         match out.status.code() {
