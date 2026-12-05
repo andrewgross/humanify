@@ -55,7 +55,7 @@ use humanify_ag_model::llm::{
 };
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
-use oxc_semantic::{NodeId, Semantic};
+use oxc_semantic::Semantic;
 use oxc_span::{GetSpan, Span};
 
 use super::census::{MintedBinding, collect_eligible_bindings};
@@ -192,70 +192,6 @@ fn is_sweep_candidate(
     true
 }
 
-/// A statement kind — Babel's `Statement` alias over oxc node kinds.
-pub fn is_statement(kind: &AstKind<'_>) -> bool {
-    matches!(
-        kind,
-        AstKind::BlockStatement(_)
-            | AstKind::BreakStatement(_)
-            | AstKind::ContinueStatement(_)
-            | AstKind::DebuggerStatement(_)
-            | AstKind::DoWhileStatement(_)
-            | AstKind::EmptyStatement(_)
-            | AstKind::ExpressionStatement(_)
-            | AstKind::ForInStatement(_)
-            | AstKind::ForOfStatement(_)
-            | AstKind::ForStatement(_)
-            | AstKind::IfStatement(_)
-            | AstKind::LabeledStatement(_)
-            | AstKind::ReturnStatement(_)
-            | AstKind::SwitchStatement(_)
-            | AstKind::ThrowStatement(_)
-            | AstKind::TryStatement(_)
-            | AstKind::WhileStatement(_)
-            | AstKind::WithStatement(_)
-            | AstKind::VariableDeclaration(_)
-            | AstKind::ImportDeclaration(_)
-            | AstKind::ExportAllDeclaration(_)
-            | AstKind::ExportDefaultDeclaration(_)
-            | AstKind::ExportDeclaration(_)
-            | AstKind::ExportFromDeclaration(_)
-            | AstKind::ExportNamedDeclaration(_)
-    ) || matches!(kind, AstKind::Function(f) if f.is_declaration())
-        || matches!(kind, AstKind::Class(c) if c.is_declaration())
-}
-
-/// A statement-list container (Babel's `Array.isArray(path.container)` for
-/// a statement): program / block / function bodies, switch cases, static
-/// blocks.
-fn is_statement_list(kind: &AstKind<'_>) -> bool {
-    matches!(
-        kind,
-        AstKind::Program(_)
-            | AstKind::BlockStatement(_)
-            | AstKind::FunctionBody(_)
-            | AstKind::SwitchCase(_)
-            | AstKind::StaticBlock(_)
-    )
-}
-
-/// `path.getStatementParent()`: the nearest ancestor-or-self statement that
-/// sits in a statement list.
-pub fn statement_parent(semantic: &Semantic<'_>, node: NodeId) -> Option<NodeId> {
-    let nodes = semantic.nodes();
-    let mut cur = node;
-    loop {
-        let parent = nodes.parent_id(cur);
-        if parent == cur {
-            return None;
-        }
-        if is_statement(&nodes.kind(cur)) && is_statement_list(&nodes.kind(parent)) {
-            return Some(cur);
-        }
-        cur = parent;
-    }
-}
-
 /// `groupKeyNode`'s span: the binding's own function/class, else its
 /// scope's function parent's block, else its declaring statement, else the
 /// program.
@@ -270,7 +206,7 @@ fn group_key_span(semantic: &Semantic<'_>, state: &RenameState, binding: Binding
     if let Some(fp) = view.function_parent(b.owner) {
         return view.scope(fp).span;
     }
-    match statement_parent(semantic, b.path_node) {
+    match crate::babel_view::statement_parent(nodes, b.path_node) {
         Some(s) => nodes.get_node(s).span(),
         None => view.scope(view.program_scope()).span,
     }

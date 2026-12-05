@@ -27,7 +27,7 @@
 //! lines from byte offsets over the SAME text the graph's session ids were
 //! computed from (babel loc lines and newline counts agree by construction).
 
-use crate::babel_view::{line_number, line_starts};
+use crate::babel_view::{line_number, line_starts, statement_parent};
 use std::collections::{HashMap, HashSet};
 
 use oxc_ast::AstKind;
@@ -364,95 +364,18 @@ fn wanted_statement_hashes(
 /// `export` declaration's own `declaration` field (`export function f() {}`
 /// resolves to the ExportNamedDeclaration, not the function). Probed against
 /// @babel/traverse, 2026-09-20. The rest of the alias is pinned by
-/// [`is_babel_statement`]; a top-level FunctionDeclaration/ClassDeclaration
+/// [`crate::babel_view::is_babel_statement`]; a top-level FunctionDeclaration/ClassDeclaration
 /// sits in `Program.body` — an array — so it IS its own statement.
 fn statement_parent_of(nodes: &AstNodes<'_>, start: NodeId) -> Option<NodeId> {
-    let mut cur = start;
-    loop {
-        if is_babel_statement(nodes.get_node(cur).kind()) && in_statement_list(nodes, cur) {
-            return Some(cur);
-        }
-        let parent = nodes.parent_id(cur);
-        if parent == cur {
-            // The no-parent fallback. Babel's climb reaching `Program`/`File`
-            // throws instead (`we can't possibly find a statement parent`),
-            // which no row can reach — every chain crosses a statement-list
-            // slot first — so this stays the defensive fallback.
-            return Some(cur);
-        }
-        cur = parent;
-    }
-}
-
-/// Is `node` held in one of its parent's statement-LIST fields — babel's
-/// `Array.isArray(path.container)`: the grammar's `Vec<Statement>` holders
-/// (`Program.body`, `FunctionBody.statements`, `BlockStatement.body`,
-/// `StaticBlock.body`, `SwitchCase.consequent`, `TSModuleBlock.body`; the
-/// other fields those kinds hold — directives, `SwitchCase.test` — are never
-/// Statement nodes, so the parent kind decides). A statement under any OTHER
-/// parent sits in a non-array slot.
-fn in_statement_list(nodes: &AstNodes<'_>, node: NodeId) -> bool {
-    let parent = nodes.parent_id(node);
-    if parent == node {
-        return false;
-    }
-    matches!(
-        nodes.get_node(parent).kind(),
-        AstKind::Program(_)
-            | AstKind::FunctionBody(_)
-            | AstKind::BlockStatement(_)
-            | AstKind::StaticBlock(_)
-            | AstKind::SwitchCase(_)
-            | AstKind::TSModuleBlock(_)
-    )
-}
-
-/// babel's `Statement` alias (probed against @babel/types, 2026-09-20): all
-/// the plain statements PLUS VariableDeclaration, FunctionDeclaration,
-/// ClassDeclaration, ExportNamedDeclaration/Default/All, ImportDeclaration.
-/// NOT statements: function/method expressions, `Program`, `StaticBlock`,
-/// class bodies. oxc carries the declaration forms on `Function`/`Class`
-/// nodes via `is_declaration()`.
-fn is_babel_statement(kind: AstKind<'_>) -> bool {
-    match kind {
-        AstKind::BlockStatement(_)
-        | AstKind::BreakStatement(_)
-        | AstKind::ContinueStatement(_)
-        | AstKind::DebuggerStatement(_)
-        | AstKind::EmptyStatement(_)
-        | AstKind::ExpressionStatement(_)
-        | AstKind::ForStatement(_)
-        | AstKind::ForInStatement(_)
-        | AstKind::ForOfStatement(_)
-        | AstKind::WhileStatement(_)
-        | AstKind::DoWhileStatement(_)
-        | AstKind::LabeledStatement(_)
-        | AstKind::ReturnStatement(_)
-        | AstKind::SwitchStatement(_)
-        | AstKind::ThrowStatement(_)
-        | AstKind::TryStatement(_)
-        | AstKind::WithStatement(_)
-        | AstKind::IfStatement(_)
-        | AstKind::VariableDeclaration(_)
-        | AstKind::ExportDefaultDeclaration(_)
-        | AstKind::ExportNamedDeclaration(_)
-        | AstKind::ExportAllDeclaration(_)
-        // oxc-only export kinds for `export ... from` — babel types them
-        // ExportNamedDeclaration (a Statement), so the oxc spellings stay
-        // statements for parity.
-        | AstKind::ExportDeclaration(_)
-        | AstKind::ExportFromDeclaration(_)
-        | AstKind::ImportDeclaration(_) => true,
-        AstKind::Function(f) => f.is_declaration(),
-        AstKind::Class(c) => c.is_declaration(),
-        _ => false,
-    }
+    // A climb that reaches the root answers the root here (Babel throws
+    // there instead; every row's chain crosses a statement list first).
+    statement_parent(nodes, start).or_else(|| nodes.ancestor_ids(start).last().or(Some(start)))
 }
 
 /// The previous/next SIBLING statements of `stmt` — babel's
 /// `getPrevSibling`/`getNextSibling` (the neighbors in the parent's statement
 /// list; a non-list parent has none). Covers the SAME statement-list
-/// containers [`in_statement_list`] answers for (`Program.body`,
+/// containers [`crate::babel_view::in_statement_list`] answers for (`Program.body`,
 /// `BlockStatement.body` (which in oxc splits by context — a function/arrow
 /// body is oxc's own `FunctionBody` node, whose statements it holds; babel
 /// types that body BlockStatement), `StaticBlock.body`,
