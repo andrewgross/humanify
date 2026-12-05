@@ -13,7 +13,7 @@
 
 use oxc_allocator::Allocator;
 
-use super::{ReconcileOptions, ReconcileResult, collect_word_tokens, hunks, reconcile_diff_noise};
+use super::{ReconcileOptions, ReconcilePass, ReconcileResult, hunks, reconcile_diff_noise};
 use crate::ingest::Ingest;
 use crate::naming::waves::render::{program_edits, render_program, span_in_generated_text};
 use crate::rename::eligibility::Eligibility;
@@ -46,21 +46,6 @@ pub struct PriorDiffOutcome {
 pub enum LedgerWalk {
     Live,
     AfterLaterParse,
-}
-
-/// The pipeline's options for the prior-diff step (reconcileInternal).
-pub fn pipeline_options(prior_text: &str) -> ReconcileOptions {
-    ReconcileOptions {
-        apply: true,
-        descriptive_tier: true,
-        last_resort_tier: true,
-        skeleton_vote_tier: true,
-        consumer_tier: true,
-        prior_names: Some(collect_word_tokens(prior_text)),
-        // `priorVersionCode.split("\n").length`.
-        prior_line_count: Some(prior_text.split('\n').count()),
-        ..ReconcileOptions::default()
-    }
 }
 
 /// What the step reconciles with: the run's rename eligibility and
@@ -120,7 +105,7 @@ pub fn run_prior_diff_reconciliation(
     // names into library-placed code (the one churn the mode exists to
     // remove). Empty in every other mode.
     state.hold_library_spans(library_spans);
-    let opts = pipeline_options(prior_text);
+    let opts = ReconcileOptions::pipeline(ReconcilePass::Bundle, prior_text);
     drop(ph);
     let ph = crate::profiling::phase("reconcile:apply");
     let result = reconcile_diff_noise(semantic, &mut state, &diff_text, eligible, &opts);

@@ -44,7 +44,7 @@ use crate::babel_view::DiffLines;
 use crate::emit::substitutions::{Substitution, apply_substitutions};
 use crate::naming::reconcile::hunks::Differ;
 use crate::naming::reconcile::resolve::{IdentSite, identifier_sites, shorthand_key};
-use crate::naming::reconcile::{ReconcileOptions, collect_word_tokens, reconcile_diff_noise};
+use crate::naming::reconcile::{ReconcileOptions, ReconcilePass, reconcile_diff_noise};
 use crate::rename::eligibility::Eligibility;
 use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::RenameState;
@@ -648,19 +648,7 @@ fn reconcile_one_file(
         crate::trail::StrategyTrail::enabled(),
         profile,
     );
-    let prior_names = collect_word_tokens(prior);
-    let opts = ReconcileOptions {
-        apply: true,
-        descriptive_tier: true,
-        max_hunk_lines: 10,
-        mixed_hunk_tier: true,
-        prior_line_count: Some(prior.split('\n').count()),
-        consumer_tier: true,
-        prior_names: Some(prior_names),
-        last_resort_tier: true,
-        skip_import_declarations: true,
-        skeleton_vote_tier: true,
-    };
+    let opts = ReconcileOptions::pipeline(ReconcilePass::SplitFile, prior);
     let result = reconcile_diff_noise(ingest.semantic(), &mut state, &diff_text, eligible, &opts);
     // Recorded as the pass ran — whatever the file's fate below.
     let rows = state.trail().entries().to_vec();
