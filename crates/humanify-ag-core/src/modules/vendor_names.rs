@@ -44,16 +44,7 @@ use super::{CarriedName, FactoryRecord, NameSource, hash_fallback_name, is_hash_
 /// (`isVendorWorthyBinding` — `/^[A-Za-z_$][A-Za-z0-9_$]{2,}$/`). Anything
 /// shorter is minified residue (H, qA) that must never name a file.
 pub fn is_vendor_worthy_binding(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    let Some((&first, rest)) = bytes.split_first() else {
-        return false;
-    };
-    let head_ok = first.is_ascii_alphabetic() || first == b'_' || first == b'$';
-    let tail_ok = rest.len() >= 2
-        && rest
-            .iter()
-            .all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$');
-    head_ok && tail_ok
+    name.len() >= 3 && crate::rename::validated::target::is_valid_identifier(name)
 }
 
 /// Drop a trailing ".js" from a package/file stem (case-insensitive — the
