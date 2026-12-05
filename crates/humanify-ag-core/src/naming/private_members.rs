@@ -3,7 +3,11 @@
 //! A minifier re-letters private members on every build (`#a` in one
 //! release is `#w` in the next). A private member is a binding of its
 //! class's scope in the rename state (`BindingKind::Private`, named
-//! `#name`); no wave asks about it: this pass decides its name.
+//! `#name`); no wave asks about it: this module decides its name, in two
+//! steps over the members the state lists. The names that need no model
+//! are applied before the first wave, so every prompt shows them; the
+//! model's answer and the number come after the waves, when the code the
+//! ask shows has its names.
 //!
 //! In order: the name its uses had in the previous version; a word the
 //! class itself implies; the model's answer; a number. The implied word
@@ -39,8 +43,9 @@
 //! Within each source the first occurrence in source order wins. A
 //! derived word that is not a legal private name
 //! (`rename::validated::is_valid_private_word`: `constructor` is an early
-//! error, a global's name is fine) or is itself minted falls through to the next source; a word already taken in the class
-//! gets a numeric suffix (`#map2`).
+//! error, a global's name is fine) or is itself minted falls through to
+//! the next source; a word already taken in the class gets a numeric
+//! suffix (`#map2`).
 //!
 //! Only a member whose current name is minted (`rename::floor::
 //! is_minifier_token` under the run's profile) is renamed: the author's
@@ -59,14 +64,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use oxc_ast::AstKind;
-use oxc_ast::ast::{ClassElement, Expression, MethodDefinitionKind, PropertyKey};
+use oxc_ast::ast::{Expression, MethodDefinitionKind, PropertyKey};
 use oxc_semantic::{NodeId, Semantic};
 use oxc_span::{GetSpan, Span};
 
 use crate::naming::waves::render::private_rename_edits;
 use crate::rename::floor::is_minifier_token;
 use crate::rename::name_profile::NameProfile;
-use crate::rename::validated::scopes::{BindingId, BindingKind};
+use crate::rename::validated::scopes::BindingId;
 use crate::rename::validated::{RenameRequest, RenameState, TrailSpec, is_valid_private_word};
 use crate::trail::Tier;
 use crate::twins::gates::PrivateRenameSet;
@@ -112,6 +117,22 @@ enum Kind {
 }
 
 impl Kind {
+    /// The kind of the class element that declares a member.
+    fn of(element: AstKind<'_>) -> Kind {
+        match element {
+            AstKind::MethodDefinition(m)
+                if !matches!(
+                    m.kind,
+                    MethodDefinitionKind::Get | MethodDefinitionKind::Set
+                ) =>
+            {
+                Kind::Method
+            }
+            AstKind::PropertyDefinition(_) => Kind::Field,
+            _ => Kind::Accessor,
+        }
+    }
+
     fn word(self) -> &'static str {
         match self {
             Kind::Field => "field",
@@ -133,10 +154,9 @@ enum Source {
 
 /// One private member of one class.
 struct Member {
-    /// The current name (after the twins' rewrites).
+    binding: BindingId,
+    /// The current name, without the `#` (after the twins' rewrites).
     name: String,
-    /// Where its first declaration's `#name` starts.
-    declared_at: u32,
     kind: Kind,
     /// 1-based ordinal among the class's members of this kind.
     ordinal: usize,
@@ -152,94 +172,68 @@ struct Class {
     span: Span,
     /// Members in declaration order.
     members: Vec<Member>,
-    by_name: HashMap<String, usize>,
-    /// The enclosing class, if any.
+    /// The nearest enclosing class with private members, if any.
     parent: Option<usize>,
 }
 
-/// Name every private member of the text `state` was built over: the
-/// twins' carried spellings, the previous names, each class's own
-/// derivation, then `ask` for the members still unnamed (it renames the
-/// ones it can in `state`), and a number for whatever is left. Every
-/// name is applied through the validated rename.
-pub fn name_private_members(
+/// Name the private members that need no model, before any prompt shows
+/// them: the twins' carried spellings, the previous names, then the word
+/// each class implies. Every name is applied through the validated rename.
+pub fn name_known_private_members(
     semantic: &Semantic<'_>,
     state: &mut RenameState,
     twins: &[PrivateRenameSet],
     spellings: &[PriorSpelling],
-    ask: impl FnOnce(&mut RenameState, &[BindingId]),
 ) -> PrivateNameCounts {
     let profile = state.name_profile();
-    let text = semantic.source_text();
-    let twin_edits = private_rename_edits(text, twins);
-    let current: HashMap<u32, String> = twin_edits
+    let twin_names: HashMap<u32, String> = private_rename_edits(semantic.source_text(), twins)
         .iter()
         .map(|r| (r.span.start, r.text[1..].to_string()))
         .collect();
-    let name_at = |span: Span, name: &str| -> String {
-        current
-            .get(&span.start)
-            .cloned()
-            .unwrap_or_else(|| name.to_string())
-    };
-    let (mut classes, body_class) = collect_classes(semantic, &name_at);
-    let occurrences = resolve_occurrences(semantic, &classes, &body_class, &name_at);
-    for occ in &occurrences {
-        if let Some(ev) = evidence_at(semantic, occ.node) {
-            classes[occ.class].members[occ.member].evidence.push(ev);
-        }
-    }
+    let mut classes = collect_classes(semantic, state, &twin_names);
     let said = spellings_by_start(spellings);
-    for occ in &occurrences {
-        if let Some(names) = said.get(&occ.span.start) {
-            let member = &mut classes[occ.class].members[occ.member];
-            member.previous.extend(names.iter().map(|n| (*n).clone()));
-        }
+    for member in classes.iter_mut().flat_map(|c| &mut c.members) {
+        collect_evidence(semantic, state, &said, member);
     }
-    collect_initializer_evidence(semantic, &mut classes, &body_class, &name_at);
     let mut counts = decide_known(&mut classes, profile);
-    let bindings = bindings_by_declaration(state);
-    counts.refused = apply_names(state, &classes, &bindings);
+    counts.refused = apply_names(state, &classes);
+    counts
+}
+
+/// Name the private members still unnamed: `ask` renames the ones it can
+/// in `state`, and whatever is left gets a number. Adds to `counts`.
+pub fn name_remaining_private_members(
+    semantic: &Semantic<'_>,
+    state: &mut RenameState,
+    counts: &mut PrivateNameCounts,
+    ask: impl FnOnce(&mut RenameState, &[BindingId]),
+) {
+    let profile = state.name_profile();
+    let mut classes = collect_classes(semantic, state, &HashMap::new());
+    for class in &mut classes {
+        keep_named(class, profile);
+    }
     let unnamed: Vec<BindingId> = classes
         .iter()
         .flat_map(|c| &c.members)
         .filter(|m| m.fin.is_none())
-        .filter_map(|m| bindings.get(&m.declared_at).copied())
+        .map(|m| m.binding)
         .collect();
     if !unnamed.is_empty() {
         ask(state, &unnamed);
     }
-    counts.asked = take_answers(state, &mut classes, &bindings);
+    counts.asked = take_answers(state, &mut classes);
     counts.numbered = number_rest(&mut classes, profile);
-    counts.refused += apply_names(state, &classes, &bindings);
-    counts
-}
-
-/// Each private member's binding, by where its declaration's `#name`
-/// starts.
-fn bindings_by_declaration(state: &RenameState) -> HashMap<u32, BindingId> {
-    let view = state.view();
-    (0..view.bindings.len() as u32)
-        .map(BindingId)
-        .filter(|b| view.binding(*b).kind == BindingKind::Private)
-        .map(|b| (view.binding(b).id_span.start, b))
-        .collect()
+    counts.refused += apply_names(state, &classes);
 }
 
 /// The names the ask gave: an undecided member whose binding now has a
 /// name that is not minted ends with it. Returns how many did.
-fn take_answers(
-    state: &RenameState,
-    classes: &mut [Class],
-    bindings: &HashMap<u32, BindingId>,
-) -> usize {
+fn take_answers(state: &RenameState, classes: &mut [Class]) -> usize {
     let profile = state.name_profile();
     let mut asked = 0;
     for member in classes.iter_mut().flat_map(|c| &mut c.members) {
-        let Some(&binding) = bindings.get(&member.declared_at) else {
-            continue;
-        };
-        let word = &state.name_of(binding)[1..];
+        let word = &state.name_of(member.binding)[1..];
         if member.fin.is_none() && !is_minifier_token(profile, word) {
             member.fin = Some(word.to_string());
             asked += 1;
@@ -250,19 +244,13 @@ fn take_answers(
 
 /// Rename each decided member's binding to its name. Returns how many
 /// renames the validated rename refused.
-fn apply_names(
-    state: &mut RenameState,
-    classes: &[Class],
-    bindings: &HashMap<u32, BindingId>,
-) -> usize {
+fn apply_names(state: &mut RenameState, classes: &[Class]) -> usize {
     let mut refused = 0;
     for member in classes.iter().flat_map(|c| &c.members) {
         let Some(fin) = member.fin.as_deref() else {
             continue;
         };
-        let Some(&binding) = bindings.get(&member.declared_at) else {
-            continue;
-        };
+        let binding = member.binding;
         let (old_name, new_name) = (state.name_of(binding).to_string(), format!("#{fin}"));
         if old_name == new_name {
             continue;
@@ -323,69 +311,47 @@ fn carry_previous(class: &mut Class, taken: &mut HashSet<String>, profile: NameP
     carried
 }
 
-/// A class's private member declarations: (current name, kind), in order.
-type Declared = Vec<(String, Kind, u32)>;
-
-/// Every class with its private members, in source order, and the map
-/// from a class BODY node to its class index.
+/// Every class that declares private members, outermost first in source
+/// order, read from the rename state's class scopes. `twin_names` holds
+/// the twins' carried spelling by where a member's declaration starts.
 fn collect_classes(
     semantic: &Semantic<'_>,
-    name_at: &dyn Fn(Span, &str) -> String,
-) -> (Vec<Class>, HashMap<NodeId, usize>) {
+    state: &RenameState,
+    twin_names: &HashMap<u32, String>,
+) -> Vec<Class> {
+    let view = state.view();
     let nodes = semantic.nodes();
-    let mut found: Vec<(Span, NodeId, Declared)> = Vec::new();
-    for node in nodes.iter() {
-        let AstKind::Class(class) = node.kind() else {
-            continue;
-        };
-        let mut members: Declared = Vec::new();
-        for element in &class.body.body {
-            let (key, kind) = match element {
-                ClassElement::MethodDefinition(m) => (
-                    &m.key,
-                    match m.kind {
-                        MethodDefinitionKind::Get | MethodDefinitionKind::Set => Kind::Accessor,
-                        _ => Kind::Method,
-                    },
-                ),
-                ClassElement::PropertyDefinition(p) => (&p.key, Kind::Field),
-                ClassElement::AccessorProperty(a) => (&a.key, Kind::Accessor),
-                _ => continue,
-            };
-            if let PropertyKey::PrivateIdentifier(p) = key {
-                members.push((name_at(p.span, &p.name), kind, p.span.start));
-            }
-        }
-        found.push((class.span, class.body.node_id(), members));
-    }
-    found.sort_by_key(|(span, _, _)| (span.start, std::cmp::Reverse(span.end)));
-    let mut classes: Vec<Class> = Vec::with_capacity(found.len());
-    let mut body_class: HashMap<NodeId, usize> = HashMap::new();
+    let mut scopes: Vec<usize> = (0..view.scopes.len())
+        .filter(|&s| !view.private_maps[s].is_empty())
+        .collect();
+    scopes.sort_by_key(|&s| {
+        let span = view.scopes[s].span;
+        (span.start, std::cmp::Reverse(span.end))
+    });
+    let mut classes: Vec<Class> = Vec::with_capacity(scopes.len());
     let mut stack: Vec<usize> = Vec::new();
-    for (span, body, declared) in found {
+    for s in scopes {
+        let span = view.scopes[s].span;
         while stack
             .last()
             .is_some_and(|&top| classes[top].span.end <= span.start)
         {
             stack.pop();
         }
-        let mut class = Class {
-            span,
-            members: Vec::new(),
-            by_name: HashMap::new(),
-            parent: stack.last().copied(),
-        };
         let mut per_kind: HashMap<&'static str, usize> = HashMap::new();
-        for (name, kind, declared_at) in declared {
-            if class.by_name.contains_key(&name) {
-                continue; // the second half of a getter/setter pair
-            }
+        let mut members = Vec::with_capacity(view.private_maps[s].len());
+        for &(_, binding) in &view.private_maps[s] {
+            let b = view.binding(binding);
+            let kind = Kind::of(nodes.kind(nodes.parent_id(b.path_node)));
             let ordinal = per_kind.entry(kind.word()).or_default();
             *ordinal += 1;
-            class.by_name.insert(name.clone(), class.members.len());
-            class.members.push(Member {
+            let name = twin_names
+                .get(&b.id_span.start)
+                .cloned()
+                .unwrap_or_else(|| state.name_of(binding)[1..].to_string());
+            members.push(Member {
+                binding,
                 name,
-                declared_at,
                 kind,
                 ordinal: *ordinal,
                 evidence: Vec::new(),
@@ -393,54 +359,40 @@ fn collect_classes(
                 fin: None,
             });
         }
-        body_class.insert(body, classes.len());
+        let parent = stack.last().copied();
         stack.push(classes.len());
-        classes.push(class);
-    }
-    (classes, body_class)
-}
-
-/// One `#name` node resolved to the member it names.
-struct Occurrence {
-    node: NodeId,
-    span: Span,
-    class: usize,
-    member: usize,
-}
-
-/// Resolve every private identifier to the innermost enclosing class body
-/// that declares its (current) name. An unresolved one (no declaring
-/// class: not valid JavaScript) is left alone.
-fn resolve_occurrences(
-    semantic: &Semantic<'_>,
-    classes: &[Class],
-    body_class: &HashMap<NodeId, usize>,
-    name_at: &dyn Fn(Span, &str) -> String,
-) -> Vec<Occurrence> {
-    let nodes = semantic.nodes();
-    let mut out = Vec::new();
-    for node in nodes.iter() {
-        let AstKind::PrivateIdentifier(p) = node.kind() else {
-            continue;
-        };
-        let name = name_at(p.span, &p.name);
-        let resolved = nodes.ancestor_ids(node.id()).find_map(|id| {
-            let class = *body_class.get(&id)?;
-            classes[class]
-                .by_name
-                .get(&name)
-                .map(|&member| (class, member))
+        classes.push(Class {
+            span,
+            members,
+            parent,
         });
-        if let Some((class, member)) = resolved {
-            out.push(Occurrence {
-                node: node.id(),
-                span: p.span,
-                class,
-                member,
-            });
-        }
     }
-    out
+    classes
+}
+
+/// What the class and the previous version say about one member: the
+/// name sources at its uses and its initializer, and the previous names
+/// of its occurrences.
+fn collect_evidence(
+    semantic: &Semantic<'_>,
+    state: &RenameState,
+    said: &HashMap<u32, BTreeSet<&String>>,
+    member: &mut Member,
+) {
+    let nodes = semantic.nodes();
+    let b = state.view().binding(member.binding);
+    let starts = std::iter::once(b.id_span.start).chain(b.refs.iter().map(|r| r.span.start));
+    for names in starts.filter_map(|start| said.get(&start)) {
+        member.previous.extend(names.iter().map(|n| (*n).clone()));
+    }
+    let uses = b.refs.iter().filter_map(|r| evidence_at(semantic, r.node));
+    member.evidence.extend(uses);
+    if let AstKind::PropertyDefinition(p) = nodes.kind(nodes.parent_id(b.path_node))
+        && let Some(value) = &p.value
+        && let Some((source, word)) = value_evidence(semantic, value)
+    {
+        member.evidence.push((source, p.span.start, word));
+    }
 }
 
 /// The name source a USE of a private member offers, if any.
@@ -536,40 +488,6 @@ fn value_evidence(semantic: &Semantic<'_>, value: &Expression<'_>) -> Option<(So
     }
 }
 
-/// A field initializer is evidence too (`#a = new Map()`).
-fn collect_initializer_evidence(
-    semantic: &Semantic<'_>,
-    classes: &mut [Class],
-    body_class: &HashMap<NodeId, usize>,
-    name_at: &dyn Fn(Span, &str) -> String,
-) {
-    for node in semantic.nodes().iter() {
-        let AstKind::ClassBody(body) = node.kind() else {
-            continue;
-        };
-        let Some(&class) = body_class.get(&node.id()) else {
-            continue;
-        };
-        for element in &body.body {
-            let ClassElement::PropertyDefinition(p) = element else {
-                continue;
-            };
-            let (PropertyKey::PrivateIdentifier(key), Some(value)) = (&p.key, &p.value) else {
-                continue;
-            };
-            let name = name_at(key.span, &key.name);
-            let Some(&member) = classes[class].by_name.get(&name) else {
-                continue;
-            };
-            if let Some((source, word)) = value_evidence(semantic, value) {
-                classes[class].members[member]
-                    .evidence
-                    .push((source, p.span.start, word));
-            }
-        }
-    }
-}
-
 /// A non-computed key's spelling (`foo` or `"foo"`).
 fn static_key(key: &PropertyKey<'_>) -> Option<String> {
     match key {
@@ -643,21 +561,27 @@ fn free_name(word: &str, from: Option<usize>, taken: &HashSet<String>) -> String
         .expect("an unbounded count reaches a free name")
 }
 
+/// Keep every name that is not minted. Returns how many were kept.
+fn keep_named(class: &mut Class, profile: NameProfile) -> usize {
+    let mut kept = 0;
+    for m in &mut class.members {
+        if !is_minifier_token(profile, &m.name) {
+            kept += 1;
+            m.fin = Some(m.name.clone());
+        }
+    }
+    kept
+}
+
 /// Decide what needs no model: classes outermost first, a kept name, the
 /// previous name, then the word the class implies.
 fn decide_known(classes: &mut [Class], profile: NameProfile) -> PrivateNameCounts {
     let mut counts = PrivateNameCounts::default();
     for c in 0..classes.len() {
+        counts.members += classes[c].members.len();
+        counts.kept += keep_named(&mut classes[c], profile);
         let mut taken = taken_names(classes, c, profile);
         let class = &mut classes[c];
-        for m in &mut class.members {
-            counts.members += 1;
-            if !is_minifier_token(profile, &m.name) {
-                counts.kept += 1;
-                taken.insert(m.name.clone());
-                m.fin = Some(m.name.clone());
-            }
-        }
         counts.carried += carry_previous(class, &mut taken, profile);
         for m in &mut class.members {
             if m.fin.is_some() {

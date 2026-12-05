@@ -730,6 +730,14 @@ fn run_era<P: NameProvider>(
         &mut start.binding_state,
         &start.suggested,
     );
+    // The private members that need no model, before any prompt shows
+    // them: carried spellings, previous names, the class's own words.
+    let mut private_names = crate::naming::private_members::name_known_private_members(
+        semantic,
+        &mut start.rename,
+        &start.private,
+        &start.private_spellings,
+    );
     let ph = crate::profiling::phase("era:occurrences+rows");
     let occ = Occurrences::build(semantic, &start.rename);
     // The module step's plan, before the first wave: the wrappers it will
@@ -920,14 +928,12 @@ fn run_era<P: NameProvider>(
     });
     drop(ph);
     let ph = crate::profiling::phase("era:generate");
-    // The private members: carried spellings and previous names, the
-    // class's own words, the model for the rest, a number last.
+    // The private members no rule named: the model, then a number.
     let mut private_ask = None;
-    era.private_names = crate::naming::private_members::name_private_members(
+    crate::naming::private_members::name_remaining_private_members(
         semantic,
         &mut state,
-        &start.private,
-        &start.private_spellings,
+        &mut private_names,
         |state, members| {
             if opts.naming_floor {
                 private_ask = Some(crate::naming::passes::sweep::sweep_private_members(
@@ -945,6 +951,7 @@ fn run_era<P: NameProvider>(
             }
         },
     );
+    era.private_names = private_names;
     era.private_ask = private_ask;
     let generated = render_program_with(semantic, &state, &[]);
     // The moved modules' spans in the generated text, for the passes that

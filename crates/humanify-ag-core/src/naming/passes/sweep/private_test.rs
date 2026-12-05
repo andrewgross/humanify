@@ -8,7 +8,9 @@ use humanify_ag_testkit::fake::{ShuffledFake, reply};
 use oxc_allocator::Allocator;
 
 use super::{SweepResult, sweep_private_members};
-use crate::naming::private_members::{PrivateNameCounts, name_private_members};
+use crate::naming::private_members::{
+    PrivateNameCounts, name_known_private_members, name_remaining_private_members,
+};
 use crate::naming::waves::batch::WaveTunables;
 use crate::rename::floor::MinifiedStems;
 use crate::rename::name_profile::NameProfile;
@@ -27,7 +29,8 @@ fn named(text: &str, provider: &ShuffledFake) -> (String, PrivateNameCounts, Swe
     let mut log = crate::artifact_dump::DispatchLog::retain_for_tests(params.clone());
     let stems = MinifiedStems::of_program(NameProfile::Bun, semantic);
     let mut asked = SweepResult::default();
-    let counts = name_private_members(semantic, &mut state, &[], &[], |state, members| {
+    let mut counts = name_known_private_members(semantic, &mut state, &[], &[]);
+    name_remaining_private_members(semantic, &mut state, &mut counts, |state, members| {
         asked = sweep_private_members(
             semantic,
             state,

@@ -27,11 +27,14 @@
 //!   deferred — [`sweep::sweep_minted_names`] (anchor `fresh`). The sweep
 //!   DEFERS (`isSweepDeferred`) when `namingFloor && namingFloorSweep &&
 //!   reconcilePriorDiff && priorVersionCode && !sourceMap`;
-//! - `generate`: the private members are named
-//!   ([`crate::naming::private_members::name_private_members`]: the
-//!   statement twins' carried spellings, the previous names, a name from
-//!   the class, the model's answer ([`sweep::sweep_private_members`]),
-//!   else a number), then
+//! - before the first wave: the private members that need no model
+//!   ([`crate::naming::private_members::name_known_private_members`]:
+//!   the statement twins' carried spellings, the previous names, a name
+//!   from the class), so every prompt shows them;
+//! - `generate`: the private members still unnamed
+//!   ([`crate::naming::private_members::name_remaining_private_members`]:
+//!   the model's answer ([`sweep::sweep_private_members`]), else a
+//!   number), then
 //!   [`crate::naming::waves::render::render_program_with`] prints;
 //! - when `reconcilePriorDiff && prior && !sourceMap && outputValid`:
 //!   [`crate::naming::reconcile::step::run_prior_diff_reconciliation`]
