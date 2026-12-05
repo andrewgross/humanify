@@ -833,7 +833,11 @@ impl Side {
                     .collect()
             })
             .collect();
-        let callers = inverted_callers(graph, &row_by_span, &sessions);
+        // Each function's callers, as session ids.
+        let callers: Vec<Vec<String>> = crate::matching::inverted_callers(graph, &row_by_span)
+            .into_iter()
+            .map(|rows| rows.into_iter().map(|row| sessions[row].clone()).collect())
+            .collect();
         let children = scope_children(graph);
         let row_by_session: BTreeMap<String, usize> = sessions
             .iter()
@@ -852,28 +856,6 @@ impl Side {
             children,
         }
     }
-}
-
-/// TS `buildCallersIndex` (:440): for each function, the set of functions
-/// that call it — the exact inversion of the internal-callee edges,
-/// deduped (the TS holds a Set).
-fn inverted_callers(
-    graph: &UnifiedGraph,
-    row_by_span: &HashMap<(u32, u32), usize>,
-    sessions: &[String],
-) -> Vec<Vec<String>> {
-    let mut caller_rows: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); graph.functions.len()];
-    for (row, f) in graph.functions.iter().enumerate() {
-        for callee in &f.internal_callees {
-            if let Some(&callee_row) = row_by_span.get(&(callee.start, callee.end)) {
-                caller_rows[callee_row].insert(row);
-            }
-        }
-    }
-    caller_rows
-        .into_iter()
-        .map(|rows| rows.into_iter().map(|row| sessions[row].clone()).collect())
-        .collect()
 }
 
 /// TS `buildScopeChildrenIndex` (:409): parent span → child rows, each

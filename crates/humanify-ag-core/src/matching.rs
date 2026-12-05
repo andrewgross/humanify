@@ -513,7 +513,6 @@ pub fn build_fingerprint_index<'g>(
 
 /// TS `buildFullFingerprint` (:196) for graph row `i`. `excludeFromShapes`
 /// is not ported: the index path (:102) never passes it.
-#[allow(clippy::too_many_arguments)]
 fn build_full_fingerprint(
     graph: &UnifiedGraph,
     features: &[StructuralFeatures],
@@ -523,34 +522,14 @@ fn build_full_fingerprint(
     i: usize,
 ) -> FunctionSideFingerprint {
     let callees = callee_indices_of(graph, fn_idx_by_span, i);
-    let mut callee_shapes: Vec<CalleeShape> = callees
-        .iter()
-        .map(|&c| CalleeShape::of_features(&features[c]))
-        .collect();
-    sort_callee_shapes(&mut callee_shapes);
-
-    let mut caller_shapes: Vec<CalleeShape> = callers[i]
-        .iter()
-        .map(|&c| CalleeShape::of_features(&features[c]))
-        .collect();
-    sort_callee_shapes(&mut caller_shapes);
+    let (callee_shapes, caller_shapes, two_hop_shapes) =
+        neighbour_shapes(graph, features, fn_idx_by_span, &callees, &callers[i]);
 
     let mut callee_hashes: Vec<String> = callees
         .iter()
         .map(|&c| graph.functions[c].structural_hash.clone())
         .collect();
     callee_hashes.sort();
-
-    // twoHopShapes (:240-248): the serialized shapes of the callees'
-    // callees, deduped via the Set.
-    let mut two_hop: BTreeSet<String> = BTreeSet::new();
-    for &callee in &callees {
-        for span in &graph.functions[callee].internal_callees {
-            if let Some(&c2) = fn_idx_by_span.get(&(span.start, span.end)) {
-                two_hop.insert(CalleeShape::of_features(&features[c2]).serialized());
-            }
-        }
-    }
 
     FunctionSideFingerprint {
         structural_hash: graph.functions[i].structural_hash.clone(),
@@ -559,8 +538,39 @@ fn build_full_fingerprint(
         callee_shapes,
         caller_shapes,
         callee_hashes,
-        two_hop_shapes: two_hop.into_iter().collect(),
+        two_hop_shapes,
     }
+}
+
+/// The neighbour shapes both fingerprint builders read: the sorted shapes
+/// of the function callees and of the callers, and the deduplicated,
+/// sorted shapes of the callees' own function callees (two hops).
+fn neighbour_shapes(
+    graph: &UnifiedGraph,
+    features: &[StructuralFeatures],
+    fn_idx_by_span: &HashMap<(u32, u32), usize>,
+    fn_callees: &[usize],
+    callers: &[usize],
+) -> (Vec<CalleeShape>, Vec<CalleeShape>, Vec<String>) {
+    let sorted_shapes = |rows: &[usize]| {
+        let mut shapes: Vec<CalleeShape> = rows
+            .iter()
+            .map(|&c| CalleeShape::of_features(&features[c]))
+            .collect();
+        sort_callee_shapes(&mut shapes);
+        shapes
+    };
+    let mut two_hop: BTreeSet<String> = BTreeSet::new();
+    for &callee in fn_callees {
+        for c2 in callee_indices_of(graph, fn_idx_by_span, callee) {
+            two_hop.insert(CalleeShape::of_features(&features[c2]).serialized());
+        }
+    }
+    (
+        sorted_shapes(fn_callees),
+        sorted_shapes(callers),
+        two_hop.into_iter().collect(),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -618,7 +628,6 @@ pub fn build_binding_fingerprint_index(graph: &UnifiedGraph) -> FingerprintIndex
 /// callees contribute their init hash to calleeHashes only (None filtered —
 /// the old name-derived fallback made the parent's fingerprint
 /// rename-variant, :287-292).
-#[allow(clippy::too_many_arguments)]
 fn build_binding_full_fingerprint(
     graph: &UnifiedGraph,
     features: &[StructuralFeatures],
@@ -636,17 +645,8 @@ fn build_binding_full_fingerprint(
         .filter_map(|span| fn_idx_by_span.get(&(span.start, span.end)).copied())
         .collect();
 
-    let mut callee_shapes: Vec<CalleeShape> = fn_callees
-        .iter()
-        .map(|&c| CalleeShape::of_features(&features[c]))
-        .collect();
-    sort_callee_shapes(&mut callee_shapes);
-
-    let mut caller_shapes: Vec<CalleeShape> = callers
-        .iter()
-        .map(|&c| CalleeShape::of_features(&features[c]))
-        .collect();
-    sort_callee_shapes(&mut caller_shapes);
+    let (callee_shapes, caller_shapes, two_hop_shapes) =
+        neighbour_shapes(graph, features, fn_idx_by_span, &fn_callees, callers);
 
     let mut callee_hashes: Vec<String> = binding
         .internal_callees
@@ -663,21 +663,12 @@ fn build_binding_full_fingerprint(
         .collect();
     callee_hashes.sort();
 
-    let mut two_hop: BTreeSet<String> = BTreeSet::new();
-    for &callee in &fn_callees {
-        for span in &graph.functions[callee].internal_callees {
-            if let Some(&c2) = fn_idx_by_span.get(&(span.start, span.end)) {
-                two_hop.insert(CalleeShape::of_features(&features[c2]).serialized());
-            }
-        }
-    }
-
     BindingSideFingerprint {
         structural_hash: binding.fingerprint_hash.clone().expect("hashable"),
         callee_shapes,
         caller_shapes,
         callee_hashes,
-        two_hop_shapes: two_hop.into_iter().collect(),
+        two_hop_shapes,
     }
 }
 
@@ -756,7 +747,7 @@ fn callee_indices_of(
 /// TS `fn.callers`: analyzeCallees pairs EVERY internal-callee edge, so the
 /// callers are the exact inversion of the rows' internalCallees (deduped —
 /// the TS holds a Set).
-fn inverted_callers(
+pub(crate) fn inverted_callers(
     graph: &UnifiedGraph,
     fn_idx_by_span: &HashMap<(u32, u32), usize>,
 ) -> Vec<Vec<usize>> {
