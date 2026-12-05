@@ -239,6 +239,25 @@ fn sorted(set: &HashSet<String>) -> Vec<&str> {
 /// Bun's runtime prelude, as Claude Code 2.1.216 ships it (minified).
 const BUN_PRELUDE: &str = r#"var rfm=Object.create;var{getPrototypeOf:nfm,defineProperty:oEt,getOwnPropertyNames:bai,getOwnPropertyDescriptor:ofm}=Object,Kkn=Object.prototype.hasOwnProperty;function Ykn(e){return this[e]}var Oi=(e,t,r)=>{var n=t&&typeof t==="object"||typeof t==="function"?bai(t):[];for(let o of n)if(!Kkn.call(e,o)&&o!=="default")oEt(e,o,{get:Ykn.bind(t,o),enumerable:!0});if(r){for(let o of n)if(!Kkn.call(r,o)&&o!=="default")oEt(r,o,{get:Ykn.bind(t,o),enumerable:!0});return r}},ifm,sfm,A=(e,t,r)=>{var n=e!=null&&typeof e==="object";if(n){var o=t?ifm??=new WeakMap:sfm??=new WeakMap,i=o.get(e);if(i)return i}r=e!=null?rfm(nfm(e)):{};let s=t||!e||!e.__esModule?oEt(r,"default",{value:e,enumerable:!0}):r;if(e&&typeof e==="object"||typeof e==="function"){for(let a of bai(e))if(!Kkn.call(s,a))oEt(s,a,{get:Ykn.bind(e,a),enumerable:!0})}if(n)o.set(e,s);return s},In=(e)=>{var t=(fal??=new WeakMap).get(e),r;if(t)return t;if(t=oEt({},"__esModule",{value:!0}),e&&typeof e==="object"||typeof e==="function"){for(var n of bai(e))if(!Kkn.call(t,n))oEt(t,n,{get:Ykn.bind(e,n),enumerable:!(r=ofm(e,n))||r.enumerable})}return fal.set(e,t),t},fal,Q=(e,t)=>()=>(t||e((t={exports:{}}).exports,t),t.exports);var afm=(e)=>e;function lfm(e,t){this[e]=afm.bind(null,t)}var rt=(e,t)=>{for(var r in t)oEt(e,r,{get:t[r],enumerable:!0,configurable:!0,set:lfm.bind(t,r)})};var b=(e,t)=>()=>(e&&(t=e(e=0)),t);var z=Symbol.for("react.memo_cache_sentinel"),Qs=Symbol.for("react.early_return_sentinel");var mal=Q((e,t)=>{t.exports=1});var N={};var I=b(()=>{rt(N,{x:()=>1})});function app(){return z}var ajb=async(e,t,r)=>{let o=t?"fullscreen":"default";if(r==="")return e(`Current renderer: ${o}`,{display:"system"}),null;return app()};"#;
 
+/// The cutter reads Bun 1.4.1's error-keeping lazy-init helper: a module
+/// wrapped with it is a lazy module and its body statements are units.
+#[test]
+fn a_module_wrapped_by_the_rethrowing_bun_helper_is_a_lazy_module() {
+    let code = "var vi=(a,c,d)=>()=>{if(a)try{c=a(a=0)}catch(e){d=[e]}if(d)throw d[0];return c};var p,q;var W=vi(()=>{p=crypto;q=p.subtle});";
+    let f = facts_of(code);
+    assert_eq!(sorted(&f.lazy_init), vec!["vi"]);
+    assert!(f.runtime.contains("vi"));
+    let g = graph_of(code, &[], &f);
+    let init = unit(&g, code, "var W");
+    assert_eq!(g.units[init as usize].kind, UnitKind::LazyModule);
+    for body in ["p=crypto", "q=p.subtle"] {
+        assert_eq!(
+            g.units[unit(&g, code, body) as usize].kind,
+            UnitKind::LazyBody { module: init }
+        );
+    }
+}
+
 #[test]
 fn bun_runtime_helpers_are_recognised_by_shape() {
     let f = facts_of(BUN_PRELUDE);
