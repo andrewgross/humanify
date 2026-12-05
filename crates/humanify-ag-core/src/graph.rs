@@ -176,6 +176,15 @@ pub struct UnifiedGraph {
 }
 
 impl UnifiedGraph {
+    /// Session id → function row (a repeated id answers its last row).
+    pub fn function_rows_by_session(&self) -> HashMap<&str, usize> {
+        self.functions
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.session_id.as_str(), i))
+            .collect()
+    }
+
     /// The function graph's edges in the one vocabulary
     /// ([`edges::Edge`]): node `i < functions.len()` is function row `i`,
     /// the rest are the module-binding rows in order. A function's

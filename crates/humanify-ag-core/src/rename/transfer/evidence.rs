@@ -45,7 +45,7 @@ pub struct SideRows<'a, 's> {
     index: SideIndex<'a>,
     row_nodes: HashMap<(u32, u32), (NodeId, AstKind<'a>)>,
     pub session_join: HashMap<(u32, u32), String>,
-    fn_by_session: HashMap<String, usize>,
+    fn_by_session: HashMap<&'a str, usize>,
 }
 
 impl<'a, 's> SideRows<'a, 's> {
@@ -62,12 +62,7 @@ impl<'a, 's> SideRows<'a, 's> {
             index: build_side_index(semantic, program_json),
             row_nodes: crate::matching::row_node_ids(&graph.functions, semantic.nodes()),
             session_join: crate::matching::alternation::session_join(graph),
-            fn_by_session: graph
-                .functions
-                .iter()
-                .enumerate()
-                .map(|(i, f)| (f.session_id.clone(), i))
-                .collect(),
+            fn_by_session: graph.function_rows_by_session(),
         }
     }
 

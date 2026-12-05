@@ -319,7 +319,7 @@ pub fn run_binding_match_rounds(
 pub struct GraphSide<'g> {
     pub graph: &'g UnifiedGraph,
     /// session id → `graph.functions` row index (the TS map's key set).
-    fn_by_session: HashMap<String, usize>,
+    fn_by_session: HashMap<&'g str, usize>,
     /// symbol → the fn session id whose value the binding holds
     /// (`functionIdsByBinding` :1767 over ALL of the side's functions).
     /// BTreeMap: the merge into the identity map reads it by iteration
@@ -336,12 +336,7 @@ pub struct GraphSide<'g> {
 
 impl<'g> GraphSide<'g> {
     pub fn build(graph: &'g UnifiedGraph, semantic: &Semantic<'_>) -> GraphSide<'g> {
-        let fn_by_session: HashMap<String, usize> = graph
-            .functions
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (f.session_id.clone(), i))
-            .collect();
+        let fn_by_session = graph.function_rows_by_session();
         let holders = holding_session_ids(graph, semantic);
         let nodes = semantic.nodes();
         let mut refs: Vec<(u32, u32, SymbolId)> = Vec::new();

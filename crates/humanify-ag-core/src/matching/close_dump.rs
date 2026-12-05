@@ -179,20 +179,8 @@ pub fn close_dump_with_context(
 
     // Per-pair rows (assignment order — the TS's context insertion order;
     // the writer's sort makes the file order canonical either way).
-    let prior_row_by_session: HashMap<&str, usize> = sides
-        .prior_graph
-        .functions
-        .iter()
-        .enumerate()
-        .map(|(i, f)| (f.session_id.as_str(), i))
-        .collect();
-    let fresh_row_by_session: HashMap<&str, usize> = sides
-        .fresh_graph
-        .functions
-        .iter()
-        .enumerate()
-        .map(|(i, f)| (f.session_id.as_str(), i))
-        .collect();
+    let prior_row_by_session = sides.prior_graph.function_rows_by_session();
+    let fresh_row_by_session = sides.fresh_graph.function_rows_by_session();
     let prior_row_ids = row_node_ids(&sides.prior_graph.functions, sides.prior_semantic.nodes());
     let fresh_row_ids = row_node_ids(&sides.fresh_graph.functions, sides.fresh_semantic.nodes());
 
