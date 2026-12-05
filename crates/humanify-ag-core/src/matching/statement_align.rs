@@ -1,6 +1,6 @@
 //! Statement-level content alignment for close-matched function pairs
 //! (WP2.2 part 2) — TS original: `src/prior-version/statement-align.ts`
-//! (539 LOC), ported whole. TS `computeBodyLocalTransfers` (:493) is the
+//! (539 LOC), ported whole. TS `computeBodyLocalTransfers` is the
 //! single entry point, here [`compute_body_local_transfers`].
 //!
 //! Close matches transfer only function name + params through signature
@@ -174,7 +174,7 @@
 //! remnant only — a few pairs per version hop — so the clone cost is
 //! noise.
 
-use crate::ingest::node_type;
+use crate::ingest::{node_type, unparen_json};
 use std::collections::{BTreeSet, HashMap};
 
 use oxc_ast::AstKind;
@@ -184,8 +184,6 @@ use oxc_syntax::reference::ReferenceFlags;
 use oxc_syntax::scope::ScopeFlags;
 use oxc_syntax::symbol::SymbolId;
 use serde_json::Value;
-
-use sha2::{Digest, Sha256};
 
 use crate::hash::forms::{
     ALIGN_CONTENT, ALIGN_EXACT, ALIGN_GROUP, ALIGN_UNIT, CanonicalForm, Locals, Numbers, Privates,
@@ -199,7 +197,7 @@ use crate::hash::serialize::{
 use super::SHINGLE_SIMILARITY_FLOOR;
 use crate::similarity::{jaccard, shingle_windows};
 
-/// TS `MAX_ALIGN_DEPTH` (:123): recursion budget for descending into
+/// Recursion budget for descending into
 /// changed container statements. Each else-if link of a chain costs one
 /// level (if → alternate-if → ...), and real bundles nest
 /// transport-style chains inside try blocks 5-6 branches deep — the old
@@ -284,10 +282,10 @@ fn row_function_span(row_json: &Value, row_span: Span) -> Span {
 }
 
 // ---------------------------------------------------------------------------
-// The alignment walk (statement-align.ts :40-299)
+// The alignment walk
 // ---------------------------------------------------------------------------
 
-/// One hashed alignment unit — TS `HashedStatement` (:40). The unit is a
+/// One hashed alignment unit — TS `HashedStatement`. The unit is a
 /// statement JSON node (or an arrow's returned expression); `mapping` is
 /// the canonical walk's placeholder table in FIRST-OCCURRENCE order (the
 /// TS's `mapping` Map insertion order) with the slot's resolved symbol.
@@ -314,7 +312,7 @@ struct HashedUnit<'v> {
     slot_index: HashMap<String, usize>,
 }
 
-/// One aligned (prior, fresh) unit pair — TS `AlignedPair` (:74).
+/// One aligned (prior, fresh) unit pair — TS `AlignedPair`.
 #[derive(Debug, Clone)]
 struct AlignedUnitPair<'v> {
     prior: HashedUnit<'v>,
@@ -350,7 +348,7 @@ fn alignment_units(row_json: &Value) -> Vec<&Value> {
         return vec![];
     };
     if statements.len() == 1 && node_type(&statements[0]) == "ReturnStatement" {
-        // TS `if (!Array.isArray(argument) && argument.node)` — a bare
+        // A bare
         // `return;` (argument null/absent) keeps the statement.
         let argument = statements[0].get("argument");
         if let Some(arg) = argument.filter(|v| !v.is_null()) {
@@ -387,8 +385,8 @@ fn hash_units<'v>(units: Vec<&'v Value>, tables: &SymbolTables) -> Vec<HashedUni
             value,
             span,
             type_name,
-            hash: sha256_16(walk.stream(&ALIGN_UNIT).as_bytes()),
-            masked_hash: sha256_16(walk.stream(&ALIGN_GROUP).as_bytes()),
+            hash: sha256_16(walk.stream(&ALIGN_UNIT)),
+            masked_hash: sha256_16(walk.stream(&ALIGN_GROUP)),
             mapping: walk.mapping,
             slot_index,
         }
@@ -447,22 +445,17 @@ pub(crate) fn placeholder_table(
     walk_unit(value, tables, &ALIGN_UNIT).mapping
 }
 
-/// The walk's 16-hex digest (TS `createHash("sha256").update(parts.join("")).digest("hex").slice(0, 16)`; the same digest
-/// `hash::serialize` computes for its own streams).
-fn sha256_16(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(16);
-    for byte in &digest[..8] {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+/// The walk's 16-hex digest (the same digest `hash::serialize` computes
+/// for its own streams).
+fn sha256_16(stream: String) -> String {
+    humanify_ag_model::hash_keys::sha256_hex_prefix(stream, 8)
 }
 
 /// The unit hash for one node — [`hash_units`]'s per-unit step, also the
 /// snap gate's definition hash and the switch-case test signature.
 fn unit_hash(value: &Value, tables: &SymbolTables, form: &CanonicalForm) -> String {
     let walk = walk_unit(value, tables, form);
-    sha256_16(walk.stream(form).as_bytes())
+    sha256_16(walk.stream(form))
 }
 
 /// Insertion-ordered groups of the given unit indices by a hash key (TS
@@ -1021,10 +1014,9 @@ fn switch_case_pairs<'v>(
 }
 
 // ---------------------------------------------------------------------------
-// Occurrence classification (statement-align.ts :301-365)
+// Occurrence classification
 // ---------------------------------------------------------------------------
 
-/// TS `OccurrenceKind` (:301).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OccurrenceKind {
     /// Binding owned by THIS function (not a nested one) and declared
@@ -1164,14 +1156,14 @@ fn defined_by_aligned_write(
     write.start >= statement_span.start && write.end <= statement_span.end
 }
 
-/// TS `classifyOccurrence` (:320). See [`OccurrenceKind`].
+/// See [`OccurrenceKind`].
 fn classify_occurrence(
     side: &AlignSide<'_, '_>,
     symbol: SymbolId,
     statement_span: Span,
 ) -> OccurrenceKind {
     let decl_span = decl_span_of(side, symbol);
-    // TS `!declPath.isDescendant(fn.path)`: the declaration is not inside
+    // The declaration is not inside
     // the function. Span equality (the row's own FunctionDeclaration
     // node) is NOT a descendant — babel's isDescendant excludes self.
     // The comparison target is the FUNCTION node (the `value` function
@@ -1190,7 +1182,6 @@ fn classify_occurrence(
         Some(owner) if owner == side.fn_span => {}
         Some(_) => return OccurrenceKind::Nested,
     }
-    // TS `declPath === statementPath || declPath.isDescendant(statementPath)`.
     if decl_span.start >= statement_span.start && decl_span.end <= statement_span.end {
         return OccurrenceKind::Anchored;
     }
@@ -1201,10 +1192,10 @@ fn classify_occurrence(
 }
 
 // ---------------------------------------------------------------------------
-// Evidence + the snap gate (statement-align.ts :367-465)
+// Evidence + the snap gate
 // ---------------------------------------------------------------------------
 
-/// TS `BindingEvidence` (:367) — keyed by the slot's resolved BINDING
+/// Keyed by the slot's resolved BINDING
 /// (oxc `SymbolId`, stored on the entry); name-keyed evidence collapsed
 /// same-named sibling bindings onto one key — their (different) prior
 /// names then failed unanimity and ALL of them were dropped. The slot
@@ -1304,7 +1295,7 @@ pub struct NameHint {
     pub snap_eligible: bool,
 }
 
-/// TS `TransferPair` (rename/lifecycle.ts) as this module emits it:
+/// TS `TransferPair` as this module emits it:
 /// `old_name` is the minified name in the NEW version and `new_name` the
 /// PRIOR name it inherits — the TS field names, kept verbatim.
 #[derive(Debug, Clone, PartialEq)]
@@ -1315,7 +1306,6 @@ pub struct TransferPair {
     pub binding: Option<SymbolId>,
 }
 
-/// TS `BodyAlignment` (:467).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BodyAlignment {
     /// Binding-carried pairs for anchored, per-binding-unanimous names.
@@ -1450,7 +1440,7 @@ fn aligned_private_names(pairs: &[AlignedUnitPair<'_>]) -> Vec<(Span, String)> {
 // The snap gate's content comparison (binding-role.ts + function-graph.ts)
 // ---------------------------------------------------------------------------
 
-/// TS `resolveBindingContentPath` (function-graph.ts :409): the node
+/// The node
 /// holding a binding's hashable content — a class declaration's own body,
 /// a declarator's init, or — for forward-declared vars — the RHS of the
 /// first assignment. `None` when the binding has no content (declared,
@@ -1498,20 +1488,6 @@ fn resolve_binding_content<'j>(side: &AlignSide<'_, 'j>, symbol: SymbolId) -> Op
     let assignment_span = enclosing_assignment_span(side, first)?;
     let assignment = find_json_by_span_index(side, assignment_span, Some("AssignmentExpression"))?;
     assignment.get("right").filter(|v| !v.is_null())
-}
-
-/// babel has no paren nodes — strip oxc-only ParenthesizedExpression
-/// wrappers at the JSON level.
-fn unparen_json(value: &Value) -> &Value {
-    let mut value = value;
-    while let Value::Object(map) = value
-        && map.get("type").and_then(Value::as_str) == Some("ParenthesizedExpression")
-        && let Some(inner) = map.get("expression")
-        && !inner.is_null()
-    {
-        value = inner;
-    }
-    value
 }
 
 /// The enclosing AssignmentExpression of a write reference's identifier —

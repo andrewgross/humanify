@@ -1,6 +1,6 @@
 //! The function↔binding alternation — TS original:
 //! `src/prior-version/prior-version.ts`'s module-binding matching block
-//! (:1432-1652) plus the reference-identity evidence builder (:1655-1832).
+//! plus the reference-identity evidence builder.
 //!
 //! WHY IT EXISTS: binding matches give ambiguous same-hash function buckets
 //! their only remaining identity signal — WHICH matched thing a member
@@ -39,7 +39,7 @@ use crate::propagation::{AmbiguousMatches, ExternalRefEvidence};
 // Matchability (isMatchableBinding, prior-version.ts:1437)
 // ---------------------------------------------------------------------------
 
-/// TS `isMatchableBinding` (:1437): a binding can participate in hash-based
+/// A binding can participate in hash-based
 /// cross-version matching when it HAS a fingerprint and its declaration is
 /// not a function/arrow/class-EXPRESSION declarator (those go through the
 /// function cascade with var-name transfers; matching them here by init
@@ -75,7 +75,7 @@ pub(crate) fn session_join(graph: &UnifiedGraph) -> HashMap<(u32, u32), String> 
 
 /// The session ids of a span list through a side's join — TS
 /// `[...binding.internalCallees].map((callee) => callee.sessionId)`
-/// (calleeNeighborIds :1460) with `callers` for callerFnIds (:1465).
+/// (calleeNeighborIds :1460) with `callers` for callerFnIds.
 pub(crate) fn neighbor_ids(spans: &[Span], join: &HashMap<(u32, u32), String>) -> Vec<String> {
     spans
         .iter()
@@ -88,7 +88,7 @@ pub(crate) fn neighbor_ids(spans: &[Span], join: &HashMap<(u32, u32), String>) -
 // findUniqueByKey :1507, makeBindingIdentityResolver :1534)
 // ---------------------------------------------------------------------------
 
-/// TS `idsKey` (:1483): the canonical set key for a list of session ids —
+/// The canonical set key for a list of session ids —
 /// deduped and sorted, `|`-joined. (The TS sorts with `.sort()`, the
 /// default JS code-unit sort; session ids are ASCII, so a byte sort
 /// agrees.)
@@ -97,7 +97,7 @@ fn ids_key(ids: &[String]) -> String {
     unique.into_iter().cloned().collect::<Vec<_>>().join("|")
 }
 
-/// TS `mapNeighborIds` (:1492): translate prior-side neighbor ids through
+/// Translate prior-side neighbor ids through
 /// the matches so far and return the canonical key — or None when any
 /// neighbor is unmatched or there are no neighbors (no identity evidence).
 fn map_neighbor_ids(
@@ -115,7 +115,7 @@ fn map_neighbor_ids(
     Some(ids_key(&mapped))
 }
 
-/// TS `findUniqueByKey` (:1507): the single candidate whose neighbor key
+/// The single candidate whose neighbor key
 /// equals `expected_key` — None when none fits or MORE than one does
 /// (strict by design, precision over recall).
 fn find_unique_by_key(
@@ -144,7 +144,7 @@ fn find_unique_by_key(
 // The prepared setup (BindingMatchSetup :1598, prepareBindingMatching :1609)
 // ---------------------------------------------------------------------------
 
-/// TS `BindingMatchSetup` (:1598): the binding cascade's inputs, shared
+/// The binding cascade's inputs, shared
 /// across alternation rounds. The TS holds the two filtered indexes and
 /// the `Map<sessionId, ModuleBindingNode>` by-id maps; the Rust adds the
 /// span→session-id joins (`neighbor_ids`' lookup) and keeps the by-id
@@ -159,7 +159,7 @@ pub struct BindingMatchSetup<'g> {
 }
 
 impl BindingMatchSetup<'_> {
-    /// TS `makeBindingIdentityResolver` (:1534): the same-hash bucket
+    /// The same-hash bucket
     /// disambiguator — a prior and a new binding correspond when the
     /// prior's referenced (or referencing) neighbors map exactly onto the
     /// candidate's under `neighbor_matches` — matched functions plus
@@ -184,9 +184,9 @@ impl BindingMatchSetup<'_> {
     }
 }
 
-/// TS `prepareBindingMatching` (:1609): filters to matchable bindings and
+/// Filters to matchable bindings and
 /// builds the cascade inputs — None when either side has nothing matchable.
-/// The TS filters the binding LIST then builds the index over the filter
+/// The TS filters the binding LIST then builds the index over the filter;
 /// (:1615-1617); the Rust builder runs over the whole graph (the WP2.1
 /// probe pins it there), so the filter lands after the build via
 /// [`FingerprintIndex::retain_entries`].
@@ -251,14 +251,14 @@ pub fn prepare_binding_matching<'g>(
 // Binding identity rounds (runBindingMatchRounds, prior-version.ts:1566)
 // ---------------------------------------------------------------------------
 
-/// TS `MAX_IDENTITY_ROUNDS` (:1569): the binding cascade iterates identity
+/// The binding cascade iterates identity
 /// rounds to a fixpoint — bindings matched in one round become evidence
 /// for their neighbors in the next (alias chains). Each round's resolver
 /// is monotone (mappings never change), so previously resolved buckets
 /// resolve identically and new evidence only adds matches.
 pub const MAX_IDENTITY_ROUNDS: usize = 4;
 
-/// TS `runBindingMatchRounds` (:1566): the binding cascade's match rounds.
+/// The binding cascade's match rounds.
 /// Round 0 resolves with the function matches alone; rounds 1.. add each
 /// round's own binding matches to the evidence and stop at the first
 /// non-growth.
@@ -319,7 +319,7 @@ pub fn run_binding_match_rounds(
 pub struct GraphSide<'g> {
     pub graph: &'g UnifiedGraph,
     /// session id → `graph.functions` row index (the TS map's key set).
-    fn_by_session: HashMap<String, usize>,
+    fn_by_session: HashMap<&'g str, usize>,
     /// symbol → the fn session id whose value the binding holds
     /// (`functionIdsByBinding` :1767 over ALL of the side's functions).
     /// BTreeMap: the merge into the identity map reads it by iteration
@@ -336,12 +336,7 @@ pub struct GraphSide<'g> {
 
 impl<'g> GraphSide<'g> {
     pub fn build(graph: &'g UnifiedGraph, semantic: &Semantic<'_>) -> GraphSide<'g> {
-        let fn_by_session: HashMap<String, usize> = graph
-            .functions
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (f.session_id.clone(), i))
-            .collect();
+        let fn_by_session = graph.function_rows_by_session();
         let holders = holding_session_ids(graph, semantic);
         let nodes = semantic.nodes();
         let mut refs: Vec<(u32, u32, SymbolId)> = Vec::new();
@@ -386,7 +381,7 @@ impl<'g> GraphSide<'g> {
         &self.holders
     }
 
-    /// TS `collectReferencedBindingIds` (:1814): the module-binding /
+    /// The module-binding /
     /// function-holder session ids `fn_row` references, resolved per
     /// OCCURRENCE (a name lookup from the function root would mis-resolve
     /// shadowed occurrences). The inverse walk: the side's reference table
@@ -415,7 +410,7 @@ impl<'g> GraphSide<'g> {
     }
 }
 
-/// TS `functionIdsByBinding` (:1767) + `holdingBinding` (:1779): the
+/// TS `functionIdsByBinding` + `holdingBinding`: the
 /// binding that holds each function's value, identity-guarded — the
 /// resolved binding's declaration site must be this exact function or its
 /// declarator. Arms (babel-probed, test/parity/wp22-ref-probe.mjs):
@@ -526,7 +521,7 @@ fn holding_session_ids(
 // Reference-identity evidence (buildExternalRefEvidence :1655)
 // ---------------------------------------------------------------------------
 
-/// TS `referenceIdsByBinding` (:1748): one side's reference-identity map —
+/// One side's reference-identity map —
 /// module-binding ids first (the MATCHABLE by-id map, `setup?.priorById`),
 /// function-holder ids second, the holder OVERWRITING on collision (a
 /// binding that is both — `var t = () => x` — resolves to the function
@@ -548,7 +543,7 @@ pub(crate) fn reference_ids_by_binding(
     ids
 }
 
-/// TS `buildExternalRefEvidence` (:1655): reference-identity evidence for
+/// Reference-identity evidence for
 /// the ambiguous functions and their candidates — None when there is
 /// nothing to build on (no ambiguity, no confirmed matches yet, or no
 /// identity map on either side). A reference can hit a matchable module
@@ -621,7 +616,7 @@ pub fn build_external_ref_evidence(
 // The alternation loop (alternateFunctionAndBindingMatching :1639)
 // ---------------------------------------------------------------------------
 
-/// TS `MAX_ALTERNATION_ROUNDS` (:1628): cap on function↔binding
+/// Cap on function↔binding
 /// alternation rounds (first round included).
 pub const MAX_ALTERNATION_ROUNDS: usize = 3;
 
@@ -630,14 +625,9 @@ pub const MAX_ALTERNATION_ROUNDS: usize = 3;
 pub struct AlternationOutcome {
     pub function_result: MatchResult,
     pub binding_result: Option<MatchResult>,
-    /// The LAST evidence the loop built (the round that produced the final
-    /// function result, or the one whose re-run made no growth) — the WP2.1
-    /// probe's tracing surface for the propagation rungs. Not part of the
-    /// TS shape (the TS builds it locally); dumped only.
-    pub final_evidence: Option<crate::propagation::ExternalRefEvidence>,
 }
 
-/// TS `alternateFunctionAndBindingMatching` (:1639): alternates the
+/// Alternates the
 /// function and binding cascades to a capped fixpoint. Runs even without
 /// matchable bindings — matched-FUNCTION references alone crack
 /// export-thunk buckets (the evidence builder's `setup` is optional).
@@ -655,7 +645,6 @@ pub fn alternate_function_and_binding_matching(
     setup: Option<&BindingMatchSetup<'_>>,
 ) -> AlternationOutcome {
     let mut function_result = initial_function_result;
-    let mut last_evidence: Option<crate::propagation::ExternalRefEvidence> = None;
     let mut binding_result = setup.map(|s| {
         let _ph = crate::profiling::phase("match:bindings");
         run_binding_match_rounds(
@@ -687,7 +676,6 @@ pub fn alternate_function_and_binding_matching(
         let Some(evidence) = evidence else {
             break;
         };
-        last_evidence = Some(evidence.clone());
         let ph = crate::profiling::phase("match:functions");
         let next = match_functions(
             prior_index,
@@ -722,7 +710,6 @@ pub fn alternate_function_and_binding_matching(
     AlternationOutcome {
         function_result,
         binding_result,
-        final_evidence: last_evidence,
     }
 }
 

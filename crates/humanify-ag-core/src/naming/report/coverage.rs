@@ -1,4 +1,4 @@
-//! `buildCoverageSummary` + `formatCoverageSummary` (src/rename/coverage.ts).
+//! `buildCoverageSummary` + `formatCoverageSummary`.
 //! The record is the stats model's [`CoverageSummary`] (its key order is
 //! the TS construction order); the printed block is what the CLI shows.
 

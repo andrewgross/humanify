@@ -45,7 +45,7 @@ enum PairTarget {
 // statement-twin
 // ---------------------------------------------------------------------------
 
-/// TS `applyStatementTwinTransfers`: the gated pairs apply through the
+/// The gated pairs apply through the
 /// validated owner; a pair whose binding no longer lives under its old
 /// name (an earlier rename) is stale and drops silently. Outer refs become
 /// demoted vote testimony; private names are node rewrites for the render.
@@ -118,7 +118,7 @@ pub fn apply_statement_twin_transfers(run: &mut TransferRun<'_, '_>, twins: &Twi
 // exact-match / close-match
 // ---------------------------------------------------------------------------
 
-/// TS `applyMatchedRenames`: every exact-matched ("transferred") function's
+/// Every exact-matched ("transferred") function's
 /// slot pairs, in graph-row order.
 pub fn apply_matched_renames(run: &mut TransferRun<'_, '_>, evidence: &TransferEvidence) {
     let mut stats = TransferStats::default();
@@ -143,7 +143,7 @@ pub fn apply_matched_renames(run: &mut TransferRun<'_, '_>, evidence: &TransferE
     run.stats_exact = stats;
 }
 
-/// TS `attachCloseMatchContext`: close-matched, still-pending functions
+/// Close-matched, still-pending functions
 /// transfer their pairs and keep the prior context (the LLM names them).
 pub fn attach_close_match_context(run: &mut TransferRun<'_, '_>, evidence: &TransferEvidence) {
     let mut stats = TransferStats::default();
@@ -177,7 +177,7 @@ pub fn attach_close_match_context(run: &mut TransferRun<'_, '_>, evidence: &Tran
     run.stats_close = stats;
 }
 
-/// TS `applyFunctionNameTransfers`: transfer pairs into a function's owned
+/// Transfer pairs into a function's owned
 /// bindings; non-owned names become external refs for vote propagation.
 /// Returns the target names actually applied.
 fn apply_function_name_transfers(
@@ -212,7 +212,7 @@ fn apply_function_name_transfers(
     transferred
 }
 
-/// TS `isOwnedBinding`: the function's own name binding (its path is the
+/// The function's own name binding (its path is the
 /// function), or a binding whose nearest function scope is the function's.
 fn is_owned_binding(run: &TransferRun<'_, '_>, binding: BindingId, f: usize) -> bool {
     let view = run.rename.view();
@@ -223,7 +223,6 @@ fn is_owned_binding(run: &TransferRun<'_, '_>, binding: BindingId, f: usize) -> 
     view.function_parent(b.owner) == Some(run.rows.fns[f].scope)
 }
 
-/// TS `resolvePairTarget`.
 fn resolve_pair_target(
     run: &TransferRun<'_, '_>,
     f: usize,
@@ -250,7 +249,7 @@ fn resolve_pair_target(
     }
 }
 
-/// TS `resolveReferencedOuterBinding`: the binding the name resolves to
+/// The binding the name resolves to
 /// from the function's scope, counted only when one of its reads or
 /// writes sits strictly inside the function.
 fn resolve_referenced_outer_binding(
@@ -296,7 +295,7 @@ fn route_external_pair(
     );
 }
 
-/// TS `transferOwnedPair`: validated rename, trail, retry bookkeeping.
+/// Validated rename, trail, retry bookkeeping.
 fn transfer_owned_pair(
     run: &mut TransferRun<'_, '_>,
     f: usize,
@@ -338,7 +337,7 @@ fn transfer_owned_pair(
 // binding-cascade
 // ---------------------------------------------------------------------------
 
-/// TS `applyModuleBindingRenames`: the cascade's matched module bindings
+/// The cascade's matched module bindings
 /// and the function var-name transfers, in list order. A same-name match
 /// settles WITHOUT a rename (exp066).
 pub fn apply_module_binding_renames(run: &mut TransferRun<'_, '_>, evidence: &TransferEvidence) {
@@ -375,7 +374,7 @@ pub fn apply_module_binding_renames(run: &mut TransferRun<'_, '_>, evidence: &Tr
     }
 }
 
-/// TS `settleSameNameMatch`: the prior kept this exact token — settle it
+/// The prior kept this exact token — settle it
 /// without a rename and register the carry.
 fn settle_same_name_match(
     run: &mut TransferRun<'_, '_>,
@@ -402,7 +401,7 @@ fn settle_same_name_match(
 // close-match-suggestions
 // ---------------------------------------------------------------------------
 
-/// TS `suggestFromCloseMatchExternals`: set elimination on close-match
+/// Set elimination on close-match
 /// external references — a 1:1 remainder becomes the module binding's
 /// `suggestedName` (an LLM hint, never a rename).
 pub fn suggest_from_close_match_externals(

@@ -24,10 +24,9 @@ use serde_json::Value;
 use crate::graph::ModuleBindingNode;
 use crate::hash::serialize::SymbolTables;
 
-/// Minimum shingle overlap for two roles to count as the same binding (:41).
+/// Minimum shingle overlap for two roles to count as the same binding.
 pub const SINGLE_VOTE_CONTENT_FLOOR: f64 = 0.5;
 
-/// TS `BindingRole` (:23).
 #[derive(Debug, Clone, Default)]
 pub struct BindingRole {
     /// Content hash from the binding's fingerprint; None when unhashable.
@@ -76,7 +75,7 @@ impl RoleAgreement {
     }
 }
 
-/// TS `computeBindingRole` (:81) over a graph row.
+/// TS `computeBindingRole` over a graph row.
 pub fn compute_binding_role(row: &ModuleBindingNode, side: &RoleSide<'_, '_>) -> BindingRole {
     let (fn_callee_ids, has_binding_callees) = split_callees(&row.internal_callees, side);
     let content_shingles =
@@ -89,7 +88,7 @@ pub fn compute_binding_role(row: &ModuleBindingNode, side: &RoleSide<'_, '_>) ->
     }
 }
 
-/// TS `computeFunctionRole` (:101): the role of a function declaration
+/// The role of a function declaration
 /// head — same shape as a module binding's, so the single-vote ladder can
 /// gate cold function heads. `row_json` is the row's own ESTree node (the
 /// babel `fn.path` the TS shingles).
@@ -107,7 +106,7 @@ pub fn compute_function_role(
     }
 }
 
-/// TS `splitCallees` (:110) over the row's callee spans through the
+/// TS `splitCallees` over the row's callee spans through the
 /// side's session join. A callee span that names no graph row is dropped
 /// (the graph builds the edges from its own rows, so a miss cannot happen
 /// — alternation.rs's `neighbor_ids` convention).
@@ -128,7 +127,7 @@ fn split_callees(spans: &[oxc_span::Span], side: &RoleSide<'_, '_>) -> (Vec<Stri
 }
 
 /// The ESTree JSON of the node holding a module binding's hashable content
-/// — the TS `resolveBindingContentPath` (function-graph.ts :411) + the
+/// — the TS `resolveBindingContentPath` + the
 /// constantViolations[0] rule. ONE owner for the decision: graph.rs's
 /// `binding_content_estree` (the same subtree `binding_fingerprint_hash`
 /// hashes — the shingle stream must cover what the fingerprint hashed).
@@ -183,7 +182,7 @@ pub fn binding_roles_agree(
     }
 }
 
-/// Positive content corroboration: hash equality or shingle overlap (:176).
+/// Positive content corroboration: hash equality or shingle overlap.
 fn content_agreement(
     prior: &BindingRole,
     next: &BindingRole,
@@ -217,7 +216,7 @@ fn content_agreement(
     RoleAgreement::refuse("content-below-floor")
 }
 
-/// Callee-identity veto, or None when inconclusive/agreeing (:218).
+/// Callee-identity veto, or None when inconclusive/agreeing.
 fn callee_veto(
     prior: &BindingRole,
     next: &BindingRole,
@@ -242,7 +241,7 @@ fn callee_veto(
     None
 }
 
-/// TS `[...new Set(ids)].sort().join("|")` (:233) — session ids are ASCII,
+/// Session ids are ASCII,
 /// so a byte sort agrees with the default JS sort.
 fn ids_key_strings<I: IntoIterator<Item = String>>(ids: I) -> String {
     let unique: BTreeSet<String> = ids.into_iter().collect();

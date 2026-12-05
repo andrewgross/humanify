@@ -20,7 +20,6 @@ pub struct TransferPair {
     pub binding: Option<BindingId>,
 }
 
-/// TS `LifecycleState`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lifecycle {
     /// Not yet handled; still eligible for dispatch.
@@ -37,17 +36,15 @@ pub enum Lifecycle {
 }
 
 impl Lifecycle {
-    /// TS `isPending`.
     pub fn is_pending(&self) -> bool {
         matches!(self, Lifecycle::Pending)
     }
 
-    /// TS `isSettled`.
     pub fn is_settled(&self) -> bool {
         !self.is_pending()
     }
 
-    /// TS `transition`: only pending → settled is legal.
+    /// Only pending → settled is legal.
     pub fn transition(&mut self, to: Lifecycle, who: &str) {
         assert!(
             self.is_pending(),
@@ -56,22 +53,18 @@ impl Lifecycle {
         *self = to;
     }
 
-    /// TS `markSkipped`.
     pub fn mark_skipped(&mut self, reason: &'static str, who: &str) {
         self.transition(Lifecycle::Skipped(reason), who);
     }
 
-    /// TS `markLlmDone`.
     pub fn mark_llm_done(&mut self, who: &str) {
         self.transition(Lifecycle::LlmDone, who);
     }
 
-    /// TS `markFailed`.
     pub fn mark_failed(&mut self, who: &str) {
         self.transition(Lifecycle::Failed, who);
     }
 
-    /// TS `markTransferred`.
     pub fn mark_transferred(&mut self, pairs: Vec<TransferPair>, who: &str) {
         self.transition(Lifecycle::Transferred(pairs), who);
     }

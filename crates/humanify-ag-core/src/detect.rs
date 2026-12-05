@@ -5,7 +5,7 @@
 //! applied on top of this verdict by the caller.
 //!
 //! Gate: `humanify-ag detect <input>` prints `serde_json::to_string` of the
-//! verdict, byte-compared with the TS `JSON.stringify(detectBundle(code))`
+//! verdict, byte-compared with the TS `JSON.stringify(detectBundle(code))`.
 //! (test/parity/wpb1-detect-probe.ts). Since 2026-10-04 the bundler
 //! verdict departs from the TS on purpose: it is decided by signal
 //! STRENGTH, not by detector order, and carries a `conflict` when the
@@ -31,10 +31,10 @@ use self::signals::{
 };
 use crate::modules::helper_shape::runtime_prologue;
 
-/// TS `SCAN_LIMIT`: 16K, in UTF-16 code units (`code.slice(0, SCAN_LIMIT)`).
+/// 16K, in UTF-16 code units (`code.slice(0, SCAN_LIMIT)`).
 const SCAN_LIMIT: usize = 16 * 1024;
 
-/// TS `BUNDLER_DETECTORS`. The order is the order of the `signals` list
+/// The order is the order of the `signals` list
 /// only; which signal wins is decided by strength ([`pick_bundler`]).
 const BUNDLER_DETECTORS: [fn(&str) -> Vec<DetectionSignal>; 6] = [
     detect_webpack,
@@ -45,7 +45,7 @@ const BUNDLER_DETECTORS: [fn(&str) -> Vec<DetectionSignal>; 6] = [
     detect_rollup,
 ];
 
-/// TS `detectBundle`. The bundler detectors read the RUNTIME PROLOGUE of
+/// The bundler detectors read the RUNTIME PROLOGUE of
 /// the scan window ([`runtime_prologue`]): once the module helper wraps
 /// its first module the text is module bodies, whose own runtimes (a
 /// dependency built by esbuild or webpack, a bundle shipped as a string)

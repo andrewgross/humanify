@@ -32,3 +32,19 @@ impl VendorSignature {
         self.0.iter().map(|b| format!("{b:02x}")).collect()
     }
 }
+
+/// sha256 of `data`, lowercase hex: the one spelling of every digest the
+/// pipeline writes or compares.
+pub fn sha256_hex(data: impl AsRef<[u8]>) -> String {
+    sha256_hex_prefix(data, 32)
+}
+
+/// The first `bytes` bytes of the sha256 of `data`, lowercase hex (8 for
+/// the 16-hex structural and content hashes).
+pub fn sha256_hex_prefix(data: impl AsRef<[u8]>, bytes: usize) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(data.as_ref())[..bytes]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}

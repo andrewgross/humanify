@@ -45,7 +45,7 @@ pub struct SideRows<'a, 's> {
     index: SideIndex<'a>,
     row_nodes: HashMap<(u32, u32), (NodeId, AstKind<'a>)>,
     pub session_join: HashMap<(u32, u32), String>,
-    fn_by_session: HashMap<String, usize>,
+    fn_by_session: HashMap<&'a str, usize>,
 }
 
 impl<'a, 's> SideRows<'a, 's> {
@@ -62,12 +62,7 @@ impl<'a, 's> SideRows<'a, 's> {
             index: build_side_index(semantic, program_json),
             row_nodes: crate::matching::row_node_ids(&graph.functions, semantic.nodes()),
             session_join: crate::matching::alternation::session_join(graph),
-            fn_by_session: graph
-                .functions
-                .iter()
-                .enumerate()
-                .map(|(i, f)| (f.session_id.clone(), i))
-                .collect(),
+            fn_by_session: graph.function_rows_by_session(),
         }
     }
 
@@ -98,7 +93,6 @@ impl<'a, 's> SideRows<'a, 's> {
         }
     }
 
-    /// TS `computeFunctionRole`.
     pub fn function_role(&self, fn_row: usize) -> Option<BindingRole> {
         let json = self.row_json(fn_row)?;
         Some(compute_function_role(
@@ -108,7 +102,6 @@ impl<'a, 's> SideRows<'a, 's> {
         ))
     }
 
-    /// TS `computeBindingRole`.
     pub fn binding_role(&self, module_row: usize) -> BindingRole {
         compute_binding_role(&self.graph.module_bindings[module_row], &self.role_side())
     }
@@ -132,7 +125,6 @@ pub struct CloseInfo {
     pub new_externals: Vec<String>,
 }
 
-/// TS `ModuleBindingRename`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindingRename {
     pub old_name: String,
@@ -488,7 +480,7 @@ fn binding_renames(
     Ok((renames, cascade, matched_prior_ids))
 }
 
-/// TS `buildPriorBindingRoles`: role evidence for prior module bindings
+/// Role evidence for prior module bindings
 /// whose name has no destination yet.
 fn prior_binding_roles(
     prior: &SideRows<'_, '_>,
@@ -505,7 +497,7 @@ fn prior_binding_roles(
     roles
 }
 
-/// TS `buildPriorFunctionRoles`: unmatched prior function-declaration
+/// Unmatched prior function-declaration
 /// heads; a name declared twice is excluded outright.
 fn prior_function_roles(
     prior: &SideRows<'_, '_>,
@@ -532,7 +524,7 @@ fn prior_function_roles(
     roles
 }
 
-/// TS `translatePriorNames`: bridge the prior function's humanified names
+/// Bridge the prior function's humanified names
 /// onto the new function's minified ones through the shared placeholder
 /// slots, keyed by SLOT (each pair carries the new side's resolved
 /// binding — two bindings can share a minified name). Fails when the two
@@ -651,7 +643,7 @@ fn var_decl_name(side: &SideRows<'_, '_>, fn_row: usize) -> Option<String> {
     var_declarator_of(side, fn_row).map(|(_, _, name)| name)
 }
 
-/// TS `extractVarNameRename`: both functions are declarator inits — the
+/// Both functions are declarator inits — the
 /// holding var's name transfers (same-name pairs too, exp066). The scope is
 /// the one that OWNS the binding (a block `var` hoists past the
 /// declarator's own scope).
@@ -716,7 +708,7 @@ impl RefSites {
     }
 }
 
-/// TS `collectModuleScopeRefs`: the names referenced inside the function
+/// The names referenced inside the function
 /// that resolve — by NAME, from the function's own scope — to a binding
 /// declared in an ANCESTOR scope. Only resolved references can qualify
 /// (an unresolved one has no binding up the function's chain), so the

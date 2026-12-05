@@ -88,8 +88,8 @@ pub struct FunctionGraph {
     pub functions: Vec<GraphFunction>,
 }
 
-/// The binding's declaration shape — `isMatchableBinding`'s second half
-/// (prior-version.ts:1444-1453). A declarator whose init is a function,
+/// The binding's declaration shape — `isMatchableBinding`'s second half.
+/// A declarator whose init is a function,
 /// arrow or CLASS EXPRESSION is matched by the function cascade (with
 /// var-name transfers); matching it here by init hash would compete with
 /// the better-informed function matcher. Not dumped (the moduleBindingRow
@@ -104,9 +104,9 @@ pub enum DeclaratorInit {
     /// return true`).
     NoInit,
     /// A variable declarator whose init is a function or arrow expression
-    /// (:1450-1451) — NOT matchable.
+    /// — NOT matchable.
     FunctionInit,
-    /// A variable declarator whose init is a class expression (:1452) —
+    /// A variable declarator whose init is a class expression —
     /// NOT matchable.
     ClassInit,
     /// A variable declarator with any other initializer — matchable.
@@ -114,7 +114,7 @@ pub enum DeclaratorInit {
 }
 
 impl DeclaratorInit {
-    /// TS `isMatchableBinding`'s init verdict (:1449-1453).
+    /// TS `isMatchableBinding`'s init verdict.
     pub fn is_matchable(self) -> bool {
         !matches!(
             self,
@@ -134,7 +134,7 @@ pub struct ModuleBindingNode {
     pub span: Span,
     pub name: String,
     /// The binding's resolved symbol — the babel `Binding` OBJECT the TS
-    /// keys its reference-identity maps by (prior-version.ts:1748-1807);
+    /// keys its reference-identity maps by;
     /// oxc's SymbolId is the same resolved-identity standard the hash
     /// placeholders use (07 §1). NOT dumped.
     #[serde(skip)]
@@ -145,7 +145,7 @@ pub struct ModuleBindingNode {
     /// The functions that REFERENCE the binding — edge builder 4d
     /// (addFunctionToBindingReferenceEdges, function-graph.ts:689): every
     /// resolved reference's nearest enclosing graph function's span.
-    /// `callerFnIds` (prior-version.ts:1465) and the binding fingerprint's
+    /// `callerFnIds` and the binding fingerprint's
     /// callerShapes both read it. NOT dumped (the moduleBindingRow carries
     /// internalCallees only).
     pub callers: Vec<Span>,
@@ -176,6 +176,15 @@ pub struct UnifiedGraph {
 }
 
 impl UnifiedGraph {
+    /// Session id → function row (a repeated id answers its last row).
+    pub fn function_rows_by_session(&self) -> HashMap<&str, usize> {
+        self.functions
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.session_id.as_str(), i))
+            .collect()
+    }
+
     /// The function graph's edges in the one vocabulary
     /// ([`edges::Edge`]): node `i < functions.len()` is function row `i`,
     /// the rest are the module-binding rows in order. A function's
@@ -434,7 +443,6 @@ fn add_external_callee(functions: &mut [GraphFunction], callers: &[usize], name:
 
 /// Pass 2: attribute every call's edge to every ancestor function (babel's
 /// recursive-traverse semantics).
-#[allow(clippy::too_many_arguments)]
 fn analyze_call_edges(
     nodes: &AstNodes<'_>,
     entries: &[FnEntry],
@@ -959,7 +967,7 @@ fn in_span_run<T>(sorted: &[T], span: Span, start_of: impl Fn(&T) -> u32) -> &[T
 /// hashes the FIRST assignment's right side (the TS constantViolations[0]);
 /// otherwise no fingerprint (the row omits the hash, the family skips it).
 /// The ESTree JSON of a module binding's hashable content — the TS
-/// `resolveBindingContentPath` (function-graph.ts :411) + the
+/// `resolveBindingContentPath` + the
 /// constantViolations[0] rule. ONE owner for the content-subtree decision:
 /// [`binding_fingerprint_hash`] hashes it and `twins/role.rs` shingles it,
 /// and the two consumers MUST walk the same subtree (role.rs's former
@@ -1287,7 +1295,7 @@ fn build_module_bindings(
 /// every resolved reference's nearest enclosing GRAPH function. The
 /// babel `referencePaths` model is the oxc resolved references minus the
 /// positions babel records as constantViolations (see
-/// [`babel_reference_node_ids`]); `findEnclosingFunction` (:671) walks
+/// [`babel_reference_node_ids`]); `findEnclosingFunction` walks
 /// the parent chain to the first Function ancestor — one that is not a
 /// graph row answers null, so a top-level
 /// reference adds nothing.
@@ -1410,7 +1418,7 @@ pub(crate) fn is_babel_assignment_target(
     false
 }
 
-/// TS `findEnclosingFunction` (:671) from a reference NODE: walk the parent
+/// TS `findEnclosingFunction` from a reference NODE: walk the parent
 /// chain; the first babel-Function ancestor decides. The oxc wrinkle is
 /// that a method's body sits under an inner Function node BELOW the
 /// MethodDefinition row (babel has ONE ClassMethod node) — so an unrowed

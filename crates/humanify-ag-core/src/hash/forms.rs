@@ -344,7 +344,7 @@ pub const RENAME_SIGNATURE: CanonicalForm = CanonicalForm {
 /// literals exact. Version = the split ledger's `hashVersion` (a mismatched
 /// ledger is refused, or re-derived through the proven bijection):
 ///
-/// 1 = the TS statement-hash bytes (`src/split/statement-hash.ts`), which
+/// 1 = the TS statement-hash bytes, which
 /// every TS-era ledger carries. 2 = the Rust walk's bytes (WP5.6e,
 /// 2026-09-25: the structuralSignature exemption ended, the Rust hashes
 /// are the only hashes). The two define the same partition on every

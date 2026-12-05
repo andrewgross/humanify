@@ -191,7 +191,7 @@ fn comma_separator_with_newline(p: &mut Printer, _last: bool) {
     p.newline(1);
 }
 
-/// `PRECEDENCE` (node/parentheses.ts).
+/// `PRECEDENCE`.
 fn precedence(op: &str) -> Option<u32> {
     Some(match op {
         "||" => 0,
@@ -441,7 +441,7 @@ impl<'t> Printer<'t> {
         self.print(program, PrintOpts::default());
     }
 
-    // -- the token layer (printer.ts) -------------------------------------------
+    // -- the token layer -------------------------------------------
 
     fn indent_with(&mut self, flags: u32) {
         if flags & (1 | 2 | F_CONCISE) != 0 {
@@ -2125,7 +2125,7 @@ impl<'t> Printer<'t> {
     }
 }
 
-/// `getLastStatement` (statements.ts): follow `.body` while it is a
+/// `getLastStatement`: follow `.body` while it is a
 /// statement node.
 fn last_statement(tree: &Tree, stmt: NodeId) -> NodeId {
     let body = match tree.kind(stmt) {

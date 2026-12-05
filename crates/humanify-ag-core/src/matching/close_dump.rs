@@ -1,7 +1,7 @@
 //! The WP2.2 gate's dump: rebuild the TS matches-close.json's rows — the
 //! close-match tier's candidate sets, assignment outcomes and corroboration
 //! verdicts. The harness runs the tier with the SAME inputs the TS's
-//! `buildCloseMatchContext` (prior-version.ts :865-983) gets: the function
+//! `buildCloseMatchContext` gets: the function
 //! cascade's final `matches` (post alternation + ordinal + interchangeable
 //! pools), the two graphs, and the two fingerprint indexes.
 //!
@@ -14,7 +14,7 @@
 //! inside the tier:
 //!
 //! - [`derive_close_assignment_events`] — the TS
-//!   `deriveCloseAssignmentEvents` (close-match.ts) mirrored: per-candidate
+//!   `deriveCloseAssignmentEvents` mirrored: per-candidate
 //!   outcomes replayed from the candidate list + the won set. The
 //!   derivation is exact because the assignment marks an endpoint used ONLY
 //!   on a win; a free-endpoint candidate outside the won set is exactly a
@@ -79,21 +79,6 @@ pub enum CloseDumpError {
     RowJsonUnavailable { prior: String, fresh: String },
 }
 
-/// Build the matches-close.json content, or `None` when the tier would not
-/// run at all (one side has no unmatched functions — the TS returns before
-/// the tier and never records; absent-on-both is agreement).
-///
-/// `program_json` is each side's program JSON
-/// ([`crate::ingest::program_estree_json`]) — the rows' JSON and the snap
-/// gate's content lookups.
-pub fn close_dump(
-    sides: &CloseDumpSides<'_>,
-    prior_program_json: &Value,
-    fresh_program_json: &Value,
-) -> Result<Option<MatchesCloseFile>, CloseDumpError> {
-    close_dump_with_context(sides, prior_program_json, fresh_program_json).map(|(file, _)| file)
-}
-
 /// One won close pair as the TRANSFER stage reads it (TS `CloseMatchInfo`,
 /// the fields the mechanical tiers consume), in assignment order — the TS
 /// `closeMatchContext` Map's insertion order.
@@ -104,7 +89,7 @@ pub struct ClosePairContext {
     /// Content-corroborated (alignment or shingles); uncorroborated pairs
     /// carry no transfers.
     pub corroborated: bool,
-    /// TS `nameTransfers`: the signature-position pairs first (binding
+    /// The signature-position pairs first (binding
     /// None — positional), then the body-local alignment pairs (each
     /// carrying its slot's resolved symbol).
     pub name_transfers: Vec<TransferPair>,
@@ -114,10 +99,18 @@ pub struct ClosePairContext {
     pub private_names: Vec<(Span, String)>,
 }
 
-/// One pair's dump row, its name transfers and its private names.
-type PairRow = (ClosePairRow, Vec<TransferPair>, Vec<(Span, String)>);
+/// One pair's dump row, its verdict, its name transfers and its private names.
+type PairRow = (
+    ClosePairRow,
+    Corroboration,
+    Vec<TransferPair>,
+    Vec<(Span, String)>,
+);
 
-/// [`close_dump`] plus the per-pair transfer contexts.
+/// The matches-close.json content plus the per-pair transfer contexts;
+/// `(None, [])` when one side has no unmatched functions and the tier does
+/// not run. `program_json` is each side's program JSON
+/// ([`crate::ingest::program_estree_json`]).
 pub fn close_dump_with_context(
     sides: &CloseDumpSides<'_>,
     prior_program_json: &Value,
@@ -186,20 +179,8 @@ pub fn close_dump_with_context(
 
     // Per-pair rows (assignment order — the TS's context insertion order;
     // the writer's sort makes the file order canonical either way).
-    let prior_row_by_session: HashMap<&str, usize> = sides
-        .prior_graph
-        .functions
-        .iter()
-        .enumerate()
-        .map(|(i, f)| (f.session_id.as_str(), i))
-        .collect();
-    let fresh_row_by_session: HashMap<&str, usize> = sides
-        .fresh_graph
-        .functions
-        .iter()
-        .enumerate()
-        .map(|(i, f)| (f.session_id.as_str(), i))
-        .collect();
+    let prior_row_by_session = sides.prior_graph.function_rows_by_session();
+    let fresh_row_by_session = sides.fresh_graph.function_rows_by_session();
     let prior_row_ids = row_node_ids(&sides.prior_graph.functions, sides.prior_semantic.nodes());
     let fresh_row_ids = row_node_ids(&sides.fresh_graph.functions, sides.fresh_semantic.nodes());
 
@@ -215,7 +196,7 @@ pub fn close_dump_with_context(
             // maps — no row, no stats counter.
             continue;
         };
-        let (row, name_transfers, private_names) = pair_row(
+        let (row, verdict, name_transfers, private_names) = pair_row(
             sides,
             pair,
             PairRowCtx {
@@ -227,11 +208,11 @@ pub fn close_dump_with_context(
                 fresh_json_index: &fresh_json_index,
             },
         )?;
-        stats_row_bump(&mut stats, &row.verdict);
+        stats_row_bump(&mut stats, verdict);
         contexts.push(ClosePairContext {
             prior_id: pair.prior_id.clone(),
             fresh_id: pair.fresh_id.clone(),
-            corroborated: row.verdict != "uncorroborated",
+            corroborated: verdict != Corroboration::Uncorroborated,
             name_transfers,
             private_names,
         });
@@ -374,7 +355,7 @@ fn pair_row(
         sides.fresh_index,
     );
 
-    // TS `nameTransfers` (:940-947): signature-position pairs FIRST (they
+    // Signature-position pairs FIRST (they
     // win on collision downstream), then the body-local ones — empty when
     // uncorroborated.
     let signature = if verdict == Corroboration::Uncorroborated {
@@ -408,7 +389,7 @@ fn pair_row(
         })
         .collect();
 
-    // TS `buildPriorNameHints` (:1237): the folded per-identifier hints —
+    // The folded per-identifier hints —
     // transferred names excluded, shadowing siblings that disagree dropped,
     // snap eligibility AND-folded across occurrences.
     let (hints, snaps) = fold_hints(&alignment.hints, &transfers);
@@ -436,7 +417,7 @@ fn pair_row(
     } else {
         alignment.private_names
     };
-    Ok((row, name_transfers, private_names))
+    Ok((row, verdict, name_transfers, private_names))
 }
 
 fn verdict_label(verdict: Corroboration) -> &'static str {
@@ -447,15 +428,15 @@ fn verdict_label(verdict: Corroboration) -> &'static str {
     }
 }
 
-fn stats_row_bump(stats: &mut CloseStatsRow, verdict: &str) {
+fn stats_row_bump(stats: &mut CloseStatsRow, verdict: Corroboration) {
     match verdict {
-        "alignment" => stats.corroborated_by_alignment += 1,
-        "shingles" => stats.corroborated_by_shingles += 1,
-        _ => stats.uncorroborated += 1,
+        Corroboration::Alignment => stats.corroborated_by_alignment += 1,
+        Corroboration::Shingles => stats.corroborated_by_shingles += 1,
+        Corroboration::Uncorroborated => stats.uncorroborated += 1,
     }
 }
 
-/// TS `computePartialTransfer` (:1300) over the two rows' ESTree JSON: the
+/// TS `computePartialTransfer` over the two rows' ESTree JSON: the
 /// fn name (declarations/expressions only — methods carry none, matching
 /// the TS's `getFunctionNameId`) and parameter i to parameter i, keyed by
 /// the NEW name (an occupied key is OVERWRITTEN in place, insertion order
@@ -482,14 +463,14 @@ fn partial_transfer(prior_row: &Value, fresh_row: &Value) -> Vec<(String, String
             .map(str::to_string)
     };
 
-    // The fn name (TS :1308-1312).
+    // The fn name.
     if let (Some(prior_name), Some(new_name)) = (name_of(prior_row), name_of(fresh_row))
         && prior_name != new_name
     {
         record(new_name, prior_name);
     }
 
-    // Parameter i to parameter i (TS :1314-1324): a simple parameter by
+    // Parameter i to parameter i: a simple parameter by
     // position, a destructured one name by name when both sides
     // destructure the same shape.
     for (prior_param, fresh_param) in row_params(prior_row).iter().zip(row_params(fresh_row)) {
@@ -676,7 +657,7 @@ pub(crate) fn vet_signature_by_body(
     kept
 }
 
-/// TS `buildPriorNameHints` (:1237) + `accumulateHint` (:1209): per
+/// TS `buildPriorNameHints` + `accumulateHint`: per
 /// minified name, a first sighting seeds it; a shadowing sibling with a
 /// DIFFERENT prior name marks it ambiguous (dropped); a repeat ANDs the
 /// snap eligibility. Transferred names are excluded (they appear as
@@ -744,7 +725,7 @@ fn fold_hints(
 }
 
 /// One candidate's fate in the greedy assignment — the TS
-/// `CloseAssignmentEvent` (close-match.ts) mirrored. KEEP-IN-SYNC with the
+/// `CloseAssignmentEvent` mirrored. KEEP-IN-SYNC with the
 /// TS derivation: the two must label the same candidate lists the same
 /// way, or the drift assertion above fires.
 struct CloseAssignmentEvent<'c> {
@@ -753,7 +734,7 @@ struct CloseAssignmentEvent<'c> {
     outcome: &'static str,
 }
 
-/// TS `deriveCloseAssignmentEvents`: replay the decision order (stable
+/// Replay the decision order (stable
 /// descending sort) against the won set. Endpoints are marked used only
 /// when a pair WINS, so a skip's cause is observable: a taken endpoint, or
 /// — endpoints free and not in the won set — exactly the tie rule's
@@ -807,7 +788,7 @@ fn derive_close_assignment_events<'c>(
     events
 }
 
-/// The f64's IEEE bits, hex — the TS `f64BitsHex` (close-match.ts) exactly:
+/// The f64's IEEE bits, hex — the TS `f64BitsHex` exactly:
 /// lowercase hex, no padding (`0x0` for zero).
 fn f64_bits_hex(score: f64) -> String {
     format!("0x{:x}", score.to_bits())

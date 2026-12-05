@@ -1,5 +1,5 @@
 //! The byte-exact REVIEW tree and the fresh ledger's layout — the
-//! post-placement half of TS `stableSplitFromCode` (stable-split.ts):
+//! post-placement half of TS `stableSplitFromCode`:
 //! `statementAlignName`, `alignEmissionOrder` over the bundle,
 //! `emitFiles`, `buildLedger`'s layout fields.
 //!

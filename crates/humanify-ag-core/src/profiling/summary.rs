@@ -128,7 +128,6 @@ fn library_index_lines(report: &ProfileReport, lines: &mut Vec<String>) {
     lines.push(String::new());
 }
 
-/// TS `formatProfileSummary`.
 pub fn format_profile_summary(report: &ProfileReport) -> String {
     let total = report.meta.total_duration_ms;
     let mut lines = vec![

@@ -112,7 +112,7 @@ pub enum SplitBodiesError {
 /// expression, its parentheses dropped. `n` is the body count the text
 /// must hold — anything else is an error, never a guess.
 pub fn split_bodies(code: &str, n: usize) -> Result<Vec<String>, SplitBodiesError> {
-    use oxc_ast::ast::{Expression, Statement};
+    use oxc_ast::ast::Statement;
     use oxc_span::GetSpan;
     let allocator = oxc_allocator::Allocator::default();
     let ingest = crate::ingest::Ingest::parse(&allocator, code, "vendor-bodies.js");
@@ -124,11 +124,7 @@ pub fn split_bodies(code: &str, n: usize) -> Result<Vec<String>, SplitBodiesErro
         let Statement::ExpressionStatement(s) = statement else {
             return Err(SplitBodiesError::NotExpression);
         };
-        let mut e = &s.expression;
-        while let Expression::ParenthesizedExpression(p) = e {
-            e = &p.expression;
-        }
-        let span = e.span();
+        let span = crate::babel_view::unparen(&s.expression).span();
         out.push(code[span.start as usize..span.end as usize].to_string());
     }
     if out.len() != n {

@@ -193,25 +193,8 @@ impl Names<'_> {
     }
 
     fn pattern_names(&mut self, pattern: &BindingPattern<'_>) {
-        match pattern {
-            BindingPattern::BindingIdentifier(id) => self.lits.text('P', &id.name),
-            BindingPattern::ObjectPattern(o) => {
-                for p in &o.properties {
-                    self.pattern_names(&p.value);
-                }
-                if let Some(rest) = &o.rest {
-                    self.pattern_names(&rest.argument);
-                }
-            }
-            BindingPattern::ArrayPattern(a) => {
-                for p in a.elements.iter().flatten() {
-                    self.pattern_names(p);
-                }
-                if let Some(rest) = &a.rest {
-                    self.pattern_names(&rest.argument);
-                }
-            }
-            BindingPattern::AssignmentPattern(a) => self.pattern_names(&a.left),
+        for id in pattern.get_binding_identifiers() {
+            self.lits.text('P', &id.name);
         }
     }
 

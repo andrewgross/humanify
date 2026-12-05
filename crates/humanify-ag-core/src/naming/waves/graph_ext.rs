@@ -29,7 +29,7 @@ use humanify_ag_model::js::{utf16_len, utf16_prefix};
 
 use super::generate::TextView;
 use super::prompt_text::{CallSite, Cap, Snippet};
-use crate::babel_view::unparen;
+use crate::babel_view::{statement_parent, unparen};
 use crate::graph::UnifiedGraph;
 
 /// One `graph.nodes` entry.
@@ -404,40 +404,9 @@ fn sibling_spans(nodes: &AstNodes<'_>, stmt: NodeId) -> Option<Vec<Span>> {
     Some(siblings[idx.saturating_sub(2)..=idx].to_vec())
 }
 
-/// babel `isStatement` over an oxc node (the Statement alias). An
-/// expression-bodied arrow has no FunctionBody in oxc 0.150 (its body is
-/// the expression), so every FunctionBody is babel's BlockStatement.
+/// [`crate::babel_view::is_babel_statement`] of a node.
 pub(crate) fn is_babel_statement(nodes: &AstNodes<'_>, id: NodeId) -> bool {
-    match nodes.kind(id) {
-        AstKind::ExpressionStatement(_)
-        | AstKind::BlockStatement(_)
-        | AstKind::BreakStatement(_)
-        | AstKind::ContinueStatement(_)
-        | AstKind::DebuggerStatement(_)
-        | AstKind::DoWhileStatement(_)
-        | AstKind::EmptyStatement(_)
-        | AstKind::ForInStatement(_)
-        | AstKind::ForOfStatement(_)
-        | AstKind::ForStatement(_)
-        | AstKind::IfStatement(_)
-        | AstKind::LabeledStatement(_)
-        | AstKind::ReturnStatement(_)
-        | AstKind::SwitchStatement(_)
-        | AstKind::ThrowStatement(_)
-        | AstKind::TryStatement(_)
-        | AstKind::WhileStatement(_)
-        | AstKind::WithStatement(_)
-        | AstKind::VariableDeclaration(_)
-        | AstKind::ImportDeclaration(_)
-        | AstKind::ExportAllDeclaration(_)
-        | AstKind::ExportDefaultDeclaration(_)
-        | AstKind::ExportDeclaration(_)
-        | AstKind::ExportFromDeclaration(_)
-        | AstKind::ExportNamedDeclaration(_) => true,
-        AstKind::Function(f) => f.is_declaration(),
-        AstKind::Class(c) => c.is_declaration(),
-        _ => false,
-    }
+    crate::babel_view::is_babel_statement(nodes.kind(id))
 }
 
 /// babel `isDeclaration` (the JS members of the alias).
@@ -454,35 +423,6 @@ fn is_babel_declaration(nodes: &AstNodes<'_>, id: NodeId) -> bool {
         AstKind::Class(c) => c.is_declaration(),
         _ => false,
     }
-}
-
-/// `path.getStatementParent()`: the nearest ancestor-or-self statement
-/// that sits in a statement LIST (babel: `Array.isArray(path.container)`).
-/// None at the program (babel throws there; `recordCallSite` swallows it
-/// and records nothing).
-fn statement_parent(nodes: &AstNodes<'_>, from: NodeId) -> Option<NodeId> {
-    let mut cur = from;
-    loop {
-        if is_babel_statement(nodes, cur) && in_statement_list(nodes, cur) {
-            return Some(cur);
-        }
-        if matches!(nodes.kind(cur), AstKind::Program(_)) {
-            return None;
-        }
-        cur = nodes.parent_id(cur);
-    }
-}
-
-/// The node's container is a statement list.
-fn in_statement_list(nodes: &AstNodes<'_>, id: NodeId) -> bool {
-    matches!(
-        nodes.parent_kind(id),
-        AstKind::BlockStatement(_)
-            | AstKind::Program(_)
-            | AstKind::SwitchCase(_)
-            | AstKind::StaticBlock(_)
-            | AstKind::FunctionBody(_)
-    )
 }
 
 /// `path.findParent(p => p.isStatement())` — strict ancestors.

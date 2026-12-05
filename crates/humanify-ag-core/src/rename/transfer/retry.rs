@@ -46,7 +46,6 @@ pub enum OnApplied {
     Propagated { row: usize },
 }
 
-/// TS `RejectedTransfer`.
 #[derive(Debug, Clone)]
 pub struct RejectedTransfer {
     pub scope: BScopeId,
@@ -70,7 +69,7 @@ fn is_retryable(reason: RejectionReason) -> bool {
 }
 
 impl TransferRun<'_, '_> {
-    /// TS `queueRetry`: queue a retryable rejection, keyed to the binding
+    /// Queue a retryable rejection, keyed to the binding
     /// currently holding the old name.
     pub fn queue_retry(
         &mut self,
@@ -117,7 +116,6 @@ impl TransferRun<'_, '_> {
     }
 }
 
-/// TS `retryRejectedTransfers`.
 pub fn retry_rejected_transfers(
     run: &mut TransferRun<'_, '_>,
     mut arena: Vec<RejectedTransfer>,
@@ -156,7 +154,7 @@ pub fn retry_rejected_transfers(
     stats
 }
 
-/// TS `retryScanPass`: apply what now validates, keep the rest.
+/// Apply what now validates, keep the rest.
 fn retry_scan_pass(
     run: &mut TransferRun<'_, '_>,
     arena: &mut [RejectedTransfer],
@@ -205,7 +203,7 @@ fn retry_scan_pass(
     (applied, remaining)
 }
 
-/// TS `findRetryCycleEntry`: an entry on a closed blocked-by cycle — from
+/// An entry on a closed blocked-by cycle — from
 /// each start, follow the pending entry whose SUBJECT binding holds the
 /// token the previous entry wants. Only token-collision rejections take
 /// part (a shadows-child block is positional; temping frees nothing).
@@ -255,7 +253,7 @@ fn find_retry_cycle_entry(
     None
 }
 
-/// TS `restoreStrandedTemps`: a temped member whose landing failed is
+/// A temped member whose landing failed is
 /// restored — its original name first, then the wanted name decorated
 /// through the owner ladder; a still-stranded temp is recorded.
 fn restore_stranded_temps(

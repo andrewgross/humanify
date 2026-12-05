@@ -470,16 +470,8 @@ pub fn prior_era<P: NameProvider>(
 /// pair's corroboration).
 fn shingle_probe_lines(stage: &crate::prior::MatchStage<'_, '_>) -> Vec<String> {
     use crate::matching::close::shingle_probe_line;
-    let fn_idx = |graph: &UnifiedGraph| -> HashMap<String, usize> {
-        graph
-            .functions
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (f.session_id.clone(), i))
-            .collect()
-    };
-    let prior_idx = fn_idx(stage.prior.graph);
-    let fresh_idx = fn_idx(stage.fresh.graph);
+    let prior_idx = stage.prior.graph.function_rows_by_session();
+    let fresh_idx = stage.fresh.graph.function_rows_by_session();
     let aligned: HashMap<(i64, i64, i64, i64), u64> = stage
         .close_file
         .map(|f| {
@@ -498,8 +490,8 @@ fn shingle_probe_lines(stage: &crate::prior::MatchStage<'_, '_>) -> Vec<String> 
         .close_pairs
         .iter()
         .filter_map(|c| {
-            let pi = *prior_idx.get(&c.prior_id)?;
-            let fi = *fresh_idx.get(&c.fresh_id)?;
+            let pi = *prior_idx.get(c.prior_id.as_str())?;
+            let fi = *fresh_idx.get(c.fresh_id.as_str())?;
             let ps = stage.prior.graph.functions[pi].span;
             let fs = stage.fresh.graph.functions[fi].span;
             let n = aligned

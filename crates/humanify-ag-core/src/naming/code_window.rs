@@ -42,8 +42,6 @@ const TRUNCATED_TAIL: &str = "\n  // ... [truncated] ...\n}";
 pub struct FunctionCodeSelection<'a> {
     /// Full generated function code.
     pub code: &'a str,
-    /// Session id (the TS logs it; no output depends on it).
-    pub session_id: &'a str,
     pub fn_start_line: Option<i64>,
     pub fn_end_line: Option<i64>,
     /// Declaration lines of the requested identifiers, positionally
@@ -64,7 +62,7 @@ fn flat_cut(lines: &[&str], max_lines: usize) -> String {
 /// Cap prompt CONTEXT code (the prior version of a close-matched function)
 /// at the code budget: an uncapped multi-thousand-line prior overflows the
 /// model context and 400-fails the whole batch.
-pub fn cap_context_code(code: &str, _session_id: &str, max_lines: usize) -> String {
+pub fn cap_context_code(code: &str, max_lines: usize) -> String {
     let lines: Vec<&str> = code.split('\n').collect();
     if lines.len() <= max_lines {
         return code.to_string();

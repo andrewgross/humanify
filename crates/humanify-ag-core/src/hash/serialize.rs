@@ -37,7 +37,6 @@ use std::collections::HashMap;
 use oxc_semantic::{Semantic, SymbolId};
 use oxc_span::GetSpan;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use super::forms::{
     CanonicalForm, Locals, Numbers, ParentNames, Privates, PropertyNames, Strings, Walk,
@@ -180,7 +179,7 @@ fn walk(
     let bounds = state.bounds.take().unwrap_or_default();
     (
         CanonicalOutput {
-            hash: sha256_16(state.parts.as_bytes()),
+            hash: humanify_ag_model::hash_keys::sha256_hex_prefix(&state.parts, 8),
             mapping: state.mapping,
             parts: state.parts,
         },
@@ -217,11 +216,6 @@ impl State<'_> {
             b.push(self.parts.len());
         }
     }
-}
-
-fn sha256_16(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 // --- the walk ---------------------------------------------------------------
@@ -393,7 +387,7 @@ pub(crate) enum MemberNodeNames {
     Babel,
 }
 
-/// The identifier-role rules (structural-hash.ts:554-590) over the ESTree
+/// The identifier-role rules over the ESTree
 /// parent/key context. `computed` flips the member/key rules to slot.
 /// `names` says which object-member spelling the parent carries.
 pub(crate) fn identifier_role(
@@ -608,7 +602,7 @@ pub(crate) fn literal_class(
     }
 }
 
-/// Literal tokens (structural-hash.ts:685-741): the volatile class or the
+/// Literal tokens: the volatile class or the
 /// length marker — the STRING rules, untouched by exp093 (numbers are
 /// exact under every form).
 pub(crate) fn volatile_literal_token(value: &str) -> Option<String> {
@@ -650,7 +644,7 @@ pub(crate) fn template_element_token(raw: &str, keep: bool) -> String {
 // pairs while their edges manufactured the only known miss, so numbers
 // are exact under every form now.
 
-/// Bare-statement positions (structural-hash.ts:748-758).
+/// Bare-statement positions.
 fn is_bare_statement_position(parent: Option<&Value>, key: &str) -> bool {
     let Some(parent) = parent else { return false };
     let Some(map) = parent.as_object() else {
@@ -702,10 +696,10 @@ pub(crate) fn unwrappable_block<'a>(
 // shared with the statement hash since exp094b — and reaches this walk as
 // one entry of `super::identity_transforms`.
 
-/// Private-name tokens (structural-hash.ts:841-864): VERBATIM — the TS
+/// Private-name tokens: VERBATIM — the TS
 /// default. The TS's `privateNamesAsSlots` mode (per-class order-keyed
-/// `P=$n`) has one caller, `computeRenameInvariantSignature`
-/// (output-validation.ts), which is not a hash this serializer produces;
+/// `P=$n`) has one caller, `computeRenameInvariantSignature`,
+/// which is not a hash this serializer produces;
 /// the per-class slot map this function used to consult was clobbered by
 /// every non-class child before a private token could read it (removed
 /// 2026-09-25 — it never changed a byte). Under a `Privates::Blinded` form

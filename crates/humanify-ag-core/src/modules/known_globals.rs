@@ -281,7 +281,7 @@ pub fn is_known_global(name: &str) -> bool {
 //
 // The function fingerprint's `externalCalls` feature (`matching::features`)
 // keeps a callee's name only when it is one of THESE globals: TS
-// `KNOWN_GLOBALS` (structural-hash.ts :11-102), verbatim. It is a FROZEN
+// `KNOWN_GLOBALS`, verbatim. It is a FROZEN
 // vocabulary, not an answer to "what may a bundle reference" (the
 // environment sets above): changing it changes every function's match key
 // (toolchain review R21, declared). It lived as a local list inside
