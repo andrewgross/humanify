@@ -443,7 +443,6 @@ fn add_external_callee(functions: &mut [GraphFunction], callers: &[usize], name:
 
 /// Pass 2: attribute every call's edge to every ancestor function (babel's
 /// recursive-traverse semantics).
-#[allow(clippy::too_many_arguments)]
 fn analyze_call_edges(
     nodes: &AstNodes<'_>,
     entries: &[FnEntry],

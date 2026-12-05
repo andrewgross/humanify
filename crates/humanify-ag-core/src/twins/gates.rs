@@ -182,10 +182,7 @@ pub struct GateSide<'a, 's> {
 
 impl<'a, 's> GateSide<'a, 's> {
     /// Assemble one side. `side` must be `GraphSide::build(graph,
-    /// semantic)` on the SAME semantic this carries. (The argument count is
-    /// the side's own pieces — grouping them into a struct would just
-    /// destructure it back here.)
-    #[allow(clippy::too_many_arguments)]
+    /// semantic)` on the SAME semantic this carries.
     pub fn build(
         graph: &'a UnifiedGraph,
         semantic: &'a Semantic<'s>,

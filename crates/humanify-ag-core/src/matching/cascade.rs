@@ -723,7 +723,6 @@ fn record_parent_agreement(
 /// members are semantically interchangeable, so pair by source ordinal (the
 /// bucket-level frame, not candidate-level, so every old member computes the
 /// SAME bijection). Unequal counts stay ambiguous.
-#[allow(clippy::too_many_arguments)]
 fn try_enclosing_statement_resolve(
     old_id: &str,
     candidates: &[String],
