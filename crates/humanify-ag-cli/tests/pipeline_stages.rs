@@ -10,6 +10,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use humanify_ag_testkit::ScratchDir as Scratch;
+
 /// A Bun CJS bundle: the `createRequire` import, the factory helper `x`,
 /// two factories (one fallback-named) and runtime code calling one.
 const BUN_BUNDLE: &str = concat!(
@@ -30,34 +32,6 @@ const BUN_BUNDLE: &str = concat!(
 
 const PLAIN: &str =
     "function greet(name) {\n  console.log(\"Hello, \" + name + \"!\");\n}\ngreet(\"world\");\n";
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(tag: &str) -> Scratch {
-        let dir =
-            std::env::temp_dir().join(format!("humanify-stages-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Scratch(dir)
-    }
-
-    fn write(&self, name: &str, text: &str) -> String {
-        let p = self.0.join(name);
-        std::fs::write(&p, text).unwrap();
-        p.display().to_string()
-    }
-
-    fn out(&self) -> PathBuf {
-        self.0.join("out")
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// Every run points the LLM at a dead port with no retries: the Bun
 /// adapter's vendor namer is always wired (as in the TS), and a test must
@@ -126,26 +100,26 @@ fn stderr(o: &Output) -> String {
 fn a_bun_run_writes_the_vendor_tree_then_formats_and_names_runtime_js() {
     let s = Scratch::new("bun-format");
     let input = s.write("bundle.js", BUN_BUNDLE);
-    let out = s.out().display().to_string();
-    let o = run(&s.0, &[&input, "-o", &out]);
+    let out = s.path().join("out").display().to_string();
+    let o = run(s.path(), &[&input, "-o", &out]);
     let err = stderr(&o);
     assert_eq!(o.status.code(), Some(0), "{err}");
     assert!(!err.contains("NOT YET PORTED"), "{err}");
-    let manifest = std::fs::read_to_string(s.out().join("vendor/_bun-modules.json"))
+    let manifest = std::fs::read_to_string(s.path().join("out").join("vendor/_bun-modules.json"))
         .expect("the bun adapter wrote its manifest");
     let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
     assert_eq!(manifest["adapter"], "bun");
     assert_eq!(manifest["factories"].as_array().unwrap().len(), 2);
     for e in manifest["factories"].as_array().unwrap() {
         let file = e["fileName"].as_str().unwrap();
-        assert!(s.out().join(file).is_file(), "{file} written");
+        assert!(s.path().join("out").join(file).is_file(), "{file} written");
     }
-    assert!(s.out().join("runtime.js").is_file());
+    assert!(s.path().join("out").join("runtime.js").is_file());
     // Stage 4 ran: the bun detector marks every vendor file a library, so
     // only runtime.js reaches the per-file loop — formatted natively (one
     // statement per line, Babel's spacing) and rewritten in place.
     assert!(err.contains("Processing file 1/1"), "{err}");
-    let runtime = std::fs::read_to_string(s.out().join("runtime.js")).unwrap();
+    let runtime = std::fs::read_to_string(s.path().join("out").join("runtime.js")).unwrap();
     assert!(runtime.contains("console.log("), "{runtime}");
     assert!(runtime.lines().count() > 3, "formatted:\n{runtime}");
     assert!(!runtime.contains(";var "), "formatted:\n{runtime}");
@@ -173,8 +147,8 @@ fn a_run_with_the_formatted_text_goes_end_to_end_through_the_split() {
     let wrapped = wrapped();
     let minified: String = wrapped.lines().map(str::trim).collect::<Vec<_>>().join("");
     let input = s.write("bundle.js", &minified);
-    let out = s.out().display().to_string();
-    let o = run_with(&s.0, &[&input, "-o", &out], &[SPLIT]);
+    let out = s.path().join("out").display().to_string();
+    let o = run_with(s.path(), &[&input, "-o", &out], &[SPLIT]);
     let err = stderr(&o);
     assert_eq!(o.status.code(), Some(0), "{err}");
     assert!(err.contains("Split complete: written to"), "{err}");
@@ -187,11 +161,16 @@ fn a_run_with_the_formatted_text_goes_end_to_end_through_the_split() {
         "package.json",
         "index.js",
     ] {
-        assert!(s.out().join(f).is_file(), "{f} written\n{err}");
+        assert!(s.path().join("out").join(f).is_file(), "{f} written\n{err}");
     }
-    assert!(!s.out().join(".humanify/split-ledger.json").exists());
+    assert!(
+        !s.path()
+            .join("out")
+            .join(".humanify/split-ledger.json")
+            .exists()
+    );
     let layout: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(s.out().join(".humanify/layout.json")).unwrap(),
+        &std::fs::read_to_string(s.path().join("out").join(".humanify/layout.json")).unwrap(),
     )
     .unwrap();
     let placed = layout["files"].as_object().unwrap().values();
@@ -200,11 +179,12 @@ fn a_run_with_the_formatted_text_goes_end_to_end_through_the_split() {
     // The passthrough copy of the input was consumed by the tree: the
     // entry index.js is the runnable emit's, not the input's bytes.
     assert_ne!(
-        std::fs::read_to_string(s.out().join("index.js")).unwrap(),
+        std::fs::read_to_string(s.path().join("out").join("index.js")).unwrap(),
         minified
     );
     // The shipped text is the formatted one.
-    let humanified = std::fs::read_to_string(s.out().join(".humanify/humanified.js")).unwrap();
+    let humanified =
+        std::fs::read_to_string(s.path().join("out").join(".humanify/humanified.js")).unwrap();
     assert!(
         humanified.starts_with("(function () {\n  var "),
         "{humanified}"
@@ -226,15 +206,15 @@ fn a_mixed_file_freezes_only_its_library_functions() {
     text.push_str("var appFn=function(n){return n+1};console.log(appFn(2));");
     text.push_str("/*! tinylib v1.2.3 */var libFn=function(z){return z*2};console.log(libFn(3));");
     let input = s.write("fresh.js", &text);
-    let out = s.out().display().to_string();
-    let o = run(&s.0, &[&input, "-o", &out]);
+    let out = s.path().join("out").display().to_string();
+    let o = run(s.path(), &[&input, "-o", &out]);
     let err = stderr(&o);
     assert_eq!(o.status.code(), Some(0), "{err}");
     assert!(
         err.contains("Mixed file") && err.contains("tinylib"),
         "{err}"
     );
-    let shipped = std::fs::read_to_string(s.out().join("index.js")).unwrap();
+    let shipped = std::fs::read_to_string(s.path().join("out").join("index.js")).unwrap();
     assert!(
         shipped.contains("var libFn = function (tinylib_z) {"),
         "{shipped}"
@@ -246,14 +226,14 @@ fn a_mixed_file_freezes_only_its_library_functions() {
 fn a_plain_script_passes_through_as_index_js() {
     let s = Scratch::new("passthrough");
     let input = s.write("plain.js", PLAIN);
-    let out = s.out().display().to_string();
-    let o = run(&s.0, &[&input, "-o", &out]);
+    let out = s.path().join("out").display().to_string();
+    let o = run(s.path(), &[&input, "-o", &out]);
     let err = stderr(&o);
     assert_eq!(o.status.code(), Some(0), "{err}");
     // Formatted (Babel prints no trailing newline) and named — the dead
     // port leaves every name as it was.
     assert_eq!(
-        std::fs::read_to_string(s.out().join("index.js")).unwrap(),
+        std::fs::read_to_string(s.path().join("out").join("index.js")).unwrap(),
         PLAIN.trim_end()
     );
 }
@@ -264,14 +244,14 @@ fn a_failed_vendor_batch_is_counted_not_fatal() {
     // one batch fails, the fallback names stand, and the run goes on.
     let s = Scratch::new("vendor-miss");
     let input = s.write("bundle.js", BUN_BUNDLE);
-    let out = s.out().display().to_string();
-    let cache = s.0.join("cache").display().to_string();
+    let out = s.path().join("out").display().to_string();
+    let cache = s.path().join("cache").display().to_string();
     let cache_dir = format!("llm.cache_dir = {cache:?}");
-    let o = run_with(&s.0, &[&input, "-o", &out], &[&cache_dir]);
+    let o = run_with(s.path(), &[&input, "-o", &out], &[&cache_dir]);
     let err = stderr(&o);
     assert_eq!(o.status.code(), Some(0), "{err}");
     let manifest: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(s.out().join("vendor/_bun-modules.json")).unwrap(),
+        &std::fs::read_to_string(s.path().join("out").join("vendor/_bun-modules.json")).unwrap(),
     )
     .unwrap();
     assert!(
@@ -294,7 +274,7 @@ fn unpack_verb_counts_carries_from_run_state_not_the_manifest() {
     let input = s.write("bundle.js", BUN_BUNDLE);
     let unpack = |out: &str, prior: Option<&str>| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_humanify-ag"));
-        cmd.current_dir(&s.0)
+        cmd.current_dir(s.path())
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HUMANIFY_API_KEY", "k")
@@ -308,11 +288,11 @@ fn unpack_verb_counts_carries_from_run_state_not_the_manifest() {
     };
     let first = unpack("one", None);
     assert!(first.contains("sources=fallback=2 "), "{first}");
-    let prior = s.0.join("one/humanified.js").display().to_string();
+    let prior = s.path().join("one/humanified.js").display().to_string();
     let second = unpack("two", Some(&prior));
     assert!(second.contains("sources=carry-over=2 "), "{second}");
     let manifest = |dir: &str| {
-        std::fs::read_to_string(s.0.join(dir).join("vendor/_bun-modules.json")).unwrap()
+        std::fs::read_to_string(s.path().join(dir).join("vendor/_bun-modules.json")).unwrap()
     };
     assert_eq!(manifest("two"), manifest("one"));
 }
@@ -321,9 +301,9 @@ fn unpack_verb_counts_carries_from_run_state_not_the_manifest() {
 fn skip_libraries_off_processes_every_unpacked_file() {
     let s = Scratch::new("no-skip");
     let input = s.write("bundle.js", BUN_BUNDLE);
-    let out = s.out().display().to_string();
+    let out = s.path().join("out").display().to_string();
     let o = run_with(
-        &s.0,
+        s.path(),
         &[&input, "-o", &out],
         &["library.unnamed = \"model\""],
     );
@@ -384,18 +364,18 @@ fn library_index_with(dir: &Path, recipes: &[(&str, &str)]) -> String {
 fn library_matching_report_writes_its_report_and_changes_nothing_else() {
     let s = Scratch::new("lib-report");
     let input = s.write("bundle.js", BUN_BUNDLE);
-    let off_dir = s.0.join("off");
-    let off = run(&s.0, &[&input, "-o", off_dir.to_str().unwrap()]);
+    let off_dir = s.path().join("off");
+    let off = run(s.path(), &[&input, "-o", off_dir.to_str().unwrap()]);
     assert_eq!(off.status.code(), Some(0), "{}", stderr(&off));
     assert!(
         !off_dir.join(".humanify/library-report.json").exists(),
         "off reports nothing"
     );
     for (tag, slice) in [("with-slice", true), ("no-slice", false)] {
-        let ix = library_index(&s.0.join(format!("ix-{tag}")), slice);
-        let out = s.0.join(tag);
+        let ix = library_index(&s.path().join(format!("ix-{tag}")), slice);
+        let out = s.path().join(tag);
         let o = run(
-            &s.0,
+            s.path(),
             &[
                 &input,
                 "-o",
@@ -446,8 +426,8 @@ fn library_matching_report_writes_its_report_and_changes_nothing_else() {
 fn a_refused_library_decision_creates_nothing() {
     let s = Scratch::new("lib-refused");
     let input = s.write("bundle.js", BUN_BUNDLE);
-    let out = s.out().display().to_string();
-    let stale = s.0.join("stale");
+    let out = s.path().join("out").display().to_string();
+    let stale = s.path().join("stale");
     library_index(&stale, true);
     let m = std::fs::read_to_string(stale.join("manifest.json")).unwrap();
     std::fs::write(stale.join("manifest.json"), m.replace("units/", "units/0")).unwrap();
@@ -480,13 +460,16 @@ fn a_refused_library_decision_creates_nothing() {
         ),
     ] {
         let o = run(
-            &s.0,
+            s.path(),
             &[&[input.as_str(), "-o", &out][..], &args[..]].concat(),
         );
         let err = stderr(&o);
         assert_eq!(o.status.code(), Some(1), "{args:?}: {err}");
         assert!(err.contains(want), "{args:?} must say {want:?}: {err}");
-        assert!(!s.out().exists(), "{args:?} created the output");
+        assert!(
+            !s.path().join("out").exists(),
+            "{args:?} created the output"
+        );
     }
 }
 
@@ -500,23 +483,23 @@ fn a_refused_library_decision_creates_nothing() {
 fn a_useless_prior_warns_on_stderr_and_a_bound_prior_stays_quiet() {
     let s = Scratch::new("bad-prior");
     let input = s.write("plain.js", PLAIN);
-    let out = s.out().display().to_string();
+    let out = s.path().join("out").display().to_string();
     // Baseline: the same run without a prior, whose shipped text is a
     // genuinely bound prior for the second pass.
-    let base = run(&s.0, &[&input, "-o", &out]);
+    let base = run(s.path(), &[&input, "-o", &out]);
     assert_eq!(base.status.code(), Some(0), "{}", stderr(&base));
-    let prior = s.out().join("index.js").display().to_string();
+    let prior = s.path().join("out").join("index.js").display().to_string();
     // The incident's shape: a small non-empty file that is NOT this
     // program's tree, passed as --prior-version.
     let stub = s.write("stub.js", "var entryStub = 1;\nconsole.log(entryStub);\n");
     let o = run(
-        &s.0,
+        s.path(),
         &[
             &input,
             "--prior-version",
             &stub,
             "-o",
-            &(s.0.join("out-stub").display().to_string()),
+            &(s.path().join("out-stub").display().to_string()),
         ],
     );
     let err = stderr(&o);
@@ -531,13 +514,13 @@ fn a_useless_prior_warns_on_stderr_and_a_bound_prior_stays_quiet() {
     );
     // The boundary: a prior that binds this program does not warn.
     let quiet = run(
-        &s.0,
+        s.path(),
         &[
             &input,
             "--prior-version",
             &prior,
             "-o",
-            &(s.0.join("out-bound").display().to_string()),
+            &(s.path().join("out-bound").display().to_string()),
         ],
     );
     let err = stderr(&quiet);
@@ -576,8 +559,8 @@ fn the_profile_names_the_split_finish_constituents() {
     let s = Scratch::new("finish-spans");
     let v1 = s.write("v1.js", &variant("aaaa", "greet"));
     let v2 = s.write("v2.js", &variant("bbbb", "hail"));
-    let out1 = s.0.join("tree-v1").display().to_string();
-    let o = run_with(&s.0, &[&v1, "-o", &out1], &[SPLIT]);
+    let out1 = s.path().join("tree-v1").display().to_string();
+    let o = run_with(s.path(), &[&v1, "-o", &out1], &[SPLIT]);
     let err = stderr(&o);
     assert_eq!(o.status.code(), Some(0), "{err}");
     // The printed gauges (finding #66), pinned on the FRESH run (the
@@ -591,13 +574,13 @@ fn the_profile_names_the_split_finish_constituents() {
             && err.contains(" MB (finding #66 gauges)"),
         "the gauge lines:\n{err}"
     );
-    let prior = s.0.join("tree-v1/.humanify/humanified.js");
+    let prior = s.path().join("tree-v1/.humanify/humanified.js");
     assert!(prior.is_file(), "the first run wrote its bundle");
-    let out2 = s.0.join("tree-v2").display().to_string();
-    let prof = s.0.join("profile.json").display().to_string();
+    let out2 = s.path().join("tree-v2").display().to_string();
+    let prof = s.path().join("profile.json").display().to_string();
     let trace = format!("perf.perf_trace = {prof:?}");
     let o = run_with(
-        &s.0,
+        s.path(),
         &[
             &v2,
             "--prior-version",
@@ -666,9 +649,9 @@ fn a_rerun_into_the_same_folder_never_relinks_the_earlier_runs_vendor_files() {
     let s = Scratch::new("stale-vendor");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../test/e2e/fixtures/esbuild-bundle-small/build/v1.0.0/build/index.js");
-    let out = s.out().display().to_string();
+    let out = s.path().join("out").display().to_string();
     let first = run_with(
-        &s.0,
+        s.path(),
         &[&fixture.display().to_string(), "-o", &out],
         &[SPLIT],
     );
@@ -682,7 +665,7 @@ fn a_rerun_into_the_same_folder_never_relinks_the_earlier_runs_vendor_files() {
         !err.contains("not written by this run"),
         "a clean folder has no leftovers:\n{err}"
     );
-    let vendor_before = snapshot(&s.out().join("vendor"));
+    let vendor_before = snapshot(&s.path().join("out").join("vendor"));
     assert!(
         vendor_before.len() > 2,
         "the esbuild run wrote vendor files"
@@ -690,7 +673,7 @@ fn a_rerun_into_the_same_folder_never_relinks_the_earlier_runs_vendor_files() {
 
     // A different bundle with no vendor modules at all, into the SAME folder.
     let input = s.write("plain-wrapper.js", &wrapped());
-    let second = run_with(&s.0, &[&input, "-o", &out], &[SPLIT]);
+    let second = run_with(s.path(), &[&input, "-o", &out], &[SPLIT]);
     let err = stderr(&second);
     assert_eq!(second.status.code(), Some(0), "{err}");
     // On main the finish re-parsed the earlier run's (already re-linked)
@@ -705,7 +688,7 @@ fn a_rerun_into_the_same_folder_never_relinks_the_earlier_runs_vendor_files() {
         "this run wrote no vendor record, so nothing is re-linked:\n{err}"
     );
     assert_eq!(
-        snapshot(&s.out().join("vendor")),
+        snapshot(&s.path().join("out").join("vendor")),
         vendor_before,
         "the earlier run's vendor files are left exactly as they were"
     );
@@ -729,7 +712,7 @@ fn a_run_into_a_folder_with_leftovers_keeps_and_reads_them_as_on_disk() {
     let s = Scratch::new("leftovers");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../test/e2e/fixtures/esbuild-bundle-small/build/v1.0.0/build/index.js");
-    let out = s.out();
+    let out = s.path().join("out");
     let stale = [
         ("vendor/stale-lib.js", "module.exports = 1;\n".to_string()),
         (
@@ -749,7 +732,7 @@ fn a_run_into_a_folder_with_leftovers_keeps_and_reads_them_as_on_disk() {
         std::fs::write(&p, text).unwrap();
     }
     let o = run_with(
-        &s.0,
+        s.path(),
         &[
             &fixture.display().to_string(),
             "-o",
@@ -801,7 +784,7 @@ fn a_run_into_a_folder_with_leftovers_keeps_and_reads_them_as_on_disk() {
 fn a_refused_configuration_creates_nothing() {
     let s = Scratch::new("refused");
     let input = s.write("bundle.js", BUN_BUNDLE);
-    let out = s.out().display().to_string();
+    let out = s.path().join("out").display().to_string();
     let side_effects = ["out", "cache", "run.log"];
     let common = [input.as_str(), "-o", &out];
     let sinks = [
@@ -809,7 +792,7 @@ fn a_refused_configuration_creates_nothing() {
         "diagnostics.log_file = \"run.log\"",
     ];
     let bad_value = run_with(
-        &s.0,
+        s.path(),
         &common,
         &[&sinks[..], &["llm.concurrency = 0", "split.pure = true"]].concat(),
     );
@@ -824,7 +807,7 @@ fn a_refused_configuration_creates_nothing() {
         "{err}"
     );
     let no_key = Command::new(env!("CARGO_BIN_EXE_humanify-ag"))
-        .current_dir(&s.0)
+        .current_dir(s.path())
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .args(common)
@@ -837,7 +820,7 @@ fn a_refused_configuration_creates_nothing() {
         stderr(&no_key)
     );
     let no_prior = run_with(
-        &s.0,
+        s.path(),
         &[&common[..], &["--prior-version", "missing.js"]].concat(),
         &sinks,
     );
@@ -855,7 +838,7 @@ fn a_refused_configuration_creates_nothing() {
     };
     refused(
         &run_with(
-            &s.0,
+            s.path(),
             &common,
             &[&sinks[..], &["naming.batchsize = 3"]].concat(),
         ),
@@ -863,26 +846,26 @@ fn a_refused_configuration_creates_nothing() {
     );
     refused(
         &run_with(
-            &s.0,
+            s.path(),
             &[&common[..], &["--model", "a"]].concat(),
             &[&sinks[..], &["llm.model = \"b\""]].concat(),
         ),
         "config conflict: llm.model = \"a\" (--model) vs \"b\"",
     );
     refused(
-        &run_with(&s.0, &common, &[&sinks[..], &["[naming"]].concat()),
+        &run_with(s.path(), &common, &[&sinks[..], &["[naming"]].concat()),
         "not valid TOML",
     );
     refused(
         &run_with(
-            &s.0,
+            s.path(),
             &common,
             &[&sinks[..], &["llm.api_key = \"sk\""]].concat(),
         ),
         "unknown key llm.api_key",
     );
     let missing = Command::new(env!("CARGO_BIN_EXE_humanify-ag"))
-        .current_dir(&s.0)
+        .current_dir(s.path())
         .env_clear()
         .env("HUMANIFY_API_KEY", "k")
         .args(common)
@@ -892,14 +875,17 @@ fn a_refused_configuration_creates_nothing() {
     refused(&missing, "--config nope.toml: cannot read the config file");
     refused(
         &run_with(
-            &s.0,
+            s.path(),
             &[&common[..], &["--stats-json", "s.json"]].concat(),
             &sinks,
         ),
         "unexpected argument '--stats-json'",
     );
     for p in side_effects {
-        assert!(!s.0.join(p).exists(), "{p} was created by a refused run");
+        assert!(
+            !s.path().join(p).exists(),
+            "{p} was created by a refused run"
+        );
     }
 }
 
@@ -912,12 +898,12 @@ fn an_index_with_no_slice_for_the_bundles_recipe_warns_naming_both() {
     let s = Scratch::new("no-recipe-slice");
     let input = s.write("bundle.js", BUN_BUNDLE);
     let ix = library_index_with(
-        &s.0.join("ix"),
+        &s.path().join("ix"),
         &[("bun-bun-cjs-min", "bun:target=bun,format=cjs,minify")],
     );
-    let out = s.out();
+    let out = s.path().join("out");
     let o = run(
-        &s.0,
+        s.path(),
         &[
             &input,
             "-o",
@@ -977,7 +963,7 @@ fn cwd_store(cwd: &Path) -> PathBuf {
 
 /// A fresh, empty working directory under the scratch dir.
 fn fresh_cwd(s: &Scratch, tag: &str) -> PathBuf {
-    let cwd = s.0.join(tag);
+    let cwd = s.path().join(tag);
     std::fs::create_dir_all(&cwd).unwrap();
     cwd
 }
@@ -1024,8 +1010,8 @@ fn no_index_for_the_bundles_kind_skips_library_names_with_one_line() {
     let s = Scratch::new("ix-none");
     let input = s.write("bundle.js", BUN_BUNDLE);
     let cwd = fresh_cwd(&s, "cwd");
-    let out = s.out();
-    let stats = s.0.join("names.stats.json");
+    let out = s.path().join("out");
+    let stats = s.path().join("names.stats.json");
     let o = launch(
         &cwd,
         &[&input, "-o", out.to_str().unwrap()],
@@ -1068,8 +1054,8 @@ fn the_one_skip_line(err: &str, head: &str) -> String {
 /// The opt-out on the same input writes the skipped run's bytes exactly,
 /// and records `off`.
 fn off_leg_writes_the_same_bytes(s: &Scratch, cwd: &Path, input: &str, skipped: &Path) {
-    let off_dir = s.0.join("off");
-    let off_stats = s.0.join("off.stats.json");
+    let off_dir = s.path().join("off");
+    let off_stats = s.path().join("off.stats.json");
     let o = launch(
         cwd,
         &[
@@ -1095,7 +1081,7 @@ fn off_leg_writes_the_same_bytes(s: &Scratch, cwd: &Path, input: &str, skipped: 
 /// report asks the same question and gets the same answer, recorded in
 /// its report.
 fn report_leg_skips_too(s: &Scratch, cwd: &Path, input: &str, head: &str) {
-    let report_dir = s.0.join("report");
+    let report_dir = s.path().join("report");
     let o = launch(
         cwd,
         &[
@@ -1125,7 +1111,7 @@ fn a_store_holding_only_another_kinds_index_is_skipped() {
     let input = s.write("plain.js", PLAIN);
     let cwd = fresh_cwd(&s, "cwd");
     let id = prepopulated_store(&cwd_store(&cwd));
-    let out = s.out();
+    let out = s.path().join("out");
     let o = launch(
         &cwd,
         &[
@@ -1164,10 +1150,10 @@ fn a_store_holding_only_another_kinds_index_is_skipped() {
 fn an_explicit_index_that_does_not_fit_the_bundles_kind_fails_loudly() {
     let s = Scratch::new("ix-explicit-unfit");
     let input = s.write("plain.js", PLAIN);
-    let ix = library_index(&s.0.join("ix"), true);
-    let out = s.out();
+    let ix = library_index(&s.path().join("ix"), true);
+    let out = s.path().join("out");
     let o = launch(
-        &s.0,
+        s.path(),
         &[&input, "-o", out.to_str().unwrap(), "--library-index", &ix],
         &[],
     );
@@ -1194,7 +1180,7 @@ fn the_opt_out_and_an_explicit_index_never_touch_the_store() {
     let cwd = fresh_cwd(&s, "cwd");
 
     // The opt-out.
-    let plain = s.0.join("plain");
+    let plain = s.path().join("plain");
     let o = launch(
         &cwd,
         &[
@@ -1216,8 +1202,8 @@ fn the_opt_out_and_an_explicit_index_never_touch_the_store() {
     );
 
     // An explicit index: it wins and the machinery never runs.
-    let ix = library_index(&s.0.join("ix"), true);
-    let wins = s.0.join("wins");
+    let ix = library_index(&s.path().join("ix"), true);
+    let wins = s.path().join("wins");
     let o = launch(
         &cwd,
         &[
@@ -1253,14 +1239,14 @@ fn the_opt_out_and_an_explicit_index_never_touch_the_store() {
 fn an_index_in_the_working_directory_store_is_found_and_used() {
     let s = Scratch::new("ix-found");
     let input = s.write("bundle.js", BUN_BUNDLE);
-    let ix = library_index(&s.0.join("ix"), true);
-    let explicit_dir = explicit_index_leg(&s.0, &input, &ix);
+    let ix = library_index(&s.path().join("ix"), true);
+    let explicit_dir = explicit_index_leg(s.path(), &input, &ix);
 
     let cwd = fresh_cwd(&s, "cwd");
     let root = cwd_store(&cwd);
     let id = prepopulated_store(&root);
-    let found_dir = s.0.join("found");
-    let stats = s.0.join("found.stats.json");
+    let found_dir = s.path().join("found");
+    let stats = s.path().join("found.stats.json");
     let o = launch(
         &cwd,
         &[
@@ -1328,13 +1314,13 @@ fn a_pointed_store_is_used() {
     let input = s.write("bundle.js", BUN_BUNDLE);
     let cwd = fresh_cwd(&s, "cwd");
     let relative = cwd.join("stores/mine");
-    let absolute = s.0.join("elsewhere/store");
+    let absolute = s.path().join("elsewhere/store");
     for (given, root) in [
         ("stores/mine".to_string(), relative.clone()),
         (absolute.display().to_string(), absolute.clone()),
     ] {
         let id = prepopulated_store(&root);
-        let out = s.0.join(format!("out-{}", &id[..6]));
+        let out = s.path().join(format!("out-{}", &id[..6]));
         let _ = std::fs::remove_dir_all(&out);
         let o = launch(
             &cwd,
@@ -1433,7 +1419,7 @@ fn the_from_bundle_flag_takes_the_run_time_build_path() {
     let s = Scratch::new("ix-from-bundle");
     let input = s.write("bundle.js", BUN_BUNDLE);
     let cwd = fresh_cwd(&s, "cwd");
-    let built_dir = s.0.join("from-bundle");
+    let built_dir = s.path().join("from-bundle");
     let o = launch(
         &cwd,
         &[
@@ -1462,7 +1448,7 @@ fn the_from_bundle_flag_takes_the_run_time_build_path() {
         !cwd.join(".humanify").exists(),
         "nothing was created in the store: {err}"
     );
-    let off_dir = s.0.join("off");
+    let off_dir = s.path().join("off");
     let o = launch(
         &cwd,
         &[
@@ -1523,8 +1509,8 @@ fn a_forced_bundler_is_the_verdict_the_library_index_decision_reads() {
         (Some("parcel"), None, "parcel", None),
     ] {
         let tag = forced.unwrap_or("detected");
-        let stats = s.0.join(format!("{tag}.stats.json"));
-        let out = s.0.join(format!("out-{tag}"));
+        let stats = s.path().join(format!("{tag}.stats.json"));
+        let out = s.path().join(format!("out-{tag}"));
         let mut settings = vec![stats_setting(&stats)];
         if let Some(b) = forced {
             settings.push(format!("unpack.bundler = {b:?}"));
@@ -1597,7 +1583,7 @@ fn from_bundle_builds_an_esbuild_index_from_the_store_s_own_tool() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/runtime-build-esbuild");
     let s = Scratch::new("ix-esbuild-build");
-    let input = s.0.join("bundle.js");
+    let input = s.path().join("bundle.js");
     std::fs::copy(fixture.join("bundle.js"), &input).unwrap();
     let cwd = fresh_cwd(&s, "cwd");
     let root = cwd_store(&cwd);
@@ -1605,8 +1591,8 @@ fn from_bundle_builds_an_esbuild_index_from_the_store_s_own_tool() {
     let bin = root.join("tools/esbuild-0.28.2/node_modules/.bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::copy(fixture.join("stub-esbuild.sh"), bin.join("esbuild")).unwrap();
-    let stats = s.0.join("stats.json");
-    let out = s.out();
+    let stats = s.path().join("stats.json");
+    let out = s.path().join("out");
     let o = launch(
         &cwd,
         &[
@@ -1684,7 +1670,7 @@ fn a_webpack_run_with_a_relative_output_dir_writes_only_there() {
     // not the hermetic one `launch` sets. The binary reads only
     // HUMANIFY_API_KEY from it.
     let o = Command::new(env!("CARGO_BIN_EXE_humanify-ag"))
-        .current_dir(&s.0)
+        .current_dir(s.path())
         .env("HUMANIFY_API_KEY", "k")
         .args([
             "bundle.js",
@@ -1711,7 +1697,7 @@ fn a_webpack_run_with_a_relative_output_dir_writes_only_there() {
         "the shim wrote into the repo: {}",
         stray.display()
     );
-    let mut top: Vec<String> = std::fs::read_dir(&s.0)
+    let mut top: Vec<String> = std::fs::read_dir(s.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
@@ -1721,5 +1707,5 @@ fn a_webpack_run_with_a_relative_output_dir_writes_only_there() {
         ["bundle.js", "humanify.toml", rel.as_str()],
         "nothing in the cwd outside the output dir"
     );
-    assert!(s.0.join(&rel).join("deobfuscated.js").is_file());
+    assert!(s.path().join(&rel).join("deobfuscated.js").is_file());
 }

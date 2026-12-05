@@ -4,7 +4,7 @@
 //! the same run without the dump (the dump only observes).
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use humanify_ag_testkit::ScratchDir;
@@ -80,21 +80,8 @@ fn run(dir: &Path, endpoint: &str, input: &str, out: &Path, extra: &[String]) {
 }
 
 /// Every file under `root`, by relative path.
-fn tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(root, &path, out);
-            } else {
-                let rel = path.strip_prefix(root).unwrap().to_path_buf();
-                out.insert(rel, std::fs::read(&path).unwrap());
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    walk(root, root, &mut out);
-    out
+fn tree(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    humanify_ag_io::tree::read_tree(root, &|_| true).unwrap()
 }
 
 /// A section holds records: a non-empty array, an object with a member
@@ -163,10 +150,6 @@ fn the_dump_writes_every_kept_section_and_never_changes_the_tree() {
         "the same files"
     );
     for (path, bytes) in &a {
-        assert!(
-            b[path] == *bytes,
-            "{} differs with the dump on",
-            path.display()
-        );
+        assert!(b[path] == *bytes, "{} differs with the dump on", path);
     }
 }

@@ -576,6 +576,7 @@ dependencies = [
  "humanify-ag-core",
  "humanify-ag-io",
  "humanify-ag-model",
+ "humanify-ag-testkit",
  "oxc_allocator",
  "oxc_semantic",
  "oxc_span",

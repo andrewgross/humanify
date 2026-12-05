@@ -5,12 +5,14 @@
 //! deterministic run to run (the pipeline is completion-order-independent
 //! by design and the stub answers deterministically).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use humanify_ag_testkit::answers::user_prompt;
 use humanify_ag_testkit::stub_server::StubServer;
 use serde_json::Value;
+
+use humanify_ag_testkit::ScratchDir as Scratch;
 
 /// Two module-level nodes whose stub suggestions collide on `eventHooks`
 /// (the module-collision fixture of processor_test): the barrier rejects
@@ -35,23 +37,6 @@ const REASONS: [&str; 9] = [
     "folders",
     "modules",
 ];
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(tag: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("humanify-asks-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Scratch(dir)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// The deterministic stub's answer, keyed on the prompt's own
 /// disclosure: a first-round ask suggests `eventHooks` for the colliding
@@ -154,9 +139,9 @@ fn run_once(s: &Scratch, input: &str, run_i: usize) -> String {
 /// [`run_once`] with extra CLI args.
 fn run_with(s: &Scratch, input: &str, run_i: usize, extra: &[&str]) -> String {
     let url = start_stub();
-    let asks = s.0.join(format!("asks-{run_i}.jsonl"));
-    let out = s.0.join(format!("out-{run_i}"));
-    let result = run(&s.0, input, &out, &asks, &url, extra);
+    let asks = s.path().join(format!("asks-{run_i}.jsonl"));
+    let out = s.path().join(format!("out-{run_i}"));
+    let result = run(s.path(), input, &out, &asks, &url, extra);
     let err = String::from_utf8_lossy(&result.stderr).into_owned();
     assert_eq!(result.status.code(), Some(0), "{err}");
     assert!(asks.exists(), "the flag wrote the log: {err}");
@@ -174,7 +159,7 @@ fn field(r: &Value, k: &str) -> Value {
 #[test]
 fn the_ask_log_is_deterministic_run_to_run() {
     let s = Scratch::new("determinism");
-    let input = s.0.join("bundle.js");
+    let input = s.path().join("bundle.js");
     std::fs::write(&input, INPUT).unwrap();
     let input = input.display().to_string();
     let first = run_once(&s, &input, 0);
@@ -189,12 +174,12 @@ fn the_ask_log_is_deterministic_run_to_run() {
 #[test]
 fn the_collision_reask_is_recorded_and_bounded() {
     let s = Scratch::new("collision");
-    let input = s.0.join("bundle.js");
+    let input = s.path().join("bundle.js");
     std::fs::write(&input, INPUT).unwrap();
     let input = input.display().to_string();
     run_once(&s, &input, 0);
 
-    let rows = rows(&s.0.join("asks-0.jsonl"));
+    let rows = rows(&s.path().join("asks-0.jsonl"));
     assert!(!rows.is_empty(), "the run asked the stub");
     for r in &rows {
         let reason = field(r, "reason").as_str().unwrap_or_default().to_string();
@@ -268,15 +253,15 @@ fn the_collision_reask_is_recorded_and_bounded() {
 #[test]
 fn the_second_reask_prompt_carries_the_accumulated_blocklist() {
     let s = Scratch::new("accumulated");
-    let input = s.0.join("bundle.js");
+    let input = s.path().join("bundle.js");
     std::fs::write(&input, INPUT).unwrap();
     let input = input.display().to_string();
     let url = start_stub();
-    let asks = s.0.join("asks.jsonl");
-    let out = s.0.join("out");
-    let artifacts = s.0.join("artifacts");
+    let asks = s.path().join("asks.jsonl");
+    let out = s.path().join("out");
+    let artifacts = s.path().join("artifacts");
     let result = run(
-        &s.0,
+        s.path(),
         &input,
         &out,
         &asks,
@@ -359,15 +344,15 @@ fn the_second_reask_prompt_carries_the_accumulated_blocklist() {
 #[test]
 fn the_rename_retries_flag_sizes_the_reask_budget() {
     let s = Scratch::new("flag");
-    let input = s.0.join("bundle.js");
+    let input = s.path().join("bundle.js");
     std::fs::write(&input, INPUT).unwrap();
     let input = input.display().to_string();
 
     let count = |run_i: usize, extra: &[&str]| {
         let url = start_stub();
-        let asks = s.0.join(format!("asks-{run_i}.jsonl"));
-        let out = s.0.join(format!("out-{run_i}"));
-        let result = run(&s.0, &input, &out, &asks, &url, extra);
+        let asks = s.path().join(format!("asks-{run_i}.jsonl"));
+        let out = s.path().join(format!("out-{run_i}"));
+        let result = run(s.path(), &input, &out, &asks, &url, extra);
         assert_eq!(
             result.status.code(),
             Some(0),
@@ -393,7 +378,8 @@ fn the_rename_retries_flag_sizes_the_reask_budget() {
     // Disabled re-asks still resolve the collision: the deterministic
     // decoration lands in the passthrough adapter's `<out>/index.js` and
     // the run exits 0 (asserted inside `count`).
-    let shipped = std::fs::read_to_string(s.0.join("out-2/index.js")).expect("the shipped text");
+    let shipped =
+        std::fs::read_to_string(s.path().join("out-2/index.js")).expect("the shipped text");
     assert!(
         shipped.contains("eventHooksVal"),
         "the suffix ladder settles the loser without any re-ask: {shipped}"

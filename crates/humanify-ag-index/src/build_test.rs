@@ -5,17 +5,13 @@ use super::build::{BuildConfig, NpmError, SpongeRegions, parse_package_spec, pla
 use super::shard::{Shard, write_shard};
 use crate::bun_node;
 
-fn temp(tag: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!(
-        "humanify-ag-index-plan-{tag}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("mkdir");
-    d
+fn temp(tag: &str) -> humanify_ag_testkit::ScratchDir {
+    humanify_ag_testkit::ScratchDir::new(&format!("ix-plan-{tag}"))
 }
 
-fn config(tag: &str, as_of: &str) -> BuildConfig {
+/// A one-package offline build under a scratch directory, which lives as
+/// long as the returned guard.
+fn config(tag: &str, as_of: &str) -> (humanify_ag_testkit::ScratchDir, BuildConfig) {
     let root = temp(tag);
     let registry = root.join("registry");
     std::fs::create_dir_all(&registry).expect("mkdir");
@@ -24,7 +20,7 @@ fn config(tag: &str, as_of: &str) -> BuildConfig {
         include_str!("../testdata/ms.packument.json"),
     )
     .expect("fixture");
-    BuildConfig {
+    let config = BuildConfig {
         names: false,
         spec: None,
         refuse: Vec::new(),
@@ -44,7 +40,8 @@ fn config(tag: &str, as_of: &str) -> BuildConfig {
         merge_only: false,
         sponge_regions: SpongeRegions::Drop,
         quiet: true,
-    }
+    };
+    (root, config)
 }
 
 #[test]
@@ -66,7 +63,7 @@ fn a_package_spec_is_a_name_or_a_pinned_version() {
 
 #[test]
 fn the_plan_lists_the_as_of_versions_and_the_shards_to_build() {
-    let cfg = config("list", "2020-12-01T23:59:59.999Z");
+    let (_scratch, cfg) = config("list", "2020-12-01T23:59:59.999Z");
     let p = plan(&cfg, Default::default()).expect("plan");
     let tasks: Vec<String> = p
         .tasks
@@ -86,7 +83,7 @@ fn the_plan_lists_the_as_of_versions_and_the_shards_to_build() {
 
 #[test]
 fn an_offline_plan_refuses_a_package_it_has_no_snapshot_of() {
-    let mut cfg = config("offline", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("offline", "2020-12-01T23:59:59.999Z");
     cfg.packages.push("left-pad".into());
     let err = plan(&cfg, Default::default())
         .expect_err("no snapshot")
@@ -96,7 +93,7 @@ fn an_offline_plan_refuses_a_package_it_has_no_snapshot_of() {
 
 #[test]
 fn a_refuse_spec_removes_the_version_and_records_the_reason() {
-    let mut cfg = config("refuse", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("refuse", "2020-12-01T23:59:59.999Z");
     cfg.refuse = vec![
         // exp161: a package whose build OOMs workers solo gets one refusal
         // entry, never a special-case retry path (Andrew, 2026-10-29)
@@ -120,7 +117,7 @@ fn a_refuse_spec_removes_the_version_and_records_the_reason() {
 
 #[test]
 fn a_refuse_spec_for_a_version_the_plan_refuses_anyway_stays_single() {
-    let mut cfg = config("refuse-double", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("refuse-double", "2020-12-01T23:59:59.999Z");
     cfg.refuse = vec![
         // 2.1.3 is published after the as-of; the plan refuses it already
         "ms@2.1.3:memory-hog".into(),
@@ -138,7 +135,7 @@ fn a_refuse_spec_for_a_version_the_plan_refuses_anyway_stays_single() {
 
 #[test]
 fn a_malformed_refuse_spec_is_an_error() {
-    let mut cfg = config("refuse-bad", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("refuse-bad", "2020-12-01T23:59:59.999Z");
     cfg.refuse = vec!["ms@2.1.1".into()]; // no :reason
     let err = plan(&cfg, Default::default())
         .expect_err("no reason")
@@ -148,7 +145,7 @@ fn a_malformed_refuse_spec_is_an_error() {
 
 #[test]
 fn a_shard_already_in_the_store_is_reused() {
-    let cfg = config("reuse", "2020-12-01T23:59:59.999Z");
+    let (_scratch, cfg) = config("reuse", "2020-12-01T23:59:59.999Z");
     let first = plan(&cfg, Default::default()).expect("plan");
     let inputs = first.tasks[0].missing[0].clone();
     write_shard(&cfg.store, &Shard::new(&inputs)).expect("write");
@@ -161,7 +158,7 @@ fn a_shard_already_in_the_store_is_reused() {
 #[test]
 fn merge_only_builds_nothing_and_merges_what_the_store_holds() {
     use super::shard::ShardLiteral;
-    let mut cfg = config("merge-only", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("merge-only", "2020-12-01T23:59:59.999Z");
     cfg.merge_only = true;
     let out = cfg.store.parent().unwrap().join("ix");
     cfg.out = Some(out.clone());
@@ -503,7 +500,7 @@ fn a_source_file_credited_to_two_modules_labels_neither() {
 fn a_pinned_only_package_is_indexed_at_its_pins_alone() {
     // `--pinned <file>`: the bundle's own readers name exact versions; the
     // version policy adds nothing for them.
-    let mut cfg = config("pinned-only", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("pinned-only", "2020-12-01T23:59:59.999Z");
     cfg.packages = Vec::new();
     cfg.pinned = vec!["ms@1.0.0".into(), "ms@0.7.1".into()];
     let p = plan(&cfg, Default::default()).expect("plan");
@@ -1034,7 +1031,7 @@ fn merge_jobs_partitions_merge_into_the_same_index_dir() {
 
 #[test]
 fn a_tasks_install_tree_is_scratch_gone_once_its_shards_are_written() {
-    let cfg = config("work-cleanup", "2020-12-01T23:59:59.999Z");
+    let (_scratch, cfg) = config("work-cleanup", "2020-12-01T23:59:59.999Z");
     let planned = plan(&cfg, Default::default()).expect("plan");
     let mut task = planned.tasks[0].clone();
     task.missing.clear();

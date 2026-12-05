@@ -23,11 +23,8 @@ use crate::cache::{
 };
 use crate::recipe::RecipeBuild;
 
-fn temp(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("humanify-ix-cache-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    dir
+fn temp(tag: &str) -> humanify_ag_testkit::ScratchDir {
+    humanify_ag_testkit::ScratchDir::new(&format!("ix-cache-{tag}"))
 }
 
 /// A manifest this binary can read, with the slices it is given.
@@ -238,7 +235,8 @@ fn the_newest_compatible_index_wins() {
 /// creates it.
 #[test]
 fn an_empty_store_is_a_miss_with_a_note() {
-    let root = temp("empty").join("no-such-store");
+    let scratch = temp("empty");
+    let root = scratch.join("no-such-store");
     let search = search_store(&root, &detected(Some(Target::Bun)));
     assert!(search.found.is_none());
     assert!(search.note.as_deref().is_some_and(|n| !n.is_empty()));
