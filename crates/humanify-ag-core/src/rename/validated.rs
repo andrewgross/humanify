@@ -259,12 +259,18 @@ pub fn is_private_name(name: &str) -> bool {
     name.starts_with('#')
 }
 
+/// Whether `#word` is a legal private name: a legal identifier other than
+/// `constructor`. A global's name is legal, since `#crypto` hides nothing.
+pub fn is_valid_private_word(word: &str) -> bool {
+    word != "constructor" && target::is_valid_identifier(word)
+}
+
 /// Whether the binding now called `old_name` may be called `new_name`: a
-/// class-private member takes a private name that is a legal identifier
-/// other than `constructor`, everything else a valid rename target.
+/// class-private member takes a legal private name, everything else a
+/// valid rename target.
 fn is_valid_target_for(old_name: &str, new_name: &str) -> bool {
     match (old_name.strip_prefix('#'), new_name.strip_prefix('#')) {
-        (Some(_), Some(word)) => word != "constructor" && target::is_valid_identifier(word),
+        (Some(_), Some(word)) => is_valid_private_word(word),
         (None, None) => is_valid_rename_target(new_name),
         _ => false,
     }

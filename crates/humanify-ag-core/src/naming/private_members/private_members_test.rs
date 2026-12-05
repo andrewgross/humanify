@@ -303,3 +303,17 @@ fn a_previous_spelling_an_enclosing_class_uses_is_not_taken() {
     assert!(out.contains("#field1 = 1;"), "{out}");
     assert_eq!(counts.carried, 0);
 }
+
+#[test]
+fn a_previous_name_that_is_also_a_global_is_carried() {
+    let text = "class A {\n  #a = make();\n  x() {\n    return this.#a.encode();\n  }\n}\n";
+    let (out, counts) = run_carrying(text, &[("#a", 1, "crypto")]);
+    assert!(out.contains("#crypto = make();"), "{out}");
+    assert_eq!(counts.carried, 1);
+}
+
+#[test]
+fn a_word_that_is_also_a_global_names_the_member_it_reads() {
+    let out = run("class A {\n  #a;\n  d() {\n    return { crypto: this.#a };\n  }\n}\n");
+    assert!(out.contains("#crypto;"), "{out}");
+}

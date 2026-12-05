@@ -37,10 +37,9 @@
 //! numbered member therefore keeps its name in the next version.
 //!
 //! Within each source the first occurrence in source order wins. A
-//! derived word that is not a legal rename target
-//! (`rename::validated::target::is_valid_rename_target`), is
-//! `constructor` (an early error as a private name) or is itself minted
-//! falls through to the next source; a word already taken in the class
+//! derived word that is not a legal private name
+//! (`rename::validated::is_valid_private_word`: `constructor` is an early
+//! error, a global's name is fine) or is itself minted falls through to the next source; a word already taken in the class
 //! gets a numeric suffix (`#map2`).
 //!
 //! Only a member whose current name is minted (`rename::floor::
@@ -68,8 +67,7 @@ use crate::naming::waves::render::private_rename_edits;
 use crate::rename::floor::is_minifier_token;
 use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::scopes::{BindingId, BindingKind};
-use crate::rename::validated::target::is_valid_rename_target;
-use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
+use crate::rename::validated::{RenameRequest, RenameState, TrailSpec, is_valid_private_word};
 use crate::trail::Tier;
 use crate::twins::gates::PrivateRenameSet;
 
@@ -604,9 +602,9 @@ fn lower_camel(name: &str) -> String {
         .collect()
 }
 
-/// May `word` be a derived private name?
+/// May `word` be a carried or derived private name?
 fn usable_word(word: &str, profile: NameProfile) -> bool {
-    word != "constructor" && is_valid_rename_target(word) && !is_minifier_token(profile, word)
+    is_valid_private_word(word) && !is_minifier_token(profile, word)
 }
 
 /// The names class `c` may not take: every name an enclosing class has,
