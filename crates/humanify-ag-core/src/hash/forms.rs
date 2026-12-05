@@ -36,7 +36,7 @@
 //! eval), never an edit under the old number: a persisted form's readers
 //! refuse a mismatched stamp, and that refusal is the only thing standing
 //! between an old digest and a silent half-join (exp093's lesson).
-//! `hash_forms_pin_test` pins every form's bytes over the e2e fixtures.
+//! `persisted_forms_test` holds the stored forms' keys on readable snippets.
 
 use super::identity_transforms::{Transform, TransformSet};
 
