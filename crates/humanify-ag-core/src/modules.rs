@@ -31,12 +31,12 @@
 
 use std::collections::HashMap;
 
+use humanify_ag_model::hash_keys::sha256_hex_prefix;
 use oxc_ast::AstKind;
 use oxc_estree::{CompactSerializer, ESTree};
 use oxc_span::{GetSpan, Span};
 use serde::Deserialize;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::babel_view::unparen;
 use crate::hash::forms::{CanonicalForm, MATCH_KEY};
@@ -618,9 +618,7 @@ pub fn hash_fallback_name(structural_hash: &str) -> String {
 /// pair every one of the 1,493 vendor files is named from a structural
 /// hash (this floor wrote none), as on the esbuild fixtures.
 pub fn content_fallback_name(body_text: &str) -> String {
-    let digest = Sha256::digest(body_text.as_bytes());
-    let hex: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
-    hash_fallback_name(&hex)
+    hash_fallback_name(&sha256_hex_prefix(body_text, 4))
 }
 
 /// True when `name` is the hash fallback — identifies NO package, only that
@@ -864,12 +862,10 @@ pub fn classify_bun_modules<'a>(
                 .expect("shape-checked above");
             // The content hash covers the DECLARATOR's slice (the TS
             // contentHash), not the body's.
-            let content_hash: String = {
-                let decl_source =
-                    &source[declarator_span.start as usize..declarator_span.end as usize];
-                let digest = Sha256::digest(decl_source.as_bytes());
-                digest[..8].iter().map(|b| format!("{b:02x}")).collect()
-            };
+            let content_hash = sha256_hex_prefix(
+                &source[declarator_span.start as usize..declarator_span.end as usize],
+                8,
+            );
             let factory_var = match &decl.id {
                 oxc_ast::ast::BindingPattern::BindingIdentifier(id) => id.name.to_string(),
                 _ => "<destructured>".to_string(),

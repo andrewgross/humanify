@@ -37,7 +37,6 @@ use std::collections::HashMap;
 use oxc_semantic::{Semantic, SymbolId};
 use oxc_span::GetSpan;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use super::forms::{
     CanonicalForm, Locals, Numbers, ParentNames, Privates, PropertyNames, Strings, Walk,
@@ -180,7 +179,7 @@ fn walk(
     let bounds = state.bounds.take().unwrap_or_default();
     (
         CanonicalOutput {
-            hash: sha256_16(state.parts.as_bytes()),
+            hash: humanify_ag_model::hash_keys::sha256_hex_prefix(&state.parts, 8),
             mapping: state.mapping,
             parts: state.parts,
         },
@@ -217,11 +216,6 @@ impl State<'_> {
             b.push(self.parts.len());
         }
     }
-}
-
-fn sha256_16(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 // --- the walk ---------------------------------------------------------------

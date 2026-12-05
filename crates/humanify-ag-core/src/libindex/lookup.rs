@@ -288,7 +288,7 @@ impl LibraryIndex {
         let manifest: Manifest =
             serde_json::from_str(&manifest_text).map_err(IndexError::json("manifest.json"))?;
         manifest.check_compatible().map_err(IndexError::Manifest)?;
-        let id = hex_sha256(manifest_text.as_bytes());
+        let id = humanify_ag_model::hash_keys::sha256_hex(&manifest_text);
         let recipes = manifest.recipes().map_err(IndexError::Recipes)?;
         let (chosen, reason) =
             super::recipe::choose_slice(&recipes, recipe).map_err(|e| LoadError::NoSlice {
@@ -1130,14 +1130,6 @@ fn is_wordy(literal: &str) -> bool {
 }
 
 const WORDY_CAP: f64 = 2.0;
-
-pub fn hex_sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
 
 /// The rule's tunables (the lab's Step B and scale-lane values).
 #[derive(Clone, Copy, Debug)]

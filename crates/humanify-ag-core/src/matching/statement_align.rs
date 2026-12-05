@@ -185,8 +185,6 @@ use oxc_syntax::scope::ScopeFlags;
 use oxc_syntax::symbol::SymbolId;
 use serde_json::Value;
 
-use sha2::{Digest, Sha256};
-
 use crate::hash::forms::{
     ALIGN_CONTENT, ALIGN_EXACT, ALIGN_GROUP, ALIGN_UNIT, CanonicalForm, Locals, Numbers, Privates,
     Strings, Walk,
@@ -387,8 +385,8 @@ fn hash_units<'v>(units: Vec<&'v Value>, tables: &SymbolTables) -> Vec<HashedUni
             value,
             span,
             type_name,
-            hash: sha256_16(walk.stream(&ALIGN_UNIT).as_bytes()),
-            masked_hash: sha256_16(walk.stream(&ALIGN_GROUP).as_bytes()),
+            hash: sha256_16(walk.stream(&ALIGN_UNIT)),
+            masked_hash: sha256_16(walk.stream(&ALIGN_GROUP)),
             mapping: walk.mapping,
             slot_index,
         }
@@ -447,22 +445,17 @@ pub(crate) fn placeholder_table(
     walk_unit(value, tables, &ALIGN_UNIT).mapping
 }
 
-/// The walk's 16-hex digest (TS `createHash("sha256").update(parts.join("")).digest("hex").slice(0, 16)`; the same digest
-/// `hash::serialize` computes for its own streams).
-fn sha256_16(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(16);
-    for byte in &digest[..8] {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+/// The walk's 16-hex digest (the same digest `hash::serialize` computes
+/// for its own streams).
+fn sha256_16(stream: String) -> String {
+    humanify_ag_model::hash_keys::sha256_hex_prefix(stream, 8)
 }
 
 /// The unit hash for one node — [`hash_units`]'s per-unit step, also the
 /// snap gate's definition hash and the switch-case test signature.
 fn unit_hash(value: &Value, tables: &SymbolTables, form: &CanonicalForm) -> String {
     let walk = walk_unit(value, tables, form);
-    sha256_16(walk.stream(form).as_bytes())
+    sha256_16(walk.stream(form))
 }
 
 /// Insertion-ordered groups of the given unit indices by a hash key (TS
@@ -2586,8 +2579,8 @@ pub(crate) type UnitFormsForPin = (
 pub(crate) fn unit_forms_for_pin(value: &Value, tables: &SymbolTables) -> UnitFormsForPin {
     let walk = walk_unit(value, tables, &ALIGN_UNIT);
     (
-        sha256_16(walk.stream(&ALIGN_UNIT).as_bytes()),
-        sha256_16(walk.stream(&ALIGN_GROUP).as_bytes()),
+        sha256_16(walk.stream(&ALIGN_UNIT)),
+        sha256_16(walk.stream(&ALIGN_GROUP)),
         unit_hash(value, tables, &ALIGN_EXACT),
         walk.mapping,
     )

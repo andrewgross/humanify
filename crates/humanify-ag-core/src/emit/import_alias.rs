@@ -26,7 +26,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use sha2::{Digest, Sha256};
+use humanify_ag_model::hash_keys::sha256_hex_prefix;
 
 use crate::rename::validated::target::is_valid_rename_target;
 
@@ -76,10 +76,8 @@ fn ns_candidates(file: &str) -> Vec<String> {
             std::iter::repeat_n(if keep { c } else { '_' }, n)
         })
         .collect();
-    let hash = Sha256::digest(file.as_bytes());
-    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
     out.push(sanitized.clone());
-    out.push(format!("{sanitized}_{}", &hex[..8]));
+    out.push(format!("{sanitized}_{}", sha256_hex_prefix(file, 4)));
     out
 }
 
