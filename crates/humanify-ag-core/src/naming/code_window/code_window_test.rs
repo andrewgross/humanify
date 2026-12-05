@@ -13,7 +13,6 @@ fn make_lines(n: usize) -> String {
 fn sel(code: &str) -> FunctionCodeSelection<'_> {
     FunctionCodeSelection {
         code,
-        session_id: "t",
         fn_start_line: None,
         fn_end_line: None,
         anchor_start_lines: None,
@@ -107,12 +106,12 @@ fn anchors_outside_the_range_add_no_window() {
 #[test]
 fn caps_prior_version_context() {
     let code = make_lines(3000);
-    let capped = cap_context_code(&code, "t", MAX_CODE_LINES);
+    let capped = cap_context_code(&code, MAX_CODE_LINES);
     assert!(line_count(&capped) <= MAX_CODE_LINES + 2);
     assert!(capped.contains("line(500);"));
     assert!(!capped.contains("line(501);"));
     let small = make_lines(100);
-    assert_eq!(cap_context_code(&small, "t", MAX_CODE_LINES), small);
+    assert_eq!(cap_context_code(&small, MAX_CODE_LINES), small);
 }
 
 #[test]
@@ -150,7 +149,6 @@ fn shows_an_identifier_whose_declaration_loc_is_unknown() {
     let anchors = [None];
     let names = ["cr_2".to_string()];
     let r = select_function_code(&FunctionCodeSelection {
-        session_id: "t.js:1:0",
         fn_start_line: Some(1),
         fn_end_line: Some(902),
         anchor_start_lines: Some(&anchors),
@@ -166,7 +164,6 @@ fn shows_an_identifier_whose_declaration_loc_is_outside_the_range() {
     let anchors = [Some(5000)];
     let names = ["qt".to_string()];
     let r = select_function_code(&FunctionCodeSelection {
-        session_id: "t.js:1:0",
         fn_start_line: Some(1),
         fn_end_line: Some(902),
         anchor_start_lines: Some(&anchors),
@@ -211,8 +208,8 @@ fn the_code_window_size_is_the_selections_own() {
     });
     assert_eq!(line_count(&r), 102);
     assert!(r.contains("line(100);") && !r.contains("line(101);"));
-    assert_eq!(line_count(&cap_context_code(&code, "t", 100)), 102);
-    assert_eq!(cap_context_code(&code, "t", 300), code);
+    assert_eq!(line_count(&cap_context_code(&code, 100)), 102);
+    assert_eq!(cap_context_code(&code, 300), code);
     let anchors = [Some(150)];
     let windowed = select_function_code(&FunctionCodeSelection {
         fn_start_line: Some(1),

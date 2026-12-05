@@ -411,7 +411,6 @@ fn windowed_batches(
             let anchor_lines: Vec<Option<i64>> = anchors.into_iter().map(Some).collect();
             let shown = select_function_code(&FunctionCodeSelection {
                 code,
-                session_id: "",
                 fn_start_line: Some(1),
                 fn_end_line: Some(line_count),
                 anchor_start_lines: Some(&anchor_lines),
