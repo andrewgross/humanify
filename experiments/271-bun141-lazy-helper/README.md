@@ -3,7 +3,7 @@
 STATUS: BUILT, GATED (`cargo dev check`, all 13 stages), measured on
 stub runs of one real hop (2.1.286 on the real-LLM 2.1.285 tree of the
 exp267 walk) and on cold stub runs of 2.1.286. Not run on a real-LLM
-walk. Branch `exp271-bun141-lazy-helper`. Not merged.
+walk. Branch `exp271-bun141-lazy-helper`.
 
 ## Totals
 
