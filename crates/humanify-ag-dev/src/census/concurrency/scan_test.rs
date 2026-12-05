@@ -39,7 +39,7 @@ fn non_ascii_text_keeps_lines() {
 }
 
 #[test]
-fn scopes_are_named_like_the_ts_census() {
+fn scopes_are_named_by_type_and_function() {
     assert_eq!(
         scopes("impl<T> Foo<T> where T: Copy { fn a(&self) { tokio::spawn(x); } }"),
         one("Foo::a", "tokio-spawn")

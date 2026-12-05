@@ -8,20 +8,14 @@ use crate::bun_node;
 use crate::sourcemap::SourceMap;
 use humanify_ag_core::libindex::names::NameKind;
 
-fn temp(tag: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!(
-        "humanify-ag-index-names-{tag}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("mkdir");
-    d
+fn temp(tag: &str) -> humanify_ag_testkit::ScratchDir {
+    humanify_ag_testkit::ScratchDir::new(&format!("ix-names-{tag}"))
 }
 
 /// The original source of the dep package, its minified build and the map
 /// between them: the segments anchor each minified declaration to the
 /// original line it came from (ASCII, so byte columns are utf16 columns).
-fn fixture(tag: &str) -> (std::path::PathBuf, String, SourceMap) {
+fn fixture(tag: &str) -> (humanify_ag_testkit::ScratchDir, String, SourceMap) {
     let root = temp(tag);
     let write = |rel: &str, text: &str| {
         let p = root.join(rel);

@@ -71,14 +71,9 @@ pub(crate) struct Tree {
 impl Tree {
     /// Walk and scan `<root>/crates/` (an absent directory is an empty tree).
     pub(crate) fn scan(root: &Path) -> Result<Tree, String> {
-        let mut all = Vec::new();
-        let crates = root.join("crates");
-        if crates.exists() {
-            walk_rs(&crates, &mut all)?;
-        }
-        let files = all
+        let files = super::rust_fns::rs_files(root)?
             .iter()
-            .map(|abs| scan_file(root, abs))
+            .map(|rel| scan_file(root, &root.join(rel)))
             .collect::<Result<Vec<_>, _>>()?;
         let test_modules = files
             .iter()
@@ -95,7 +90,9 @@ impl Tree {
     pub(crate) fn live(&self) -> Vec<&Scanned> {
         self.files
             .iter()
-            .filter(|s| !is_test_path(&s.rel) && !self.test_modules.contains(&s.rel))
+            .filter(|s| {
+                !super::rust_fns::is_test_path(&s.rel) && !self.test_modules.contains(&s.rel)
+            })
             .collect()
     }
 }
@@ -148,32 +145,6 @@ fn relative(root: &Path, p: &Path) -> String {
             .map(|c| c.as_os_str().to_string_lossy().into_owned()),
     );
     parts.join("/")
-}
-
-/// Every `.rs` file under `dir` (skipping `target` and `node_modules`;
-/// symlinked directories are not followed), sorted by name per directory.
-fn walk_rs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let ty = e.file_type().map_err(|err| format!("{name}: {err}"))?;
-        if ty.is_dir() {
-            if name != "target" && name != "node_modules" {
-                walk_rs(&e.path(), out)?;
-            }
-        } else if name.ends_with(".rs") {
-            out.push(e.path());
-        }
-    }
-    Ok(())
-}
-
-fn is_test_path(rel: &str) -> bool {
-    rel.ends_with("_test.rs") || rel.split('/').any(|c| c == "tests")
 }
 
 /// Candidate files for an out-of-line `mod name;` declared in `file`.

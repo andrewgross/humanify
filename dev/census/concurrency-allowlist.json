@@ -80,7 +80,7 @@
     },
     {
       "file": "crates/humanify-ag-io/src/diff.rs",
-      "scope": "compute_normal_diff",
+      "scope": "normal_diff",
       "construct": "subprocess",
       "pattern": "subprocess",
       "reason": "`diff` for the normal-diff hunks (audit R3, fixed): through humanify_ag_io::subprocess::run under DIFF_DEADLINE (10 min vs 4.5 s measured on the whole Claude Code bundle); one per reconcile file on the par seam, results rejoined in ledger order. A failure is never silent: the post-split pass counts it as diff_failed (apart from parse discards) and WARNS; the pre-split step's error becomes a WARNING"

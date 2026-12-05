@@ -136,11 +136,17 @@ fn rules() -> Vec<Rule> {
 fn guarded_lines() -> Vec<(String, usize, String)> {
     let crates_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut out = Vec::new();
-    walk(&crates_dir, &mut |path, src| {
-        let s = path.to_string_lossy().replace('\\', "/");
-        if !s.contains("/src/") || s.contains("/tests/") || s.ends_with("_test.rs") {
-            return;
+    let files = humanify_ag_io::tree::read_tree(&crates_dir, &|name| name != "target").unwrap();
+    for (rel, bytes) in files {
+        let s = format!("crates/{rel}");
+        if !s.ends_with(".rs")
+            || !s.contains("/src/")
+            || s.contains("/tests/")
+            || s.ends_with("_test.rs")
+        {
+            continue;
         }
+        let src = String::from_utf8_lossy(&bytes);
         let lines: Vec<&str> = src.lines().collect();
         let mut i = 0;
         while i < lines.len() {
@@ -164,7 +170,7 @@ fn guarded_lines() -> Vec<(String, usize, String)> {
             }
             i += 1;
         }
-    });
+    }
     out
 }
 
@@ -241,24 +247,4 @@ fn configuration_is_read_only_by_its_owner() {
          read the typed Config instead:\n{}",
         failures.join("\n")
     );
-}
-
-fn walk(dir: &Path, f: &mut impl FnMut(&Path, &str)) {
-    let mut entries: Vec<std::fs::DirEntry> = match std::fs::read_dir(dir) {
-        Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
-        Err(_) => return,
-    };
-    entries.sort_by_key(|e| e.file_name());
-    for entry in entries {
-        let path = dir.join(entry.file_name());
-        if entry.file_name() == "target" {
-            continue;
-        }
-        if path.is_dir() {
-            walk(&path, f);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            let src = std::fs::read_to_string(&path).unwrap_or_default();
-            f(&path, &src);
-        }
-    }
 }

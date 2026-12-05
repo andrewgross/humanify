@@ -1,17 +1,20 @@
-//! The runners' byte-identity counts, through the SYSTEM `diff` (the
-//! convention of `experiments/lib/diff.ts`, the harness's changed-line
-//! owner: normal diff, a changed line is a `<` or `>` line, so a modified
-//! line counts twice; `-rN` for trees), with the scorer's algorithm flags
-//! (`eval::difftool::LINE_DIFF_FLAGS`, the minimal edit). Used for verdicts that must read
-//! zero — neutrality's tree diff, the self-hop's cold count and warm
-//! identity — for the walk report's per-directory columns, and as the
-//! total the diff labeller's labels are held to.
+//! The runners' byte-identity counts, through the system `diff`: normal
+//! diff, a changed line is a `<` or `>` line, so a modified line counts
+//! twice; `-rN` for trees; the minimal edit (`LINE_DIFF_FLAGS`). Read by
+//! the zero-reading verdicts (neutrality's tree diff, the self-hop's cold
+//! count and warm identity), by the walk report's per-directory columns,
+//! and as the total the diff labeller's labels are held to.
 
 use std::path::Path;
 use std::time::Duration;
 
-use crate::eval::difftool::LINE_DIFF_FLAGS;
 use crate::proc::{Spawn, run};
+
+/// The algorithm flags of every changed-line count in the harness, this
+/// module's and the diff labeller's: the minimal edit script. GNU diff's
+/// default gives up looking for the shortest edit on long inputs and
+/// charges more lines than changed; the minimal script has no heuristic.
+pub const LINE_DIFF_FLAGS: &[&str] = &["--minimal"];
 
 /// A whole-tree `diff` of two Claude Code trees (seconds; minutes on a
 /// loaded box).

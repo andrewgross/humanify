@@ -240,7 +240,7 @@ fn caches_empty_responses_but_never_errors() {
 /// The entry file is exactly what the TS writes: key order v, renames,
 /// finishReason, originalUsage; the shard is key[0..2]/key[2..].json.
 #[test]
-fn writes_the_ts_entry_bytes_at_the_ts_shard_path() {
+fn writes_the_entry_bytes_at_its_shard_path() {
     let dir = tmp_dir("cache");
     let inner = FakeProvider::new();
     let provider = cached(&inner, &dir, "m1");
@@ -258,7 +258,7 @@ fn writes_the_ts_entry_bytes_at_the_ts_shard_path() {
 /// renames is a HIT with no renames (typeof null is "object"), a wrong
 /// version or a string renames is a miss.
 #[test]
-fn reads_with_the_ts_acceptance_rule() {
+fn reads_with_the_acceptance_rule() {
     assert!(CacheEntry::from_json(r#"{"v":2,"renames":{}}"#).is_none());
     assert!(CacheEntry::from_json(r#"{"v":1,"renames":"x"}"#).is_none());
     assert!(CacheEntry::from_json(r#"{"v":1}"#).is_none());

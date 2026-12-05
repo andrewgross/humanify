@@ -377,13 +377,6 @@ fn the_configured_batch_size_and_retry_limit_shape_the_loop() {
     assert_eq!(WaveTunables::default().reask_limit, 2);
 }
 
-/// The default window is 25 identifiers.
-#[test]
-fn the_default_batch_size_is_25() {
-    assert_eq!(super::DEFAULT_BATCH_SIZE, 25);
-    assert_eq!(super::WaveTunables::default().batch_size, 25);
-}
-
 /// The `late` drop (2026-09-28, log-proven 4/18 in the walk survivors): a
 /// suggestion the scope-safety check rejects at claim time used to stay in
 /// `valid`, so `classify`'s success short-circuit skipped it — no retry,

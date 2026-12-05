@@ -9,7 +9,8 @@
 //! extension-configuration arrow in several (AWS) clients, so one naming
 //! wave holds the same request more than once.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,30 +19,14 @@ use humanify_ag_testkit::answers::{completion, user_prompt};
 use humanify_ag_testkit::stub_server::{StubResponse, StubServer};
 use serde_json::Value;
 
+use humanify_ag_testkit::ScratchDir as Scratch;
+
 const INPUT: &str = concat!(
     "var dA=(H,_)=>{let q=Object.assign(H);_.forEach($=>$.configure(q));return Object.assign(H,q)};",
     "var dB=(H,_)=>{let q=Object.assign(H);_.forEach($=>$.configure(q));return Object.assign(H,q)};",
     "var dC=(H,_)=>{let q=Object.assign(H);_.forEach($=>$.configure(q));return Object.assign(H,q)};",
     "module.exports={dA,dB,dC};\n"
 );
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(tag: &str) -> Scratch {
-        let dir =
-            std::env::temp_dir().join(format!("humanify-replay-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Scratch(dir)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// `{"<id>": "v<n>x<i>", …}` for the prompt's "Identifiers to rename:"
 /// line — every request numbered, so no two requests agree.
@@ -117,22 +102,8 @@ fn command(dir: &Path, input: &str, out: &Path, endpoint: &str, settings: &str) 
 }
 
 /// Every file under `root`, relative path → bytes, sorted.
-fn tree(root: &Path) -> Vec<(String, Vec<u8>)> {
-    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
-        for e in std::fs::read_dir(dir).unwrap().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                walk(root, &p, out);
-            } else {
-                let rel = p.strip_prefix(root).unwrap().display().to_string();
-                out.push((rel, std::fs::read(&p).unwrap()));
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(root, root, &mut out);
-    out.sort();
-    out
+fn tree(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    humanify_ag_io::tree::read_tree(root, &|_| true).unwrap()
 }
 
 fn cache_entries(cache: &Path) -> usize {
@@ -142,14 +113,14 @@ fn cache_entries(cache: &Path) -> usize {
 #[test]
 fn a_replay_of_a_live_run_asks_nothing_new_and_writes_the_same_tree() {
     let s = Scratch::new("live-replay");
-    let input = s.0.join("bundle.js");
+    let input = s.path().join("bundle.js");
     std::fs::write(&input, INPUT).unwrap();
     let input = input.display().to_string();
-    let cache = s.0.join("cache");
+    let cache = s.path().join("cache");
     let stub = start();
     let url = stub.base_url.clone();
 
-    let live = run(&s.0, &input, &s.0.join("live"), &cache, &url);
+    let live = run(s.path(), &input, &s.path().join("live"), &cache, &url);
     let err = String::from_utf8_lossy(&live.stderr).into_owned();
     assert_eq!(live.status.code(), Some(0), "{err}");
     assert!(stub.requests() > 0, "the live run asked the stub");
@@ -158,7 +129,13 @@ fn a_replay_of_a_live_run_asks_nothing_new_and_writes_the_same_tree() {
     // The replay's endpoint is a second stub that must never be asked.
     let replay_stub = start();
     let replay_url = replay_stub.base_url.clone();
-    let replay = run(&s.0, &input, &s.0.join("replay"), &cache, &replay_url);
+    let replay = run(
+        s.path(),
+        &input,
+        &s.path().join("replay"),
+        &cache,
+        &replay_url,
+    );
     let err = String::from_utf8_lossy(&replay.stderr).into_owned();
     assert_eq!(replay.status.code(), Some(0), "{err}");
     assert_eq!(
@@ -167,10 +144,10 @@ fn a_replay_of_a_live_run_asks_nothing_new_and_writes_the_same_tree() {
         "the replay asked a question the live run never did"
     );
     assert_eq!(cache_entries(&cache), filled, "the replay wrote nothing");
-    let live_tree = tree(&s.0.join("live"));
+    let live_tree = tree(&s.path().join("live"));
     assert!(!live_tree.is_empty());
     assert!(
-        live_tree == tree(&s.0.join("replay")),
+        live_tree == tree(&s.path().join("replay")),
         "the replay wrote a different tree"
     );
 }
@@ -182,13 +159,13 @@ fn a_replay_of_a_live_run_asks_nothing_new_and_writes_the_same_tree() {
 #[test]
 fn without_a_cache_identical_requests_reach_the_model_once() {
     let s = Scratch::new("no-cache");
-    let input = s.0.join("bundle.js");
+    let input = s.path().join("bundle.js");
     std::fs::write(&input, INPUT).unwrap();
     let input = input.display().to_string();
     let stub = start();
     let url = stub.base_url.clone();
 
-    let out = command(&s.0, &input, &s.0.join("out"), &url, "")
+    let out = command(s.path(), &input, &s.path().join("out"), &url, "")
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr).into_owned();

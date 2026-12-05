@@ -17,11 +17,8 @@ use crate::tools::{
     tool_dir,
 };
 
-fn temp(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("humanify-ix-tools-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    dir
+fn temp(tag: &str) -> humanify_ag_testkit::ScratchDir {
+    humanify_ag_testkit::ScratchDir::new(&format!("ix-tools-{tag}"))
 }
 
 /// Lay down what an install of `bundler` at `version` leaves under the

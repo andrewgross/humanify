@@ -417,7 +417,7 @@ fn resets_all_metrics() {
 
 /// describe("formatDuration"): 500ms / 5.0s / 2m 5s / 2h 5m.
 #[test]
-fn format_duration_ts_cases() {
+fn format_duration_cases() {
     assert_eq!(format_duration(500.0), "500ms");
     assert_eq!(format_duration(5000.0), "5.0s");
     assert_eq!(format_duration(125_000.0), "2m 5s");
@@ -438,7 +438,7 @@ fn js_vectors() -> serde_json::Value {
 /// entries are deliberate departures from the TS (finding #11 FIXED):
 /// 59999 ms → "1m 0s" (TS "60.0s"), 3599999 ms → "1h 0m" (TS "59m 60s").
 #[test]
-fn formatters_match_the_ts_vectors() {
+fn formatters_match_the_frozen_vectors() {
     let v = js_vectors();
     for case in v["formatDuration"].as_array().unwrap() {
         let ms = case["ms"].as_f64().unwrap();

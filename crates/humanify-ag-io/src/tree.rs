@@ -23,21 +23,34 @@ pub fn read_tree(
     root: &Path,
     enter: &dyn Fn(&str) -> bool,
 ) -> Result<BTreeMap<String, Vec<u8>>, TreeError> {
-    let root = if root.as_os_str().is_empty() {
+    let mut files = BTreeMap::new();
+    for rel in list_files(root, enter)? {
+        let path = root.join(&rel);
+        let bytes = std::fs::read(&path).map_err(|source| TreeError { path, source })?;
+        files.insert(rel, bytes);
+    }
+    Ok(files)
+}
+
+/// The path of every file [`read_tree`] would read, sorted, without
+/// reading any of them.
+pub fn list_files(root: &Path, enter: &dyn Fn(&str) -> bool) -> Result<Vec<String>, TreeError> {
+    let start = if root.as_os_str().is_empty() {
         Path::new(".")
     } else {
         root
     };
-    let mut files = BTreeMap::new();
-    read_into(root, "", enter, &mut files)?;
+    let mut files = Vec::new();
+    list_into(start, "", enter, &mut files)?;
+    files.sort();
     Ok(files)
 }
 
-fn read_into(
+fn list_into(
     dir: &Path,
     prefix: &str,
     enter: &dyn Fn(&str) -> bool,
-    files: &mut BTreeMap<String, Vec<u8>>,
+    files: &mut Vec<String>,
 ) -> Result<(), TreeError> {
     let error = |path: &Path| {
         let path = path.to_path_buf();
@@ -51,12 +64,12 @@ fn read_into(
         let rel = format!("{prefix}{name}");
         if kind.is_dir() {
             if enter(&name) {
-                read_into(&path, &format!("{rel}/"), enter, files)?;
+                list_into(&path, &format!("{rel}/"), enter, files)?;
             }
         } else if kind.is_file()
             || (kind.is_symlink() && std::fs::metadata(&path).is_ok_and(|m| m.is_file()))
         {
-            files.insert(rel, std::fs::read(&path).map_err(error(&path))?);
+            files.push(rel);
         }
     }
     Ok(())
