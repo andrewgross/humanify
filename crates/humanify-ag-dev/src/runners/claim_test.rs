@@ -83,6 +83,11 @@ fn a_reused_pid_is_not_mistaken_for_the_holder() {
     std::fs::write(&marker, stale).unwrap();
     let c = claim(&marker, &d.join("cache"), "eval neutrality");
     assert!(c.is_ok(), "{c:?}");
+    let text = std::fs::read_to_string(&marker).unwrap();
+    assert!(
+        text.contains("eval neutrality") && !text.contains("an older run"),
+        "the marker now names the new run: {text}"
+    );
 }
 
 #[test]
