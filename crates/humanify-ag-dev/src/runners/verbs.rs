@@ -8,11 +8,8 @@ use crate::json::js::JsValue;
 
 use super::Ctx;
 use crate::committed::eval::{Pairs, pairs};
+use crate::launch::OWN_PACKAGES;
 use crate::settings::{Parsed, run_config};
-use humanify_ag_cli::registry::Val;
-
-/// The pipeline key naming the packages that ship the app's own code.
-const OWN_PACKAGES: &str = "library.own_packages";
 
 fn load_pairs(ctx: &Ctx) -> Result<Pairs, u8> {
     pairs(&ctx.repo).map(|l| l.value).map_err(|e| {
@@ -77,7 +74,7 @@ pub fn stub(ctx: &Ctx, parsed: &Parsed) -> u8 {
     };
     let sets = parsed.settings.list("run.pipeline_set").unwrap_or_default();
     let taken = |s: &&String| {
-        s.starts_with("library.matching=") || s.starts_with(&format!("{OWN_PACKAGES}="))
+        s.starts_with("library.matching=") || crate::launch::own_packages_entry(s).is_some()
     };
     if let Some(other) = sets.iter().find(|s| !taken(s)) {
         return refuse(
@@ -88,25 +85,16 @@ pub fn stub(ctx: &Ctx, parsed: &Parsed) -> u8 {
             ),
         );
     }
-    let own_packages: Vec<String> = parsed
-        .pipeline_sets
-        .iter()
-        .filter(|(key, _)| key == OWN_PACKAGES)
-        .flat_map(|(_, value)| match value {
-            Val::List(items) => items.clone(),
-            _ => Vec::new(),
-        })
-        .collect();
-    let index = match super::score::naming_mode_of(
+    let naming = match super::score::naming_mode_of(
         &sets,
         parsed
             .settings
             .text("eval.library_index")
             .map(|p| ctx.absolute(&p))
             .as_deref(),
-        &pairs.library_index,
+        &pairs,
     ) {
-        Ok((_, index)) => index,
+        Ok(naming) => naming,
         Err(e) => return refuse(ctx, "run stub", &e),
     };
     match super::stub::run(
@@ -115,8 +103,8 @@ pub fn stub(ctx: &Ctx, parsed: &Parsed) -> u8 {
         Path::new(bundle),
         Path::new(out),
         prior.as_deref(),
-        index.as_deref(),
-        &own_packages,
+        naming.index.as_deref(),
+        &naming.own_packages,
     ) {
         Ok(code) => u8::try_from(code).unwrap_or(1),
         Err(e) => refuse(ctx, "run stub", &e),

@@ -54,6 +54,11 @@ fn cfg(rec: &Rec, naming: &str, resume: bool) -> WalkConfig {
         },
         naming_mode: naming.into(),
         library_index: (naming == "names").then(|| index.display().to_string()),
+        own_packages: if naming == "names" {
+            vec!["@acme/cli".into(), "@acme/sdk".into()]
+        } else {
+            Vec::new()
+        },
         resume,
         reboot: false,
         boot_prompt: true,
@@ -141,6 +146,13 @@ fn each_hop_runs_on_the_previous_hops_own_output() {
     assert!(
         calls.contains("humanify-config| index = \"<TMP>/index\""),
         "names mode hands every hop the index"
+    );
+    assert_eq!(
+        calls
+            .matches("humanify-config| own_packages = [\"@acme/cli\", \"@acme/sdk\"]")
+            .count(),
+        3,
+        "every hop that reads the index is handed the own packages: {calls}"
     );
     let m = read(&c.dir.join("runs/2.1.100-run.json"));
     assert!(m.contains("\"priorKind\": \"walk-previous-hop\""), "{m}");

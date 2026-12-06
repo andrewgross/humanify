@@ -62,6 +62,8 @@ pub struct WalkConfig {
     pub pipeline_sets: Vec<String>,
     pub naming_mode: String,
     pub library_index: Option<String>,
+    /// The app's own packages every hop is handed.
+    pub own_packages: Vec<String>,
     pub resume: bool,
     pub reboot: bool,
     pub boot_prompt: bool,
@@ -91,12 +93,12 @@ pub fn config_from(parsed: &Parsed, pairs: &Pairs, repo: &Path) -> Result<WalkCo
         .ok_or("eval walk: --walk-dir <dir> is required (where the trees, runs and cards go)")?;
     let sets = s.list("run.pipeline_set").unwrap_or_default();
     crate::settings::check_pipeline_sets(&sets, WALK_HARNESS_KEYS).map_err(|e| e.join("\n"))?;
-    let (naming_mode, library_index) = super::score::naming_mode_of(
+    let naming = super::score::naming_mode_of(
         &sets,
         s.text("eval.library_index").map(PathBuf::from).as_deref(),
-        &pairs.library_index,
+        pairs,
     )?;
-    if let Some(i) = &library_index
+    if let Some(i) = &naming.index
         && !Path::new(i).is_dir()
     {
         return Err(format!(
@@ -115,8 +117,9 @@ pub fn config_from(parsed: &Parsed, pairs: &Pairs, repo: &Path) -> Result<WalkCo
             .unwrap_or_else(|| pairs.inputs_base.clone()),
         endpoint_flag: s.text("llm.endpoint"),
         pipeline_sets: sets,
-        naming_mode,
-        library_index,
+        naming_mode: naming.mode,
+        library_index: naming.index,
+        own_packages: naming.own_packages,
         resume: s.flag_on("walk.resume"),
         reboot: s.flag_on("walk.reboot"),
         boot_prompt: s.flag_on("eval.boot_prompt"),
@@ -536,10 +539,11 @@ fn hop(w: &Walk, v: &str, prior: Option<&str>) -> Result<(), String> {
     remove(&stats);
     let toml = runs.join(format!("{v}.toml"));
     let mut entries = base_settings(&w.pairs.llm.reasoning_effort, w.pairs.llm.concurrency);
-    if let Some(i) = &cfg.library_index {
-        entries.push(format!("library.index={i}"));
-    }
-    entries.extend(cfg.pipeline_sets.iter().cloned());
+    entries.extend(crate::launch::library_settings(
+        cfg.library_index.as_deref(),
+        &cfg.own_packages,
+        &cfg.pipeline_sets,
+    ));
     entries.push(format!("diagnostics.stats_json={}", text(&stats)));
     entries.push(format!(
         "diagnostics.log_file={}",

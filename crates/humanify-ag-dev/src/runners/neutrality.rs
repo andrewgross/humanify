@@ -62,6 +62,8 @@ pub struct NeutralityConfig {
     pub pipeline_sets: Vec<String>,
     pub naming_mode: String,
     pub library_index: Option<String>,
+    /// The app's own packages both legs are handed.
+    pub own_packages: Vec<String>,
 }
 
 const USAGE: &str = "usage: eval neutrality <baseline-ref> [from:to] [--workdir D] [--cache D] [--priors D] [--inputs-base D] [--endpoint URL] [--library-index D] [--pipeline-set section.key=value]...";
@@ -93,10 +95,10 @@ pub fn config_from(parsed: &Parsed, pairs: &Pairs) -> Result<NeutralityConfig, S
     let sets = s.list("run.pipeline_set").unwrap_or_default();
     crate::settings::check_pipeline_sets(&sets, NEUTRALITY_HARNESS_KEYS)
         .map_err(|e| e.join("\n"))?;
-    let (naming_mode, library_index) = super::score::naming_mode_of(
+    let naming = super::score::naming_mode_of(
         &sets,
         s.text("eval.library_index").map(PathBuf::from).as_deref(),
-        &pairs.library_index,
+        pairs,
     )?;
     let workdir = PathBuf::from(s.text("run.workdir").unwrap_or_else(|| "/work".into()));
     Ok(NeutralityConfig {
@@ -115,8 +117,9 @@ pub fn config_from(parsed: &Parsed, pairs: &Pairs) -> Result<NeutralityConfig, S
         endpoint_flag: s.text("llm.endpoint"),
         workdir,
         pipeline_sets: sets,
-        naming_mode,
-        library_index,
+        naming_mode: naming.mode,
+        library_index: naming.index,
+        own_packages: naming.own_packages,
     })
 }
 
@@ -150,7 +153,8 @@ struct Legs<'a> {
     input: String,
     prior: String,
     /// The settings every leg's file carries after the base keys:
-    /// `library.index` (names mode), then the `--pipeline-set` entries.
+    /// `library.index` and `library.own_packages` (names mode), then the
+    /// `--pipeline-set` entries.
     sets: Vec<String>,
 }
 
@@ -379,12 +383,11 @@ fn run_inner(
     let cand = super::head(&ctx.repo, true);
     let name = git(&ctx.repo, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
     let base_sha = git(&ctx.repo, &["rev-parse", "--short", &cfg.baseline]).map_err(fail)?;
-    let mut sets: Vec<String> = cfg
-        .library_index
-        .iter()
-        .map(|i| format!("library.index={i}"))
-        .collect();
-    sets.extend(cfg.pipeline_sets.iter().cloned());
+    let sets = crate::launch::library_settings(
+        cfg.library_index.as_deref(),
+        &cfg.own_packages,
+        &cfg.pipeline_sets,
+    );
     ctx.say(format!(
         "=== neutrality: {name} ({cand}) vs {} ({base_sha}) on {}->{} ===",
         cfg.baseline, cfg.from, cfg.to

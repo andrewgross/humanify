@@ -10,8 +10,9 @@
 //! Names mode (the default) reads the prebuilt index: pairs.json's
 //! `libraryIndex` (the index the eval hands its names launches) unless
 //! `--library-index` names another — never a run-time build.
-//! `--pipeline-set library.own_packages=a,b` names the packages that ship
-//! the app's own code.
+//! It is handed pairs.json's `ownPackages` (the packages that ship the
+//! app's own code) unless `--pipeline-set library.own_packages=a,b` names
+//! others; an empty value hands none.
 
 use std::path::Path;
 use std::time::Duration;

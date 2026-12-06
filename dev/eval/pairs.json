@@ -4,6 +4,8 @@
   "inputsBase": "/Users/andrewgross/Development/claude-code-versions/inputs",
   "_libraryIndex": "The library index a names-mode launch reads (names is the binary's default since exp171): the full prebuilt Bun index (exp152, names tables exp159; re-fingerprinted under match-key/5 by exp204 --replay, 4736dcfa, adopted 2026-11-09). Override with --library-index; refused with --pipeline-set library.matching=off.",
   "libraryIndex": "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84",
+  "_ownPackages": "The index packages that ship Claude Code's own code, handed to every launch that reads the library index as library.own_packages, so their code stays app code and is not moved to vendor/. --pipeline-set library.own_packages=a,b replaces the list; an empty value hands none.",
+  "ownPackages": ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"],
   "llm": {
     "model": "openai/gpt-oss-20b",
     "apiKey": "local",
