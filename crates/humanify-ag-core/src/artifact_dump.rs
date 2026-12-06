@@ -27,7 +27,9 @@ use std::collections::HashMap;
 use std::io::{BufWriter, Read, Write};
 use std::path::Path;
 
-use humanify_ag_model::llm::{BatchRenameRequest, CacheKeyParams, LlmCall};
+use humanify_ag_model::llm::{
+    BatchRenameRequest, BatchRenameResponse, CacheKeyParams, LlmCall, LlmError, NameProvider,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -272,6 +274,54 @@ pub struct DispatchLog {
     retain: bool,
     seq: u64,
     rounds: HashMap<String, u64>,
+}
+
+/// The one sender of a plain call (the vendor, split and module namers,
+/// the tree reviser): the call's row goes to the log before the provider
+/// answers. The calls are kept only for the tests' retaining log, or when
+/// there is no log and the caller records them after its stage.
+pub struct PlainDispatcher<'p> {
+    provider: &'p dyn NameProvider,
+    log: Option<&'p mut DispatchLog>,
+    /// How many calls were sent.
+    pub calls: usize,
+    /// The kept calls, in dispatch order.
+    pub dispatched: Vec<LlmCall>,
+}
+
+impl<'p> PlainDispatcher<'p> {
+    pub fn new(provider: &'p dyn NameProvider, log: Option<&'p mut DispatchLog>) -> Self {
+        PlainDispatcher {
+            provider,
+            log,
+            calls: 0,
+            dispatched: Vec::new(),
+        }
+    }
+
+    /// Records `calls` under `site` and runs them as one wave.
+    pub fn run(
+        &mut self,
+        function_id: &'static str,
+        site: &'static str,
+        calls: Vec<LlmCall>,
+    ) -> Vec<Result<BatchRenameResponse, LlmError>> {
+        self.calls += calls.len();
+        for call in &calls {
+            let keep = self.log.as_deref_mut().is_none_or(|log| {
+                log.record(&Dispatch::Plain {
+                    function_id,
+                    site,
+                    call,
+                });
+                log.retains()
+            });
+            if keep {
+                self.dispatched.push(call.clone());
+            }
+        }
+        self.provider.run_wave(calls)
+    }
 }
 
 impl DispatchLog {

@@ -283,3 +283,42 @@ fn post_split_trail_rows_name_their_split_file() {
     assert_eq!(row.decl_span.start, 15);
     assert_eq!(row.loc, "2:4");
 }
+
+/// A plain dispatcher writes each call's row to its log and runs the
+/// calls as one wave. It keeps the calls only for the tests' log, or when
+/// it has no log and its caller records them later.
+#[test]
+fn a_plain_dispatcher_records_each_call_and_keeps_it_only_where_it_is_read() {
+    use super::{DispatchLog, PlainDispatcher};
+    use humanify_ag_model::llm::{CallSite, LlmCall, LlmError, LlmErrorKind};
+    let provider = humanify_ag_testkit::fake::ShuffledFake::answering(1, |_| {
+        Err(LlmError::new(LlmErrorKind::CacheMiss, "down"))
+    });
+    let calls = || -> Vec<LlmCall> {
+        ["a", "b"]
+            .iter()
+            .map(|id| LlmCall {
+                request: Default::default(),
+                system_prompt: "system".into(),
+                user_prompt: id.to_string(),
+                site: CallSite::Vendor,
+            })
+            .collect()
+    };
+    let mut retaining = DispatchLog::retain_for_tests(CacheKeyParams::default());
+    let mut dispatcher = PlainDispatcher::new(&provider, Some(&mut retaining));
+    assert_eq!(dispatcher.run("vendor-namer", "vendor", calls()).len(), 2);
+    assert_eq!((dispatcher.calls, dispatcher.dispatched.len()), (2, 2));
+    assert_eq!(retaining.memory_rows().len(), 2);
+
+    let mut asks = DispatchLog::asks(CacheKeyParams::default());
+    let mut dispatcher = PlainDispatcher::new(&provider, Some(&mut asks));
+    dispatcher.run("vendor-namer", "vendor", calls());
+    assert_eq!((dispatcher.calls, dispatcher.dispatched.len()), (2, 0));
+    assert_eq!(asks.ask_rows().len(), 2);
+
+    let mut unlogged = PlainDispatcher::new(&provider, None);
+    unlogged.run("tree-reviser", "folders", calls());
+    assert_eq!(unlogged.dispatched.len(), 2);
+    assert_eq!(provider.calls().len(), 6);
+}

@@ -12,7 +12,7 @@
 //! `traverseFast` order the references were found in), so the sums add in
 //! the same order.
 
-use crate::ingest::node_type;
+use crate::ingest::{node_type, unparen_json};
 use std::collections::{HashMap, HashSet};
 
 use humanify_ag_model::js::{is_js_whitespace, math_log};
@@ -626,33 +626,12 @@ fn merged_folder_names(
 /// (`.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()
 /// .split(/[\s_-]+/).filter(Boolean)`).
 fn stem_tokens(stem: &str) -> Vec<String> {
-    spaced_lower_upper(stem)
+    crate::place::stems::split_lower_upper(stem, ' ')
         .to_lowercase()
         .split(|c: char| is_js_whitespace(c) || c == '_' || c == '-')
         .filter(|t| !t.is_empty())
         .map(str::to_string)
         .collect()
-}
-
-/// `.replace(/([a-z0-9])([A-Z])/g, "$1 $2")`.
-fn spaced_lower_upper(s: &str) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    let mut out = String::with_capacity(s.len() + 8);
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let pair = (c.is_ascii_lowercase() || c.is_ascii_digit())
-            && chars.get(i + 1).is_some_and(char::is_ascii_uppercase);
-        out.push(c);
-        if pair {
-            out.push(' ');
-            out.push(chars[i + 1]);
-            i += 2;
-        } else {
-            i += 1;
-        }
-    }
-    out
 }
 
 /// `singular`: crude plural normalization, for token COMPARISON only.
@@ -1284,22 +1263,16 @@ fn name_segments(
 
 /// `factoryCallOf`: the `X = CALLEE(fn, ...)` declarator shape.
 fn factory_call_of(decl: &Value) -> Option<(String, String, usize)> {
-    fn unparen(mut v: &Value) -> &Value {
-        while node_type(v) == "ParenthesizedExpression" {
-            v = &v["expression"];
-        }
-        v
-    }
     let binding = decl.get("id").filter(|id| node_type(id) == "Identifier")?["name"].as_str()?;
-    let init = unparen(decl.get("init").filter(|v| !v.is_null())?);
+    let init = unparen_json(decl.get("init").filter(|v| !v.is_null())?);
     if node_type(init) != "CallExpression" {
         return None;
     }
-    let callee = unparen(init.get("callee")?);
+    let callee = unparen_json(init.get("callee")?);
     if node_type(callee) != "Identifier" {
         return None;
     }
-    let arg0 = unparen(init.get("arguments")?.as_array()?.first()?);
+    let arg0 = unparen_json(init.get("arguments")?.as_array()?.first()?);
     if !matches!(
         node_type(arg0),
         "ArrowFunctionExpression" | "FunctionExpression"

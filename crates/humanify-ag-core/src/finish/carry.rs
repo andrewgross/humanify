@@ -9,6 +9,7 @@
 //! in that statement; everything abstains rather than guesses, and the
 //! rewrite must re-parse to the same structural signature.
 
+use humanify_ag_model::ordered::bump;
 use std::collections::{BTreeMap, HashMap};
 
 use oxc_allocator::Allocator;
@@ -41,13 +42,6 @@ pub struct CarryResult {
     pub abstained: Vec<(String, usize)>,
     /// The validated renames' claim counters (run-wide).
     pub claims: crate::rename::validated::RenameClaimStats,
-}
-
-fn bump(abstained: &mut Vec<(String, usize)>, reason: &str) {
-    match abstained.iter_mut().find(|(r, _)| r == reason) {
-        Some((_, n)) => *n += 1,
-        None => abstained.push((reason.to_string(), 1)),
-    }
 }
 
 fn set(abstained: &mut Vec<(String, usize)>, reason: &str, n: usize) {

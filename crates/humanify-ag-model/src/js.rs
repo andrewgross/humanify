@@ -285,6 +285,18 @@ pub fn format_duration(ms: f64) -> String {
     )
 }
 
+/// Whether `s` is a letter, `_` or `$` followed by letters, digits, `_`
+/// or `$`, any Unicode letter or digit counting. Looser than the rename
+/// target's ASCII rule and not the language's ID_Start / ID_Continue: the
+/// module readers and the chunk linker ask it of names found in a bundle.
+pub fn is_loose_identifier(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+}
+
 /// JS WhiteSpace + LineTerminator — the set `String.prototype.trim`
 /// strips (ECMA-262 sections 12.2 and 12.3: TAB VT FF SP NBSP ZWNBSP,
 /// category Zs, LF CR LS PS). NOT `char::is_whitespace`: Unicode White_Space includes

@@ -49,6 +49,7 @@
 //! this pass re-derives the file names from each file's own content and
 //! the previous copy of the file every run.
 
+use humanify_ag_model::ordered::bump;
 use std::collections::{HashMap, HashSet};
 
 use oxc_allocator::Allocator;
@@ -476,10 +477,7 @@ pub fn name_library_imports_in_tree(
     for (file, work) in files.iter().zip(works) {
         let work = work?;
         for (_, why) in &work.kept {
-            match report.kept.iter_mut().find(|(r, _)| r == why) {
-                Some((_, n)) => *n += 1,
-                None => report.kept.push((why, 1)),
-            }
+            bump(&mut report.kept, why);
         }
         report.trail.extend(work.trail);
         if let Some(text) = work.text {

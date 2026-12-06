@@ -12,6 +12,7 @@
 
 use humanify_ag_model::dump::{PlacementRow, SpanKey};
 use humanify_ag_model::ordered::OrderedMap;
+use humanify_ag_model::ordered::bump;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -107,10 +108,7 @@ pub const CYCLE_GUARD_TIER: &str = "load-time-cycle-guard";
 impl PlacementTrail {
     /// `record(entry)`.
     pub fn record(&mut self, entry: TrailEntry) {
-        match self.tiers.iter_mut().find(|(t, _)| *t == entry.placed_by) {
-            Some((_, n)) => *n += 1,
-            None => self.tiers.push((entry.placed_by.clone(), 1)),
-        }
+        bump(&mut self.tiers, &entry.placed_by);
         let alternatives = dissenters(entry.alternatives.as_deref(), &entry.file);
         self.dissent_order.push(alternatives.as_ref().map(|_| {
             entry
@@ -166,10 +164,7 @@ impl PlacementTrail {
         }
         row.placed_by = CYCLE_GUARD_TIER.to_string();
         row.file = file.to_string();
-        match self.tiers.iter_mut().find(|(t, _)| t == CYCLE_GUARD_TIER) {
-            Some((_, n)) => *n += 1,
-            None => self.tiers.push((CYCLE_GUARD_TIER.to_string(), 1)),
-        }
+        bump(&mut self.tiers, CYCLE_GUARD_TIER);
     }
 
     /// The `--diagnostics` placement report: `tiers` in first-seen order,

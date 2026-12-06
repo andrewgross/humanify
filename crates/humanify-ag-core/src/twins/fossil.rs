@@ -218,43 +218,31 @@ fn is_esm_helper(d: &Value) -> bool {
     })
 }
 
+/// The identifier nodes a top-level statement DECLARES: a function or
+/// class id, and each `var` declarator whose id is a plain identifier.
+pub fn declared_idents(stmt: &Value) -> Vec<&Value> {
+    fn ident(holder: &Value) -> Option<&Value> {
+        holder.get("id").filter(|id| node_type(id) == "Identifier")
+    }
+    match node_type(stmt) {
+        "FunctionDeclaration" | "ClassDeclaration" => ident(stmt).into_iter().collect(),
+        "VariableDeclaration" => stmt
+            .get("declarations")
+            .and_then(Value::as_array)
+            .map(|ds| ds.iter().filter_map(ident).collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
 /// What a top-level statement DECLARES — the names the placement trail is
 /// searched by, and the per-segment `declared` export list.
 pub fn declared_names(stmt: &Value) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let stmt_type = node_type(stmt);
-    match stmt_type {
-        "FunctionDeclaration" | "ClassDeclaration" => {
-            if let Some(name) = stmt
-                .get("id")
-                .and_then(|id| id.get("name"))
-                .and_then(Value::as_str)
-            {
-                out.push(name.to_string());
-            }
-        }
-        "VariableDeclaration" => {
-            for d in stmt
-                .get("declarations")
-                .and_then(Value::as_array)
-                .unwrap_or(&vec![])
-            {
-                if d.get("id")
-                    .and_then(|i| i.get("type"))
-                    .and_then(Value::as_str)
-                    == Some("Identifier")
-                    && let Some(name) = d
-                        .get("id")
-                        .and_then(|i| i.get("name"))
-                        .and_then(Value::as_str)
-                {
-                    out.push(name.to_string());
-                }
-            }
-        }
-        _ => {}
-    }
-    out
+    declared_idents(stmt)
+        .into_iter()
+        .filter_map(|id| id.get("name").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect()
 }
 
 /// The init function inside an `__esm(...)` argument, in either observed

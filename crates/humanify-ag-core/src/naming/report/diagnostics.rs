@@ -5,6 +5,7 @@
 //! ledger and the pattern roll-ups. `placementTrails` is the split's
 //! and is appended by it.
 
+use humanify_ag_model::ordered::bump;
 use std::collections::HashMap;
 
 use humanify_ag_model::js::math_round;
@@ -116,14 +117,6 @@ fn provenance(report: &RenameReport, outcome: &IdentifierOutcome, name: &str) ->
                 .collect()
         }),
         ..OutcomeRow::default()
-    }
-}
-
-/// `Map<K, number>` bump in insertion order.
-fn bump<K: PartialEq + Clone>(m: &mut Vec<(K, u64)>, k: &K) {
-    match m.iter_mut().find(|(x, _)| x == k) {
-        Some((_, n)) => *n += 1,
-        None => m.push((k.clone(), 1)),
     }
 }
 
@@ -392,10 +385,7 @@ fn funnel_of<'e>(
             }
         };
         let row = &mut funnel[at].1;
-        match row.iter_mut().find(|(o, _)| *o == attempt.outcome) {
-            Some((_, n)) => *n += 1,
-            None => row.push((attempt.outcome, 1)),
-        }
+        bump(row, &attempt.outcome);
     }
     funnel
 }
@@ -446,10 +436,10 @@ fn identifier_ledger<'e>(
     let mut credits: Vec<(String, u64)> = Vec::new();
     for e in entries.clone() {
         if let Some(s) = e.settled_by {
-            bump(&mut transfer_settled, &s.as_str().to_string());
+            bump(&mut transfer_settled, s.as_str());
         }
         if let Some(t) = e.terminal_by.or(e.settled_by) {
-            bump(&mut named_by_tier, &t.as_str().to_string());
+            bump(&mut named_by_tier, t.as_str());
         }
     }
     let mut credit_map: HashMap<String, u64> = HashMap::new();

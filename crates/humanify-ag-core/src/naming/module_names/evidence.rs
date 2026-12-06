@@ -18,7 +18,7 @@
 //! [`MAX_STRINGS`] strings, and a code excerpt of about
 //! [`EXCERPT_CHARS`] characters.
 
-use crate::ingest::node_type;
+use crate::ingest::{node_span, node_type};
 use std::collections::{HashMap, HashSet};
 
 use oxc_span::Span;
@@ -29,7 +29,7 @@ use crate::naming::waves::render::Occurrences;
 use crate::place::stems::{accept_proposed_name, module_stem_of_wrapper, stem_of};
 use crate::rename::validated::RenameState;
 use crate::rename::validated::scopes::BindingId;
-use crate::twins::fossil::{FossilModule, is_export_registration};
+use crate::twins::fossil::{FossilModule, declared_idents, is_export_registration};
 
 /// Declared names shown (one per declarator, not per statement).
 pub const MAX_DECLARED: usize = 14;
@@ -78,13 +78,8 @@ pub struct EvidenceSource<'a, 's> {
     wrapper_of: HashMap<BindingId, usize>,
 }
 
-// default: legacy, untriaged: a Result error becomes a value here
-#[allow(clippy::disallowed_methods)]
 fn span_of(v: &Value) -> Option<Span> {
-    Some(Span::new(
-        u32::try_from(v.get("start")?.as_u64()?).ok()?,
-        u32::try_from(v.get("end")?.as_u64()?).ok()?,
-    ))
+    node_span(v).map(|(start, end)| Span::new(start, end))
 }
 
 /// A string cut to at most `max` characters on a char boundary.
@@ -142,32 +137,10 @@ impl<'a, 's> EvidenceSource<'a, 's> {
         )
     }
 
-    /// The identifiers a statement DECLARES (function / class / var
-    /// declarator ids), as nodes.
-    fn declared_idents(stmt: &Value) -> Vec<&Value> {
-        match node_type(stmt) {
-            "FunctionDeclaration" | "ClassDeclaration" => stmt
-                .get("id")
-                .filter(|id| node_type(id) == "Identifier")
-                .into_iter()
-                .collect(),
-            "VariableDeclaration" => stmt
-                .get("declarations")
-                .and_then(Value::as_array)
-                .map(|ds| {
-                    ds.iter()
-                        .filter_map(|d| d.get("id").filter(|id| node_type(id) == "Identifier"))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        }
-    }
-
     /// The bundler's own plumbing: a statement declaring the lazy-init
     /// helper (it sits in the first module's segment).
     fn is_plumbing(&self, stmt: &Value) -> bool {
-        Self::declared_idents(stmt).iter().any(|id| {
+        declared_idents(stmt).iter().any(|id| {
             span_of(id)
                 .and_then(|s| self.occ.binding_at(s.start))
                 .is_some_and(|b| self.helpers.contains(&b))
@@ -192,7 +165,7 @@ impl<'a, 's> EvidenceSource<'a, 's> {
         let module = &self.modules[m];
         self.statements(m, true)
             .into_iter()
-            .flat_map(|i| Self::declared_idents(&self.body[i]))
+            .flat_map(|i| declared_idents(&self.body[i]))
             .filter(|id| id.get("name").and_then(Value::as_str) != Some(&module.init_name))
             .filter_map(|id| self.current(id))
             .collect()
@@ -210,7 +183,7 @@ impl<'a, 's> EvidenceSource<'a, 's> {
         for i in self.statements(m, true) {
             let stmt = &self.body[i];
             let is_hoisted = matches!(node_type(stmt), "FunctionDeclaration" | "ClassDeclaration");
-            for id in Self::declared_idents(stmt) {
+            for id in declared_idents(stmt) {
                 let Some(raw) = id.get("name").and_then(Value::as_str) else {
                     continue;
                 };

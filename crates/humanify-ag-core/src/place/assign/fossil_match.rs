@@ -14,6 +14,7 @@
 //! insertion order, the float scores keep their operand order, and
 //! `test/parity/wp51-fossil-match.json` holds the resulting matches.
 
+use humanify_ag_model::ordered::bump;
 use std::collections::{HashMap, HashSet};
 
 use crate::similarity::{containment_from_counts, jaccard_from_counts};
@@ -142,10 +143,7 @@ impl MatchState<'_> {
         self.prior_to_fresh.insert(pi, fi);
         self.fresh_to_prior.insert(fi, pi);
         self.out.matches.push((fi, pi));
-        match self.out.tiers.iter_mut().find(|(t, _)| t == tier) {
-            Some((_, n)) => *n += 1,
-            None => self.out.tiers.push((tier.to_string(), 1)),
-        }
+        bump(&mut self.out.tiers, tier);
         self.out.pair_tiers.insert(fi, tier);
     }
 

@@ -20,6 +20,7 @@
 //! a reader never pairs a closing quote with the next opening one.
 
 use super::{ModuleProvenance, PathKind};
+use humanify_ag_model::js::is_loose_identifier;
 
 /// One module, as the readers see it.
 pub struct ModuleView<'a> {
@@ -626,7 +627,7 @@ fn object_aliases(t: &[String], open: usize, close: usize) -> Vec<String> {
 fn is_object_assign_source(t: &[String], open: usize) -> bool {
     open >= 6
         && t[open - 1] == ","
-        && is_identifier(&t[open - 2])
+        && is_loose_identifier(&t[open - 2])
         && t[open - 3] == "("
         && t[open - 4] == "assign"
         && t[open - 5] == "."
@@ -847,7 +848,7 @@ fn bound_semver<'t>(t: &'t [String], name: &str) -> Option<&'t str> {
 fn semver_value(t: &[String], i: usize) -> Option<&str> {
     semver_literal(t, i).or_else(|| {
         let name = at(t, i);
-        (is_identifier(name) && ends_expression(at(t, i + 1)))
+        (is_loose_identifier(name) && ends_expression(at(t, i + 1)))
             .then(|| bound_semver(t, name))
             .flatten()
     })
@@ -1005,14 +1006,6 @@ fn factory_params(t: &[String]) -> Vec<&str> {
     params
 }
 
-fn is_identifier(t: &str) -> bool {
-    t.chars()
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
-        && t.chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '$')
-}
-
 /// The module's export names, in first-seen order: assignments to its
 /// (renamed) exports parameter (`P.A = P.B = void 0`, `P.x = …`),
 /// `M.exports.x = …` on its module parameter, and
@@ -1025,7 +1018,7 @@ pub fn export_names(t: &[String]) -> Vec<String> {
     let module = params.get(1).copied().unwrap_or("module");
     let mut names: Vec<String> = Vec::new();
     let mut push = |n: &str| {
-        if n != "__esModule" && is_identifier(n) && !names.iter().any(|x| x == n) {
+        if n != "__esModule" && is_loose_identifier(n) && !names.iter().any(|x| x == n) {
             names.push(n.to_string());
         }
     };

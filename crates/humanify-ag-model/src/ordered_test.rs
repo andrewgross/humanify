@@ -19,3 +19,17 @@ fn spread_overwrites_in_place_and_appends_new_keys() {
     a.spread(&vec![("b".to_string(), 5), ("c".to_string(), 6)].into());
     assert_eq!(serde_json::to_string(&a).unwrap(), r#"{"a":1,"b":5,"c":6}"#);
 }
+
+#[test]
+fn bump_counts_a_key_and_keeps_first_seen_order() {
+    let mut by_name: Vec<(String, usize)> = Vec::new();
+    for key in ["zeta", "alpha", "zeta"] {
+        crate::ordered::bump(&mut by_name, key);
+    }
+    assert_eq!(by_name, [("zeta".to_string(), 2), ("alpha".to_string(), 1)]);
+    let mut by_number: Vec<(u32, u64)> = Vec::new();
+    for key in [7u32, 3, 7, 7] {
+        crate::ordered::bump(&mut by_number, &key);
+    }
+    assert_eq!(by_number, [(7, 3), (3, 1)]);
+}

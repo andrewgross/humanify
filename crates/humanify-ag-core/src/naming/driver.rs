@@ -85,8 +85,6 @@ pub struct NamingConfig {
     pub reconcile_prior_diff: bool,
     pub naming_floor: bool,
     pub naming_floor_sweep: bool,
-    /// `sourceMap` requested (gates the post passes off).
-    pub source_map: bool,
     /// `emitRenameLedger` (gates the family permute off).
     pub emit_rename_ledger: bool,
     /// `--disable family-permute`.
@@ -114,11 +112,7 @@ pub struct NamingConfig {
 impl NamingConfig {
     /// Whether the sweep runs after the reconcile instead of before `generate`.
     pub fn sweep_deferred(&self, has_prior: bool) -> bool {
-        self.naming_floor
-            && self.naming_floor_sweep
-            && self.reconcile_prior_diff
-            && has_prior
-            && !self.source_map
+        self.naming_floor && self.naming_floor_sweep && self.reconcile_prior_diff && has_prior
     }
 }
 
@@ -321,7 +315,6 @@ pub fn run_naming<P: NameProvider>(
     // thread of their own while the era runs.
     let permute_may_run = !config.family_permute_disabled
         && config.reconcile_prior_diff
-        && !config.source_map
         && !config.emit_rename_ledger;
     let ((baseline, mut prior_members), era) = crate::par::beside(
         || {
@@ -433,7 +426,6 @@ pub fn run_naming<P: NameProvider>(
     let eligible = Eligibility::new(opts.never_rename);
     let trail = std::mem::take(&mut out.trail);
     // -- the prior-diff reconcile (on a valid output only) -----------------
-    let reconcile_gates = config.reconcile_prior_diff && !config.source_map;
     let ledger_walk = config.emit_rename_ledger.then_some(if deferred {
         crate::naming::reconcile::step::LedgerWalk::AfterLaterParse
     } else {
@@ -453,7 +445,7 @@ pub fn run_naming<P: NameProvider>(
             &library_generated_spans,
         )
     };
-    let (verdict, reconciled, trail) = match input.prior.filter(|_| reconcile_gates) {
+    let (verdict, reconciled, trail) = match input.prior.filter(|_| config.reconcile_prior_diff) {
         // The verdict (a re-parse of the generated text) runs beside a
         // SPECULATIVE reconcile on a copy of the trail; an invalid output
         // discards the speculation.
@@ -580,10 +572,8 @@ pub fn run_naming<P: NameProvider>(
     drop(ph);
     let ph = crate::profiling::phase("naming:family-permute");
     // -- the family permute ------------------------------------------------
-    let permute_eligible = config.reconcile_prior_diff
-        && !config.source_map
-        && !config.emit_rename_ledger
-        && out.output_valid;
+    let permute_eligible =
+        config.reconcile_prior_diff && !config.emit_rename_ledger && out.output_valid;
     let mut shipped = resolved.clone();
     if !config.family_permute_disabled
         && permute_eligible
