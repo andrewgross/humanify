@@ -91,6 +91,10 @@ proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
 [workspace.lints.rust]
 unsafe_code = "warn" # humanify-ag-core forbids it at the crate root (02 §10)
 
+[workspace.lints.rustdoc]
+# A doc comment that links an item names one that exists (gate stage rust:doc).
+broken_intra_doc_links = "deny"
+
 [workspace.lints.clippy]
 # The house rules as lints (05 §4). Complexity ceiling matches biome's 15 in
 # spirit; calibrate after phase 1 (05 open question 1).

@@ -14,7 +14,7 @@ fn stage(name: &'static str, advisory: bool) -> Stage {
 
 /// Runs `stages`, failing the ones named in `fail`; returns the summary.
 fn gate(stages: &[Stage], only: Option<&[String]>, fail: &[&str]) -> (Vec<Row>, u8, String) {
-    let mut exec = |s: &Stage| !fail.contains(&s.name);
+    let mut exec = |s: &Stage| i32::from(fail.contains(&s.name));
     let rows = run_stages(stages, only, &mut exec);
     let (code, text) = summary(stages, &rows);
     (rows, code, text)
@@ -57,6 +57,19 @@ fn an_advisory_stage_prints_review_and_the_gate_stays_green() {
     assert!(text.ends_with("ALL 2 STAGES PASSED\n"), "{text}");
 }
 
+/// An advisory stage asks for a review with exit 1 only: any other
+/// nonzero exit (a rule it enforces, or a tree it could not read) fails.
+#[test]
+fn an_advisory_stage_that_exits_above_one_fails_the_gate() {
+    let stages = [stage("a", true), stage("b", false)];
+    let mut exec = |s: &Stage| if s.name == "a" { 2 } else { 0 };
+    let rows = run_stages(&stages, None, &mut exec);
+    let (code, text) = summary(&stages, &rows);
+    assert_eq!(code, 1);
+    assert_eq!(rows.len(), 1, "fail fast");
+    assert!(text.contains("FAIL   a"), "{text}");
+}
+
 #[test]
 fn only_is_labelled_partial_and_never_reads_as_a_green_gate() {
     let stages = [stage("a", false), stage("b", false)];
@@ -88,6 +101,7 @@ fn the_added_stages_are_present_and_the_reviews_are_advisory() {
         "census:slop",
         "census:comments",
         "census:effects",
+        "rust:doc",
     ] {
         assert!(
             STAGES.iter().any(|s| s.name == new),

@@ -1,6 +1,5 @@
 //! `cargo dev check [--only a,b]`: THE gate — ONE command that runs every
-//! check and reports what it ran (the successor of `scripts/check.ts`,
-//! docs/dev-harness.md §4 d).
+//! check and reports what it ran (docs/dev-harness.md §4 d).
 //!
 //! There used to be three commands and none of them ran everything: e2e
 //! sat outside the documented gate and knip outside the one people ran,
@@ -15,8 +14,10 @@
 //! it cannot be pasted into a PR as a green gate.
 //!
 //! An ADVISORY stage (the clone, slop and comment censuses) is an automated mini
-//! code review for Claude/agents to act on, not a correctness verdict: a
-//! nonzero exit prints REVIEW, the gate stays green and later stages run.
+//! code review for Claude/agents to act on, not a correctness verdict: exit 1
+//! prints REVIEW, the gate stays green and later stages run. Any other
+//! nonzero exit of such a stage (a rule it holds over the whole tree, or a
+//! tree it could not read) is a FAIL.
 //!
 //! Adding a check is ONE entry in [`STAGES`]. If it is not in that list it
 //! does not run, and that list is the only place to look to find out what
@@ -47,7 +48,7 @@ pub struct Stage {
     /// actionable.
     pub why: &'static str,
     pub run: Run,
-    /// Findings are a review for Claude to act on, never a FAIL.
+    /// Exit 1 is a review for Claude to act on, not a FAIL.
     pub advisory: bool,
     /// The deadline over the whole stage.
     pub deadline: Duration,
@@ -122,7 +123,7 @@ pub const STAGES: &[Stage] = &[
     },
     Stage {
         name: "census:comments",
-        why: "ADVISORY — comments in crates/ that cite an experiment, a date or a file not in the tree, or state a rule (never/must/do not) without naming the check that enforces it; kept docs' links that resolve to nothing; Markdown files outside dev/census/docs-allowlist.json. Only findings the merge-base did not have ask for review: rewrite the line, tag the check, or drop it",
+        why: "comments in crates/ that cite an experiment, a date, a plan label, a source line number or a deleted file, or state a rule (never/must/do not) without naming the check that enforces it; kept docs' links that resolve to nothing; Markdown files outside dev/census/docs-allowlist.json; a `cargo dev` verb that is not in the verb table. ADVISORY (REVIEW) for findings the merge-base did not have: rewrite the line, tag the check, or drop it. FAIL for a rule held over the whole tree (census/comments.rs ENFORCED)",
         run: Run::Dev(&["census", "comments"]),
         advisory: true,
         deadline: Duration::from_secs(10 * 60),
@@ -133,6 +134,19 @@ pub const STAGES: &[Stage] = &[
         run: Run::Cargo(&["test", "--workspace"]),
         advisory: false,
         deadline: Duration::from_secs(90 * 60),
+    },
+    Stage {
+        name: "rust:doc",
+        why: "every intra-doc link in crates/ resolves (the workspace lint rustdoc::broken_intra_doc_links is deny): a doc comment that links an item names one that exists",
+        run: Run::Cargo(&[
+            "doc",
+            "--workspace",
+            "--no-deps",
+            "--document-private-items",
+            "--locked",
+        ]),
+        advisory: false,
+        deadline: Duration::from_secs(20 * 60),
     },
     Stage {
         name: "rust:build",
@@ -195,13 +209,13 @@ pub fn selection(only: &[String]) -> Result<Option<Vec<String>>, String> {
     Ok(Some(only.to_vec()))
 }
 
-/// Run `stages` in order with `exec` (true: the stage exited 0), fail
-/// fast on a pass/fail stage's failure. The rows cover every stage that
+/// Run `stages` in order with `exec` (the stage's exit code), fail
+/// fast on a failure. The rows cover every stage that
 /// ran or was skipped; a stage after a fail-fast break has no row.
 pub fn run_stages(
     stages: &[Stage],
     only: Option<&[String]>,
-    exec: &mut dyn FnMut(&Stage) -> bool,
+    exec: &mut dyn FnMut(&Stage) -> i32,
 ) -> Vec<Row> {
     let mut rows = Vec::new();
     for stage in stages {
@@ -214,11 +228,10 @@ pub fn run_stages(
             continue;
         }
         let started = Instant::now();
-        let ok = exec(stage);
-        let outcome = match (ok, stage.advisory) {
-            (true, _) => Outcome::Passed,
-            (false, true) => Outcome::Review,
-            (false, false) => Outcome::Failed,
+        let outcome = match (exec(stage), stage.advisory) {
+            (0, _) => Outcome::Passed,
+            (1, true) => Outcome::Review,
+            _ => Outcome::Failed,
         };
         rows.push(Row {
             stage: stage.name,
@@ -325,13 +338,14 @@ pub fn run(p: &Parsed, host: &HostEnv) -> (u8, String, String) {
         Err(e) => return (2, String::new(), format!("{e}\n")),
     };
     let repo = crate::paths::repo_root();
-    let mut exec = |stage: &Stage| -> bool {
+    let mut exec = |stage: &Stage| -> i32 {
         println!("\n━━━ {} ━━━", stage.name);
         match spawn_of(stage, &repo, host).and_then(|s| run_streamed(&s)) {
-            Ok(status) => status.success(),
+            // A child a signal ended has no code: a failure.
+            Ok(status) => status.code().unwrap_or(2),
             Err(e) => {
                 eprintln!("{}: {e}", stage.name);
-                false
+                2
             }
         }
     };

@@ -8,8 +8,9 @@ fn src(rel: &str, text: &str) -> Source {
     }
 }
 
-/// A tree holding `files`, with `rust` scanned for fn names.
-fn ctx(files: &[&str], rust: &[Source]) -> Context {
+/// A tree holding `files`, with `rust` scanned for fn names, whose
+/// history once tracked `gone` and whose verb table is [`VERBS`].
+fn ctx_with_history(files: &[&str], gone: &[&str], rust: &[Source]) -> Context {
     Context::new(
         files.iter().map(|s| s.to_string()),
         rust,
@@ -19,7 +20,15 @@ fn ctx(files: &[&str], rust: &[Source]) -> Context {
             "**/README.md".into(),
         ],
     )
+    .with_history(gone.iter().map(|s| s.to_string()))
+    .with_verbs(VERBS)
 }
+
+fn ctx(files: &[&str], rust: &[Source]) -> Context {
+    ctx_with_history(files, &[], rust)
+}
+
+const VERBS: &[&[&str]] = &[&["check"], &["eval", "score"], &["census", "comments"]];
 
 fn rules(found: &[Finding]) -> Vec<(&'static str, usize)> {
     found.iter().map(|f| (f.rule.id(), f.line)).collect()
@@ -58,14 +67,102 @@ fn a_reference_to_a_file_that_is_gone_is_flagged() {
         "crates/a/src/x.rs",
         "// see docs/kept.md and docs/gone.md\n// sibling y.rs, missing z.rs\n// host /work/data/run.json and https://example.com/a/b.md\n// history: `git show abc123:docs/gone.md`\n// writes out.json and .humanify/meta.json\n// reads docs/gone.json\n",
     )];
-    let c = ctx(
+    let c = ctx_with_history(
         &["crates/a/src/x.rs", "crates/a/src/y.rs", "docs/kept.md"],
+        &["docs/gone.md", "crates/a/src/z.rs", "docs/gone.json"],
         &rust,
     );
     let found = rust_findings(&rust[0], &c);
     assert_eq!(rules(&found), [("C2", 1), ("C2", 2), ("C2", 6)]);
     assert!(found[0].text.contains("docs/gone.md"), "{:?}", found[0]);
     assert!(found[1].text.contains("z.rs"), "{:?}", found[1]);
+}
+
+/// A name the repository has not tracked is some other program's file
+/// (an upstream source, a path of the output tree, a pattern), so only a
+/// path that history knows is a deleted file. A path wrapped across two
+/// comment lines is read whole.
+#[test]
+fn only_a_path_that_was_once_tracked_is_a_deleted_file() {
+    let rust = [src(
+        "crates/a/src/x.rs",
+        "// babel's printer.ts writes src/index.js; tests are *_test.rs\n// the old src/unpack/gone.ts and score.py\n// read by src/unpack/manifest-\n// order.ts before the cut\n// see docs/config-\n// kept.md for the keys\n",
+    )];
+    let c = ctx_with_history(
+        &["crates/a/src/x.rs", "docs/config-kept.md"],
+        &[
+            "src/unpack/gone.ts",
+            "experiments/1-a/score.py",
+            "src/unpack/manifest-order.ts",
+        ],
+        &rust,
+    );
+    let found = rust_findings(&rust[0], &c);
+    assert_eq!(rules(&found), [("C2", 2), ("C2", 3)]);
+}
+
+#[test]
+fn labels_of_plans_findings_and_source_lines_are_provenance() {
+    let rust = [src(
+        "crates/a/src/x.rs",
+        "// the close tier (WP2.2 part 1)\n// Finding #55: every binding\n// order is input (02 §7)\n// docs/kept.md §3 says why\n// TS `foo` :319 and (:81-90)\n// prior-version.ts:284 does it\n// lane L3 owns the folder\n// a ratio 3:10, a key:value, wp31-names.json, an L3 cache\n",
+    )];
+    let c = ctx(&["crates/a/src/x.rs", "docs/kept.md"], &rust);
+    let found: Vec<_> = rust_findings(&rust[0], &c)
+        .into_iter()
+        .filter(|f| f.rule == Rule::Provenance)
+        .collect();
+    assert_eq!(
+        rules(&found),
+        [
+            ("C1", 1),
+            ("C1", 2),
+            ("C1", 3),
+            ("C1", 5),
+            ("C1", 6),
+            ("C1", 7)
+        ]
+    );
+}
+
+/// A section sign may sit on the line after the path of the document it
+/// points into, and a versioned format stamp is data, not an experiment.
+#[test]
+fn a_wrapped_section_reference_and_a_format_stamp_are_not_provenance() {
+    let rust = [src(
+        "crates/a/src/x.rs",
+        "// the regions (docs/kept.md\n// §4), from the spans\n// schema `exp129-copies/2` and scorer `exp096-score/16`\n// from exp129-copies\n\n// §5 of nothing\n",
+    )];
+    let c = ctx(&["crates/a/src/x.rs", "docs/kept.md"], &rust);
+    let found = rust_findings(&rust[0], &c);
+    assert_eq!(rules(&found), [("C1", 4), ("C1", 6)]);
+}
+
+#[test]
+fn a_cargo_dev_verb_named_in_a_comment_or_a_doc_is_in_the_verb_table() {
+    let text = "// run `cargo dev census comments --all`\n// `cargo dev library tokens14` checks it\n// the `cargo dev eval` verbs, `cargo dev <verb>`, cargo dev check runs all\n// cargo dev ask-trace prints it\n// `cargo dev eval rescore` rescored\n";
+    let rust = [src("crates/a/src/x.rs", text)];
+    let c = ctx(&["crates/a/src/x.rs"], &rust);
+    let found = rust_findings(&rust[0], &c);
+    assert_eq!(rules(&found), [("C6", 2), ("C6", 4), ("C6", 5)]);
+    let md = src("docs/a.md", &text.replace("// ", ""));
+    let found = markdown_findings(&md, &c);
+    assert_eq!(rules(&found), [("C6", 2), ("C6", 4), ("C6", 5)]);
+}
+
+/// A rule the tree is clean for is pass/fail over the whole tree: one
+/// finding of it fails, old or new. The other rules ask for a review of
+/// new findings only.
+#[test]
+fn a_finding_of_an_enforced_rule_fails_whether_new_or_old() {
+    let rust = [src("crates/a/src/x.rs", "// `cargo dev nope` runs\n")];
+    let c = ctx(&["crates/a/src/x.rs"], &rust);
+    let all = rust_findings(&rust[0], &c);
+    assert!(ENFORCED.contains(&Rule::Verb));
+    let (code, text) = report(&all, &all, "abc", false);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("COMMENT CENSUS: FAIL"), "{text}");
+    assert!(text.contains("crates/a/src/x.rs:1 [C6]"), "{text}");
 }
 
 #[test]
