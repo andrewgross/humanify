@@ -532,6 +532,19 @@ pub static KEYS: &[Key] = &[
         doc: "List every claimed, vetoed, library-class and queued unit in the report \
               (default: totals and packages).",
     },
+    Key {
+        section: "library",
+        name: "own_packages",
+        kind: Kind::List(None),
+        flag: None,
+        default: empty_list,
+        unset: "",
+        doc: "Packages of the library index that ship this app's own code (an SDK that \
+              bundles the app, the app's own published package). Code they match stays \
+              app code: it is not claimed, not named from the index and not moved to \
+              vendor/. The entry rule finds the own package of a bundle whose entry is \
+              one wrapped module; any other bundle has to be told.",
+    },
     // [library.lookup]: the index lookup's rules (libindex::lookup::LookupRules).
     lib_int(
         "library.lookup",

@@ -8,12 +8,24 @@ use crate::runners::recording_test::{Rec, write_exec};
 
 #[test]
 fn the_config_is_stub_run_mts_s() {
-    let names = config_text(Path::new("/o"), Some("/ix"));
+    let names = config_text(Path::new("/o"), Some("/ix"), &[]);
     assert_eq!(
         names,
         "[llm]\nretries = 0\n[split]\nenabled = true\n[diagnostics]\nlog_file = \"/o/run.log\"\ndiagnostics_file = \"/o/diag.json\"\nstats_json = \"/o/stats.json\"\n[library]\nmatching = \"names\"\nindex = \"/ix\"\n[library.lookup]\nagreement = false\n"
     );
-    assert!(!config_text(Path::new("/o"), None).contains("[library]"));
+    assert!(!config_text(Path::new("/o"), None, &[]).contains("[library]"));
+}
+
+#[test]
+fn the_app_s_own_packages_are_written_into_the_library_section() {
+    let own = ["@acme/cli".to_string(), "@acme/sdk".to_string()];
+    let names = config_text(Path::new("/o"), Some("/ix"), &own);
+    assert!(
+        names.contains(
+            "[library]\nmatching = \"names\"\nindex = \"/ix\"\nown_packages = [\"@acme/cli\", \"@acme/sdk\"]\n[library.lookup]"
+        ),
+        "{names}"
+    );
 }
 
 #[test]
@@ -32,7 +44,7 @@ fn the_binary_asks_the_stub_and_gets_every_name_renamed() {
     let ctx = rec.ctx(&rec.root);
     let out = rec.root.join("out");
     assert_eq!(
-        run(&ctx, &bin, &bundle, &out, None, Some("/ix")).unwrap(),
+        run(&ctx, &bin, &bundle, &out, None, Some("/ix"), &[]).unwrap(),
         0
     );
     let config = std::fs::read_to_string(out.join("run.toml")).unwrap();

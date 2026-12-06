@@ -208,6 +208,19 @@ impl LinkMap {
         let span = self.spans[i.checked_sub(1)?];
         (at < span.end).then_some((span.chunk, None))
     }
+
+    /// The chunk and chunk offset of the first byte in `start..end` that
+    /// was copied from a chunk; `None` when the linker wrote every byte.
+    pub fn first_source_in(&self, start: u32, end: u32) -> Option<(u32, u32)> {
+        let first = self.runs.partition_point(|r| r.out + r.len <= start);
+        let run = self.runs.get(first).filter(|r| r.out < end)?;
+        let within = if run.edited {
+            0
+        } else {
+            start.saturating_sub(run.out)
+        };
+        Some((run.chunk, run.src + within))
+    }
 }
 
 /// Is this file a Bun code-split entry: an ESM file under Bun's pragma

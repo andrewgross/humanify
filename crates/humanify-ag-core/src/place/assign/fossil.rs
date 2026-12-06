@@ -725,6 +725,9 @@ pub struct FossilOptions<'t> {
     /// prior match — the index's path wins over anything the prior or a
     /// fresh name would say, and seeds `used` so nothing claims it.
     pub library: &'t [(usize, String)],
+    /// The names mode's neighbour runs: `(statement index, vendor path)`
+    /// per statement that leaves a module which stays.
+    pub library_statements: &'t [(usize, String)],
 }
 
 impl Default for FossilOptions<'_> {
@@ -733,6 +736,7 @@ impl Default for FossilOptions<'_> {
             min_folder_files: MIN_FOLDER_FILES,
             trail: None,
             library: &[],
+            library_statements: &[],
         }
     }
 }
@@ -751,6 +755,9 @@ pub enum FossilSplitError {
     /// A placed library module is not one of the bundle's fossils.
     #[error("library placement: module {module} is outside this bundle's fossils")]
     LibraryOutside { module: usize },
+    /// A neighbour run names a statement the bundle does not have.
+    #[error("library placement: statement {statement} of a run is outside this bundle")]
+    RunOutside { statement: usize },
     /// A module ended without a file.
     #[error("fossil split: module {module} was never assigned a file")]
     Unassigned { module: usize },
@@ -830,7 +837,12 @@ pub fn assign_fossil(
     // Names are read from the same per-statement layout as the hashes:
     // a ledger whose layout is not usable gives no name evidence either.
     let name_layout = prior_layout.filter(|p| layout_is_usable(p, prior_modules));
-    let evidence = CarriedEvidence::new(body, hashes, &prior_files, name_layout);
+    let mut evidence = CarriedEvidence::new(body, hashes, &prior_files, name_layout);
+    evidence.module_files = prior_modules.iter().map(|m| m.file.as_str()).collect();
+    let run_files = run_files(options.library_statements, options.library, &evidence, body)?;
+    for (_, path) in &run_files {
+        used.add(path);
+    }
     let mut kept_tiers = matched.pair_tiers.clone();
     let mut kept_files = 0;
     for (i, module) in extract.modules.iter().enumerate() {
@@ -890,6 +902,11 @@ pub fn assign_fossil(
         },
         &mut assignment,
     );
+    // A run's statements leave their module last: the index's claim
+    // outranks the file a statement lived in before.
+    for (s, path) in &run_files {
+        assignment[*s] = path.clone();
+    }
     if let Some(trail) = options.trail {
         record_fossil_trail(
             trail,
@@ -901,6 +918,7 @@ pub fn assign_fossil(
                 prior_files: &prior_files,
                 matched: &kept_tiers,
                 library: options.library,
+                runs: &run_files.iter().map(|(s, _)| *s).collect(),
                 final_file: &final_file,
                 assignment: &assignment,
             },
@@ -1029,6 +1047,9 @@ struct CarriedEvidence<'a, 'p> {
     /// Name → the hash of the one prior statement declaring it (`None`
     /// when several did), from the prior's emitted layout.
     prior_name_hash: HashMap<&'p str, Option<&'p str>>,
+    /// The files the prior's modules were filed in. A vendor file that is
+    /// none of them held a neighbour run's statements only.
+    module_files: HashSet<&'p str>,
 }
 
 /// Name → the hash of the one prior statement that declares it, read from
@@ -1083,6 +1104,7 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             fresh_name_count,
             prior_names: prior.map(|p| &p.name_to_files),
             prior_name_hash: prior_name_hashes(prior),
+            module_files: HashSet::new(),
         }
     }
 
@@ -1123,6 +1145,12 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             file = Some(f.as_str());
         }
         file
+    }
+
+    /// Did the prior file hold a neighbour run's statements: a content
+    /// name under `vendor/` that is no prior module's file?
+    fn is_run_file(&self, prior: &str) -> bool {
+        is_synthetic_vendor_path(prior) && !self.module_files.contains(prior)
     }
 
     /// The statement's prior file: its hash when the prior held it in one
@@ -1183,7 +1211,11 @@ fn kept_prior_file<'p>(
         return None;
     }
     match votes.as_slice() {
-        [(only, _)] => Some(*only),
+        // A neighbour run's file is no module's: a module made of
+        // statements that came from one gets a file of its own.
+        [(only, _)] => {
+            Some(*only).filter(|f| app_module_file(f) || evidence.module_files.contains(f))
+        }
         _ => votes
             .iter()
             .find(|&&(f, n)| n * 2 > carried && app_module_file(f))
@@ -1215,8 +1247,10 @@ fn app_module_file(file: &str) -> bool {
 /// emits another module in between, or a new init appears, the run joins
 /// a different module and would change file although no statement in it
 /// changed. The module's own init stays with the module, as do library
-/// modules and statements whose prior file was a library path or the
-/// entry. Returns how many statements were refiled.
+/// modules and statements whose prior file was a library module's path or
+/// the entry. A statement the prior held in a neighbour run's file goes
+/// back there too: a claim that comes and goes between releases moves no
+/// unchanged code. Returns how many statements were refiled.
 fn keep_carried_statements(input: &CarriedInput, assignment: &mut [String]) -> usize {
     // The hash is rename-blind, so small shapes collide: a statement is
     // the prior's by hash only when this bundle holds its hash once, and
@@ -1234,7 +1268,7 @@ fn keep_carried_statements(input: &CarriedInput, assignment: &mut [String]) -> u
             let Some(prior) = input.evidence.prior_file(s, true) else {
                 continue;
             };
-            if prior != file && app_module_file(prior) {
+            if prior != file && (app_module_file(prior) || input.evidence.is_run_file(prior)) {
                 assignment[s] = prior.to_string();
                 kept += 1;
             }
@@ -1276,6 +1310,69 @@ fn follow_namespaces(
 /// The trail tier of a statement placed by [`keep_carried_statements`].
 const KEPT_STATEMENT: &str = "fossil:kept-statement";
 
+/// The trail tier of a statement a neighbour run moved.
+const RUN_STATEMENT: &str = "library-run";
+
+/// The file of every statement a neighbour run moves, statement order.
+/// A run is named by its own content, so one edit renames its file; when
+/// more than half of its statements lived in ONE prior file that is also
+/// a content name in the same package folder, and no library placement of
+/// this run takes that path, the run keeps it (as an edited library
+/// module does, [`carried_content_name`]).
+fn run_files(
+    statements: &[(usize, String)],
+    library: &[(usize, String)],
+    evidence: &CarriedEvidence<'_, '_>,
+    body: &[Value],
+) -> Result<Vec<(usize, String)>, FossilSplitError> {
+    if let Some(&(statement, _)) = statements.iter().find(|(s, _)| *s >= body.len()) {
+        return Err(FossilSplitError::RunOutside { statement });
+    }
+    let mut by_path: std::collections::BTreeMap<&str, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (s, path) in statements {
+        by_path.entry(path.as_str()).or_default().push(*s);
+    }
+    let taken =
+        |prior: &str| by_path.contains_key(prior) || library.iter().any(|(_, p)| p == prior);
+    let mut out: Vec<(usize, String)> = Vec::new();
+    for (path, members) in &by_path {
+        let kept = carried_run_name(path, members, evidence).filter(|prior| !taken(prior));
+        let file = kept.unwrap_or(path);
+        out.extend(members.iter().map(|&s| (s, file.to_string())));
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The one prior file more than half of a run's statements lived in, when
+/// it is a content name in the run's package folder.
+fn carried_run_name<'p>(
+    path: &str,
+    members: &[usize],
+    evidence: &CarriedEvidence<'_, 'p>,
+) -> Option<&'p str> {
+    if !is_synthetic_vendor_path(path) {
+        return None;
+    }
+    let mut votes: Vec<(&'p str, usize)> = Vec::new();
+    for &s in members {
+        let Some(f) = evidence.prior_file(s, true) else {
+            continue;
+        };
+        match votes.iter_mut().find(|(g, _)| *g == f) {
+            Some((_, n)) => *n += 1,
+            None => votes.push((f, 1)),
+        }
+    }
+    let &(prior, n) = votes.iter().max_by_key(|&&(_, n)| n)?;
+    (n * 2 > members.len()
+        && prior != path
+        && is_synthetic_vendor_path(prior)
+        && folder_of_path(prior) == folder_of_path(path))
+    .then_some(prior)
+}
+
 struct FossilTrailInput<'a> {
     extract: &'a FossilExtract,
     body: &'a [Value],
@@ -1286,6 +1383,8 @@ struct FossilTrailInput<'a> {
     /// The names mode's pre-filled modules (exp156): they record their
     /// own tier so the trail is the one record of what the index moved.
     library: &'a [(usize, String)],
+    /// The statements a neighbour run moved.
+    runs: &'a HashSet<usize>,
     final_file: &'a [String],
     /// The per-statement files, kept statements included.
     assignment: &'a [String],
@@ -1316,7 +1415,9 @@ fn record_fossil_trail(trail: &mut PlacementTrail, input: &FossilTrailInput) {
                 index: s,
                 span: Some(input.spans[s]),
                 names: declared_names(&input.body[s]),
-                placed_by: if input.assignment[s] == input.final_file[i] {
+                placed_by: if input.runs.contains(&s) {
+                    RUN_STATEMENT.to_string()
+                } else if input.assignment[s] == input.final_file[i] {
                     placed_by.clone()
                 } else {
                     KEPT_STATEMENT.to_string()

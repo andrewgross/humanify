@@ -137,6 +137,10 @@ Library matching [library]:
           List every claimed, vetoed, library-class and queued unit in the report (default: totals and packages).
           [default: off; --no-library-report-units turns it off] [config: library.report_units]
 
+      --library-own-packages <a,b,...>
+          Packages of the library index that ship this app's own code (an SDK that bundles the app, the app's own published package). Code they match stays app code: it is not claimed, not named from the index and not moved to vendor/. The entry rule finds the own package of a bundle whose entry is one wrapped module; any other bundle has to be told.
+          [default: []] [config: library.own_packages]
+
 Library lookup tuning [library.lookup]:
       --library-lookup-min-nodes <n>
           AST nodes a statement needs to be looked up.

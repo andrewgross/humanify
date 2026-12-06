@@ -108,6 +108,9 @@
 # List every claimed, vetoed, library-class and queued unit in the report (default: totals and packages).
 # flag: --library-report-units
 # report_units = false
+# Packages of the library index that ship this app's own code (an SDK that bundles the app, the app's own published package). Code they match stays app code: it is not claimed, not named from the index and not moved to vendor/. The entry rule finds the own package of a bundle whose entry is one wrapped module; any other bundle has to be told.
+# flag: --library-own-packages
+# own_packages = []
 
 [library.lookup]
 # AST nodes a statement needs to be looked up.

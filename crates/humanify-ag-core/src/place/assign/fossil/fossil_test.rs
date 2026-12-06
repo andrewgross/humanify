@@ -332,6 +332,7 @@ fn the_trail_records_library_prefilled_modules_as_library_index() {
         FossilOptions {
             trail: Some(&mut trail),
             library: &[(0, "vendor/zod/index.js".to_string())],
+            library_statements: &[],
             ..FossilOptions::default()
         },
     )
@@ -1191,4 +1192,239 @@ fn a_prior_content_name_another_library_module_claims_is_not_carried() {
         ],
     );
     assert_eq!(out.assignment[1], "vendor/pkg/module-bbbbbbbb.js");
+}
+
+// ---- neighbour runs: statements of a module that stays go to the run's file
+
+fn assign_with_runs(
+    b: &Body,
+    prior: Option<&StableSplitLedger>,
+    runs: &[(usize, String)],
+) -> FossilAssignment {
+    assign_fossil(
+        &b.values,
+        &b.spans,
+        &b.hashes,
+        prior,
+        FossilOptions {
+            library_statements: runs,
+            ..FossilOptions::default()
+        },
+    )
+    .expect("assign")
+}
+
+/// One module that mixes library helpers with app code.
+fn mixed(edited: bool) -> Body {
+    body_of(&[
+        ESM,
+        "function libParse(text) { return text.split(\",\").map((part) => part.trim()); }",
+        if edited {
+            "function libJoin(parts) { return parts.filter(Boolean).join(\", \") + \".\"; }"
+        } else {
+            "function libJoin(parts) { return parts.join(\", \"); }"
+        },
+        "function libCount(parts) { return parts.length * 2; }",
+        "function appMain(text) { return libJoin(libParse(text)) + libCount([text]); }",
+        "var appState;",
+        "var init_app = __esm(() => { appState = appMain(\"a,b\"); });",
+        "console.log(init_app);",
+    ])
+}
+
+fn run_at(path: &str) -> Vec<(usize, String)> {
+    (1..=3).map(|s| (s, path.to_string())).collect()
+}
+
+#[test]
+fn a_run_s_statements_go_to_its_file_and_the_module_keeps_its_own() {
+    let b = mixed(false);
+    let plain = assign(&b, None);
+    let out = assign_with_runs(&b, None, &run_at("vendor/zod/module-aaaaaaaa.js"));
+    for s in 1..=3 {
+        assert_eq!(out.assignment[s], "vendor/zod/module-aaaaaaaa.js");
+    }
+    // Everything else is where it was without the run, the module's
+    // recorded file included.
+    for s in [0, 4, 5, 6, 7] {
+        assert_eq!(out.assignment[s], plain.assignment[s], "statement {s}");
+    }
+    assert_eq!(out.fossil_modules[0].file, plain.fossil_modules[0].file);
+    assert!(!out.fossil_modules[0].file.starts_with("vendor/"));
+}
+
+#[test]
+fn the_trail_records_a_run_s_statements_with_their_own_tier() {
+    let b = mixed(false);
+    let mut trail = PlacementTrail::default();
+    assign_fossil(
+        &b.values,
+        &b.spans,
+        &b.hashes,
+        None,
+        FossilOptions {
+            trail: Some(&mut trail),
+            library_statements: &run_at("vendor/zod/module-aaaaaaaa.js"),
+            ..FossilOptions::default()
+        },
+    )
+    .expect("assign");
+    let tiers: Vec<&str> = (1..=3u64)
+        .map(|i| {
+            trail
+                .rows
+                .iter()
+                .find(|r| r.index == i)
+                .expect("row")
+                .placed_by
+                .as_str()
+        })
+        .collect();
+    assert_eq!(tiers, vec!["library-run"; 3]);
+    let other = trail.rows.iter().find(|r| r.index == 4).expect("row 4");
+    assert_ne!(other.placed_by, "library-run");
+}
+
+#[test]
+fn a_run_statement_outside_the_bundle_is_refused() {
+    let b = mixed(false);
+    let err = assign_fossil(
+        &b.values,
+        &b.spans,
+        &b.hashes,
+        None,
+        FossilOptions {
+            library_statements: &[(99, "vendor/zod/module-aaaaaaaa.js".to_string())],
+            ..FossilOptions::default()
+        },
+    )
+    .expect_err("out of range");
+    assert_eq!(err, super::FossilSplitError::RunOutside { statement: 99 });
+}
+
+#[test]
+fn a_run_wins_over_a_statement_s_prior_app_file() {
+    // The prior had no run: the helpers sat in the module's file. Now the
+    // index knows them; unchanged or not, they go to the run's file.
+    let b = mixed(false);
+    let first = assign(&b, None);
+    let prior = written_ledger(&b, &first, &[]);
+    let out = assign_with_runs(&b, Some(&prior), &run_at("vendor/zod/module-aaaaaaaa.js"));
+    for s in 1..=3 {
+        assert_eq!(out.assignment[s], "vendor/zod/module-aaaaaaaa.js");
+    }
+}
+
+#[test]
+fn an_edited_run_keeps_its_prior_content_named_file() {
+    let v1 = mixed(false);
+    let first = assign_with_runs(&v1, None, &run_at("vendor/zod/module-aaaaaaaa.js"));
+    let prior = written_ledger(&v1, &first, &[]);
+    // One of the three statements changed, so the run's content name did;
+    // most of the run lived in the prior file, and it stays there.
+    let v2 = mixed(true);
+    let out = assign_with_runs(&v2, Some(&prior), &run_at("vendor/zod/module-bbbbbbbb.js"));
+    for s in 1..=3 {
+        assert_eq!(
+            out.assignment[s], "vendor/zod/module-aaaaaaaa.js",
+            "{:?}",
+            out.assignment
+        );
+    }
+}
+
+#[test]
+fn a_run_never_takes_a_prior_name_from_another_package() {
+    let v1 = mixed(false);
+    let first = assign_with_runs(&v1, None, &run_at("vendor/other/module-aaaaaaaa.js"));
+    let prior = written_ledger(&v1, &first, &[]);
+    let out = assign_with_runs(
+        &mixed(true),
+        Some(&prior),
+        &run_at("vendor/zod/module-bbbbbbbb.js"),
+    );
+    assert_eq!(out.assignment[1], "vendor/zod/module-bbbbbbbb.js");
+}
+
+#[test]
+fn unchanged_statements_that_left_a_run_stay_in_the_run_s_file() {
+    // The prior moved the helpers; this release's claims no longer make a
+    // run of them (a claim came and went with no change to the code).
+    // Unchanged code does not change file: they stay where the prior put
+    // them, as a carried statement stays in its prior app file.
+    let b = mixed(false);
+    let first = assign_with_runs(&b, None, &run_at("vendor/zod/module-aaaaaaaa.js"));
+    let prior = written_ledger(&b, &first, &[]);
+    let out = assign(&b, Some(&prior));
+    for s in 1..=3 {
+        assert_eq!(out.assignment[s], "vendor/zod/module-aaaaaaaa.js", "{s}");
+    }
+    // The app's own statements and the module's file are untouched.
+    assert!(!out.fossil_modules[0].file.starts_with("vendor/"));
+    for s in [4, 5, 6] {
+        assert_eq!(out.assignment[s], out.fossil_modules[0].file, "{s}");
+    }
+    // And it holds on the next release.
+    let again = assign(&b, Some(&written_ledger(&b, &out, &[])));
+    assert_eq!(again.assignment, out.assignment);
+}
+
+#[test]
+fn an_edited_statement_that_left_a_run_goes_back_to_its_module_s_file() {
+    // Changed code is judged anew: with no claim it is app code.
+    let v1 = mixed(false);
+    let first = assign_with_runs(&v1, None, &run_at("vendor/zod/module-aaaaaaaa.js"));
+    let prior = written_ledger(&v1, &first, &[]);
+    let v2 = body_of(&[
+        ESM,
+        "function libParse(text) { return text.split(\",\").map((part) => part.trim()); }",
+        "function joinRewritten(parts) { return parts.filter(Boolean).join(\", \") + \".\"; }",
+        "function libCount(parts) { return parts.length * 2; }",
+        "function appMain(text) { return joinRewritten(libParse(text)) + libCount([text]); }",
+        "var appState;",
+        "var init_app = __esm(() => { appState = appMain(\"a,b\"); });",
+        "console.log(init_app);",
+    ]);
+    let out = assign(&v2, Some(&prior));
+    assert_eq!(out.assignment[1], "vendor/zod/module-aaaaaaaa.js");
+    assert_eq!(out.assignment[2], out.fossil_modules[0].file);
+    assert!(!out.assignment[2].starts_with("vendor/"));
+}
+
+#[test]
+fn a_new_module_made_of_a_prior_run_s_statements_is_not_filed_into_the_run_s_file() {
+    // The prior held the three helpers in a run's file. Upstream now gives
+    // them a module of their own (a new init, after the app's) and the
+    // index no longer claims them: the new module is app code with a file
+    // of its own, not the vendor file its statements came from.
+    let v1 = mixed(false);
+    let first = assign_with_runs(&v1, None, &run_at("vendor/zod/module-aaaaaaaa.js"));
+    let prior = written_ledger(&v1, &first, &[]);
+    let v2 = body_of(&[
+        ESM,
+        "function appMain(text) { return libJoin(libParse(text)) + libCount([text]); }",
+        "var appState;",
+        "var init_app = __esm(() => { appState = appMain(\"a,b\"); });",
+        "function libParse(text) { return text.split(\",\").map((part) => part.trim()); }",
+        "function libJoin(parts) { return parts.join(\", \"); }",
+        "function libCount(parts) { return parts.length * 2; }",
+        "var init_lib = __esm(() => { init_app(); });",
+        "console.log(init_lib);",
+    ]);
+    let out = assign(&v2, Some(&prior));
+    // The module's init (7) and its recorded file are the app's; the
+    // unchanged helpers stay in the file they were in.
+    assert!(
+        !out.assignment[7].starts_with("vendor/"),
+        "{:?}",
+        out.assignment
+    );
+    assert!(
+        out.fossil_modules
+            .iter()
+            .all(|m| !m.file.starts_with("vendor/"))
+    );
+    for s in 4..=6 {
+        assert_eq!(out.assignment[s], "vendor/zod/module-aaaaaaaa.js");
+    }
 }

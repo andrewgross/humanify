@@ -1,5 +1,7 @@
 //! The split stage end to end on a regime the four oracle pairs never
 //! reach (lesson 17): a runnable-emit DECLINE.
+// io: test code reads fixtures and writes scratch trees; it is not the pipeline
+#![allow(clippy::disallowed_methods)]
 
 use std::collections::HashMap;
 
@@ -67,6 +69,7 @@ fn split_vector(name: &str, placed: &[(&str, &[&str])]) -> (super::SplitOutcome,
             vendor_fresh: None,
             input_gate: InputGate::TextAtHand,
             library: &[],
+            library_statements: &[],
             app_modules: &[],
         },
     )
@@ -212,6 +215,7 @@ fn bridge_options<'a>(
         // original-bundle path).
         input_gate: InputGate::TextAtHand,
         library: &[],
+        library_statements: &[],
         app_modules: &[],
     }
 }
@@ -358,6 +362,7 @@ fn gated_options<'a>(original_bundle: Option<&'a str>) -> SplitOptions<'a, 'a> {
         vendor_fresh: None,
         input_gate: original_bundle.map_or(InputGate::TextAtHand, InputGate::Original),
         library: &[],
+        library_statements: &[],
         app_modules: &[],
     }
 }
@@ -633,6 +638,7 @@ fn a_moved_library_module_lands_at_its_vendor_path() {
         &code,
         SplitOptions {
             library: &[(1, "vendor/ms/module-1.js".to_string())],
+            library_statements: &[],
             app_modules: &[],
             ..offered_options()
         },
@@ -685,6 +691,7 @@ fn a_non_fossil_bundle_with_a_library_layout_fails_loud() {
         &code,
         SplitOptions {
             library: &[(1, "vendor/ms/module-1.js".to_string())],
+            library_statements: &[],
             app_modules: &[],
             ..offered_options()
         },
@@ -884,4 +891,135 @@ fn an_unchanged_run_glued_to_another_module_keeps_its_file_in_the_runnable_tree(
         sha(&ledger_text(&v2)),
         "e9ae3585add0489e4c8a5f76e82d3eb428ea4df8f30327505487bc6f0999978a"
     );
+}
+
+// ---- names mode: a neighbour run leaves a module that stays ------------------
+
+/// Thirty lazy modules; module 3 mixes five library helpers (one of them
+/// a table built when the bundle loads) with the app's own function. The
+/// last module prints what the app computes through the helpers.
+fn mixed_module_bundle() -> String {
+    let mut decls = String::from(LAZY_HELPER);
+    for i in 0..30 {
+        if i == 3 {
+            decls.push_str(
+                "  function libSplit(text) { return text.split(\",\").map((part) => part.trim()); }\n\
+                 \x20 function libJoin(parts) { return parts.join(libSeparator); }\n\
+                 \x20 var libSeparator = \" + \";\n\
+                 \x20 function libCount(parts) { return parts.length * libScale.factor; }\n\
+                 \x20 var libScale = { factor: 10 };\n\
+                 \x20 function appReport(text) { var parts = libSplit(text); return libJoin(parts) + \" = \" + libCount(parts); }\n",
+            );
+        }
+        decls.push_str(&format!(
+            "  function read{i:02}() {{ return value{i:02} + {i}; }}\n\
+             \x20 var value{i:02};\n\
+             \x20 var init{i:02} = __esm(() => {{ value{i:02} = {i} * 2; }});\n"
+        ));
+    }
+    decls.push_str(
+        "  var initMain = __esm(() => { init03(); console.log(appReport(\"a, b,c\"), read03()); });\n",
+    );
+    format!("(function () {{\n{decls}  initMain();\n}})();\n")
+}
+
+/// Run a JavaScript file under Node; its stdout.
+fn node_stdout(file: &std::path::Path) -> String {
+    let out = std::process::Command::new("node")
+        .arg(file)
+        .output()
+        .expect("node is on PATH (the gate, cargo dev check, needs it)");
+    assert!(
+        out.status.success(),
+        "{}: {}",
+        file.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn a_run_inside_a_mixed_module_lands_under_vendor_and_the_tree_runs_the_same() {
+    let code = mixed_module_bundle();
+    let plain = stable_split(&code, offered_options()).expect("the split runs");
+    let statement = |needle: &str| {
+        plain
+            .spans
+            .iter()
+            .position(|&(s, e)| code[s as usize..e as usize].starts_with(needle))
+            .unwrap_or_else(|| panic!("{needle}"))
+    };
+    let path = "vendor/zod/module-0a1b2c3d.js";
+    let run: Vec<(usize, String)> = [
+        "function libSplit",
+        "function libJoin",
+        "var libSeparator",
+        "function libCount",
+        "var libScale",
+    ]
+    .iter()
+    .map(|needle| (statement(needle), path.to_string()))
+    .collect();
+    let outcome = stable_split(
+        &code,
+        SplitOptions {
+            library_statements: &run,
+            ..offered_options()
+        },
+    )
+    .expect("the split runs");
+    assert_eq!(outcome.method.regime, Regime::Fossil);
+    assert!(outcome.declined.is_none(), "{:?}", outcome.declined);
+    assert!(outcome.runnable.is_some(), "the runnable tree is written");
+    // The run's five statements are the vendor file's code, and the only
+    // file under vendor/.
+    for needle in ["function libSplit", "var libSeparator", "var libScale"] {
+        assert_eq!(file_holding(&outcome, needle), path, "{needle}");
+    }
+    let vendor: Vec<&str> = outcome
+        .files
+        .iter()
+        .map(|(f, _)| f.as_str())
+        .filter(|f| f.starts_with("vendor/"))
+        .collect();
+    assert_eq!(vendor, vec![path]);
+    // The app's function and the module's init stay together, in the
+    // file they have without the run.
+    let app_file = file_holding(&outcome, "function appReport").to_string();
+    assert_eq!(app_file, file_holding(&plain, "function appReport"));
+    assert_eq!(file_holding(&outcome, "var init03"), app_file);
+    assert!(!app_file.starts_with("vendor/"));
+    // The module's ledger row keeps the app file: the next release
+    // matches the module, not the run.
+    let modules = outcome.ledger.fossil_modules.as_ref().expect("modules");
+    assert!(modules.iter().all(|m| !m.file.starts_with("vendor/")));
+    // The tree prints what the bundle prints.
+    let dir = humanify_ag_io::scratch::temp_dir("split-run").unwrap();
+    let bundle = dir.join("bundle.js");
+    std::fs::write(&bundle, &code).unwrap();
+    for (file, text) in &outcome.files {
+        let p = dir.join("tree").join(file);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    let expected = node_stdout(&bundle);
+    assert_eq!(expected, "a + b + c = 30 9\n");
+    assert_eq!(node_stdout(&dir.join("tree/index.js")), expected);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_run_with_a_non_fossil_bundle_fails_loud() {
+    let code = clustered_bundle(LAZY_HELPER);
+    let err = match stable_split(
+        &code,
+        SplitOptions {
+            library_statements: &[(1, "vendor/ms/module-0a1b2c3d.js".to_string())],
+            ..offered_options()
+        },
+    ) {
+        Ok(_) => panic!("a clustered bundle with a run must fail"),
+        Err(err) => err,
+    };
+    assert!(err.to_string().contains("library placement"), "{err}");
 }

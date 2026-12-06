@@ -9,6 +9,10 @@ use crate::json::js::JsValue;
 use super::Ctx;
 use crate::committed::eval::{Pairs, pairs};
 use crate::settings::{Parsed, run_config};
+use humanify_ag_cli::registry::Val;
+
+/// The pipeline key naming the packages that ship the app's own code.
+const OWN_PACKAGES: &str = "library.own_packages";
 
 fn load_pairs(ctx: &Ctx) -> Result<Pairs, u8> {
     pairs(&ctx.repo).map(|l| l.value).map_err(|e| {
@@ -72,15 +76,27 @@ pub fn stub(ctx: &Ctx, parsed: &Parsed) -> u8 {
         }
     };
     let sets = parsed.settings.list("run.pipeline_set").unwrap_or_default();
-    if let Some(other) = sets.iter().find(|s| !s.starts_with("library.matching=")) {
+    let taken = |s: &&String| {
+        s.starts_with("library.matching=") || s.starts_with(&format!("{OWN_PACKAGES}="))
+    };
+    if let Some(other) = sets.iter().find(|s| !taken(s)) {
         return refuse(
             ctx,
             "run stub",
             &format!(
-                "--pipeline-set {other}: the stub run's config is fixed; only library.matching is taken"
+                "--pipeline-set {other}: the stub run's config is fixed; only library.matching and {OWN_PACKAGES} are taken"
             ),
         );
     }
+    let own_packages: Vec<String> = parsed
+        .pipeline_sets
+        .iter()
+        .filter(|(key, _)| key == OWN_PACKAGES)
+        .flat_map(|(_, value)| match value {
+            Val::List(items) => items.clone(),
+            _ => Vec::new(),
+        })
+        .collect();
     let index = match super::score::naming_mode_of(
         &sets,
         parsed
@@ -100,6 +116,7 @@ pub fn stub(ctx: &Ctx, parsed: &Parsed) -> u8 {
         Path::new(out),
         prior.as_deref(),
         index.as_deref(),
+        &own_packages,
     ) {
         Ok(code) => u8::try_from(code).unwrap_or(1),
         Err(e) => refuse(ctx, "run stub", &e),

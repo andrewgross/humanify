@@ -125,6 +125,7 @@ fn the_rule_reaches_the_lookup_and_the_units_are_listed() {
     let run = |name: &str, unit_prints: bool| {
         discover(
             &code,
+            None,
             &DiscoverArgs {
                 input: "fixture",
                 library_index: ix.to_str(),
@@ -179,9 +180,9 @@ fn a_bad_setting_or_an_unreadable_index_fails_the_verb() {
         bundle_order: false,
         work_dir: None,
     };
-    assert!(discover(&code, &args(Some("/nonexistent/index"))).is_err());
+    assert!(discover(&code, None, &args(Some("/nonexistent/index"))).is_err());
     assert!(
-        discover(&code, &args(None)).is_ok(),
+        discover(&code, None, &args(None)).is_ok(),
         "no index: evidence seeds only"
     );
     // The lab knobs are config keys, refused like any other.
@@ -234,6 +235,7 @@ fn the_bundler_override_resolves_the_slice_and_the_verdict_is_kept() {
     let run = |bundler| {
         discover(
             code,
+            None,
             &DiscoverArgs {
                 input: "plain",
                 library_index: None,
@@ -266,6 +268,7 @@ fn a_bundle_no_module_helper_wraps_is_discovered_statement_by_statement() {
     // output, a helper-less build): discovery runs over them.
     let doc = discover(
         "var a = function (e) { return e + 1; };\nvar b = a(2);\n",
+        None,
         &DiscoverArgs {
             input: "plain",
             library_index: None,
@@ -290,6 +293,7 @@ fn a_bundle_no_module_helper_wraps_is_discovered_statement_by_statement() {
 fn a_bundle_that_does_not_parse_reports_that_no_discovery_ran() {
     let doc = discover(
         "var a = function (e { return e + 1; };\n",
+        None,
         &DiscoverArgs {
             input: "broken",
             library_index: None,
@@ -331,6 +335,7 @@ fn webpack_and_rollup_bundles_are_discovered_with_their_own_grammar() {
         for forced in [Some(bundler), None] {
             let doc = discover(
                 code,
+                None,
                 &DiscoverArgs {
                     input: bundler,
                     library_index: None,
@@ -366,6 +371,7 @@ fn a_bundle_whose_recipe_the_index_lacks_fails_the_instrument() {
     let code = full.split_once('\n').expect("a pragma line").1;
     let err = discover(
         code,
+        None,
         &DiscoverArgs {
             input: "plain",
             library_index: ix.to_str(),
@@ -439,4 +445,20 @@ fn a_names_request_carries_the_index_module_answers() {
         );
     }
     std::fs::remove_dir_all(&ix_dir).ok();
+}
+
+#[test]
+fn the_declared_own_packages_reach_the_discovery_request() {
+    let declared = library("[library]\nown_packages = [\"@acme/cli\", \"@acme/sdk\"]\n");
+    assert_eq!(
+        declared.discovery_request(None).own_packages,
+        ["@acme/cli".to_string(), "@acme/sdk".to_string()]
+    );
+    assert!(
+        library("[library]\nmatching = \"report\"\n")
+            .discovery_request(None)
+            .own_packages
+            .is_empty(),
+        "none by default"
+    );
 }

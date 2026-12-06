@@ -776,6 +776,12 @@ pub fn unpack_bun(
                     .collect(),
                 factories: factory_files,
                 runtime_file: RUNTIME_FILE.to_string(),
+                runs: library_discovery
+                    .as_ref()
+                    .map(|report| {
+                        crate::naming::module_names::ClaimedRun::from_report(&report.placement_runs)
+                    })
+                    .unwrap_or_default(),
                 restored: {
                     let mut restored: Vec<(u32, String)> = restoration
                         .edits
@@ -1256,6 +1262,7 @@ fn discovery_over(
         request.lookup(),
         request.options,
     );
+    let found = crate::libdetect::discovery::set_own_apart(found, request.own_packages);
     let mut report = DiscoveryReport::new(&graph, &found, request.list_units);
     report.index_id = request.index.map(|ix| ix.id.clone());
     report.index_slice = request.index.map(|ix| ix.slice.clone());
@@ -1271,6 +1278,8 @@ fn discovery_over(
     }
     if request.placement_groups {
         report.placement_groups = crate::libdetect::discovery::placement_groups(&graph, &found);
+        report.placement_runs =
+            crate::libdetect::runs::placement_runs(&graph, &found, request.input_origin);
     }
     Some(report)
 }

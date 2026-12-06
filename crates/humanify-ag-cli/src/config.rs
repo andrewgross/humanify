@@ -335,6 +335,9 @@ pub struct Library {
     pub index_build_max_packages: usize,
     pub unnamed: Unnamed,
     pub report_units: bool,
+    /// `library.own_packages`: the index packages that ship this app's
+    /// own code. They claim nothing.
+    pub own_packages: Vec<String>,
     pub lookup: LibraryLookup,
     pub discovery: LibraryDiscovery,
 }
@@ -404,7 +407,7 @@ impl Library {
 
     /// Discovery's request for a run: the index (if any) and every tunable.
     pub fn discovery_request<'x>(
-        &self,
+        &'x self,
         index: Option<&'x humanify_ag_core::libindex::lookup::LibraryIndex>,
     ) -> humanify_ag_core::libdetect::discovery::DiscoveryRequest<'x> {
         humanify_ag_core::libdetect::discovery::DiscoveryRequest {
@@ -420,6 +423,9 @@ impl Library {
             unit_prints: false,
             call_context: false,
             placement_groups: self.matching == LibraryMatching::Names,
+            // The caller that linked the input attaches it.
+            input_origin: None,
+            own_packages: &self.own_packages,
             // The claimed units' restoration answers (exp160): a names run
             // captures them beside the claims, the naming side applies
             // them.
@@ -657,6 +663,7 @@ fn library_of(r: &Resolved) -> Library {
         index_build_max_packages: n("library.index_build_max_packages") as usize,
         unnamed: parse_enum(r.text("library.unnamed")).expect("a checked choice"),
         report_units: r.flag_on("library.report_units"),
+        own_packages: r.list("library.own_packages").unwrap_or_default(),
         lookup: LibraryLookup {
             min_nodes: n("library.lookup.min_nodes") as u32,
             min_content: n("library.lookup.min_content") as u32,

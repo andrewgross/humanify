@@ -1265,3 +1265,44 @@ var k=7;class C{{static s=k;v(){{return k+c()+sep.length}}}}function b(){{return
         );
     }
 }
+
+#[test]
+fn the_link_map_says_where_a_span_of_the_program_came_from() {
+    let chunk =
+        format!("{HEAD}function pureFn(){{return 5}}var k=pureFn();export{{pureFn as g}};\n");
+    let entry = layout(&[
+        (
+            "index.js",
+            &format!("{HEAD}import(\"/$bunfs/root/chunk-l.js\").then((m)=>console.log(m.g()));\n"),
+        ),
+        ("chunk-l.js", &chunk),
+    ]);
+    let bundle = read_input(&entry, &Disk).unwrap();
+    let map = bundle.link_map.expect("the layout is linked");
+    let text = bundle.text;
+    let span_of = |needle: &str| {
+        let at = text
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle} in {text}")) as u32;
+        (at, at + needle.len() as u32)
+    };
+    let in_chunk = |needle: &str| chunk.find(needle).unwrap() as u32;
+    // A copied statement: its chunk and its offset there.
+    let (start, end) = span_of("function pureFn(){return 5}");
+    assert_eq!(
+        map.first_source_in(start, end),
+        Some((1, in_chunk("function pureFn")))
+    );
+    // The declaration the linker wrote for a statement it moved into the
+    // init holds no input byte.
+    let (start, end) = span_of("var k;");
+    assert_eq!(map.first_source_in(start, end), None);
+    // The moved statement itself does, wherever its copied part begins.
+    let (start, end) = span_of("k=pureFn();");
+    let (file, offset) = map.first_source_in(start, end).expect("copied");
+    assert_eq!(file, 1);
+    assert!(
+        (in_chunk("var k=pureFn()")..in_chunk("export{")).contains(&offset),
+        "{offset}"
+    );
+}

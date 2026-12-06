@@ -700,6 +700,8 @@ fn run_era<P: NameProvider>(
         ordinal_regions: library_layout.ordinal_regions.clone(),
         ordinal_moved_files: library_layout.ordinal_moved_files.clone(),
         conversion: library_layout.conversion,
+        runs: library_layout.runs.clone(),
+        run_statements: library_layout.moved_statements.clone(),
         factory_files: opts
             .era_bridge
             .map(|b| b.bridge.factories.clone())
@@ -1090,6 +1092,7 @@ fn plan_layout(
         let mut layout = crate::naming::module_names::plan_library_modules(
             source,
             opts.claimed_regions,
+            &[],
             &opts.prior_modules.library,
         );
         layout.spans.clear();
@@ -1123,17 +1126,21 @@ fn plan_layout(
     let era_raw = bridge.bridge.era_raw_spans(&body_spans, bridge.origins);
     let (regions, conversion) =
         crate::naming::module_names::convert_regions(opts.claimed_regions, &era_raw);
+    let runs = crate::naming::module_names::convert_runs(&bridge.bridge.runs, &era_raw);
     let mut layout = crate::naming::module_names::plan_library_modules(
         source,
         &regions,
+        &runs,
         &opts.prior_modules.library,
     );
+    layout.runs = runs;
     // The baseline the precision check compares against (diagnostics
     // only): the retired ordinal conversion's plan over the same groups.
     let ordinal_regions = bridge.bridge.ordinal_regions(opts.claimed_regions);
     layout.ordinal_moved_files = crate::naming::module_names::plan_library_modules(
         source,
         &ordinal_regions,
+        &[],
         &opts.prior_modules.library,
     )
     .moved_files;

@@ -102,6 +102,9 @@ pub struct SplitStageInput<'a> {
     /// layout — the fossil split pre-fills those paths. Empty in every
     /// other mode.
     pub library: &'a [(usize, String)],
+    /// The names mode's neighbour runs: `(statement index, vendor path)`
+    /// from the same layout.
+    pub library_statements: &'a [(usize, String)],
 }
 
 /// `loadPriorSplitLedger`: the ledger the shell read (`--split-ledger`
@@ -413,6 +416,7 @@ fn split_before_commit(
             layout: input.toolchain.layout.piece,
             module_wrappers: input.toolchain.module_wrappers.piece,
             library: input.library,
+            library_statements: input.library_statements,
             app_modules: input.app_modules,
         },
     )?;

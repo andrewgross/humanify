@@ -94,6 +94,10 @@ pub struct SplitOptions<'a, 'n> {
     /// here. Non-empty with a non-fossil regime is refused (below):
     /// the layout's model exclusion assumed the module split.
     pub library: &'a [(usize, String)],
+    /// The names mode's neighbour runs: `(statement index, vendor path)`
+    /// per statement the naming stage's layout moved out of a module that
+    /// stays. Refused with a non-fossil regime, like `library`.
+    pub library_statements: &'a [(usize, String)],
     /// The factories the unpack kept in the app as the app's OWN CommonJS
     /// modules (exp172, `modules::app_factories`), by RAW name: resolved
     /// against the FRESH text like the capture records, their statements
@@ -318,7 +322,8 @@ pub fn stable_split(
     // half-state (the markers stopped describing the bundle between the
     // two stages, or a fossil-split disable) — refuse it rather than
     // move library code without its exclusion.
-    if !options.library.is_empty() && method.regime != Regime::Fossil {
+    let placed_library = !options.library.is_empty() || !options.library_statements.is_empty();
+    if placed_library && method.regime != Regime::Fossil {
         return Err(SplitError::LibraryNeedsFossil {
             regime: method.regime,
         });
@@ -346,6 +351,7 @@ pub fn stable_split(
             module_wrappers: options.module_wrappers,
             module_ends,
             library: options.library,
+            library_statements: options.library_statements,
             app_factories: app_factory_statements(
                 options.app_modules,
                 options.vendor_fresh,
