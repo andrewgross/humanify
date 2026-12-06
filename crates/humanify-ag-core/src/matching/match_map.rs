@@ -32,12 +32,11 @@ pub struct MatchMap {
 }
 
 impl MatchMap {
-    /// TS `new Map()`.
     pub fn new() -> MatchMap {
         MatchMap::default()
     }
 
-    /// TS `Map.set`: appends a new key; an existing key keeps its position.
+    /// Appends a new key; an existing key keeps its position.
     pub fn insert(&mut self, key: String, value: String) -> Option<String> {
         if !self.seq.contains_key(&key) {
             self.seq.insert(key.clone(), self.next);
@@ -47,7 +46,6 @@ impl MatchMap {
         self.lookup.insert(key, value)
     }
 
-    /// TS `Map.delete`.
     pub fn remove(&mut self, key: &str) -> Option<String> {
         if let Some(seq) = self.seq.remove(key) {
             self.order.remove(&seq);
@@ -55,7 +53,7 @@ impl MatchMap {
         self.lookup.remove(key)
     }
 
-    /// TS `for (const [k, v] of map)` — insertion order.
+    /// Insertion order.
     pub fn iter_ordered(&self) -> impl Iterator<Item = (&String, &String)> {
         self.order
             .values()

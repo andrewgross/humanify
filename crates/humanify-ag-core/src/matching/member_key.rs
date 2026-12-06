@@ -1,5 +1,5 @@
 //! The member-key extraction (WP2.1) — TS original:
-//! `extractMemberKey` (src/analysis/function-fingerprint.ts :93) with
+//! `extractMemberKey` with
 //! `keyName` :79, `memberKeyThroughVariable` :141 and
 //! `variableHoldingFunction` :167.
 //!
@@ -22,7 +22,7 @@ use oxc_span::{GetSpan, Span};
 
 use crate::hash::serialize::SymbolTables;
 
-/// TS `extractMemberKey` (:93): the property key a function row is assigned
+/// The property key a function row is assigned
 /// to. `row_node_id`/`row_kind`/`row_span` describe the row's own node.
 pub(crate) fn extract_member_key(
     row_node_id: NodeId,
@@ -36,14 +36,14 @@ pub(crate) fn extract_member_key(
     let parent_id = parent_skipping_parens(nodes, row_node_id);
     let parent_kind = nodes.get_node(parent_id).kind();
 
-    // (a) ObjectProperty: { getCount: function(){...} } (:97-100)
+    // (a) ObjectProperty: { getCount: function(){...} }
     if let AstKind::ObjectProperty(prop) = parent_kind
         && crate::babel_view::unparen(&prop.value).span() == row_span
     {
         return key_name(&prop.key, prop.computed);
     }
 
-    // (b) the function IS the method (:102-109) — babel's ObjectMethod /
+    // (b) the function IS the method — babel's ObjectMethod /
     // ClassMethod checks. ClassProperty (:105) can never be a function row
     // (a class field's arrow is the field's VALUE, a different node), so
     // that arm is dead there and omitted here.
@@ -56,7 +56,7 @@ pub(crate) fn extract_member_key(
     }
 
     // (c) AssignmentExpression with a member LHS: obj.foo = function(){...}
-    // (:111-121) — non-computed, identifier property (oxc's
+    // — non-computed, identifier property (oxc's
     // StaticMemberExpression IS that shape; the computed form is
     // ComputedMemberExpression).
     if let AstKind::AssignmentExpression(assignment) = parent_kind
@@ -70,7 +70,7 @@ pub(crate) fn extract_member_key(
     member_key_through_variable(row_span, parent_kind, semantic, tables)
 }
 
-/// TS `keyName` (:79): a non-computed identifier key or a string key.
+/// A non-computed identifier key or a string key.
 fn key_name(key: &PropertyKey<'_>, computed: bool) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(id) if !computed => Some(id.name.to_string()),
@@ -83,7 +83,7 @@ fn key_name(key: &PropertyKey<'_>, computed: bool) -> Option<String> {
     }
 }
 
-/// TS `memberKeyThroughVariable` (:141): the property key a function
+/// The property key a function
 /// reaches through ONE hop of indirection —
 /// `const getState = () => state; … { getState: getState }`.
 ///
@@ -100,7 +100,7 @@ fn member_key_through_variable(
     tables: &SymbolTables,
 ) -> Option<String> {
     let held = variable_holding_function(row_span, parent_kind)?;
-    // TS `fn.path.scope.getBinding(held)` (:144) — the holder position's
+    // The holder position's
     // own binding: the declarator's declaration, or the assignment target's
     // resolved reference (the `var h; h = () => 1` form declares nothing
     // at the target).
@@ -129,7 +129,7 @@ fn member_key_through_variable(
     }
 }
 
-/// TS `variableHoldingFunction` (:167): the variable a function is held
+/// The variable a function is held
 /// in — DECLARED with it or ASSIGNED to it, `const f = () => 1` and
 /// `let f; f = () => 1` alike (the assignment form is the shape the
 /// bundle's own lazy-init emits, TS doc :157-166). Answers the holder's

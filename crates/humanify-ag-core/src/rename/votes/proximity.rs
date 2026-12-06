@@ -59,7 +59,6 @@ pub const WINDOWING_THRESHOLD: usize = 100;
 /// Line proximity radius.
 pub const PROXIMITY_RADIUS: f64 = 100.0;
 
-/// TS `isNameInProximityWindow`.
 fn in_window(binding: Option<&ProximityBinding>, min_line: f64, max_line: f64) -> bool {
     let Some(binding) = binding else {
         // Include when the binding is not found, to be safe.
@@ -72,7 +71,7 @@ fn in_window(binding: Option<&ProximityBinding>, min_line: f64, max_line: f64) -
     binding.decl_line.is_some_and(within) || binding.ref_lines.iter().any(|&l| within(l))
 }
 
-/// TS `getProximateUsedNames`: the windowed usedNames, in insertion order
+/// The windowed usedNames, in insertion order
 /// (the TS returns a Set — well-known names first, then the preserved
 /// names in `all_used_names` order).
 ///

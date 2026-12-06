@@ -23,9 +23,9 @@ use crate::matching::statement_align::{
     AlignSide, NameHint, build_side_index, compute_body_local_transfers,
 };
 
-use super::super::close_dump::close_dump;
 use super::{
-    CloseDumpSides, derive_close_assignment_events, f64_bits_hex, fold_hints, partial_transfer,
+    CloseDumpSides, close_dump_with_context, derive_close_assignment_events, f64_bits_hex,
+    fold_hints, partial_transfer,
 };
 
 /// One fixture pair through [`close_dump`] with an EMPTY fn_matches (every
@@ -114,7 +114,8 @@ const FRESH_ONE_STMT: &str = r#"
 #[test]
 fn end_to_end_candidate_row_carries_the_won_outcome() {
     with_close_pair(PRIOR_ONE_STMT, FRESH_ONE_STMT, |sides, pj, fj, matches| {
-        let file = close_dump(&sides, &pj, &fj)
+        let file = close_dump_with_context(&sides, &pj, &fj)
+            .map(|(file, _)| file)
             .unwrap()
             .expect("the tier runs on two non-empty unmatched sets");
         assert_eq!(file.schema_version, 1);
@@ -154,7 +155,12 @@ fn empty_unmatched_side_produces_no_file() {
     with_close_pair("", FRESH_ONE_STMT, |sides, pj, fj, _matches| {
         // The prior side has NO functions — the TS returns before the tier
         // and never records.
-        assert!(close_dump(&sides, &pj, &fj).unwrap().is_none());
+        assert!(
+            close_dump_with_context(&sides, &pj, &fj)
+                .map(|(file, _)| file)
+                .unwrap()
+                .is_none()
+        );
     });
 }
 
@@ -172,7 +178,10 @@ fn tie_candidates_abstain_and_no_pairs_form() {
       function n2(x) { if (x) { return deltaSvc(x); } return 0; }
     "#;
     with_close_pair(prior, fresh, |sides, pj, fj, _matches| {
-        let file = close_dump(&sides, &pj, &fj).unwrap().unwrap();
+        let file = close_dump_with_context(&sides, &pj, &fj)
+            .map(|(file, _)| file)
+            .unwrap()
+            .unwrap();
         assert!(
             file.pairs.is_empty(),
             "tied candidates must abstain: {:?}",
@@ -600,7 +609,7 @@ const FRESH_SHIFTED_PARAMS: &str = r#"
 
 fn close_transfers(prior: &str, fresh: &str) -> Vec<(String, String)> {
     with_close_pair(prior, fresh, |sides, pj, fj, _matches| {
-        let (_, contexts) = super::close_dump_with_context(&sides, &pj, &fj).unwrap();
+        let (_, contexts) = close_dump_with_context(&sides, &pj, &fj).unwrap();
         assert_eq!(contexts.len(), 1, "the two functions close-match");
         contexts[0]
             .name_transfers

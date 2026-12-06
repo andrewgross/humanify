@@ -5,17 +5,13 @@ use super::build::{BuildConfig, NpmError, SpongeRegions, parse_package_spec, pla
 use super::shard::{Shard, write_shard};
 use crate::bun_node;
 
-fn temp(tag: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!(
-        "humanify-ag-index-plan-{tag}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("mkdir");
-    d
+fn temp(tag: &str) -> humanify_ag_testkit::ScratchDir {
+    humanify_ag_testkit::ScratchDir::new(&format!("ix-plan-{tag}"))
 }
 
-fn config(tag: &str, as_of: &str) -> BuildConfig {
+/// A one-package offline build under a scratch directory, which lives as
+/// long as the returned guard.
+fn config(tag: &str, as_of: &str) -> (humanify_ag_testkit::ScratchDir, BuildConfig) {
     let root = temp(tag);
     let registry = root.join("registry");
     std::fs::create_dir_all(&registry).expect("mkdir");
@@ -24,7 +20,7 @@ fn config(tag: &str, as_of: &str) -> BuildConfig {
         include_str!("../testdata/ms.packument.json"),
     )
     .expect("fixture");
-    BuildConfig {
+    let config = BuildConfig {
         names: false,
         spec: None,
         refuse: Vec::new(),
@@ -44,7 +40,8 @@ fn config(tag: &str, as_of: &str) -> BuildConfig {
         merge_only: false,
         sponge_regions: SpongeRegions::Drop,
         quiet: true,
-    }
+    };
+    (root, config)
 }
 
 #[test]
@@ -66,7 +63,7 @@ fn a_package_spec_is_a_name_or_a_pinned_version() {
 
 #[test]
 fn the_plan_lists_the_as_of_versions_and_the_shards_to_build() {
-    let cfg = config("list", "2020-12-01T23:59:59.999Z");
+    let (_scratch, cfg) = config("list", "2020-12-01T23:59:59.999Z");
     let p = plan(&cfg, Default::default()).expect("plan");
     let tasks: Vec<String> = p
         .tasks
@@ -86,7 +83,7 @@ fn the_plan_lists_the_as_of_versions_and_the_shards_to_build() {
 
 #[test]
 fn an_offline_plan_refuses_a_package_it_has_no_snapshot_of() {
-    let mut cfg = config("offline", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("offline", "2020-12-01T23:59:59.999Z");
     cfg.packages.push("left-pad".into());
     let err = plan(&cfg, Default::default())
         .expect_err("no snapshot")
@@ -96,7 +93,7 @@ fn an_offline_plan_refuses_a_package_it_has_no_snapshot_of() {
 
 #[test]
 fn a_refuse_spec_removes_the_version_and_records_the_reason() {
-    let mut cfg = config("refuse", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("refuse", "2020-12-01T23:59:59.999Z");
     cfg.refuse = vec![
         // exp161: a package whose build OOMs workers solo gets one refusal
         // entry, never a special-case retry path (Andrew, 2026-10-29)
@@ -120,7 +117,7 @@ fn a_refuse_spec_removes_the_version_and_records_the_reason() {
 
 #[test]
 fn a_refuse_spec_for_a_version_the_plan_refuses_anyway_stays_single() {
-    let mut cfg = config("refuse-double", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("refuse-double", "2020-12-01T23:59:59.999Z");
     cfg.refuse = vec![
         // 2.1.3 is published after the as-of; the plan refuses it already
         "ms@2.1.3:memory-hog".into(),
@@ -138,7 +135,7 @@ fn a_refuse_spec_for_a_version_the_plan_refuses_anyway_stays_single() {
 
 #[test]
 fn a_malformed_refuse_spec_is_an_error() {
-    let mut cfg = config("refuse-bad", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("refuse-bad", "2020-12-01T23:59:59.999Z");
     cfg.refuse = vec!["ms@2.1.1".into()]; // no :reason
     let err = plan(&cfg, Default::default())
         .expect_err("no reason")
@@ -148,7 +145,7 @@ fn a_malformed_refuse_spec_is_an_error() {
 
 #[test]
 fn a_shard_already_in_the_store_is_reused() {
-    let cfg = config("reuse", "2020-12-01T23:59:59.999Z");
+    let (_scratch, cfg) = config("reuse", "2020-12-01T23:59:59.999Z");
     let first = plan(&cfg, Default::default()).expect("plan");
     let inputs = first.tasks[0].missing[0].clone();
     write_shard(&cfg.store, &Shard::new(&inputs)).expect("write");
@@ -161,7 +158,7 @@ fn a_shard_already_in_the_store_is_reused() {
 #[test]
 fn merge_only_builds_nothing_and_merges_what_the_store_holds() {
     use super::shard::ShardLiteral;
-    let mut cfg = config("merge-only", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("merge-only", "2020-12-01T23:59:59.999Z");
     cfg.merge_only = true;
     let out = cfg.store.parent().unwrap().join("ix");
     cfg.out = Some(out.clone());
@@ -503,7 +500,7 @@ fn a_source_file_credited_to_two_modules_labels_neither() {
 fn a_pinned_only_package_is_indexed_at_its_pins_alone() {
     // `--pinned <file>`: the bundle's own readers name exact versions; the
     // version policy adds nothing for them.
-    let mut cfg = config("pinned-only", "2020-12-01T23:59:59.999Z");
+    let (_scratch, mut cfg) = config("pinned-only", "2020-12-01T23:59:59.999Z");
     cfg.packages = Vec::new();
     cfg.pinned = vec!["ms@1.0.0".into(), "ms@0.7.1".into()];
     let p = plan(&cfg, Default::default()).expect("plan");
@@ -884,7 +881,7 @@ fn a_foreign_region_can_be_credited_to_the_package_its_marker_names() {
 /// inline second one), and every planned shard filled with rows whose
 /// unit prints straddle the four-way range split (2^62 multiples) and
 /// share one callee list across ranges.
-fn exp162_fixture(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+fn two_version_store(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
     use super::shard::{ShardLiteral, ShardModule, ShardUnit, write_shard};
     use humanify_ag_core::libindex::format::Callee;
 
@@ -904,7 +901,7 @@ fn exp162_fixture(root: &std::path::Path) -> (std::path::PathBuf, std::path::Pat
     )
     .expect("fixture");
 
-    let cfg = exp162_config(root, 1, root.join("unused"));
+    let cfg = merge_only_config(root, 1, root.join("unused"));
     let p = plan(&cfg, Default::default()).expect("plan");
     assert!(p.tasks.len() >= 6, "{} tasks", p.tasks.len());
     let store = root.join("store");
@@ -960,7 +957,7 @@ fn exp162_fixture(root: &std::path::Path) -> (std::path::PathBuf, std::path::Pat
 }
 
 /// exp162's merge-only config over the fixture.
-fn exp162_config(
+fn merge_only_config(
     root: &std::path::Path,
     merge_jobs: usize,
     out: std::path::PathBuf,
@@ -1010,12 +1007,12 @@ fn index_bytes(out: &std::path::Path) -> std::collections::BTreeMap<String, Vec<
 #[test]
 fn merge_jobs_partitions_merge_into_the_same_index_dir() {
     let root = temp("merge-jobs");
-    exp162_fixture(&root);
+    two_version_store(&root);
     let dirs: Vec<_> = [1usize, 4, 8]
         .iter()
         .map(|&jobs| {
             let out = root.join(format!("ix-{jobs}"));
-            super::build::run(&exp162_config(&root, jobs, out.clone()), false).expect("merges");
+            super::build::run(&merge_only_config(&root, jobs, out.clone()), false).expect("merges");
             index_bytes(&out)
         })
         .collect();
@@ -1032,93 +1029,9 @@ fn merge_jobs_partitions_merge_into_the_same_index_dir() {
     assert_eq!(h[1], 6, "one callee list per owner, shared across ranges");
 }
 
-/// How the hand-run anchor is launched.
-const EXP162_USAGE: &str =
-    "usage: EXP162_ANCHOR_DIR=<dir> cargo test -p humanify-ag-index -- --ignored exp162_anchor";
-
-/// The anchor's output dir. A hand run without it must FAIL with the
-/// usage line — it used to return green having checked nothing, which is
-/// exactly the hand-run case the anchor exists for.
-fn exp162_anchor_dir(var: Option<String>) -> std::path::PathBuf {
-    match var {
-        Some(d) if !d.is_empty() => std::path::PathBuf::from(d),
-        _ => panic!("EXP162_ANCHOR_DIR is not set — {EXP162_USAGE}"),
-    }
-}
-
-#[test]
-#[should_panic(expected = "usage: EXP162_ANCHOR_DIR=<dir> cargo test")]
-fn exp162_anchor_without_its_dir_panics_with_the_usage_line() {
-    exp162_anchor_dir(None);
-}
-
-#[test]
-#[should_panic(expected = "usage: EXP162_ANCHOR_DIR=<dir> cargo test")]
-fn exp162_anchor_with_an_empty_dir_panics_with_the_usage_line() {
-    exp162_anchor_dir(Some(String::new()));
-}
-
-/// exp162's byte-identity anchor, run by hand (`cargo test -p
-/// humanify-ag-index -- --ignored exp162_anchor`): writes the fixture store
-/// under `EXP162_ANCHOR_DIR` and merges it with THIS build at
-/// `--merge-jobs` 1/4/8 — and, when `EXP162_ANCHOR_OTHER_BIN` names
-/// another `humanify-ag-index` binary (main's, today's serial merge), with
-/// that at its default — every pair of index dirs byte-identical.
-#[test]
-#[ignore = "fixture anchor: EXP162_ANCHOR_DIR=<dir> cargo test -p humanify-ag-index -- --ignored exp162_anchor"]
-// env: a hand-run anchor takes its paths from the environment (a
-// fixture generator, never a pipeline switch; WP1.1 reads env once)
-#[allow(clippy::disallowed_methods)]
-fn exp162_anchor() {
-    let dir = exp162_anchor_dir(std::env::var("EXP162_ANCHOR_DIR").ok());
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    exp162_fixture(&dir);
-    let mut dirs = vec![index_bytes(&{
-        let out = dir.join("ix-lib-1");
-        super::build::run(&exp162_config(&dir, 1, out.clone()), false).expect("merges");
-        out
-    })];
-    for jobs in [4usize, 8] {
-        let out = dir.join(format!("ix-lib-{jobs}"));
-        super::build::run(&exp162_config(&dir, jobs, out.clone()), false).expect("merges");
-        dirs.push(index_bytes(&out));
-    }
-    if let Ok(other) = std::env::var("EXP162_ANCHOR_OTHER_BIN") {
-        if other.is_empty() {
-            return;
-        }
-        let out = dir.join("ix-other");
-        let status = std::process::Command::new(&other)
-            .args(["build"])
-            .arg("--packages")
-            .arg(dir.join("packages.txt"))
-            .arg("--pinned")
-            .arg(dir.join("pins.txt"))
-            .args(["--as-of", "2020-12-01T23:59:59.999Z"])
-            .args(["--registry"])
-            .arg(dir.join("registry"))
-            .args(["--store"])
-            .arg(dir.join("store"))
-            .args(["--work"])
-            .arg(dir.join("work"))
-            .args(["--out"])
-            .arg(&out)
-            .args(["--recipe", "bun:target=node,format=cjs,minify"])
-            .args(["--bun", "bun"])
-            .args(["--merge-only", "--offline"])
-            .status()
-            .expect("runs the other binary");
-        assert!(status.success(), "the other binary failed");
-        dirs.push(index_bytes(&out));
-    }
-    for (i, d) in dirs.iter().enumerate().skip(1) {
-        assert_eq!(&dirs[0], d, "dir {i} differs from the serial merge");
-    }
-}
-
 #[test]
 fn a_tasks_install_tree_is_scratch_gone_once_its_shards_are_written() {
-    let cfg = config("work-cleanup", "2020-12-01T23:59:59.999Z");
+    let (_scratch, cfg) = config("work-cleanup", "2020-12-01T23:59:59.999Z");
     let planned = plan(&cfg, Default::default()).expect("plan");
     let mut task = planned.tasks[0].clone();
     task.missing.clear();

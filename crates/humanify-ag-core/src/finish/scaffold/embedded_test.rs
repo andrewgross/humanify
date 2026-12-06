@@ -7,7 +7,7 @@
 use std::fs;
 
 use super::{js_files_under, write_embedded_files};
-use crate::unpack::chunk_link::{EMBEDDED_DIR, EmbeddedFile};
+use crate::unpack::chunk_link::EmbeddedFile;
 
 #[test]
 fn every_embedded_file_is_copied_byte_for_byte() {
@@ -37,7 +37,6 @@ fn every_embedded_file_is_copied_byte_for_byte() {
         fs::read(out.join("embedded/src/w/b.node")).unwrap(),
         b"\x7fELF"
     );
-    assert_eq!(EMBEDDED_DIR, "embedded");
 }
 
 #[test]

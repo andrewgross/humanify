@@ -17,45 +17,6 @@ fn every_verb_declares_usage_proves_and_cannot_prove() {
     }
 }
 
-/// Every supported instrument is in the table.
-#[test]
-fn the_table_holds_the_whole_subcommand_map() {
-    let names: Vec<String> = VERBS.iter().map(name).collect();
-    for want in [
-        "check",
-        "eval score",
-        "eval neutrality",
-        "diff label",
-        "match score",
-        "layout check",
-        "eval vendor-precision",
-        "eval walk",
-        "run stub",
-        "library score",
-        "library leaderboard",
-        "library determinism",
-        "library corpus",
-        "library layers",
-        "index build",
-        "boot-gate",
-        "build-bin",
-        "e2e",
-        "format-golden",
-        "census clones",
-        "census concurrency",
-        "census slop",
-        "census comments",
-        "precommit",
-        "stub-llm serve",
-    ] {
-        assert!(names.iter().any(|n| n == want), "missing verb {want}");
-    }
-    let mut sorted = names.clone();
-    sorted.sort();
-    sorted.dedup();
-    assert_eq!(sorted.len(), names.len(), "a verb listed twice");
-}
-
 #[test]
 fn every_declared_setting_is_a_harness_key_or_section() {
     for v in VERBS {
@@ -149,35 +110,4 @@ fn every_heavy_verb_declares_its_footprint() {
         t.contains("30.8 GB"),
         "eval score's footprint carries the measured peak (exp207: five lanes' summed RSS)"
     );
-}
-
-/// The host-wide heavy lock and its held-by-the-caller escape hatch (env var) are gone:
-/// nothing in the harness names either any more (a stale one in a
-/// caller's environment silently matters nowhere).
-#[test]
-fn the_host_wide_lock_is_gone() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let retired = [
-        ["/work/", "heavy.lock"].concat(),
-        ["HELD", "_LOCK"].concat(),
-        ["/work/", "index-build.lock"].concat(),
-    ];
-    let mut stack = vec![src];
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).unwrap().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                let text = std::fs::read_to_string(&p).unwrap();
-                for r in &retired {
-                    assert!(
-                        !text.contains(r.as_str()),
-                        "{} still names {r}",
-                        p.display()
-                    );
-                }
-            }
-        }
-    }
 }

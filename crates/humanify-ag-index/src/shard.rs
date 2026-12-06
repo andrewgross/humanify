@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 
 use humanify_ag_core::libindex::recipe::Recipe;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::error::{FileError, op_at};
 
@@ -89,12 +88,7 @@ impl ShardInputs {
     }
 }
 
-pub fn hex_sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
+pub use humanify_ag_model::hash_keys::sha256_hex as hex_sha256;
 
 /// One bundled module.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

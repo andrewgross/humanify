@@ -100,7 +100,6 @@ impl SpanHandle<'_> {
 }
 
 impl Profiler {
-    /// TS `new Profiler(enabled)`.
     // io: the profiling clock and sampler: observation for --perf-trace only
     #[allow(clippy::disallowed_methods)]
     pub fn new(enabled: bool) -> Self {
@@ -117,17 +116,16 @@ impl Profiler {
         }
     }
 
-    /// TS `NULL_PROFILER`: a disabled profiler.
+    /// A disabled profiler.
     pub fn disabled() -> Self {
         Self::new(false)
     }
 
-    /// TS `isEnabled` — check it to skip building hot-path metadata.
+    /// Check it to skip building hot-path metadata.
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }
 
-    /// TS `startSpan(name, category, tid = 1, metadata?)`.
     pub fn start_span(
         &self,
         name: &str,
@@ -154,14 +152,13 @@ impl Profiler {
         self.start_span(name, "pipeline", trace_tid::PIPELINE, None)
     }
 
-    /// TS `recordConcurrency`.
     pub fn record_concurrency(&self, counts: ConcurrencyCounts) {
         if self.enabled {
             push_snapshot(&self.recorded, self.start, counts);
         }
     }
 
-    /// TS `startConcurrencySampling(sampler, intervalMs = 250)`: a
+    /// A
     /// background thread records `sampler()` every `interval` until
     /// `stop_concurrency_sampling` or `finalize`.
     // io: the profiling clock and sampler: observation for --perf-trace only
@@ -185,7 +182,6 @@ impl Profiler {
         *lock(&self.sampler) = Some(Sampler { stop, thread });
     }
 
-    /// TS `stopConcurrencySampling`.
     // io: the profiling clock and sampler: observation for --perf-trace only
     #[allow(clippy::let_underscore_must_use)]
     pub fn stop_concurrency_sampling(&self) {
@@ -196,7 +192,7 @@ impl Profiler {
         }
     }
 
-    /// TS `finalize(meta?)`: stop sampling, summarize, and return the
+    /// Stop sampling, summarize, and return the
     /// report (the recorded spans stay recorded, as in the TS).
     pub fn finalize(&self, input_file: Option<&str>) -> ProfileReport {
         self.stop_concurrency_sampling();
@@ -397,7 +393,7 @@ fn rename_timing(spans: &[ProfileSpan]) -> Option<RenameTiming> {
     })
 }
 
-/// TS `computePercentile`: nearest-rank on a sorted slice
+/// Nearest-rank on a sorted slice
 /// (`sorted[max(0, ceil(p/100 * n) - 1)]`), 0 for an empty slice.
 pub fn compute_percentile(sorted: &[f64], p: f64) -> f64 {
     if sorted.is_empty() {

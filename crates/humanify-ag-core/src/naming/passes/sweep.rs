@@ -55,7 +55,7 @@ use humanify_ag_model::llm::{
 };
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
-use oxc_semantic::{NodeId, Semantic};
+use oxc_semantic::Semantic;
 use oxc_span::{GetSpan, Span};
 
 use super::census::{MintedBinding, collect_eligible_bindings};
@@ -192,70 +192,6 @@ fn is_sweep_candidate(
     true
 }
 
-/// A statement kind — Babel's `Statement` alias over oxc node kinds.
-pub fn is_statement(kind: &AstKind<'_>) -> bool {
-    matches!(
-        kind,
-        AstKind::BlockStatement(_)
-            | AstKind::BreakStatement(_)
-            | AstKind::ContinueStatement(_)
-            | AstKind::DebuggerStatement(_)
-            | AstKind::DoWhileStatement(_)
-            | AstKind::EmptyStatement(_)
-            | AstKind::ExpressionStatement(_)
-            | AstKind::ForInStatement(_)
-            | AstKind::ForOfStatement(_)
-            | AstKind::ForStatement(_)
-            | AstKind::IfStatement(_)
-            | AstKind::LabeledStatement(_)
-            | AstKind::ReturnStatement(_)
-            | AstKind::SwitchStatement(_)
-            | AstKind::ThrowStatement(_)
-            | AstKind::TryStatement(_)
-            | AstKind::WhileStatement(_)
-            | AstKind::WithStatement(_)
-            | AstKind::VariableDeclaration(_)
-            | AstKind::ImportDeclaration(_)
-            | AstKind::ExportAllDeclaration(_)
-            | AstKind::ExportDefaultDeclaration(_)
-            | AstKind::ExportDeclaration(_)
-            | AstKind::ExportFromDeclaration(_)
-            | AstKind::ExportNamedDeclaration(_)
-    ) || matches!(kind, AstKind::Function(f) if f.is_declaration())
-        || matches!(kind, AstKind::Class(c) if c.is_declaration())
-}
-
-/// A statement-list container (Babel's `Array.isArray(path.container)` for
-/// a statement): program / block / function bodies, switch cases, static
-/// blocks.
-fn is_statement_list(kind: &AstKind<'_>) -> bool {
-    matches!(
-        kind,
-        AstKind::Program(_)
-            | AstKind::BlockStatement(_)
-            | AstKind::FunctionBody(_)
-            | AstKind::SwitchCase(_)
-            | AstKind::StaticBlock(_)
-    )
-}
-
-/// `path.getStatementParent()`: the nearest ancestor-or-self statement that
-/// sits in a statement list.
-pub fn statement_parent(semantic: &Semantic<'_>, node: NodeId) -> Option<NodeId> {
-    let nodes = semantic.nodes();
-    let mut cur = node;
-    loop {
-        let parent = nodes.parent_id(cur);
-        if parent == cur {
-            return None;
-        }
-        if is_statement(&nodes.kind(cur)) && is_statement_list(&nodes.kind(parent)) {
-            return Some(cur);
-        }
-        cur = parent;
-    }
-}
-
 /// `groupKeyNode`'s span: the binding's own function/class, else its
 /// scope's function parent's block, else its declaring statement, else the
 /// program.
@@ -270,7 +206,7 @@ fn group_key_span(semantic: &Semantic<'_>, state: &RenameState, binding: Binding
     if let Some(fp) = view.function_parent(b.owner) {
         return view.scope(fp).span;
     }
-    match statement_parent(semantic, b.path_node) {
+    match crate::babel_view::statement_parent(nodes, b.path_node) {
         Some(s) => nodes.get_node(s).span(),
         None => view.scope(view.program_scope()).span,
     }
@@ -475,7 +411,6 @@ fn windowed_batches(
             let anchor_lines: Vec<Option<i64>> = anchors.into_iter().map(Some).collect();
             let shown = select_function_code(&FunctionCodeSelection {
                 code,
-                session_id: "",
                 fn_start_line: Some(1),
                 fn_end_line: Some(line_count),
                 anchor_start_lines: Some(&anchor_lines),
@@ -1439,23 +1374,7 @@ pub fn run_deferred_sweep<P: NameProvider>(
     // same hold the naming era arms — this parse builds its own
     // bindings): neither asked (the candidate filter reads the hold)
     // nor renamable here.
-    if !library_spans.is_empty() {
-        let held: Vec<BindingId> = state
-            .view()
-            .bindings
-            .iter()
-            .enumerate()
-            .filter(|(_, binding)| {
-                library_spans
-                    .iter()
-                    .any(|&(s, e)| binding.id_span.start >= s && binding.id_span.end <= e)
-            })
-            .map(|(i, _)| BindingId(i as u32))
-            .collect();
-        for binding in held {
-            state.mark_library_held(binding);
-        }
-    }
+    state.hold_library_spans(library_spans);
     let sweep = sweep_minted_names(
         semantic,
         &mut state,

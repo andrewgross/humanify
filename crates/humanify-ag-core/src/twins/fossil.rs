@@ -11,24 +11,10 @@
 //! values — the same subtrees the statement hashes were computed from),
 //! not a babel AST; the walk reads node types the JSON carries verbatim.
 
-use crate::ingest::node_type;
+use crate::ingest::{node_type, unparen_json};
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
-
-/// oxc's ESTree PRESERVES parentheses (`ParenthesizedExpression` nodes the
-/// babel AST the TS port walked dropped) — every shape check below walks
-/// through them.
-fn unwrap_paren(v: &Value) -> &Value {
-    let mut cur = v;
-    while cur.get("type").and_then(Value::as_str) == Some("ParenthesizedExpression") {
-        cur = match cur.get("expression") {
-            Some(next) => next,
-            None => break,
-        };
-    }
-    cur
-}
 
 /// One fossil module (TS `FossilModule` :26).
 #[derive(Debug, Clone)]
@@ -55,7 +41,6 @@ pub struct FossilModule {
     pub source_path: Option<String>,
 }
 
-/// TS `FossilExtract` (:47).
 #[derive(Debug, Default)]
 pub struct FossilExtract {
     pub modules: Vec<FossilModule>,
@@ -64,7 +49,7 @@ pub struct FossilExtract {
 }
 
 /// The helper's thunk shape: `(fn, res) => () => ...` — a two-parameter
-/// arrow whose body is a zero-arg thunk (:57). esbuild >= 0.28 and Bun >=
+/// arrow whose body is a zero-arg thunk. esbuild >= 0.28 and Bun >=
 /// 1.4.1 add a third parameter that keeps the first error and throws it
 /// again on every later call — esbuild's `{ if (err) throw err[0]; try {
 /// … } catch … }`, Bun's `{ if (fn) try { … } catch (e) { err = [e] } if
@@ -79,7 +64,7 @@ fn thunk_of(init: &Value) -> Option<&Value> {
     if params.len() != 2 && params.len() != 3 {
         return None;
     }
-    let body = unwrap_paren(init.get("body")?);
+    let body = unparen_json(init.get("body")?);
     let body_type = body.get("type").and_then(Value::as_str)?;
     if body_type != "ArrowFunctionExpression" && body_type != "FunctionExpression" {
         return None;
@@ -90,7 +75,7 @@ fn thunk_of(init: &Value) -> Option<&Value> {
     }
     if params.len() == 3 {
         let err = ident_name(params.get(2))?;
-        let stmts = unwrap_paren(body.get("body")?).get("body")?.as_array()?;
+        let stmts = unparen_json(body.get("body")?).get("body")?.as_array()?;
         if !stmts.iter().any(|s| is_stored_error_rethrow(s, err)) {
             return None;
         }
@@ -117,7 +102,7 @@ fn is_stored_error_rethrow(stmt: &Value, err: &str) -> bool {
             _ => return false,
         }
     }
-    let Some(thrown) = thrower.get("argument").map(unwrap_paren) else {
+    let Some(thrown) = thrower.get("argument").map(unparen_json) else {
         return false;
     };
     node_type(thrower) == "ThrowStatement"
@@ -134,7 +119,7 @@ fn is_stored_error_rethrow(stmt: &Value, err: &str) -> bool {
 /// body, and the protected block of each `try` in it (esbuild >= 0.28
 /// wraps the init call in one). Empty for an expression-bodied thunk.
 fn thunk_statement_lists(thunk: &Value) -> Vec<&Vec<Value>> {
-    let Some(body) = thunk.get("body").map(unwrap_paren) else {
+    let Some(body) = thunk.get("body").map(unparen_json) else {
         return Vec::new();
     };
     if body.get("type").and_then(Value::as_str) != Some("BlockStatement") {
@@ -150,13 +135,13 @@ fn thunk_statement_lists(thunk: &Value) -> Vec<&Vec<Value>> {
     std::iter::once(stmts).chain(tried).collect()
 }
 
-/// The `(…, ident)` a helper thunk yields, whichever form it takes (:93):
+/// The `(…, ident)` a helper thunk yields, whichever form it takes:
 /// a SEQUENCE — the raw text's form, expression-bodied (bun) or returned
 /// (esbuild, inside a `try` from 0.28) — or esbuild's BEAUTIFIED restructing
 /// of the returned one (the stage-6 formatter unrolls `return fn && (…),
 /// res;` into `if (fn) { … } return res;`).
 fn thunk_result_sequence(thunk: &Value) -> Option<&Value> {
-    let body = unwrap_paren(thunk.get("body")?);
+    let body = unparen_json(thunk.get("body")?);
     if body.get("type").and_then(Value::as_str) == Some("SequenceExpression") {
         return Some(body);
     }
@@ -177,7 +162,7 @@ fn ident_name(v: Option<&Value>) -> Option<&str> {
         .flatten()
 }
 
-/// The `__esm` helper SHAPE (:82): a two-parameter arrow whose body is a
+/// The `__esm` helper SHAPE: a two-parameter arrow whose body is a
 /// zero-arg thunk ending in an identifier — the RAW form's sequence
 /// (bun's and esbuild's, exp075-verified against real 0.27.2 output), or
 /// the statement form (esbuild's beautified on the SHIPPED text the split
@@ -236,7 +221,7 @@ fn is_esm_helper(d: &Value) -> bool {
 }
 
 /// What a top-level statement DECLARES — the names the placement trail is
-/// searched by, and the per-segment `declared` export list (:105).
+/// searched by, and the per-segment `declared` export list.
 pub fn declared_names(stmt: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let stmt_type = node_type(stmt);
@@ -275,7 +260,7 @@ pub fn declared_names(stmt: &Value) -> Vec<String> {
 }
 
 /// The init function inside an `__esm(...)` argument, in either observed
-/// form (:131): bun passes the function directly; esbuild passes an OBJECT
+/// form: bun passes the function directly; esbuild passes an OBJECT
 /// with a single keyed method whose KEY IS THE ORIGINAL SOURCE PATH.
 /// Returns the init's zero-arg-call-terminated shape marker plus the
 /// source path when present.
@@ -283,7 +268,7 @@ fn init_function_of(arg: Option<&Value>) -> (Option<&Value>, Option<String>) {
     let Some(arg) = arg else {
         return (None, None);
     };
-    let arg = unwrap_paren(arg);
+    let arg = unparen_json(arg);
     let arg_type = node_type(arg);
     if arg_type == "ArrowFunctionExpression" || arg_type == "FunctionExpression" {
         return (Some(arg), None);
@@ -323,14 +308,14 @@ fn init_function_of(arg: Option<&Value>) -> (Option<&Value>, Option<String>) {
     match (prop_type, value_type) {
         ("ObjectMethod", _) => (prop_value, source_path),
         ("Property" | "ObjectProperty", Some("ArrowFunctionExpression" | "FunctionExpression")) => {
-            (prop_value.map(unwrap_paren), source_path)
+            (prop_value.map(unparen_json), source_path)
         }
         _ => (None, None),
     }
 }
 
-/// Leading zero-arg identifier calls of an init body — the import edges
-/// (:177). esbuild heads every wrapped module body with `"use strict";`
+/// Leading zero-arg identifier calls of an init body — the import edges.
+/// esbuild heads every wrapped module body with `"use strict";`
 /// (the Directive Prologue), which the scan reads through — the init
 /// calls start after it.
 fn leading_init_calls(init_fn: Option<&Value>) -> Vec<String> {
@@ -479,7 +464,7 @@ pub struct FossilMapError {
     pub statements: usize,
 }
 
-/// Extract the fossil modules of a wrapper body (:298). `hashes` is the
+/// Extract the fossil modules of a wrapper body. `hashes` is the
 /// rename-blind statement hash per statement, SAME ORDER AS `body` — the
 /// caller computes them once for everything (the inventory's own).
 pub fn extract_fossil_modules(
@@ -599,7 +584,7 @@ impl MarkerCoverage {
 /// the bundler's thunk-defining helpers (`__esm(…)`, `__commonJS(…)`,
 /// `__lazy(…)`), which store the function and return.
 fn is_inert(e: &Value) -> bool {
-    let e = unwrap_paren(e);
+    let e = unparen_json(e);
     match node_type(e) {
         "Literal"
         | "Identifier"
@@ -639,7 +624,7 @@ fn all_of(list: Option<&Value>, test: impl Fn(&Value) -> bool) -> bool {
 
 fn is_function(v: &Value) -> bool {
     matches!(
-        unwrap_paren(v).get("type").and_then(Value::as_str),
+        unparen_json(v).get("type").and_then(Value::as_str),
         Some("ArrowFunctionExpression" | "FunctionExpression")
     )
 }
@@ -669,7 +654,7 @@ pub(crate) fn is_export_registration(stmt: &Value) -> bool {
     if stmt.get("type").and_then(Value::as_str) != Some("ExpressionStatement") {
         return false;
     }
-    let Some(call) = stmt.get("expression").map(unwrap_paren) else {
+    let Some(call) = stmt.get("expression").map(unparen_json) else {
         return false;
     };
     if call.get("type").and_then(Value::as_str) != Some("CallExpression")
@@ -687,7 +672,7 @@ pub(crate) fn is_export_registration(stmt: &Value) -> bool {
     ident_name(Some(target)).is_some()
         && getters.get("type").and_then(Value::as_str) == Some("ObjectExpression")
         && all_of(getters.get("properties"), |p| {
-            p.get("value").map(unwrap_paren).is_some_and(|v| {
+            p.get("value").map(unparen_json).is_some_and(|v| {
                 v.get("type").and_then(Value::as_str) == Some("ArrowFunctionExpression")
                     && v.get("params")
                         .and_then(Value::as_array)
@@ -702,7 +687,7 @@ pub(crate) fn export_registration_target(stmt: &Value) -> Option<&str> {
     if !is_export_registration(stmt) {
         return None;
     }
-    let call = stmt.get("expression").map(unwrap_paren)?;
+    let call = stmt.get("expression").map(unparen_json)?;
     ident_name(call.get("arguments")?.as_array()?.first())
 }
 
@@ -725,7 +710,7 @@ fn is_module_factory_definition(stmt: &Value, factory_helper: Option<&str>) -> b
     };
     stmt.get("type").and_then(Value::as_str) == Some("VariableDeclaration")
         && all_of(stmt.get("declarations"), |d| {
-            d.get("init").map(unwrap_paren).is_some_and(|i| {
+            d.get("init").map(unparen_json).is_some_and(|i| {
                 i.get("type").and_then(Value::as_str) == Some("CallExpression")
                     && ident_name(i.get("callee")) == Some(helper)
             })
@@ -777,7 +762,7 @@ pub fn marker_coverage(
     c
 }
 
-/// A module's cross-version signature (statement-twin.ts :1017): the
+/// A module's cross-version signature: the
 /// segment's hashes joined in the SORTED order the extraction produced.
 pub fn module_signature(m: &FossilModule) -> String {
     m.hashes.join("|")

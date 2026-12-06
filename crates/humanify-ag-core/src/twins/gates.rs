@@ -18,7 +18,7 @@
 //!     slot-mapping alignment
 //!  6. per-slot owner gate — [`OwnerContext::owner_allows_transfer`]
 //!
-//! Three proposal tiers feed the ladder (statement-twin.ts :1196-1262): the
+//! Three proposal tiers feed the ladder: the
 //! UNIQUE tier (1:1 hash join), the exp073 module tier ([`pair_by_module_context`]
 //! over [`crate::twins::fossil::extract_fossil_modules`]) and the bucket
 //! tier ([`pair_buckets_by_ref_key`] over matched-reference identity keys).
@@ -86,7 +86,7 @@ use crate::twins::role::{RoleSide, binding_roles_agree, compute_binding_role};
 // ---------------------------------------------------------------------------
 
 /// The lifecycle state of one graph row at twins time. The TS reads
-/// `fn.state.kind` off the babel-backed nodes (lifecycle.ts); the Rust
+/// `fn.state.kind` off the babel-backed nodes; the Rust
 /// graph rows carry no state, so the caller supplies the two maps on
 /// [`TwinInputs`]. The ONE derivation is
 /// `crate::rename::transfer::statement_twins` (the transfer stage's own
@@ -108,31 +108,29 @@ pub enum RowState {
 }
 
 impl RowState {
-    /// TS `isPending` (lifecycle.ts).
     pub fn is_pending(self) -> bool {
         matches!(self, RowState::Pending)
     }
-    /// TS `pendingOrExactMatched` (statement-twin.ts :377).
     pub fn is_pending_or_exact(self) -> bool {
         !matches!(self, RowState::Settled)
     }
 }
 
-/// The cascade's results, as parameters (statement-twin.ts :648).
+/// The cascade's results, as parameters.
 pub struct TwinInputs<'a> {
     /// Function matches, PRIOR session id → fresh session id (the
     /// cascade's `MatchResult.matches` direction).
     pub fn_matches: &'a HashMap<String, String>,
     /// Module-binding old names claimed by the binding CASCADE — the
-    /// snapshot taken before the fn-var renames are appended
-    /// (prior-version.ts :365): the cascade outranks the twin tier, a
+    /// snapshot taken before the fn-var renames are appended:
+    /// the cascade outranks the twin tier, a
     /// fn-var guess does not.
     pub claimed_old_names: &'a HashSet<String>,
     /// `bindingCascade.renames` at twins time — (fresh minified oldName,
     /// prior name): the cascade's matches, then the fn-var renames (exact
     /// matches, then corroborated close matches — the TS pushes them into
     /// the SAME array, :380). Identity evidence for the bucket tier and
-    /// the conflict diagnostics' `cascadeNameByOld` (:1173).
+    /// the conflict diagnostics' `cascadeNameByOld`.
     pub binding_identity_pairs: &'a [(String, String)],
     /// Fresh-side lifecycle states: fn session id → state. Missing keys
     /// read as [`RowState::Settled`] (conservative abstention).
@@ -182,10 +180,7 @@ pub struct GateSide<'a, 's> {
 
 impl<'a, 's> GateSide<'a, 's> {
     /// Assemble one side. `side` must be `GraphSide::build(graph,
-    /// semantic)` on the SAME semantic this carries. (The argument count is
-    /// the side's own pieces — grouping them into a struct would just
-    /// destructure it back here.)
-    #[allow(clippy::too_many_arguments)]
+    /// semantic)` on the SAME semantic this carries.
     pub fn build(
         graph: &'a UnifiedGraph,
         semantic: &'a Semantic<'s>,
@@ -304,8 +299,7 @@ pub struct PrivateRenameSet {
 }
 
 /// The cascade claimed this head under a DIFFERENT prior name than the
-/// gated twin pairing derives — family-rotation diagnostics
-/// (statement-twin.ts :642).
+/// gated twin pairing derives — family-rotation diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CascadeConflict {
     pub old_name: String,
@@ -332,9 +326,7 @@ pub struct GatedTwin {
     pub bridged: Option<BridgedSlots>,
 }
 
-/// Cross-version bookkeeping for the counters (TS `StatementTwinStats`
-/// :59; field spellings are the TS camelCase — the dump is the diff
-/// surface).
+/// Cross-version bookkeeping for the counters.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StatementTwinStats {
     pub fresh_statements: usize,
@@ -425,7 +417,7 @@ impl CrossPairContext {
 /// An exact-matched fresh function whose matched PRIOR function lives in a
 /// DIFFERENT statement than the prior twin — the ordinal/identity tiers
 /// cross-paired same-shaped siblings, and the exact transfer is about to
-/// write the sibling's names here (statement-twin.ts :689).
+/// write the sibling's names here.
 fn is_cross_paired(
     fresh: &GateSide<'_, '_>,
     fn_row: usize,
@@ -445,8 +437,7 @@ fn is_cross_paired(
     prior_idx != prior_twin_idx
 }
 
-/// True when the statement still contains work this tier should bridge
-/// (statement-twin.ts :704).
+/// True when the statement still contains work this tier should bridge.
 fn needs_bridging(
     fresh: &GateSide<'_, '_>,
     fresh_idx: usize,
@@ -527,8 +518,8 @@ fn statement_callee_evidence(
     evidence
 }
 
-/// Statement-level mirror of the role gate's callee veto
-/// (statement-twin.ts :309): when both sides' contained rows reference
+/// Statement-level mirror of the role gate's callee veto:
+/// when both sides' contained rows reference
 /// only matched external functions, the prior's callees mapped through the
 /// function matches must equal the fresh side's. Module-binding callees or
 /// unmatched functions are inconclusive (no veto) — matching is
@@ -586,7 +577,7 @@ fn declared_roles_agree(
     if prior_rows.is_empty() {
         return true;
     }
-    // byDeclarationOrder (:329) — sort by the binding identifier's start.
+    // byDeclarationOrder — sort by the binding identifier's start.
     let mut prior_sorted: Vec<usize> = prior_rows.to_vec();
     prior_sorted.sort_by_key(|&row| prior.binding_row(row).span.start);
     let mut fresh_sorted: Vec<usize> = fresh_rows.to_vec();
@@ -656,7 +647,7 @@ impl<'a, 'i> OwnerContext<'a, 'i> {
     }
 
     /// Note when the cascade claimed this head under a DIFFERENT prior name
-    /// than the gated twin pairing derives (statement-twin.ts :554).
+    /// than the gated twin pairing derives.
     /// Identity-guarded: minified names are reused across scopes, so the
     /// slot must resolve to the SAME binding the cascade's module node
     /// holds — a name-string match alone would count unrelated
@@ -737,7 +728,7 @@ impl<'a, 'i> OwnerContext<'a, 'i> {
         }
     }
 
-    /// The module-level half of [`OwnerContext::owner_allows_transfer`]
+    /// The module-level half of [`OwnerContext::owner_allows_transfer`]:
     /// (statement-twin.ts :395-402): claimed names never transfer; a
     /// module binding row transfers when pending; a function DECLARATION
     /// without a row transfers when its fn row is pending or exact-matched.
@@ -757,7 +748,7 @@ impl<'a, 'i> OwnerContext<'a, 'i> {
                 .binding_state(&fresh.binding_row(row).session_id)
                 .is_pending(),
             None => {
-                // TS `binding.path.isFunctionDeclaration()` — the oxc
+                // The oxc
                 // declaration-vs-expression split is the PARENT's shape
                 // (see [`is_function_declaration`]).
                 if !is_function_declaration(nodes, decl_id) {
@@ -824,7 +815,7 @@ fn bridge_twin_slots(
     // serializer's per-class slot map is clobbered before any private
     // token — see the report), so a private re-lettering — same order or
     // swapped — hashes DIFFERENT here, and the TS's masked-stream
-    // comparison (statement-twin.ts :591-597) is the fallback that
+    // comparison is the fallback that
     // reconciles it: privates blind to `P=#`, walks still align, and the
     // private ids themselves become transfers.
     let mut fresh_out = canonical_serialize(fresh_stmt, fresh.tables, &MATCH_KEY_PRIVATES_VERBATIM);
@@ -927,7 +918,6 @@ fn bridge_one_slot(
     let scoping = fresh.semantic.scoping();
     let decl_id = scoping.symbol_declaration(symbol);
     let decl_span = nodes.get_node(decl_id).span();
-    // TS `declPath.node === freshStmt.node || declPath.isDescendant(freshStmt)`
     // — span containment (the statements are well-nested siblings).
     let anchored = decl_span.start >= stmt_span.start && decl_span.end <= stmt_span.end;
     if !anchored {
@@ -1007,7 +997,7 @@ fn row_span_of_fn_node(nodes: &AstNodes<'_>, fn_id: oxc_semantic::NodeId) -> Spa
 }
 
 // ---------------------------------------------------------------------------
-// Private-name machinery (TS :405-547)
+// Private-name machinery
 // ---------------------------------------------------------------------------
 
 /// Positional private pairs from two isomorphic subtrees — guaranteed by
@@ -1313,7 +1303,7 @@ fn take_bridged(gated: GatedTwin, output: &mut TwinGateOutput, stats: &mut State
                 .private_renames
                 .extend(bridged.private_renames.iter().cloned());
         }
-        // TS `EMIT_OUTER_REF_VOTES` is a constant true (:990).
+        // TS `EMIT_OUTER_REF_VOTES` is a constant true.
         if !bridged.outer_refs.is_empty() {
             stats.outer_refs += bridged.outer_refs.len();
             output.outer_refs.extend(bridged.outer_refs.iter().cloned());
@@ -1669,7 +1659,7 @@ pub fn compute_gated_statement_twins(
         session_join: &fresh.session_join,
     };
 
-    // ---- the unique tier (TS :1196) ----
+    // ---- the unique tier ----
     for i in 0..fresh.inventory.statements.len() {
         let hash = fresh.inventory.statements[i].hash.clone();
         if fresh.inventory.hash_counts.get(&hash) != Some(&1) {
@@ -1715,7 +1705,7 @@ pub fn compute_gated_statement_twins(
         take_bridged(gated, &mut output, &mut stats);
     }
 
-    // ---- the bucket tier (TS :1235) ----
+    // ---- the bucket tier ----
     let bucket_pairs = pair_buckets_by_ref_key(
         fresh,
         prior,

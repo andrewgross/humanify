@@ -3,19 +3,13 @@
 //! links is rewritten once, through its inode, and stays shared.
 
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::slim::{SlimOutcome, cache_maps, recover, slim_map_file, strip_sources_content};
 use super::sourcemap::SourceMap;
 
-fn temp(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!(
-        "humanify-ag-index-slim-{tag}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("mkdir");
-    d
+fn temp(tag: &str) -> humanify_ag_testkit::ScratchDir {
+    humanify_ag_testkit::ScratchDir::new(&format!("ix-slim-{tag}"))
 }
 
 fn write(p: &Path, text: &str) {

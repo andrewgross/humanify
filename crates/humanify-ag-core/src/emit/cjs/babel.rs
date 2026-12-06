@@ -10,7 +10,7 @@ use oxc_ast::ast::{BindingPattern, CallExpression, Expression, PropertyKind, Una
 use oxc_semantic::{AstNodes, NodeId};
 use oxc_span::{GetSpan, Span};
 
-use crate::babel_view::{parent, unparen};
+use crate::babel_view::{is_babel_statement, parent, unparen};
 
 /// `path.parentPath` in Babel: the first non-paren ancestor.
 pub(crate) fn babel_parent(nodes: &AstNodes<'_>, id: NodeId) -> Option<NodeId> {
@@ -149,35 +149,6 @@ pub(crate) fn this_belongs_to_wrapper(nodes: &AstNodes<'_>, id: NodeId, wrapper:
     false
 }
 
-/// Babel's `Statement` alias (a function body is a BlockStatement there).
-fn is_babel_statement(kind: &AstKind<'_>) -> bool {
-    match kind {
-        AstKind::Function(f) => f.is_declaration(),
-        AstKind::Class(c) => c.is_declaration(),
-        AstKind::BlockStatement(_)
-        | AstKind::FunctionBody(_)
-        | AstKind::BreakStatement(_)
-        | AstKind::ContinueStatement(_)
-        | AstKind::DebuggerStatement(_)
-        | AstKind::DoWhileStatement(_)
-        | AstKind::EmptyStatement(_)
-        | AstKind::ExpressionStatement(_)
-        | AstKind::ForInStatement(_)
-        | AstKind::ForOfStatement(_)
-        | AstKind::ForStatement(_)
-        | AstKind::IfStatement(_)
-        | AstKind::LabeledStatement(_)
-        | AstKind::ReturnStatement(_)
-        | AstKind::SwitchStatement(_)
-        | AstKind::ThrowStatement(_)
-        | AstKind::TryStatement(_)
-        | AstKind::WhileStatement(_)
-        | AstKind::WithStatement(_)
-        | AstKind::VariableDeclaration(_) => true,
-        _ => false,
-    }
-}
-
 /// `classifyWrite`'s answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WriteKind {
@@ -209,7 +180,7 @@ pub(crate) fn classify_write(nodes: &AstNodes<'_>, id: NodeId, span: Span) -> Wr
     let mut cur = Some(p);
     while let Some(n) = cur {
         let kind = nodes.kind(n);
-        if is_babel_statement(&kind) {
+        if is_babel_statement(kind) {
             break;
         }
         if let AstKind::VariableDeclarator(d) = kind {

@@ -1,47 +1,28 @@
-//! The fingerprint index (WP2.1's match surface) — TS originals:
-//! `src/analysis/fingerprint-index.ts` (`buildFingerprintIndex` :91,
-//! `buildBindingFingerprintIndex` :121) and the full-fingerprint builders it
-//! consumes from `src/analysis/function-fingerprint.ts`
-//! (`buildFullFingerprint` :196, `buildBindingFullFingerprint` :263,
-//! `computeEdgeNgrams` :319, `SHINGLE_SIMILARITY_FLOOR` :343,
-//! `computeShingleSet` :355, `jaccardSimilarity` :384, `computeCalleeShape`
-//! :25, `classifyCfgType` :46, `serializeCalleeShape` :64,
-//! `calleeShapesEqual` :71, `extractMemberKey` :93).
+//! The fingerprint index: the per-node fingerprints and the structural-hash
+//! buckets the matching cascade reads, plus the shared similarity helpers
+//! (callee shapes, edge n-grams, shingle sets, member keys).
 //!
-//! THE CASCADE is ported in `matching::cascade` (WP2.1 part 2:
-//! fingerprint-index.ts's disambiguation cascade, demote/revoke post-passes
-//! and the enclosing-statement rung), with the rung's statement contexts in
-//! `matching::statement_context`. This module ports the surface the cascade
-//! reads — the per-node fingerprints and the byStructuralHash buckets — plus
-//! the shared similarity helpers.
+//! The cascade itself is `matching::cascade` (the disambiguation rungs, the
+//! demote and revoke post-passes, the enclosing-statement rung), with the
+//! rung's statement contexts in `matching::statement_context`.
 //!
-//! Data flow (WP2.1's scope decision): the builders take the UnifiedGraph
-//! plus the Semantic and its SymbolTables. The TS reads
-//! `fn.fingerprint.features` (computed once per function at graph build,
-//! bound-identifier-aware) and walks babel paths; the Rust graph build
-//! computes the same features once per row (`GraphFunction::features`) —
-//! each row's subtree of the side's ONE parsed program JSON
-//! (`ingest::program_estree_json`) walked exactly like the TS's generic
-//! `Object.keys` child walk (matching::features), with the bound-identifier
-//! test answered by the symbol tables (the TS's `bindingByIdentifier`
-//! cache) — and the index builders read that table.
+//! Data flow: the builders take the UnifiedGraph plus the Semantic and its
+//! SymbolTables. The graph build computes each function's features once per
+//! row (`GraphFunction::features`) from the row's subtree of the side's ONE
+//! parsed program JSON (`ingest::program_estree_json`, walked by
+//! `matching::features`), with the bound-identifier test answered by the
+//! symbol tables; the index builders read that table.
 //!
-//! Identity: entries are keyed by ROW SPAN (07 §1's span identity), not by
-//! session-id string; the session ids ride along for parity with the TS
-//! dump. Iteration order: the TS iterates the `functions` Map in insertion
-//! order (= buildFunctionGraph's row order); the Rust iterates
-//! `graph.functions` / `graph.module_bindings` in Vec order (the same build
-//! order), so `entries` IS that order — no hash-map iteration anywhere in
-//! the build (house rule: hash-map order must never reach a decision).
+//! Identity: entries are keyed by ROW SPAN; each also carries its session
+//! id, which the cascade and the dumps address rows by. Iteration order:
+//! `entries` is `graph.functions` / `graph.module_bindings` in Vec order,
+//! and the build iterates no hash map.
 //!
-//! Sort orders, proven byte-identical to the TS (the WP2.1 probe asserts
-//! `sortsAgree` over every CalleeShape serialization for arity 0-16 x
-//! complexity 0-40 x 4 cfg types x both booleans —
-//! test/parity/wp21-probe.mjs): calleeShapes/callerShapes sort by their
-//! SERIALIZED string — a pure-ASCII alphabet, where a byte sort equals
-//! babel's localeCompare; calleeHashes/twoHopShapes sort with the default JS
-//! sort (UTF-16 code units), which equals a UTF-8 byte sort for every
-//! well-formed Unicode string (the surrogate range holds no scalars).
+//! Sort orders: calleeShapes/callerShapes sort by their SERIALIZED string,
+//! a pure-ASCII alphabet; calleeHashes/twoHopShapes sort as UTF-8 bytes,
+//! which equals a UTF-16 code-unit sort for every well-formed string. The
+//! cascade compares these arrays position by position, so the sorts are
+//! load-bearing.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -66,7 +47,7 @@ pub mod statement_context;
 pub mod store;
 
 // ---------------------------------------------------------------------------
-// CalleeShape (function-fingerprint.ts :25-76)
+// CalleeShape
 // ---------------------------------------------------------------------------
 
 /// The blurred callee description (TS `CalleeShape`): structure without
@@ -79,7 +60,7 @@ pub struct CalleeShape {
     pub has_external_calls: bool,
 }
 
-/// TS `classifyCfgType` (:46): loop>0 && branch>0 → complex, loop>0 →
+/// loop>0 && branch>0 → complex, loop>0 →
 /// looping, branch>0 → branching, else linear.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CfgType {
@@ -102,7 +83,7 @@ impl CfgType {
 }
 
 impl CalleeShape {
-    /// TS `computeCalleeShape` (:25) from a features row.
+    /// TS `computeCalleeShape` from a features row.
     pub fn of_features(features: &StructuralFeatures) -> CalleeShape {
         CalleeShape {
             arity: features.arity,
@@ -112,7 +93,7 @@ impl CalleeShape {
         }
     }
 
-    /// TS `serializeCalleeShape` (:64) — the string the shapes are sorted
+    /// The string the shapes are sorted
     /// and compared by.
     pub fn serialized(&self) -> String {
         format!(
@@ -125,7 +106,6 @@ impl CalleeShape {
     }
 }
 
-/// TS `classifyCfgType` (:46).
 pub fn classify_cfg_type(features: &StructuralFeatures) -> CfgType {
     if features.loop_count > 0 && features.branch_count > 0 {
         CfgType::Complex
@@ -139,14 +119,14 @@ pub fn classify_cfg_type(features: &StructuralFeatures) -> CfgType {
 }
 
 /// Sort shapes by their serialized form — the TS sorts with
-/// `serializeCalleeShape(a).localeCompare(serializeCalleeShape(b))`
-/// (:217-219); the output alphabet is ASCII, so a byte sort agrees (probe
+/// `serializeCalleeShape(a).localeCompare(serializeCalleeShape(b))`;
+/// the output alphabet is ASCII, so a byte sort agrees (probe
 /// proven, module doc).
 pub fn sort_callee_shapes(shapes: &mut [CalleeShape]) {
     shapes.sort_by_key(|a| a.serialized());
 }
 
-/// TS `calleeShapesEqual` (:71): equal length and elementwise equal
+/// Equal length and elementwise equal
 /// serialized forms after sorting both sides — order-insensitive equality.
 pub fn callee_shapes_equal(a: &[CalleeShape], b: &[CalleeShape]) -> bool {
     if a.len() != b.len() {
@@ -163,7 +143,7 @@ pub fn callee_shapes_equal(a: &[CalleeShape], b: &[CalleeShape]) -> bool {
 // StructuralFeatures (structural-hash.ts types / types.ts StructuralFeatures)
 // ---------------------------------------------------------------------------
 
-/// The TS `StructuralFeatures` (types.ts) as the features walk fills it.
+/// The TS `StructuralFeatures` as the features walk fills it.
 /// The array fields are deduped + sorted by the walk's tail (Set semantics).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StructuralFeatures {
@@ -212,7 +192,7 @@ pub struct BindingSideFingerprint {
     pub two_hop_shapes: Vec<String>,
 }
 
-/// The TS `FunctionFingerprint` union (types.ts) — discriminated by `kind`.
+/// The TS `FunctionFingerprint` union — discriminated by `kind`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FunctionFingerprint {
     Function(FunctionSideFingerprint),
@@ -220,7 +200,6 @@ pub enum FunctionFingerprint {
 }
 
 impl FunctionFingerprint {
-    /// TS `kind`.
     pub fn kind(&self) -> &'static str {
         match self {
             FunctionFingerprint::Function(_) => "function",
@@ -235,7 +214,7 @@ impl FunctionFingerprint {
         }
     }
 
-    /// TS `fingerprintMemberKey` (types.ts): undefined for bindings.
+    /// Undefined for bindings.
     pub fn member_key(&self) -> Option<&str> {
         match self {
             FunctionFingerprint::Function(f) => f.member_key.as_deref(),
@@ -243,7 +222,7 @@ impl FunctionFingerprint {
         }
     }
 
-    /// TS `fingerprintFeatures` (types.ts): undefined for bindings.
+    /// Undefined for bindings.
     pub fn features(&self) -> Option<&StructuralFeatures> {
         match self {
             FunctionFingerprint::Function(f) => Some(&f.features),
@@ -314,7 +293,7 @@ pub struct IndexEntry {
     pub fingerprint: FunctionFingerprint,
 }
 
-/// The built index — `FingerprintIndex` (types.ts) as the cascade reads it:
+/// The built index — `FingerprintIndex` as the cascade reads it:
 /// fingerprints per node + the byStructuralHash buckets (the uniqueHash
 /// tier's candidate pools).
 #[derive(Debug)]
@@ -329,7 +308,7 @@ pub struct FingerprintIndex<'g> {
     pub features: Vec<StructuralFeatures>,
     /// TS `fingerprints` Map, as a Vec in build order (see module doc).
     pub entries: Vec<IndexEntry>,
-    /// TS `byStructuralHash`: hash → entry indices, in insertion order.
+    /// Hash → entry indices, in insertion order.
     pub by_structural_hash: HashMap<String, Vec<usize>>,
     /// Session id → entry index (part-2 extension: the observation rows and
     /// the tail tiers address entries by session id, the TS by Map key).
@@ -406,7 +385,7 @@ impl FingerprintIndex<'_> {
         self
     }
 
-    /// TS `computeEdgeNgrams` (:319) for a function row: one
+    /// TS `computeEdgeNgrams` for a function row: one
     /// `<myHash>→<calleeId>` pair per internal callee, exact (callee hash)
     /// or blurred (serialized callee shape).
     pub fn compute_edge_ngrams(&self, fn_idx: usize, mode: EdgeNgramMode) -> Vec<String> {
@@ -429,7 +408,7 @@ impl FingerprintIndex<'_> {
             .collect()
     }
 
-    /// TS `computeShingleSet` (:355) for a function row: the blurred edge
+    /// TS `computeShingleSet` for a function row: the blurred edge
     /// n-grams plus the feature tokens. NOT memoized — the TS memoizes in
     /// the owning AST's cache because the tiebreaker recomputes the same
     /// candidates O(bucket²) times; the Rust cascade port owns that
@@ -462,15 +441,15 @@ pub enum EdgeNgramMode {
     Blurred,
 }
 
-/// TS `SHINGLE_SIMILARITY_FLOOR` (:343) — the cascade tiebreaker and
+/// The cascade tiebreaker and
 /// close-match corroboration both gate on this constant.
 pub const SHINGLE_SIMILARITY_FLOOR: f64 = 0.5;
 
 // ---------------------------------------------------------------------------
-// buildFingerprintIndex (fingerprint-index.ts :91)
+// buildFingerprintIndex
 // ---------------------------------------------------------------------------
 
-/// TS `buildFingerprintIndex`: one entry per function row, in graph order,
+/// One entry per function row, in graph order,
 /// bucketed by structural hash.
 pub fn build_fingerprint_index<'g>(
     graph: &'g UnifiedGraph,
@@ -511,9 +490,8 @@ pub fn build_fingerprint_index<'g>(
     )
 }
 
-/// TS `buildFullFingerprint` (:196) for graph row `i`. `excludeFromShapes`
+/// TS `buildFullFingerprint` for graph row `i`. `excludeFromShapes`
 /// is not ported: the index path (:102) never passes it.
-#[allow(clippy::too_many_arguments)]
 fn build_full_fingerprint(
     graph: &UnifiedGraph,
     features: &[StructuralFeatures],
@@ -523,34 +501,14 @@ fn build_full_fingerprint(
     i: usize,
 ) -> FunctionSideFingerprint {
     let callees = callee_indices_of(graph, fn_idx_by_span, i);
-    let mut callee_shapes: Vec<CalleeShape> = callees
-        .iter()
-        .map(|&c| CalleeShape::of_features(&features[c]))
-        .collect();
-    sort_callee_shapes(&mut callee_shapes);
-
-    let mut caller_shapes: Vec<CalleeShape> = callers[i]
-        .iter()
-        .map(|&c| CalleeShape::of_features(&features[c]))
-        .collect();
-    sort_callee_shapes(&mut caller_shapes);
+    let (callee_shapes, caller_shapes, two_hop_shapes) =
+        neighbour_shapes(graph, features, fn_idx_by_span, &callees, &callers[i]);
 
     let mut callee_hashes: Vec<String> = callees
         .iter()
         .map(|&c| graph.functions[c].structural_hash.clone())
         .collect();
     callee_hashes.sort();
-
-    // twoHopShapes (:240-248): the serialized shapes of the callees'
-    // callees, deduped via the Set.
-    let mut two_hop: BTreeSet<String> = BTreeSet::new();
-    for &callee in &callees {
-        for span in &graph.functions[callee].internal_callees {
-            if let Some(&c2) = fn_idx_by_span.get(&(span.start, span.end)) {
-                two_hop.insert(CalleeShape::of_features(&features[c2]).serialized());
-            }
-        }
-    }
 
     FunctionSideFingerprint {
         structural_hash: graph.functions[i].structural_hash.clone(),
@@ -559,22 +517,53 @@ fn build_full_fingerprint(
         callee_shapes,
         caller_shapes,
         callee_hashes,
-        two_hop_shapes: two_hop.into_iter().collect(),
+        two_hop_shapes,
     }
 }
 
+/// The neighbour shapes both fingerprint builders read: the sorted shapes
+/// of the function callees and of the callers, and the deduplicated,
+/// sorted shapes of the callees' own function callees (two hops).
+fn neighbour_shapes(
+    graph: &UnifiedGraph,
+    features: &[StructuralFeatures],
+    fn_idx_by_span: &HashMap<(u32, u32), usize>,
+    fn_callees: &[usize],
+    callers: &[usize],
+) -> (Vec<CalleeShape>, Vec<CalleeShape>, Vec<String>) {
+    let sorted_shapes = |rows: &[usize]| {
+        let mut shapes: Vec<CalleeShape> = rows
+            .iter()
+            .map(|&c| CalleeShape::of_features(&features[c]))
+            .collect();
+        sort_callee_shapes(&mut shapes);
+        shapes
+    };
+    let mut two_hop: BTreeSet<String> = BTreeSet::new();
+    for &callee in fn_callees {
+        for c2 in callee_indices_of(graph, fn_idx_by_span, callee) {
+            two_hop.insert(CalleeShape::of_features(&features[c2]).serialized());
+        }
+    }
+    (
+        sorted_shapes(fn_callees),
+        sorted_shapes(callers),
+        two_hop.into_iter().collect(),
+    )
+}
+
 // ---------------------------------------------------------------------------
-// buildBindingFingerprintIndex (fingerprint-index.ts :121)
+// buildBindingFingerprintIndex
 // ---------------------------------------------------------------------------
 
-/// TS `buildBindingFingerprintIndex`: one entry per HASHABLE binding row
+/// One entry per HASHABLE binding row
 /// (unhashable inits can never match across versions — :117-120), in
 /// module_bindings order, bucketed by the binding fingerprint hash.
 pub fn build_binding_fingerprint_index(graph: &UnifiedGraph) -> FingerprintIndex<'_> {
     let features = features::features_table(&graph.functions);
     let fn_idx_by_span = function_span_index(graph);
     let binding_idx_by_span = binding_span_index(graph);
-    // TS `binding.callers` — edge builder 4d (function-graph.ts :689),
+    // Edge builder 4d,
     // computed at graph build (crate::graph::ModuleBindingNode::callers,
     // where the referencePaths probe notes live) and joined to function
     // rows here.
@@ -611,14 +600,13 @@ pub fn build_binding_fingerprint_index(graph: &UnifiedGraph) -> FingerprintIndex
     )
 }
 
-/// TS `buildBindingFullFingerprint` (:263) for binding row `j`. The row's
+/// TS `buildBindingFullFingerprint` for binding row `j`. The row's
 /// `fingerprint_hash` is Some by the caller's filter (:131 `if
 /// !binding.fingerprint continue`). Binding callees that are FUNCTIONS
 /// contribute shapes and hashes exactly like function callees; binding
 /// callees contribute their init hash to calleeHashes only (None filtered —
 /// the old name-derived fallback made the parent's fingerprint
 /// rename-variant, :287-292).
-#[allow(clippy::too_many_arguments)]
 fn build_binding_full_fingerprint(
     graph: &UnifiedGraph,
     features: &[StructuralFeatures],
@@ -636,17 +624,8 @@ fn build_binding_full_fingerprint(
         .filter_map(|span| fn_idx_by_span.get(&(span.start, span.end)).copied())
         .collect();
 
-    let mut callee_shapes: Vec<CalleeShape> = fn_callees
-        .iter()
-        .map(|&c| CalleeShape::of_features(&features[c]))
-        .collect();
-    sort_callee_shapes(&mut callee_shapes);
-
-    let mut caller_shapes: Vec<CalleeShape> = callers
-        .iter()
-        .map(|&c| CalleeShape::of_features(&features[c]))
-        .collect();
-    sort_callee_shapes(&mut caller_shapes);
+    let (callee_shapes, caller_shapes, two_hop_shapes) =
+        neighbour_shapes(graph, features, fn_idx_by_span, &fn_callees, callers);
 
     let mut callee_hashes: Vec<String> = binding
         .internal_callees
@@ -663,21 +642,12 @@ fn build_binding_full_fingerprint(
         .collect();
     callee_hashes.sort();
 
-    let mut two_hop: BTreeSet<String> = BTreeSet::new();
-    for &callee in &fn_callees {
-        for span in &graph.functions[callee].internal_callees {
-            if let Some(&c2) = fn_idx_by_span.get(&(span.start, span.end)) {
-                two_hop.insert(CalleeShape::of_features(&features[c2]).serialized());
-            }
-        }
-    }
-
     BindingSideFingerprint {
         structural_hash: binding.fingerprint_hash.clone().expect("hashable"),
         callee_shapes,
         caller_shapes,
         callee_hashes,
-        two_hop_shapes: two_hop.into_iter().collect(),
+        two_hop_shapes,
     }
 }
 
@@ -753,10 +723,10 @@ fn callee_indices_of(
         .collect()
 }
 
-/// TS `fn.callers`: analyzeCallees pairs EVERY internal-callee edge, so the
+/// analyzeCallees pairs EVERY internal-callee edge, so the
 /// callers are the exact inversion of the rows' internalCallees (deduped —
 /// the TS holds a Set).
-fn inverted_callers(
+pub(crate) fn inverted_callers(
     graph: &UnifiedGraph,
     fn_idx_by_span: &HashMap<(u32, u32), usize>,
 ) -> Vec<Vec<usize>> {
@@ -818,10 +788,10 @@ pub(crate) fn row_node_ids<'a>(
 }
 
 // ---------------------------------------------------------------------------
-// Edge builder 4d: binding callers (function-graph.ts :689)
+// Edge builder 4d: binding callers
 // ---------------------------------------------------------------------------
 
-/// TS `binding.callers` — edge builder 4d
+/// Edge builder 4d
 /// (`addFunctionToBindingReferenceEdges`, function-graph.ts :689), now
 /// computed at graph build (`crate::graph::ModuleBindingNode::callers`,
 /// where the referencePaths probe notes live) and joined to function rows

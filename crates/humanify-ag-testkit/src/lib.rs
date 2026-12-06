@@ -1,5 +1,6 @@
-//! Test support for every crate in the workspace (docs/dev-harness.md §6),
-//! a DEV-dependency only, never linked into a product binary:
+//! Test support for every crate in the workspace (docs/dev-harness.md §6).
+//! The product crates take it as a dev-dependency only; the harness
+//! (`humanify-ag-dev`, not a product) links it for `stub-llm serve` and e2e:
 //!
 //! - [`stub_server`]: the ONE OpenAI-compatible stub LLM server — an
 //!   in-process HTTP/1.1 keep-alive server on 127.0.0.1 that records every

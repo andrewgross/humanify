@@ -79,6 +79,39 @@ impl Default for ReconcileOptions {
     }
 }
 
+/// Which text a pipeline reconcile pass runs over. The two passes differ in
+/// two settings, and [`ReconcileOptions::pipeline`] is the one place that
+/// says which.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReconcilePass {
+    /// The whole bundle, before the split.
+    Bundle,
+    /// One file of the split tree.
+    SplitFile,
+}
+
+impl ReconcileOptions {
+    /// The pipeline's options for `pass` against the prior text. Every
+    /// tier is on in both passes except two, which only the split-file
+    /// pass turns on: the mixed-hunk tier, and skipping a file's require
+    /// bindings (`skip_import_declarations`).
+    pub fn pipeline(pass: ReconcilePass, prior_text: &str) -> Self {
+        let split_file = pass == ReconcilePass::SplitFile;
+        ReconcileOptions {
+            apply: true,
+            descriptive_tier: true,
+            max_hunk_lines: 10,
+            mixed_hunk_tier: split_file,
+            prior_line_count: Some(prior_text.split('\n').count()),
+            consumer_tier: true,
+            prior_names: Some(collect_word_tokens(prior_text)),
+            last_resort_tier: true,
+            skip_import_declarations: split_file,
+            skeleton_vote_tier: true,
+        }
+    }
+}
+
 /// `RenameKind`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenameKind {

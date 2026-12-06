@@ -66,7 +66,7 @@ fn active_reports_sorted_applied_switches() {
 }
 
 #[test]
-fn registry_names_match_the_ts_wire_names() {
+fn registry_names_are_the_wire_names() {
     // The registry IS the single source of truth: the flag names on the
     // wire are the TS registry's keys, and every one must be reachable
     // through by_name (a gap here is a switch --disable cannot reach).

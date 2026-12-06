@@ -7,14 +7,13 @@
 //! the hand-rolled loops it replaces lived in ingest.rs, graph.rs,
 //! modules/wrapper.rs and modules.rs.
 
+use oxc_ast::AstKind;
 use oxc_ast::ast::Expression;
+use oxc_semantic::{AstNodes, NodeId};
 
 /// A node's parent in oxc's node table, or None at the root (whose
 /// parent id is itself).
-pub fn parent(
-    nodes: &oxc_semantic::AstNodes<'_>,
-    id: oxc_semantic::NodeId,
-) -> Option<oxc_semantic::NodeId> {
+pub fn parent(nodes: &AstNodes<'_>, id: NodeId) -> Option<NodeId> {
     let p = nodes.parent_id(id);
     (p != id).then_some(p)
 }
@@ -27,6 +26,77 @@ pub fn unparen<'a>(expr: &'a Expression<'a>) -> &'a Expression<'a> {
         e = &p.expression;
     }
     e
+}
+
+/// Babel's `Statement` alias over oxc node kinds: the plain statements,
+/// variable declarations, function and class declarations, and the import
+/// and export declarations (oxc's `export … from` kinds included). A
+/// function expression, `Program`, a static block, a class body and oxc's
+/// `FunctionBody` are not statements here.
+pub fn is_babel_statement(kind: AstKind<'_>) -> bool {
+    match kind {
+        AstKind::BlockStatement(_)
+        | AstKind::BreakStatement(_)
+        | AstKind::ContinueStatement(_)
+        | AstKind::DebuggerStatement(_)
+        | AstKind::DoWhileStatement(_)
+        | AstKind::EmptyStatement(_)
+        | AstKind::ExpressionStatement(_)
+        | AstKind::ForInStatement(_)
+        | AstKind::ForOfStatement(_)
+        | AstKind::ForStatement(_)
+        | AstKind::IfStatement(_)
+        | AstKind::LabeledStatement(_)
+        | AstKind::ReturnStatement(_)
+        | AstKind::SwitchStatement(_)
+        | AstKind::ThrowStatement(_)
+        | AstKind::TryStatement(_)
+        | AstKind::WhileStatement(_)
+        | AstKind::WithStatement(_)
+        | AstKind::VariableDeclaration(_)
+        | AstKind::ImportDeclaration(_)
+        | AstKind::ExportAllDeclaration(_)
+        | AstKind::ExportDefaultDeclaration(_)
+        | AstKind::ExportDeclaration(_)
+        | AstKind::ExportFromDeclaration(_)
+        | AstKind::ExportNamedDeclaration(_) => true,
+        AstKind::Function(f) => f.is_declaration(),
+        AstKind::Class(c) => c.is_declaration(),
+        _ => false,
+    }
+}
+
+/// Whether the node sits in one of its parent's statement lists (Babel's
+/// `Array.isArray(path.container)` for a statement): a program, block,
+/// function body, static block, switch case or module block. The parent
+/// kind decides, because the other fields those kinds hold are not
+/// statements.
+pub fn in_statement_list(nodes: &AstNodes<'_>, id: NodeId) -> bool {
+    parent(nodes, id).is_some_and(|p| {
+        matches!(
+            nodes.kind(p),
+            AstKind::Program(_)
+                | AstKind::FunctionBody(_)
+                | AstKind::BlockStatement(_)
+                | AstKind::StaticBlock(_)
+                | AstKind::SwitchCase(_)
+                | AstKind::TSModuleBlock(_)
+        )
+    })
+}
+
+/// Babel's `path.getStatementParent()`: the nearest statement, starting at
+/// the node itself, that sits in a statement list. A statement in a
+/// single-statement slot (an `if` body without a block, an export's own
+/// declaration) is climbed past. None when the climb reaches the root.
+pub fn statement_parent(nodes: &AstNodes<'_>, from: NodeId) -> Option<NodeId> {
+    let mut cur = from;
+    loop {
+        if is_babel_statement(nodes.kind(cur)) && in_statement_list(nodes, cur) {
+            return Some(cur);
+        }
+        cur = parent(nodes, cur)?;
+    }
 }
 
 /// The start of every line of `code`, breaking on `\n` only (the

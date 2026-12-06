@@ -1,4 +1,4 @@
-//! The stage-6 visitors (`src/plugins/babel/babel.ts`), merged into ONE
+//! The stage-6 visitors, merged into ONE
 //! traversal in plugin order as `@babel/core` does
 //! (`traverse.visitors.merge`): `convertVoidToUndefined`,
 //! `flipComparisonsTheRightWayAround`, `makeNumbersLonger`, then the

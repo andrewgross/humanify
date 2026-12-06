@@ -1,9 +1,9 @@
 //! Structural features (WP2.1) — TS originals: `extractStructuralFeatures`
-//! (src/analysis/structural-hash.ts :278) with its collectors
+//! with its collectors
 //! (`collectControlFlow` :176, `collectLiterals` :204, `collectPropertyAccess`
 //! :213, `collectCallPatterns` :225, `collectMemberCallee` :245), the CFG
 //! shape (`buildCfgShapeString` :427 + its encoders :328-404). The
-//! KNOWN_GLOBALS set (:11-102) is owned by `modules::known_globals` as the
+//! KNOWN_GLOBALS set is owned by `modules::known_globals` as the
 //! FINGERPRINT vocabulary ([`is_fingerprint_global`]).
 //!
 //! THE SET IS structural-hash.ts's LOCAL ONE (:11), NOT the reporting
@@ -48,14 +48,14 @@
 //! symbol tables: an identifier occurrence is bound iff its span start
 //! holds a declaration or a resolved reference.
 
-use crate::ingest::node_type;
+use crate::ingest::{node_type, unparen_json};
 use serde_json::Value;
 
 use super::StructuralFeatures;
 use crate::hash::serialize::SymbolTables;
 use crate::modules::known_globals::is_fingerprint_global;
 
-/// TS `extractStructuralFeatures` (:278) over the ESTree JSON of a function
+/// TS `extractStructuralFeatures` over the ESTree JSON of a function
 /// row's subtree. The graph's features always come bound-aware (the TS's
 /// node-only callers keep the everything-free default for unit-test fakes;
 /// the index path is the cache-fed one, :126-128).
@@ -82,7 +82,7 @@ pub fn structural_features_of(root: &Value, tables: &SymbolTables) -> Structural
         },
     };
 
-    // arity + hasRestParam (:283-284). Function/Arrow rows carry `params` at
+    // arity + hasRestParam. Function/Arrow rows carry `params` at
     // the root; the method rows (MethodDefinition / object-method Property)
     // nest them under `value` (oxc keeps the Function node, babel does not).
     let params = root
@@ -97,7 +97,7 @@ pub fn structural_features_of(root: &Value, tables: &SymbolTables) -> Structural
     collect(root, None, &mut walk);
 
     let mut features = walk.features;
-    // Sort + dedupe (:313-319) — Set semantics then a deterministic order.
+    // Sort + dedupe — Set semantics then a deterministic order.
     // The string sorts are byte sorts: equal to the TS's default sort
     // (UTF-16 code units) for every well-formed Unicode string, and equal to
     // babel's `.sort()` on the shape/call alphabets (ASCII).
@@ -130,7 +130,7 @@ pub(crate) fn features_table(functions: &[crate::graph::GraphFunction]) -> Vec<S
     functions.iter().map(|f| f.features.clone()).collect()
 }
 
-/// The TS `visit` (:299-306): collect on the node, then every child — the
+/// The TS `visit`: collect on the node, then every child — the
 /// child iteration walks every field except type/loc/start/end
 /// (`visitChildren` :159, `SKIP_KEYS` :138).
 fn collect(value: &Value, parent: Option<&Value>, walk: &mut FeatureWalk<'_>) {
@@ -153,7 +153,7 @@ fn collect(value: &Value, parent: Option<&Value>, walk: &mut FeatureWalk<'_>) {
     }
 }
 
-/// TS `visitArrayValue` (:144): array items, nodes only.
+/// Array items, nodes only.
 fn visit_value(value: &Value, parent: Option<&Value>, walk: &mut FeatureWalk<'_>) {
     match value {
         Value::Array(items) => {
@@ -172,7 +172,6 @@ fn is_true(map: &serde_json::Map<String, Value>, key: &str) -> bool {
     map.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-/// TS `collectControlFlow` (:176).
 fn collect_control_flow(
     ntype: &str,
     map: &serde_json::Map<String, Value>,
@@ -217,7 +216,7 @@ fn switch_case_count(map: &serde_json::Map<String, Value>) -> usize {
         .unwrap_or(0)
 }
 
-/// TS `collectLiterals` (:204) over the oxc `"Literal"` nodes, with the
+/// TS `collectLiterals` over the oxc `"Literal"` nodes, with the
 /// directive exclusion from the module doc. The fingerprint's literals
 /// come from the AST, every length — not the text lexer's
 /// (`modules::lex`; docs/responsibility.md, "Which string literals does
@@ -249,7 +248,7 @@ fn collect_literals(
     }
 }
 
-/// TS `collectPropertyAccess` (:213): non-computed member accesses with an
+/// Non-computed member accesses with an
 /// identifier property. babel's OptionalMemberExpression is a different
 /// node type, so optional-chain hops are excluded — the spine rule (module
 /// doc) reproduces the type split on the folded oxc form.
@@ -284,10 +283,10 @@ fn collect_call_patterns(
     if spine_optional(map) {
         return;
     }
-    let callee = json_unparen(map.get("callee").unwrap_or(&Value::Null));
+    let callee = unparen_json(map.get("callee").unwrap_or(&Value::Null));
     match node_type(callee) {
         // A bound callee whose name collides with a known global must not
-        // leak its current name into the feature (:233-236).
+        // leak its current name into the feature.
         "Identifier" => {
             if let Some(name) = identifier_name(callee)
                 && is_fingerprint_global(name)
@@ -301,19 +300,18 @@ fn collect_call_patterns(
     }
 }
 
-/// TS `collectMemberCallee` (:245).
 fn collect_member_callee(callee: &Value, walk: &mut FeatureWalk<'_>) {
     let Some(map) = callee.as_object() else {
         return;
     };
-    // Computed access (x[cb]()) references a BINDING — excluded (:250-252).
+    // Computed access (x[cb]()) references a BINDING — excluded.
     if is_true(map, "computed") {
         return;
     }
     let Some(prop_name) = map.get("property").and_then(identifier_name) else {
         return;
     };
-    let object = json_unparen(map.get("object").unwrap_or(&Value::Null));
+    let object = unparen_json(map.get("object").unwrap_or(&Value::Null));
     if node_type(object) == "Identifier"
         && let Some(obj_name) = identifier_name(object)
         && is_fingerprint_global(obj_name)
@@ -325,7 +323,7 @@ fn collect_member_callee(callee: &Value, walk: &mut FeatureWalk<'_>) {
         return;
     }
     // Generic method call like arr.map, str.split — and any call whose
-    // object is a binding, whatever it is currently named (:261-265).
+    // object is a binding, whatever it is currently named.
     walk.features.external_calls.push(format!("*.{prop_name}"));
 }
 
@@ -348,19 +346,6 @@ fn identifier_name(value: &Value) -> Option<&str> {
     } else {
         None
     }
-}
-
-/// The JSON twin of `babel_view::unparen`: strip paren wrappers the way
-/// babel's parser never produces them.
-fn json_unparen(value: &Value) -> &Value {
-    let mut cur = value;
-    while node_type(cur) == "ParenthesizedExpression" {
-        match cur.get("expression") {
-            Some(e) => cur = e,
-            None => break,
-        }
-    }
-    cur
 }
 
 /// Whether this member/call node is babel-Optional-typed: its own
@@ -388,10 +373,10 @@ fn spine_child(child: Option<&Value>) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// buildCfgShapeString (structural-hash.ts :427)
+// buildCfgShapeString
 // ---------------------------------------------------------------------------
 
-/// TS `buildCfgShapeString` (:427): the statement-level control-flow shape.
+/// The statement-level control-flow shape.
 /// The row's body: Function/Arrow rows carry `body` at the root, the method
 /// rows under `value`.
 pub fn cfg_shape(root: &Value) -> String {
@@ -403,7 +388,7 @@ pub fn cfg_shape(root: &Value) -> String {
     if node_type(body) == "BlockStatement" {
         walk_statements(body.get("body"), &mut shapes);
     } else if body.is_object() {
-        // Arrow function with expression body (:456-459).
+        // Arrow function with expression body.
         shapes.push("expr");
     }
     if shapes.is_empty() {
@@ -413,7 +398,6 @@ pub fn cfg_shape(root: &Value) -> String {
     }
 }
 
-/// TS `walkStatements` (:430).
 fn walk_statements(statements: Option<&Value>, shapes: &mut Vec<&'static str>) {
     let Some(Value::Array(items)) = statements else {
         return;
@@ -480,7 +464,7 @@ fn walk_statement(stmt: &Value, shapes: &mut Vec<&'static str>) {
     }
 }
 
-/// TS `walkBlock` (:446): a block's statements, or the single statement
+/// A block's statements, or the single statement
 /// wrapped in a one-element list.
 fn walk_block(node: Option<&Value>, shapes: &mut Vec<&'static str>) {
     match node {
@@ -492,7 +476,7 @@ fn walk_block(node: Option<&Value>, shapes: &mut Vec<&'static str>) {
     }
 }
 
-/// TS `encodeSimpleStatement` (:386): only the four abrupt-completion
+/// Only the four abrupt-completion
 /// statements contribute; everything else (expression statements, labels,
 /// declarations, class/function declarations) contributes nothing.
 fn encode_simple_statement(ntype: &str, shapes: &mut Vec<&'static str>) {

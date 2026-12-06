@@ -1,5 +1,5 @@
 //! `outputValid` — TS plugin.ts `checkStructuralInvariant` +
-//! `validateGeneratedOutput` (src/output-validation.ts): the generated text
+//! `validateGeneratedOutput`: the generated text
 //! must re-parse, keep the free-name set and the total binding count
 //! (`compareSemantics`), and keep the rename-invariant structural signature
 //! (binding identifiers as order-keyed slots; literals, operators, property
@@ -147,7 +147,7 @@ fn signature_tokens(text: &str) -> Option<Vec<String>> {
     Some(tokens)
 }
 
-/// `describeStructuralDivergence` (output-validation.ts): WHERE the
+/// `describeStructuralDivergence`: WHERE the
 /// generated text's structural signature leaves the original's — the
 /// first differing token, both streams' lengths and a window of context,
 /// every line indented (the eval harness keeps an `ERROR:` line's indented

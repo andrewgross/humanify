@@ -13,7 +13,7 @@
 //! 4. removed and renamed flags, refused by the parser as unknown;
 //! 5. the usage-error contract: exit 1, never clap's default 2.
 //!
-//! Launch parity with the commander port is `launch_parity_test.rs`.
+//! That every harness launch is accepted is `launch_goldens_test.rs`.
 
 use humanify_ag_testkit::strings;
 use serde_json::Value;

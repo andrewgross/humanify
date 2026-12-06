@@ -1,8 +1,6 @@
-//! Prior-version orchestration helpers (WP2.4) — TS original:
-//! `src/prior-version/prior-version.ts`. Only the pipeline-called input
-//! contract lives here; the rename-time application surface (exact-match
-//! placeholder application, the ambiguity probe, the lifecycle state
-//! machine) lands with WP3's rename port.
+//! The prior-version match stage: the same-program check, both sides'
+//! parse and graphs, the function and binding cascades, the close tier, and
+//! the hand-off of the finished stage to its consumer.
 
 /// Minimum prior functions before the same-program sanity floor applies
 /// (TS `SAME_PROGRAM_FLOOR_MIN_FUNCTIONS` :723).
@@ -11,7 +9,7 @@ pub const SAME_PROGRAM_FLOOR_MIN_FUNCTIONS: usize = 50;
 /// version (TS `SAME_PROGRAM_PRESENCE_FLOOR` :724).
 pub const SAME_PROGRAM_PRESENCE_FLOOR: f64 = 0.05;
 
-/// TS `assertPriorLooksLikeSameProgram` (:732): a prior that shares
+/// A prior that shares
 /// (nearly) no structural hashes with the new version is a wrong file, not
 /// an aggressive refactor — matched AND ambiguous prior functions both
 /// count as presence (only the cascade's `unmatched` are absent), so even
@@ -80,13 +78,13 @@ impl From<PriorMatchError> for String {
 }
 
 // ---------------------------------------------------------------------------
-// matchPriorVersion's orchestration (prior-version.ts :237-447, :532-632)
+// matchPriorVersion's orchestration
 // ---------------------------------------------------------------------------
 
 use std::collections::HashMap;
 
 use oxc_allocator::Allocator;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::graph::Eligibility;
 use crate::hash::serialize::SymbolTables;
@@ -155,15 +153,12 @@ pub struct MatchStage<'a, 's> {
     pub binding_setup: Option<&'a crate::matching::alternation::BindingMatchSetup<'a>>,
     pub close_file: Option<&'a humanify_ag_model::dump::MatchesCloseFile>,
     pub close_pairs: &'a [crate::matching::close_dump::ClosePairContext],
-    /// The WP2.1 probe's tracing surface (evidence.json), Null when the
-    /// alternation built none.
-    pub evidence: &'a Value,
 }
 
 /// Run the whole cold match stage over a TS dump's two texts and hand the
 /// result to `consume` — the matches dump (WP2.x gates) and the transfer
 /// dump (WP3.2's gate) share it, so the two cannot drift. The flow mirrors
-/// the TS matchAndApplyFunctions (prior-version.ts :524-596): the initial
+/// the TS matchAndApplyFunctions: the initial
 /// function cascade with propagation, the alternation with the prepared
 /// binding setup, the tail tiers on the FUNCTION result only, the close
 /// tier, the same-program sanity check.
@@ -286,7 +281,7 @@ pub fn with_prior_match_side<T, E: From<PriorMatchError>>(
     let allocator = Allocator::default();
     let ingest = parse_prior(&allocator, prior).map_err(PriorMatchError::from)?;
     let json = crate::ingest::program_estree_json(ingest.program);
-    // The prior side's eligibility is ALL bindings (prior-version.ts:284-288).
+    // The prior side's eligibility is ALL bindings.
     let parts = build_side_parts(&ingest, &json, "prior.js", Eligibility::All, layout);
     let deps = build_side_dependents(&ingest, &json, &parts.graph, &parts.tables, "prior", layout)?;
     drop(ph);
@@ -332,7 +327,7 @@ pub fn match_stage_with_prior<T, E: From<PriorMatchError>>(
 
 /// The match stage's shared tail — everything after both sides are fully
 /// built (the per-side builds are [`build_side_dependents`]). The flow
-/// mirrors the TS matchAndApplyFunctions (prior-version.ts :524-596):
+/// mirrors the TS matchAndApplyFunctions:
 /// the initial function cascade with propagation, the alternation with
 /// the prepared binding setup, the tail tiers on the FUNCTION result
 /// only, the close tier, the same-program sanity check.
@@ -345,7 +340,7 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
     // ── matchAndApplyFunctions (prior-version.ts:524-596) ────────────────
     // The initial function cascade (propagation on), the alternation with
     // the prepared binding setup, then the tail tiers on the FUNCTION
-    // result; both cascades' final rows are captured (:584-592).
+    // result; both cascades' final rows are captured.
     use crate::profiling::phase;
     let ph = phase("prior:match-cascade");
     let setup = prepare_binding_matching(prior.graph, fresh.graph);
@@ -372,22 +367,8 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
         fresh.graph_side,
         setup.as_ref(),
     );
-    // The WP2.1 probe's tracing surface: the last reference-identity
-    // evidence the alternation built — which propagation rung failed for
-    // WHICH pair is bisectable offline.
-    let evidence = outcome
-        .final_evidence
-        .as_ref()
-        .map(|e| {
-            json!({
-                "oldRefs": e.old_refs,
-                "newRefs": e.new_refs,
-                "refMatches": e.ref_matches,
-            })
-        })
-        .unwrap_or(Value::Null);
     let mut function_result = outcome.function_result;
-    // The last tiers (prior-version.ts:566-573): ordinal pairing, then the
+    // The last tiers: ordinal pairing, then the
     // certified interchangeable pools — after every evidence source.
     let old_side = Side::new(prior.index, prior.ctx);
     let new_side = Side::new(fresh.index, fresh.ctx);
@@ -417,7 +398,7 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
         fresh.json,
     )
     .map_err(PriorMatchError::CloseDump)?;
-    // The TS's same-program sanity check (:624) — a prior sharing nearly no
+    // The TS's same-program sanity check — a prior sharing nearly no
     // structural hashes with the new version is a wrong file, not an
     // aggressive refactor. Fails the dump loudly instead of transferring
     // nothing (the pipeline throws; the dump cannot proceed past it).
@@ -439,7 +420,6 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
         binding_setup: setup.as_ref(),
         close_file: close_file.as_ref(),
         close_pairs: &close_pairs,
-        evidence: &evidence,
     };
     drop(ph);
     let _ph = phase("naming-era");

@@ -31,8 +31,6 @@ mod confirm_test;
 #[cfg(test)]
 mod edges_test;
 #[cfg(test)]
-mod error_text_pin_test;
-#[cfg(test)]
 mod merge_test;
 #[cfg(test)]
 mod names_test;

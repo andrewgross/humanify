@@ -216,29 +216,10 @@ struct Stage {
     child_path: String,
 }
 
-/// Every file under `dir`, relative (`/`-joined), sorted as JS sorts.
+/// Every file under `dir`, relative (`/`-joined), sorted as JS sorts (a
+/// folder that is not there has none).
 fn tree_files(dir: &Path) -> Vec<String> {
-    fn walk(root: &Path, rel: &str, out: &mut Vec<String>) {
-        let Ok(entries) = std::fs::read_dir(root.join(rel)) else {
-            return;
-        };
-        for e in entries.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            let r = if rel.is_empty() {
-                name
-            } else {
-                format!("{rel}/{name}")
-            };
-            let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
-            if is_dir {
-                walk(root, &r, out);
-            } else if std::fs::metadata(root.join(&r)).is_ok_and(|m| m.is_file()) {
-                out.push(r);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(dir, "", &mut out);
+    let mut out = humanify_ag_io::tree::list_files(dir, &|_| true).unwrap_or_default();
     out.sort_by(|a, b| cmp_utf16(a, b));
     out
 }

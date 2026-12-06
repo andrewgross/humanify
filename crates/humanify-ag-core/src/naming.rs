@@ -2,12 +2,11 @@
 //! driver}`). WP4.2 lands its leaves — everything that turns frozen wave
 //! context into the bytes the model sees, and the name-legality tables:
 //!
-//! - [`prompts`] — the prompt builders (src/llm/prompts.ts) and the
+//! - [`prompts`] — the prompt builders and the
 //!   provider's render selection (openai-compatible.ts
 //!   `buildBatchUserPrompt`). Prompts are an external contract with the
 //!   disk cache (02 §7), byte-exact.
-//! - [`code_window`] — the code shown for an oversized function
-//!   (src/rename/code-window.ts).
+//! - [`code_window`] — the code shown for an oversized function.
 //! - [`context`] — the per-function naming context (callee signatures,
 //!   used identifiers, parent-scope context vars;
 //!   src/rename/context-builder.ts), over a read-only view of the scope

@@ -72,7 +72,7 @@ pub struct TransferStats {
 }
 
 impl TransferStats {
-    /// TS `recordRejection`: a validation rejection is a skip, counted by
+    /// A validation rejection is a skip, counted by
     /// its reason.
     pub fn record_rejection(&mut self, reason: RejectionReason) {
         self.skipped += 1;
@@ -153,7 +153,7 @@ pub struct TwinTransfers<'t> {
 }
 
 impl<'a, 's> TransferRun<'a, 's> {
-    /// TS `registerTransferredWithOwner`: the function owning the scope
+    /// The function owning the scope
     /// must not re-rename the transferred name in its LLM pass.
     pub fn register_with_owner(&mut self, scope: BScopeId, new_name: &str) {
         if let Some(f) = self.rows.owner_fn_of_scope(self.rename.view(), scope) {
@@ -161,7 +161,7 @@ impl<'a, 's> TransferRun<'a, 's> {
         }
     }
 
-    /// TS `settleModuleBindingNode`: settle the graph node keyed by the
+    /// Settle the graph node keyed by the
     /// binding's ORIGINAL name — and by its owner SCOPE, so the row settles
     /// only for the module binding itself (exp178). A nested binding of the
     /// same spelling is another binding: names mode restores library source
@@ -208,7 +208,7 @@ pub struct TransferOutcome {
     pub stats_exact: TransferStats,
     pub stats_close: TransferStats,
     pub stats_retry: TransferStats,
-    /// TS `matchedModuleBindings`: (module row, the prior name it matched)
+    /// (module row, the prior name it matched)
     /// for every binding rename — the split's identity map reads the row's
     /// FINAL name once every pass has run ([`carry::build_prior_match_map`]).
     pub matched_module_bindings: Vec<(usize, String)>,
@@ -240,7 +240,7 @@ pub struct TransferStep {
     pub description: &'static str,
 }
 
-/// TS `TRANSFER_PIPELINE`: the mechanical transfer phase, in
+/// The mechanical transfer phase, in
 /// evidence-strength order (descriptions verbatim from the TS registry).
 pub const TRANSFER_PIPELINE: [TransferStep; 7] = [
     TransferStep {

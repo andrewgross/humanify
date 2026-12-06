@@ -305,7 +305,12 @@ fn on_disk_named(
     }
     m.tables = wrote
         .iter()
-        .map(|(name, bytes)| (name.clone(), crate::libindex::lookup::hex_sha256(bytes)))
+        .map(|(name, bytes)| {
+            (
+                name.clone(),
+                humanify_ag_model::hash_keys::sha256_hex(bytes),
+            )
+        })
         .collect();
     let manifest_bytes = serde_json::to_string(&m).unwrap();
     std::fs::write(dir.join("manifest.json"), manifest_bytes.clone()).unwrap();

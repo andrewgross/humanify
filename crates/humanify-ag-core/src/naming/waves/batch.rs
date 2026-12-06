@@ -1,5 +1,5 @@
-//! The batch-until-done loop of ONE lane — TS `runBatchRenameLoop`
-//! (processor.ts): batch windows with per-identifier retries, free retries
+//! The batch-until-done loop of ONE lane — TS `runBatchRenameLoop`:
+//! batch windows with per-identifier retries, free retries
 //! for names claimed mid-call, adaptive batch sizing, the straggler pass,
 //! the algorithmic resolution of what remains, and the identity records of
 //! what stays unrenamed.

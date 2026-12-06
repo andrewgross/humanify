@@ -36,7 +36,7 @@
 //! eval), never an edit under the old number: a persisted form's readers
 //! refuse a mismatched stamp, and that refusal is the only thing standing
 //! between an old digest and a silent half-join (exp093's lesson).
-//! `hash_forms_pin_test` pins every form's bytes over the e2e fixtures.
+//! `persisted_forms_test` holds the stored forms' keys on readable snippets.
 
 use super::identity_transforms::{Transform, TransformSet};
 
@@ -344,7 +344,7 @@ pub const RENAME_SIGNATURE: CanonicalForm = CanonicalForm {
 /// literals exact. Version = the split ledger's `hashVersion` (a mismatched
 /// ledger is refused, or re-derived through the proven bijection):
 ///
-/// 1 = the TS statement-hash bytes (`src/split/statement-hash.ts`), which
+/// 1 = the TS statement-hash bytes, which
 /// every TS-era ledger carries. 2 = the Rust walk's bytes (WP5.6e,
 /// 2026-09-25: the structuralSignature exemption ended, the Rust hashes
 /// are the only hashes). The two define the same partition on every

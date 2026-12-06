@@ -1,38 +1,20 @@
-//! The statement-twin machinery's cascade-INDEPENDENT subset (WP2.3) — TS
-//! original: `src/prior-version/statement-twin.ts`.
+//! Statement twins: the part that needs no cascade result.
 //!
 //! A statement twin = a pair of top-level wrapper-body statements (one from
 //! the prior humanified bundle, one from the fresh minified bundle) whose
 //! statementHash matches; every binding inside the fresh statement can then
-//! inherit its prior name. The full machinery runs INSIDE matchPriorVersion
-//! (prior-version.ts :402-421), downstream of the cascade; THIS module ports
-//! only the cascade-independent part:
+//! inherit its prior name. This module holds:
 //!
-//! - the two statement inventories (`topLevelStatements` :151 +
-//!   `buildSideInventory` :227, with `hashCounts`/`uniqueIndex` :239-242),
-//!   including the graph rows' enclosing-statement assignment
-//!   (`assignToStatements` :209) that the later gates read;
-//! - the UNIQUE-tier proposal set — the 1:1 hash join (:1135-1150,
-//!   `stats.uniqueTwins` :1140): pairs where the hash is count-1 on BOTH
-//!   sides.
+//! - the two statement inventories (each side's top-level statements with
+//!   their hash counts and unique index), including the graph rows'
+//!   enclosing-statement assignment that the later gates read;
+//! - the UNIQUE-tier proposal set, the 1:1 hash join: pairs where the hash
+//!   is count-1 on BOTH sides.
 //!
-//! NOT here (their dependencies are later work packages): the module-scoped
-//! tier (exp073; needs split/fossil-map.ts — WP5.2) and the bucket tier
-//! (needs the cascade's fnMatches). The proposal GATES (candidacy, callee
-//! identity, binding roles, the placeholder-walk structural check, the
-//! per-slot owner gate — statement-twin.ts :18-36) all read the cascade's
-//! results; they join this module's consumers, not its scope.
-//!
-//! Parity posture (WP1.4's gate): the statementHash DIGEST BYTES differ by
-//! design (oxc's ESTree field order vs babel's VISITOR_KEYS order). The
-//! equivalence CLASSES transfer: for any two trees, byte-equality of a
-//! deterministic-order serialization implies byte-equality under any other
-//! fixed order (the reordering is applied identically to both sides), so
-//! the partition — and therefore the unique-tier join — is order-independent.
-//! The class-level invariants (counts, the bucket-size histogram, pair
-//! spans — never digest strings) held under the retired wp23 probe
-//! (frozen at the TS-era `wp23-unique-twin-index.json`, deleted
-//! 2026-09-28) and are exercised live by the unit tests.
+//! The proposal GATES (candidacy, callee identity, binding roles, the
+//! placeholder-walk structural check, the per-slot owner gate) and the
+//! tiers that read the cascade's matches are in [`gates`]; the fossil
+//! module map is [`fossil`].
 //!
 //! Anchors: the fresh side is the PRE-rename minified text (the graph the
 //! cascade runs on); the prior side is the from-version's humanified
@@ -65,7 +47,7 @@ pub struct StatementRecord {
     /// The statement's span (UTF-8 byte offsets — oxc spans need no
     /// conversion; the TS probe converts babel's to bytes before freezing).
     pub span: Span,
-    /// `statementHash` (split/statement-hash.ts :90) — the masked,
+    /// `statementHash` — the masked,
     /// rename-invariant content key.
     pub hash: String,
 }
@@ -309,7 +291,7 @@ pub fn statement_inventory_from_json(
     Ok((inventory, values))
 }
 
-/// The unique-tier proposal set (TS :1135-1150): fresh statements whose
+/// The unique-tier proposal set: fresh statements whose
 /// hash is count-1 on the fresh side AND present in the prior side's
 /// count-1 index, in fresh bundle order. `unique_twins` is TS
 /// `stats.uniqueTwins` — incremented for every joined pair before the

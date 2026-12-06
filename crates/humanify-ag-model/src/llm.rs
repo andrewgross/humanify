@@ -15,7 +15,6 @@
 //! `block_on`-ing a bounded fan-out.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use sha2::{Digest, Sha256};
 
 pub use crate::ordered::{JsRecord, js_assign, serialize_entries};
 
@@ -276,8 +275,7 @@ pub fn cache_key_material(
 /// The disk cache key: lowercase-hex sha256 over the UTF-8 bytes of
 /// [`cache_key_material`].
 pub fn cache_key_of(system_prompt: &str, user_prompt: &str, params: &CacheKeyParams) -> String {
-    let digest = Sha256::digest(cache_key_material(system_prompt, user_prompt, params).as_bytes());
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    crate::hash_keys::sha256_hex(cache_key_material(system_prompt, user_prompt, params))
 }
 
 /// A rename map as the model returned it, in JS enumeration order. A value

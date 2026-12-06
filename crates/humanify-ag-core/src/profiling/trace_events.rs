@@ -31,7 +31,6 @@ fn metadata_event(name: &str, tid: u32, value: String) -> TraceEvent {
     }
 }
 
-/// TS `toTraceEvents`.
 pub fn to_trace_events(report: &ProfileReport) -> TraceFile {
     let mut events = vec![metadata_event("process_name", 0, "humanify".to_string())];
 

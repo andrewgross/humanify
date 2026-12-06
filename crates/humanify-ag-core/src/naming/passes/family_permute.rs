@@ -24,8 +24,8 @@ use oxc_semantic::Semantic;
 use oxc_span::{GetSpan, Span};
 use serde_json::Value;
 
-use super::sweep::{is_statement, statement_parent};
 use crate::babel_view::DiffLines;
+use crate::babel_view::{is_babel_statement, statement_parent};
 use crate::hash::statement_hash::statement_hash;
 use crate::ingest::{Ingest, program_estree_json};
 use crate::naming::waves::render::render_program;
@@ -271,10 +271,10 @@ fn collect_members(
                 continue;
             }
             let path = view.binding(binding).path_node;
-            let stmt = if is_statement(&nodes.kind(path)) {
+            let stmt = if is_babel_statement(nodes.kind(path)) {
                 Some(path)
             } else {
-                statement_parent(semantic, path)
+                statement_parent(nodes, path)
             };
             let Some(stmt) = stmt else { continue };
             raw.push((name, binding, nodes.get_node(stmt).span()));

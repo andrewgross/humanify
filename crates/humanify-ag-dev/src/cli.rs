@@ -20,7 +20,12 @@ struct Verb {
     /// together (exp205: there is no host-wide lock). `LIGHT` for a verb
     /// that only reads and writes a few files.
     footprint: Footprint,
+    /// What running it comes to.
+    run: fn(&Verb, &settings::Parsed) -> Out,
 }
+
+/// A verb's exit code, stdout and stderr.
+type Out = (u8, String, String);
 
 /// A verb's footprint: measured numbers where a run recorded them,
 /// "unmeasured" otherwise.
@@ -92,6 +97,7 @@ const VERBS: &[Verb] = &[
             time: "~10-13 min on a loaded host (exp205: unit 330-341 s, release build 166-180 s, e2e 92-179 s)",
             writes: "this checkout's target/; e2e into a fresh temp dir",
         },
+        run: |_, parsed| gate::check::run(parsed, &env::host()),
     },
     Verb {
         words: &["eval", "score"],
@@ -105,6 +111,7 @@ const VERBS: &[Verb] = &[
             time: "~95 min for the five pairs in parallel lanes, ~119 min serial (--parallel-pairs 1), both stall-free the same night (ref-names-40921b9f-r3, serial-40921b9f-s1; exp207); a scored leg 188-546 s. The sixth pair (2.1.260->2.1.261, not yet in a full run) adds a cold rebase of 2,609 s and a scored leg of 799 s, measured beside a running walk (exp254-pair261-s1)",
             writes: "<workdir>/<label>/ (default /work/eval-work/<label>; claimed while it runs), dev/eval/results/<label>/, this checkout's target/release",
         },
+        run: |verb, parsed| code(runners::verbs::score(&live(), parsed, verb.settings)),
     },
     Verb {
         words: &["eval", "neutrality"],
@@ -118,6 +125,7 @@ const VERBS: &[Verb] = &[
             time: "~25 min per pair, both legs (warm)",
             writes: "<workdir>/neutrality-* and the baseline worktree there (default /work), and the cache (default <workdir>/neutrality-cache): both claimed while it runs, so a second run on the same cache or workdir is refused",
         },
+        run: |verb, parsed| code(runners::verbs::neutrality(&live(), parsed, verb.settings)),
     },
     Verb {
         words: &["eval", "vendor-precision"],
@@ -136,6 +144,7 @@ const VERBS: &[Verb] = &[
             time: "bun-dev: unmeasured",
             writes: "bun-dev: --out (default /work/exp166-data/bundev/<label>; claimed while it runs)",
         },
+        run: |_, parsed| vendor_precision(parsed),
     },
     Verb {
         words: &["eval", "walk"],
@@ -149,6 +158,7 @@ const VERBS: &[Verb] = &[
             time: "89-490 s per hop (median 188 s, walk 9ce9dee2), plus each hop's boot gate and scoring",
             writes: "--walk-dir (claimed while it runs; a --resume of a live walk is refused)",
         },
+        run: |_, parsed| code(runners::verbs::walk(&live(), parsed)),
     },
     Verb {
         words: &["eval", "walk-report"],
@@ -157,6 +167,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "why a flagged hop is noisy: the flag says where to read, not what happened",
         settings: &["walk.report_dir"],
         footprint: LIGHT,
+        run: |_, parsed| code(runners::verbs::walk_report(&live(), parsed)),
     },
     Verb {
         words: &["diff", "label"],
@@ -165,6 +176,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "which lines of changed input code really changed (every changed line from a changed input function counts as real); anything about a tree with no layout record",
         settings: &[],
         footprint: LIGHT,
+        run: |_, parsed| two_trees(parsed, "diff label", crate::difflabel::run),
     },
     Verb {
         words: &["match", "score"],
@@ -173,6 +185,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "anything about functions of changed or duplicated input, or about a function the linker wrote; whether the names it carried are good",
         settings: &[],
         footprint: LIGHT,
+        run: |_, parsed| two_trees(parsed, "match score", crate::matchcard::run),
     },
     Verb {
         words: &["layout", "check"],
@@ -181,6 +194,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "that a line's recorded input byte is the right one; anything about a tree with no layout record",
         settings: &[],
         footprint: LIGHT,
+        run: |_, parsed| layout_check(parsed),
     },
     Verb {
         words: &["run", "stub"],
@@ -194,6 +208,7 @@ const VERBS: &[Verb] = &[
             time: "unmeasured (one pipeline run)",
             writes: "<out>",
         },
+        run: |_, parsed| code(runners::verbs::stub(&live(), parsed)),
     },
     Verb {
         words: &["library", "score"],
@@ -207,6 +222,7 @@ const VERBS: &[Verb] = &[
             time: "unmeasured",
             writes: "<corpus data>/results/<label>/ and dev/library/results/<label>/",
         },
+        run: |_, parsed| code(runners::verbs::library_score(&live(), parsed)),
     },
     Verb {
         words: &["library", "rescore"],
@@ -215,6 +231,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "anything the reports do not hold: it re-scores, it never re-runs discovery",
         settings: RESCORE_SETTINGS,
         footprint: LIGHT,
+        run: |_, parsed| library_rescore(parsed),
     },
     Verb {
         words: &["library", "proof"],
@@ -223,6 +240,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "anything about a label whose raw reports or index are gone from this host",
         settings: &["run.out", "libscore.registry"],
         footprint: LIGHT,
+        run: |_, parsed| library_proof(parsed),
     },
     Verb {
         words: &["library", "leaderboard"],
@@ -231,6 +249,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "why a delta happened when libraryBytes moved too",
         settings: FORCE,
         footprint: LIGHT,
+        run: |_, parsed| library_leaderboard(parsed),
     },
     Verb {
         words: &["library", "npm"],
@@ -251,6 +270,7 @@ const VERBS: &[Verb] = &[
             time: "unmeasured (resumable)",
             writes: "the npm caches (default /work/exp112-data/registry and /work/exp112-data/bundled; shared, never re-fetched)",
         },
+        run: |_, parsed| library_npm(parsed),
     },
     Verb {
         words: &["library", "determinism"],
@@ -259,6 +279,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "anything about two different configurations",
         settings: DETERMINISM_SETTINGS,
         footprint: LIGHT,
+        run: |_, parsed| library_determinism(parsed),
     },
     Verb {
         words: &["library", "corpus"],
@@ -277,6 +298,7 @@ const VERBS: &[Verb] = &[
             time: "build: unmeasured. verify / freeze: minutes",
             writes: "build: the corpus's data root (--out; default /work/exp150-data/bun or /work/exp181-data). freeze: --out",
         },
+        run: |_, parsed| library_corpus(parsed),
     },
     Verb {
         words: &["library", "layers"],
@@ -291,6 +313,7 @@ const VERBS: &[Verb] = &[
             "run.out",
         ],
         footprint: LIGHT,
+        run: |_, parsed| library_layers(parsed),
     },
     Verb {
         words: &["index", "build"],
@@ -304,6 +327,7 @@ const VERBS: &[Verb] = &[
             time: "6.9 h for the full Bun index (exp152: 5.6 min registry, 6.08 h shards, 50 min merge)",
             writes: "--store and --index-work (both claimed while it runs), --registry (shared on purpose), --index-out",
         },
+        run: |_, parsed| code(runners::verbs::index_build(&live(), parsed)),
     },
     Verb {
         words: &["boot-gate"],
@@ -317,6 +341,7 @@ const VERBS: &[Verb] = &[
             time: "unmeasured (seconds to a minute)",
             writes: "nothing but its report line",
         },
+        run: |_, parsed| code(runners::verbs::boot_gate(&live(), parsed)),
     },
     Verb {
         words: &["build-bin"],
@@ -330,6 +355,7 @@ const VERBS: &[Verb] = &[
             time: "unmeasured (a release build)",
             writes: "<workdir>/build-bin/<sha>/ (default /work/build-bin; one worktree per commit) and its target/",
         },
+        run: |_, parsed| build_bin(parsed),
     },
     Verb {
         words: &["e2e"],
@@ -343,6 +369,7 @@ const VERBS: &[Verb] = &[
             time: "unmeasured (minutes)",
             writes: "--out, else a fresh temp dir",
         },
+        run: |_, parsed| e2e::run::run(parsed, &env::host()),
     },
     Verb {
         words: &["format-golden"],
@@ -351,6 +378,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "formatting of inputs outside the goldens",
         settings: NONE,
         footprint: LIGHT,
+        run: |_, parsed| gate::format_golden::run(parsed, &env::host()),
     },
     Verb {
         words: &["census", "clones"],
@@ -359,6 +387,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "that two twins answer the same question the same way",
         settings: &["dev.loose", "dev.root"],
         footprint: LIGHT,
+        run: |_, parsed| census::clones::run(parsed, &env::host()),
     },
     Verb {
         words: &["census", "concurrency"],
@@ -367,6 +396,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "that a confirmed site actually follows its pattern's rules",
         settings: &["dev.files", "dev.root", "dev.allowlist"],
         footprint: LIGHT,
+        run: |_, parsed| census::concurrency::run(parsed, &env::host()),
     },
     Verb {
         words: &["census", "effects"],
@@ -375,6 +405,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "an effect reached through a helper in another crate, or a Result's error dropped by `if let Ok` / `let Ok(..) else` (clippy's tagged bans cover .ok() and unwrap_or*)",
         settings: &["dev.files", "dev.root", "dev.allowlist"],
         footprint: LIGHT,
+        run: |_, parsed| census::effects::run(parsed, &env::host()),
     },
     Verb {
         words: &["census", "comments"],
@@ -383,6 +414,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "that a comment is true, or that a tagged check enforces what the comment says",
         settings: &["dev.base", "dev.all", "dev.root"],
         footprint: LIGHT,
+        run: |_, parsed| census::comments::run(parsed, &env::host()),
     },
     Verb {
         words: &["census", "slop"],
@@ -391,6 +423,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "correctness: a measure of style",
         settings: &["dev.base", "dev.root"],
         footprint: LIGHT,
+        run: |_, parsed| census::slop::run(parsed, &env::host()),
     },
     Verb {
         words: &["precommit"],
@@ -399,6 +432,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "that the gate passes: the hook is not the gate",
         settings: NONE,
         footprint: LIGHT,
+        run: |_, parsed| gate::precommit::run(parsed, &env::host()),
     },
     Verb {
         words: &["stub-llm", "serve"],
@@ -407,6 +441,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "anything about a real model",
         settings: &["dev.port"],
         footprint: LIGHT,
+        run: |_, parsed| e2e::stub_llm::run(parsed, &env::host()),
     },
     Verb {
         words: &["no-private-addresses"],
@@ -415,6 +450,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "anything about untracked files, or a private host NAME",
         settings: NONE,
         footprint: LIGHT,
+        run: |_, parsed| gate::private_addresses::run(parsed, &env::host()),
     },
     Verb {
         words: &["shims"],
@@ -423,6 +459,7 @@ const VERBS: &[Verb] = &[
         cannot_prove: "that a shim behaves: the e2e stage runs it",
         settings: NONE,
         footprint: LIGHT,
+        run: |_, parsed| gate::shims::run(parsed, &env::host()),
     },
 ];
 
@@ -491,7 +528,7 @@ fn dispatch(args: &[String]) -> (u8, String, String) {
             String::new(),
             format!("{}: {}\n", name(verb), errors.join("\n")),
         ),
-        Ok(parsed) => run(verb, &parsed),
+        Ok(parsed) => (verb.run)(verb, &parsed),
     }
 }
 
@@ -503,45 +540,9 @@ fn live() -> runners::Ctx {
     runners::Ctx::new(repo, env::host(), cwd)
 }
 
-fn run(verb: &Verb, parsed: &settings::Parsed) -> (u8, String, String) {
-    use runners::verbs;
-    let done = |code: u8| (code, String::new(), String::new());
-    let host = env::host();
-    match verb.words {
-        ["build-bin"] => build_bin(parsed),
-        ["check"] => gate::check::run(parsed, &host),
-        ["precommit"] => gate::precommit::run(parsed, &host),
-        ["format-golden"] => gate::format_golden::run(parsed, &host),
-        ["no-private-addresses"] => gate::private_addresses::run(parsed, &host),
-        ["shims"] => gate::shims::run(parsed, &host),
-        ["census", "concurrency"] => census::concurrency::run(parsed, &host),
-        ["census", "effects"] => census::effects::run(parsed, &host),
-        ["census", "clones"] => census::clones::run(parsed, &host),
-        ["census", "slop"] => census::slop::run(parsed, &host),
-        ["census", "comments"] => census::comments::run(parsed, &host),
-        ["e2e"] => e2e::run::run(parsed, &host),
-        ["stub-llm", "serve"] => e2e::stub_llm::run(parsed, &host),
-        ["library", "rescore"] => library_rescore(parsed),
-        ["library", "layers"] => library_layers(parsed),
-        ["library", "proof"] => library_proof(parsed),
-        ["library", "corpus"] => library_corpus(parsed),
-        ["eval", "vendor-precision"] => vendor_precision(parsed),
-        ["library", "leaderboard"] => library_leaderboard(parsed),
-        ["library", "determinism"] => library_determinism(parsed),
-        ["library", "npm"] => library_npm(parsed),
-        ["eval", "score"] => done(verbs::score(&live(), parsed, verb.settings)),
-        ["eval", "neutrality"] => done(verbs::neutrality(&live(), parsed, verb.settings)),
-        ["eval", "walk"] => done(verbs::walk(&live(), parsed)),
-        ["eval", "walk-report"] => done(verbs::walk_report(&live(), parsed)),
-        ["diff", "label"] => two_trees(parsed, "diff label", crate::difflabel::run),
-        ["match", "score"] => two_trees(parsed, "match score", crate::matchcard::run),
-        ["layout", "check"] => layout_check(parsed),
-        ["run", "stub"] => done(verbs::stub(&live(), parsed)),
-        ["index", "build"] => done(verbs::index_build(&live(), parsed)),
-        ["boot-gate"] => done(verbs::boot_gate(&live(), parsed)),
-        ["library", "score"] => done(verbs::library_score(&live(), parsed)),
-        _ => unreachable!("every implemented verb has a runner"),
-    }
+/// A runner that only has an exit code to report.
+fn code(code: u8) -> Out {
+    (code, String::new(), String::new())
 }
 
 fn layout_check(parsed: &settings::Parsed) -> (u8, String, String) {

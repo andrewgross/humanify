@@ -22,7 +22,6 @@ use crate::modules::soundness::collect_eval_with_taint;
 use crate::prior::MatchStage;
 use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::RenameState;
-use crate::rename::validated::scopes::BindingId;
 use crate::trail::Anchor;
 use crate::twins::gates::{RowState, TwinGateOutput, TwinInputs, compute_gated_statement_twins};
 
@@ -198,8 +197,8 @@ pub(super) fn statement_twins(
     )
 }
 
-/// What `matchPriorVersion` has settled when the statement twins run
-/// (prior-version.ts :360-431): the transfer evidence — the binding
+/// What `matchPriorVersion` has settled when the statement twins run:
+/// the transfer evidence — the binding
 /// cascade's renames with the fn-var renames appended, exact THEN
 /// corroborated close (the TS `moduleBindingRenames` ALIASES
 /// `bindingCascade.renames`, so the push lands in the array the twins
@@ -226,22 +225,7 @@ fn settle(
     // The layout's spans are era-absolute and the state is the era's own,
     // so the hold covers the whole run over this text. The lazy-init
     // helper's binding is released by the plumbing pass that masks it.
-    let held: Vec<BindingId> = fresh_state
-        .view()
-        .bindings
-        .iter()
-        .enumerate()
-        .filter(|(_, binding)| {
-            freeze
-                .library_spans
-                .iter()
-                .any(|&(s, e)| binding.id_span.start >= s && binding.id_span.end <= e)
-        })
-        .map(|(i, _)| BindingId(i as u32))
-        .collect();
-    for binding in held {
-        fresh_state.mark_library_held(binding);
-    }
+    fresh_state.hold_library_spans(&freeze.library_spans);
     let prior_semantic = stage.prior.ingest.semantic();
     let prior_state = RenameState::new(prior_semantic, Anchor::Fresh, profile);
     let prior_rows = SideRows::build(

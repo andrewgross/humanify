@@ -98,7 +98,7 @@ fn map_set<V>(map: &mut Vec<(PathBuf, V)>, key: &Path, value: V) {
 }
 
 // ---------------------------------------------------------------------------
-// The registry (index.ts)
+// The registry
 // ---------------------------------------------------------------------------
 
 /// The registered detectors, in registry order: the vendor-record detector
@@ -183,7 +183,7 @@ pub fn detect_libraries(
 }
 
 // ---------------------------------------------------------------------------
-// Banner patterns (banner-patterns.ts)
+// Banner patterns
 // ---------------------------------------------------------------------------
 
 /// `BANNER_PATTERNS`, in order.
@@ -334,7 +334,7 @@ fn first_banner_name(s: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
-// Comment regions (comment-regions.ts)
+// Comment regions
 // ---------------------------------------------------------------------------
 
 /// `findCommentRegions`: every match of every banner pattern (global scan,
@@ -365,7 +365,7 @@ pub fn find_comment_regions(code: &str) -> Vec<CommentRegion> {
 }
 
 // ---------------------------------------------------------------------------
-// The default detector (adapters/default.ts)
+// The default detector
 // ---------------------------------------------------------------------------
 
 /// Header window for the banner layer: 1024 UTF-16 code units.

@@ -39,7 +39,6 @@ enum WitnessKey {
     Binding(BindingId),
 }
 
-/// TS `recordVoteDump`.
 pub(super) fn record_vote_dump(
     run: &mut TransferRun<'_, '_>,
     refs: &[ExternalRef],

@@ -373,7 +373,7 @@ fn the_lab_knobs_are_keys_with_todays_values() {
 }
 
 #[test]
-fn the_exp102_precision_guards_are_keys() {
+fn the_precision_guards_are_keys() {
     let off = build(
         &["in.js"],
         "[library.discovery]\nevidence_conflict = false\nliteral_conflict = false\ncontested_cover = 0.0\n",
@@ -453,7 +453,7 @@ fn the_default_presence_keys_and_declared_cap_are_on() {
 }
 
 #[test]
-fn the_exp106_hygiene_keys_turn_off() {
+fn the_hygiene_keys_turn_off() {
     use humanify_ag_core::libdetect::discovery::BannerNames;
     let off = build(
         &["in.js"],
@@ -495,7 +495,7 @@ fn the_exp106_hygiene_keys_turn_off() {
 /// exp114's presence keys: context_presence + presence_fence on by default
 /// since exp117, shadow_ties since 2026-10-15; each is set from the file.
 #[test]
-fn the_exp114_presence_keys_set_from_the_file() {
+fn the_presence_keys_set_from_the_file() {
     let off = build(
         &["in.js"],
         "[library.discovery]\ncontext_presence = 0.0\ncontext_presence_slack = 0\npresence_fence = false\n",
@@ -512,7 +512,7 @@ fn the_exp114_presence_keys_set_from_the_file() {
 /// exp121's copy presence: on by default since 2026-10-16 at its measured
 /// "v2" setting (clean on all 19 sets on k2-all), turned off from the file.
 #[test]
-fn the_exp121_copy_presence_keys_default_to_v2_and_set_from_the_file() {
+fn the_copy_presence_keys_default_to_v2_and_set_from_the_file() {
     let d = build(&["in.js"], "").unwrap().library.discovery_options();
     assert_eq!(d.copy_presence, 0.1);
     assert_eq!(d.copy_presence_factor, 4);
@@ -532,7 +532,7 @@ fn the_exp121_copy_presence_keys_default_to_v2_and_set_from_the_file() {
 
 /// exp112's declared cap: 65536 by default since exp117, 0 turns it off.
 #[test]
-fn the_exp112_declared_cap_turns_off() {
+fn the_declared_cap_turns_off() {
     let off = build(&["in.js"], "[library.discovery]\ndeclared_max_bytes = 0\n").unwrap();
     assert_eq!(off.library.discovery_options().declared_max_bytes, 0);
 }
@@ -603,7 +603,7 @@ fn the_helper_prints_key_sets_from_the_file() {
 /// -0.000006); it turns off from the file. `terser_slices` stays off: with
 /// factory bodies it costs remin-terser 0.6 points of precision.
 #[test]
-fn the_exp138_helper_seed_defaults_on_and_turns_off() {
+fn the_helper_seed_defaults_on_and_turns_off() {
     use humanify_ag_core::libdetect::discovery::HelperPrints;
     use humanify_ag_core::libindex::recipe::TerserSlices;
     let d = build(&["in.js"], "").unwrap();
@@ -624,7 +624,7 @@ fn the_exp138_helper_seed_defaults_on_and_turns_off() {
 /// (precision at or above the previous default on every set, F0.5 +29..62
 /// over both scopes); each turns off from the file.
 #[test]
-fn the_exp132_factory_keys_default_on_and_turn_off() {
+fn the_factory_keys_default_on_and_turn_off() {
     let d = build(&["in.js"], "").unwrap().library.discovery_options();
     assert!(d.factory_bodies);
     assert!(d.factory_tie_fence);

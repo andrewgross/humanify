@@ -29,8 +29,6 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use sha2::{Digest, Sha256};
-
 use crate::naming::waves::generate::Replacement;
 use crate::rename::validated::RenameState;
 use crate::rename::validated::scopes::{BScopeId, SiteType};
@@ -206,7 +204,7 @@ impl RenameLedgerBundle {
     }
 }
 
-/// `BIG_SOURCE_BYTES` (babel-utils.ts): a source at least this long
+/// `BIG_SOURCE_BYTES`: a source at least this long
 /// (JS `.length`) is a full bundle, and parsing it through the TS parse
 /// funnel clears Babel's module-level path/scope cache first.
 pub const BIG_SOURCE_BYTES: usize = 5_000_000;
@@ -236,11 +234,7 @@ pub enum LedgerError {
     OutputMismatch,
 }
 
-/// sha256 of a text, lowercase hex.
-pub fn sha256_hex(text: &str) -> String {
-    let digest = Sha256::digest(text.as_bytes());
-    digest.iter().map(|b| format!("{b:02x}")).collect()
-}
+pub use humanify_ag_model::hash_keys::sha256_hex;
 
 /// Derive one stage from the source snapshot the state was built over,
 /// the state's final names, and the edit list the render applied to that

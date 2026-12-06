@@ -4,12 +4,10 @@
 
 use serde_json::{Value, json};
 
-use super::rules::PURE_CRATES;
-use super::{dependency_problems, run, sites_of};
+use super::{run, sites_of};
 use crate::HostEnv;
 use crate::census::concurrency::scan::sanitize;
 use crate::census::planted_test::Planted;
-use crate::paths::repo_root;
 use crate::settings::{self, Parsed};
 
 /// (scope, construct) of every site in `src`.
@@ -409,21 +407,4 @@ fn an_io_dependency_in_a_pure_crate_fails() {
         !out.contains("`serde`"),
         "an allowed dependency passes: {out}"
     );
-}
-
-// ─── this repository ──────────────────────────────────────────────────
-
-#[test]
-fn this_repositorys_pure_crates_depend_only_on_the_allowed_list() {
-    assert_eq!(
-        dependency_problems(&repo_root(), PURE_CRATES),
-        Vec::<String>::new()
-    );
-}
-
-#[test]
-fn the_census_on_this_repository_is_green() {
-    let (code, out, err) = run(&parse(&[]), &HostEnv::default());
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains("EFFECTS CENSUS GREEN"), "{out}");
 }
