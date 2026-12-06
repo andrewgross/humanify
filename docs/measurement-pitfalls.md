@@ -83,9 +83,10 @@ Learned twice on 2026-08-04, in opposite directions:
 > owner** — `docs/responsibility.md` lists them. On 2026-08-06 a hand-rolled
 > peak-RSS sampler reported **82 MB for a run that made 132,043 LLM calls**. It
 > grepped the `tsx` command line and caught the `npx` WRAPPER instead of the
-> grandchild worker. `experiments/lib/run-pipeline.ts` is the named owner of
-> that measurement, documents that exact trap ("the pipeline's real worker is a
-> GRANDCHILD"), and walks the tree by PPID — and this repo had ALREADY recorded
+> grandchild worker. `git show experiments-code-final:experiments/lib/run-pipeline.ts`
+> was the named owner of that measurement (today it is `runners::leg::run_leg`,
+> `crates/humanify-ag-dev/src/runners/leg.rs`), documented that exact trap ("the pipeline's real worker is a
+> GRANDCHILD"), and walked the tree by PPID — and this repo had ALREADY recorded
 > measuring 97 MB for a 600 MB process the same way. The correct number was
 > 12,982 MB. Re-running through the owner made the comparison like-for-like.
 >
@@ -156,10 +157,12 @@ lines (200 across four hops) while every usage site of a re-aliased import is
 charged to `naming`. A ranking that reads that column at face value puts the
 lever last when it is first.
 
-Both are now encoded as data in the eval scorer's KPI table
-(`crates/humanify-ag-dev/src/eval/kpis.rs`; TS `034/kpis.ts` before harness lane L2a), where
-each KPI carries its direction (`↓` drive to zero, `=` real change that must not
-move, `~` a move means nothing on its own) and its caveat prints under the table.
+Both were then encoded as data in the statement-hash scorer's KPI table
+(`git show experiments-code-final:crates/humanify-ag-dev/src/eval/kpis.rs`;
+TS `034/kpis.ts` before harness lane L2a), where each KPI carried its direction
+(`↓` drive to zero, `=` real change that must not move, `~` a move means nothing
+on its own) and its caveat printed under the table. That scorer and its table
+are deleted; the measure is now the diff labeller (`cargo dev diff label`).
 
 ## 8. A metric can only be wrong about what it looks at
 

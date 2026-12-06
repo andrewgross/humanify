@@ -3,7 +3,7 @@
 **STATUS: measurement-only survey, branch `measure/perf-inventory` (from
 main `e12c94d2`). No pipeline code was touched.** Binary: the release
 build (`cargo build --release --locked`) of `e12c94d2`. All runs
-LLM-free — the deterministic stub (`scripts/lib/stub-llm.ts`), `--profile`
+LLM-free — the deterministic stub (`git show experiments-code-final:scripts/lib/stub-llm.ts`), `--profile`
 (spelled `--perf-trace` since the 2026-10-13 config sweep) captured, RSS sampled every 2s. Raw artifacts:
 `/work/perf-inventory/` (`run-one.mts` the runner, `analyze.py` the
 RSS-vs-phase aligner, `run{1,2a,2b,3,4}*/` per-run profile.json + rss.csv
@@ -31,7 +31,7 @@ below say plainly which world they live in.
 Runs 1–2b first ran without `--split` (inherited runner flags from the
 prompt-memory lane — that lane's "trees" are naming-only trees; `--split`
 is OFF by default and every standard launch — `run.sh`, `gate.sh`,
-`selfhop.sh`, `neutrality.sh`, `scripts/e2e.ts` — passes it). Run 1/2b
+`selfhop.sh`, `neutrality.sh`, `git show experiments-code-final:scripts/e2e.ts` — passes it). Run 1/2b
 phase tables still isolate the naming path cleanly, so they are kept as
 evidence. Walls carry a few percent of noise: a ~2-core match-verb job
 from the `fix/match-prior-cache` lane was co-running (its own lane, not

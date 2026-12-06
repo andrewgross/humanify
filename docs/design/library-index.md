@@ -210,7 +210,7 @@ packages' exact versions, 93.2% bun-dev truth-package hit) costs a
 UTC day) admits a version only when its registry publish time
 (`time[version]`) is ≤ D.
 
-**Which versions, per package.** The lab's policy (`scale/scripts/pick.mjs`),
+**Which versions, per package.** The lab's policy (`git show experiments-code-final:experiments/095-library-fingerprints/scale/scripts/pick.mjs`),
 applied to the admitted, non-prerelease versions only:
 
 - `latest` — the highest admitted version. NOT `dist-tags.latest`: that tag
@@ -609,7 +609,7 @@ held-out +0.08. Precision is up or equal on the other 21. App claimed 0.
 outside the regions its module markers give to other packages. With main's defaults, precision is up or equal on
 all 19 scored sets and F0.5 is up on 15 (held-out +0.37, task-master +1.60, apps-esbuild +0.58, pop +0.5 to +0.64,
 test2-bun +0.56; apps-webpack -0.003). It was re-fingerprinted from k2-all's cached builds
-(`experiments/124-region-sponge/scripts/seed-work.sh`, `lab-build.sh`). The k2-all description below still holds
+(`git show experiments-code-final:experiments/124-region-sponge/scripts/seed-work.sh`, `lab-build.sh`). The k2-all description below still holds
 for it.
 
 **Earliest: `k2-all`** (exp113; `/work/exp113-data/ix/k2-all`, /3,
@@ -641,13 +641,13 @@ needed two indexes. Built from a hard-linked union of exp101/exp105/exp109's
 stores and a hard-linked seeded work dir (68,304 versions; 62,739 seeded):
 ~51k webpack + ~51k rollup + ~52.6k literals shards built in 12.1 h on 30
 cores, merge 17.5 min at 34 GB peak RSS
-(`experiments/113-k2-all/scripts/build-k2-all.sh`).
+(`git show experiments-code-final:experiments/113-k2-all/scripts/build-k2-all.sh`).
 
 **How to build one** (the builder is `crates/humanify-ag-index`; every step
 runs offline against a registry snapshot except npm installs):
 
 1. **Package set.** A roots list and a `--pinned` list (exp101's
-   `scripts/tail_pins.py` picks the `year-last12+major4` versions of new
+   `git show experiments-code-final:experiments/101-index-coverage/scripts/tail_pins.py` picks the `year-last12+major4` versions of new
    roots from the registry snapshot as of the index date).
 2. **Reuse what exists.** Point `--store` at a store holding earlier shards
    (hard-link copies: `cp -al <old store>/shards/<slice> <new store>/shards/`;
@@ -658,11 +658,11 @@ runs offline against a registry snapshot except npm installs):
    webpack 5.111.1, rollup 4.64.5). The `literals` shard's key holds the
    whole recipe SET, so adding a slice rebuilds every literals shard; it
    reads the slices' builds from `--work`, so seed the work dir from earlier
-   builds (`experiments/109-default-config/scripts/seed-work.sh`: installs
+   builds (`git show experiments-code-final:experiments/109-default-config/scripts/seed-work.sh`: installs
    hard-linked, finished builds copied).
 3. **Build in short-lived processes.** A `humanify-ag index build` process
    grows ~40 MB per version it builds; run many small ones
-   (`experiments/108-app-corpus/scripts/build_chunks.py`, ~100 pins per
+   (`git show experiments-code-final:experiments/108-app-corpus/scripts/build_chunks.py`, ~100 pins per
    chunk), then one `build ... --merge-only` (the streaming merge, §4).
    Under the campaign, every build holds `flock /work/index-build.lock` and
    at most 30 cores.
@@ -675,7 +675,7 @@ runs offline against a registry snapshot except npm installs):
 5. **Check it.** `--dry-run` prints the plan (shards to build vs reuse);
    the merged index's id is its manifest's sha256.
 
-`experiments/113-k2-all/scripts/build-k2-all.sh` is the k2-all build as
+`git show experiments-code-final:experiments/113-k2-all/scripts/build-k2-all.sh` is the k2-all build as
 one command, with `seed-work.sh` beside it for the work dir. Since
 exp111 (mimalloc) the builder's memory is flat, so step 3's short-lived
 chunks are optional.
