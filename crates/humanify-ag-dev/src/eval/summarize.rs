@@ -378,7 +378,7 @@ fn pipeline_banner(v: &JsValue) -> Vec<String> {
     lines
 }
 
-/// The verdict banner (`runStatusBanner` + `verdictBanner`).
+/// The verdict banner.
 pub fn banner(
     statuses: &[JsValue],
     v: &JsValue,
@@ -448,7 +448,7 @@ pub fn provenance(dir: &Path) -> JsValue {
     ])
 }
 
-/// `labelNamingModes`: `pipeline.json`'s `namingMode`, else every
+/// The label's naming modes: `pipeline.json`'s `namingMode`, else every
 /// manifest's (`config.resolved.library.matching == names`), else off.
 fn naming_modes(dir: &Path, manifests: &[JsValue]) -> Vec<String> {
     if let Some(p) = read_json(&dir.join("pipeline.json"))
@@ -576,7 +576,7 @@ pub fn summarize(dir: &Path, label: &str, reference: &SelfHopReference) -> Resul
     Ok(out.join("\n") + "\n")
 }
 
-/// The label's LLM call diagnostics (exp206, `eval::llm_diag`): one
+/// The label's LLM call diagnostics (`eval::llm_diag`): one
 /// digest per pair whose scored run left a call ledger, and the per-pair
 /// tables (a pair without one prints `-`).
 fn llm_section(dir: &Path, cards: &[JsValue]) -> (Vec<JsValue>, Vec<String>) {
@@ -591,7 +591,7 @@ fn llm_section(dir: &Path, cards: &[JsValue]) -> (Vec<JsValue>, Vec<String>) {
     (digests, lines)
 }
 
-/// The label's matching counts (exp208, `eval::matching`), per pair, from
+/// The label's matching counts (`eval::matching`), per pair, from
 /// the same stats files.
 fn matching_section(dir: &Path, cards: &[JsValue]) -> (Vec<JsValue>, Vec<String>) {
     let spec = &super::matching::MATCHING;

@@ -113,7 +113,7 @@ pub struct TransferAttempt {
     #[serde(rename = "proposedName")]
     pub proposed_name: Option<String>,
     /// The model's answer key when the answer-key owner matched it
-    /// tolerantly (finding #85); absent for every exact key, so a run
+    /// tolerantly; absent for every exact key, so a run
     /// without one writes the bytes it always wrote.
     #[serde(rename = "answerKey", default, skip_serializing_if = "Option::is_none")]
     pub answer_key: Option<String>,
@@ -126,8 +126,7 @@ pub struct TransferRow {
     pub old_name: String,
     #[serde(rename = "finalName")]
     pub final_name: Option<String>,
-    /// Absent when nothing settled the binding (the TS writes
-    /// `entry.settledBy`, undefined then).
+    /// Absent when nothing settled the binding.
     #[serde(rename = "settledBy", default, skip_serializing_if = "Option::is_none")]
     pub settled_by: Option<String>,
     pub attempts: Vec<TransferAttempt>,

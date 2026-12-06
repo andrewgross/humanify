@@ -1,5 +1,5 @@
-//! `ProfileReport` → Chrome trace-event JSON (TS: src/profiling/
-//! trace-events.ts). Event order is the TS's: the process-name metadata
+//! `ProfileReport` → Chrome trace-event JSON. Event order: the process-name
+//! metadata
 //! event, one thread-name event per tid in first-USE order over the spans,
 //! one `X` event per span, one `C` counter event per concurrency sample.
 
@@ -8,7 +8,7 @@ use humanify_ag_model::profiling::{Fields, ProfileReport, TraceEvent, TraceFile,
 /// The trace's single process id.
 const PID: u32 = 1;
 
-/// TS `THREAD_NAMES`, falling back to `Thread <tid>`.
+/// The thread's display name, falling back to `Thread <tid>`.
 fn thread_name(tid: u32) -> String {
     match tid {
         trace_tid::PIPELINE => "Pipeline".to_string(),

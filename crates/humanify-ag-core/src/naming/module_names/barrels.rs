@@ -1,4 +1,4 @@
-//! A BARREL's name from what it loads (finding #94, 2026-10-10).
+//! A BARREL's name from what it loads.
 //!
 //! A barrel is a module that declares nothing: its setup code only loads
 //! other modules (an `index` file re-exporting its folder). The prompt
@@ -26,8 +26,7 @@
 //! a word of the phrase (a chain of barrels names the same thing). No
 //! shared phrase: the model is asked, with the loaded names as evidence.
 //!
-//! Measured on the run-2 eval trees (docs/rust-port/16-findings-queue.md
-//! #94): the rule names ~45% of the barrels of a fresh tree; on its
+//! Measured on eval trees: the rule names ~45% of the barrels of a fresh tree; on its
 //! barrels the model, given the same evidence, echoed a loaded module's
 //! name (a collision) or appended `-loader`.
 

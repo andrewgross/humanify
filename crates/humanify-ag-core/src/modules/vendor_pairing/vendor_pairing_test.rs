@@ -96,8 +96,8 @@ fn only_a_safe_vendor_path_is_reused() {
     assert!(!reusable_vendor_path("vendor/a b.js", "vendor"));
 }
 
-// exp173: a names-mode prior tree holds its vendored bodies NAMED by the
-// pipeline (exp169) and formatted, while the fresh factory text is raw. The
+// A names-mode prior tree holds its vendored bodies NAMED by the
+// pipeline and formatted, while the fresh factory text is raw. The
 // bun-text-assets fixture's codec, its string edited (v1.0.0 -> v1.1.0).
 const RAW_CODEC_V2: &str = r#"(exports2, module2) => {
   function load(input) {
@@ -159,7 +159,7 @@ const NAMED_TEMPLATE_TEXT: &str = r#"(exportsObject, moduleRecord) => {
 #[test]
 fn a_changed_module_pairs_with_its_pipeline_named_prior() {
     let named = [NAMED_TEMPLATE_TEXT, NAMED_CODEC_V1, NAMED_TEMPLATE];
-    // As written, the pipeline's own names hide the twin (the exp171 defect).
+    // As written, the pipeline's own names hide the twin.
     let prior: Vec<ModuleFeatures> = named.iter().map(|t| module_features(t)).collect();
     let fresh = vec![module_features(RAW_CODEC_V2)];
     assert!(pair_by_content(&fresh, &prior, &idf_of(&prior)).is_empty());

@@ -10,7 +10,7 @@
 //! least two exponent digits; `"` `\` and `\n \r \t \b \f` get short
 //! escapes and every other character outside space..`~` is `\uXXXX` in
 //! lowercase hex (a character beyond the BMP as its surrogate pair).
-//! [`indented`]: one space per level, `,` at line end, `": "` after a key,
+//! `indented`: one space per level, `,` at line end, `": "` after a key,
 //! an empty list or object as `[]` / `{}`. [`compact`]: no whitespace.
 
 use serde_json::{Number, Value};

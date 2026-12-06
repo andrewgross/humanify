@@ -1,8 +1,8 @@
-//! The wrong-family breakdown of a library label (exp210): which package a
+//! The wrong-family breakdown of a library label: which package a
 //! wrong claim named, which package the truth says the bytes are, per
 //! corpus entry and per set. A DIAGNOSTIC written beside the cards
 //! (`wrong-families.json`), never part of a card or the summary: those
-//! stay byte for byte score.py's (`library proof`). Its total per set is
+//! stay byte for byte what `library proof` holds. Its total per set is
 //! held equal to the cards' `wrongFamilyBytes` (`check_total`), so it is
 //! the same bytes the precision column charges, split up.
 //!

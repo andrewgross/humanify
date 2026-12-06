@@ -1,28 +1,25 @@
-//! The ONE module that reads the process environment (02 §2, 02 §3).
+//! The ONE module that reads the process environment.
 //!
-//! TS original: `src/env.ts` (8 lines) — `env(name, fallback)` over
-//! `process.env`. (The TS module, and this one until exp179, also loaded a
-//! `.env` file from the working directory; Andrew 2026-11-01 removed it:
-//! the process environment is the only source.) The Rust port keeps the
-//! shape and the guard: every other module in the workspace
+//! [`get`] reads one variable of the process environment, which is the
+//! only source: no `.env` file is read. Every other module in the workspace
 //! receives environment-derived values as CONFIG; a `std::env` read outside
 //! this module is a gate failure (the kill-switch guard test walks the
 //! sources for it, and clippy's `disallowed_methods` is the static layer).
 //!
 //! History carried over verbatim: generation 1 of the kill switches WERE
 //! env vars read inline at 14 sites with three incompatible predicates;
-//! generation 2 (2026-08-12) deleted the env vars entirely. The env module
+//! generation 2 deleted the env vars entirely. The env module
 //! exists for exactly one read today — the API key, `HUMANIFY_API_KEY`,
-//! asked for once by the configuration owner (`crate::config`; the
-//! `OPENAI_API_KEY` fallback and `--api-key` were retired 2026-10-13) — and
+//! asked for once by the configuration owner (`crate::config`; there
+//! is no `OPENAI_API_KEY` fallback and no `--api-key` flag) — and
 //! it is the only module allowed to grow another. `tests/env_guard.rs`
 //! fails a read anywhere else, and a call into this module from anywhere
 //! but the parse point.
 
-/// Read one environment variable, with an optional fallback (env.ts:31-34).
+/// Read one environment variable, with an optional fallback.
 /// The allow is the point: this module is the ONE reader the lint forbids
 /// everywhere else (the guard test is the dynamic layer, this is static).
-// env: the one environment reader (WP1.1); see the doc comment above.
+// env: the one environment reader; see the doc comment above.
 #[allow(clippy::disallowed_methods)]
 pub fn get(name: &str, fallback: Option<&str>) -> Option<String> {
     match std::env::var(name) {

@@ -1,7 +1,5 @@
-//! Ported from src/split/bun-relink.test.ts (the text-level cases; the
-//! executed ones live in the TS suite and the boot gate). Every expected
-//! string was produced by the TS functions themselves
-//! (`relinkFactoryReferences` / `wrapExtractedFactory`, 2026-09-25).
+//! The Bun re-link's text-level cases (the executed ones are the boot
+//! gate's). The expected strings are recorded outputs, held byte for byte.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -32,7 +30,7 @@ fn lookup(entries: &[(&str, &str)]) -> FactoryLookup {
         .collect()
 }
 
-/// One finding-#60 bridge, hand-built (the split's resolution is exercised
+/// One vendor bridge, hand-built (the split's resolution is exercised
 /// in the stable-split tests).
 fn bridge(name: &str, file: &str, accessor: &str) -> VendorBridge {
     VendorBridge {
@@ -122,7 +120,7 @@ fn babel_reference_positions_only() {
     // Assignment targets (destructuring included) are constant violations
     // in Babel, not references; member properties and keys are not
     // references; update targets and for-in heads ARE. A shorthand VALUE is
-    // a reference too — it is EXPANDED (finding #29), see below.
+    // a reference too — it is EXPANDED, see below.
     assert_eq!(
         relink(
             "lib_aaaa = 1; o.lib_aaaa; ({ lib_aaaa: 1 }); lib_bbbb++;\n",
@@ -141,7 +139,7 @@ fn babel_reference_positions_only() {
 
 #[test]
 fn a_shorthand_property_value_is_expanded_not_broken() {
-    // Finding #29: splicing `.f` after a shorthand value wrote
+    // Splicing `.f` after a shorthand value wrote
     // `({lib_aaaa.f})`, a syntax error. The shorthand is expanded so the
     // key keeps its name and the value reads the thunk.
     let out = relink("var o = ({lib_aaaa});\n", "a.js");
@@ -199,7 +197,7 @@ fn a_wrapped_body_gets_its_cross_module_requires_first() {
 
 #[test]
 fn a_parse_error_is_an_error_not_a_silent_pass() {
-    // Babel's parseSync throws; the TS pass fails ("Post-split step failed").
+    // Babel's parseSync throws; the pass fails ("Post-split step failed").
     assert!(relink_factory_references("var = lib_aaaa(;\n", "a.js", &two()).is_err());
 }
 
@@ -214,7 +212,7 @@ fn the_runtime_exports_the_factory_and_interop_helpers() {
 
 #[test]
 fn a_body_naming_an_interop_helper_binds_it_from_the_shim() {
-    // Finding #51: the unpack rewrites a vendored body's reference to the
+    // The unpack rewrites a vendored body's reference to the
     // bundle's __toESM / __toCommonJS to these names; the wrap binds them.
     let (out, _) = wrap_extracted_factory(
         "(exports, module) => { module.exports = __toESM(lib_aaaa(), 1).x + __toCommonJS({}).y; }",
@@ -258,7 +256,7 @@ fn a_function_expression_body_wraps_like_an_arrow() {
 
 #[test]
 fn bridged_reads_require_the_owner_files_accessor_lazily() {
-    // Finding #60: a vendored body's app-scope read becomes a LAZY
+    // A vendored body's app-scope read becomes a LAZY
     // `require(<owner file>).<accessor>` — the accessor is the owner's live
     // getter, and the require sits at the read site so the owner module is
     // loaded no earlier than the read runs, as in the bundle.

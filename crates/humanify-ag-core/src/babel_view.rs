@@ -1,8 +1,8 @@
-//! The Babel-equivalent view of oxc expressions (WP1.5 by-product).
+//! The Babel-equivalent view of oxc expressions.
 //!
-//! oxc PRESERVES `ParenthesizedExpression` nodes; Babel does not. Every
-//! place the TS does `t.isX(expr)` on a callee or operand, the Rust must
-//! first skip the paren wrappers or it sees a shape the TS never produced.
+//! oxc PRESERVES `ParenthesizedExpression` nodes; Babel does not. Code that
+//! tests the kind of a callee or operand against Babel's shapes first skips
+//! the paren wrappers; otherwise it sees a shape Babel does not produce.
 //! This module is the ONE owner of that question (docs/responsibility.md);
 //! the hand-rolled loops it replaces lived in ingest.rs, graph.rs,
 //! modules/wrapper.rs and modules.rs.
@@ -197,7 +197,7 @@ impl<'t> BabelLines<'t> {
 /// consumer that joins a position with a `diff` hunk or a `split("\n")`
 /// line: the prior-diff reconcile's candidate resolution and occurrence
 /// lines, the post-split text rewrite and bundle carry, the family
-/// permute's contexts (finding #26: they resolved by [`BabelLines`], so a
+/// permute's contexts (they resolved by [`BabelLines`], so a
 /// raw `\r` or U+2028/2029 shifted every later position by one line).
 pub struct DiffLines<'t>(LineStarts<'t>);
 

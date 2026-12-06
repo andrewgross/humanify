@@ -1,4 +1,4 @@
-//! JS `Map` semantics — the TS insertion order the transfer stage reads.
+//! JS `Map` semantics — the insertion order the transfer stage reads.
 
 use super::MatchMap;
 

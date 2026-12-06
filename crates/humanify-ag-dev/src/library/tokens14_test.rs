@@ -1,4 +1,4 @@
-//! The ported tokenizer against tokens14.mjs's own output (acorn 8.19.0,
+//! The tokenizer against acorn's own recorded output (acorn 8.19.0,
 //! recorded from Node on hand-written inputs: regex-vs-division guesses,
 //! templates with bad escapes, escaped keywords, numeric separators,
 //! strict-mode octals, HTML comments, a hashbang, private names, a

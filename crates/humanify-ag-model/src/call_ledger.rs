@@ -2,7 +2,7 @@
 //! request" (docs/responsibility.md). Every call is filed under its namer
 //! ([`CallSite`]) into a fixed, documented set of categories, so a KPI
 //! change can be attributed to the server, to the model's answers, or to
-//! real failures (exp206, Andrew 2026-11-08).
+//! real failures.
 //!
 //! Three views, kept apart because they behave differently across runs:
 //!

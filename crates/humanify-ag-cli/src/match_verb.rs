@@ -7,7 +7,7 @@
 //! close tier's scores, or unmatched.
 //!
 //! NO LLM path executes — none exists here to reach: matching is fully
-//! cold (matches_dump's module doc), and the verb never constructs a
+//! cold, and the verb constructs no
 //! provider. Because there is no naming, the PRIOR the verb expects is
 //! the prior version's text as the pipeline would read it
 //! (`--prior-version`); the ground-truth harness passes the stage-6
@@ -50,7 +50,7 @@
 //! single-call design did — the whole 33MB prior re-parsed and its ~63k
 //! function index rebuilt per file, twice per file
 //! — cost ~23s per file against the revalidation corpus, turning a
-//! multi-file run into the 12h re-validation of finding #68 where the
+//! multi-file run into a 12h re-validation where the
 //! actual comparison work is milliseconds per file. Byte-identical per
 //! call either way (a parse is deterministic); the parse-count pin
 //! holds it.
@@ -126,8 +126,8 @@ pub enum VerbError {
     PriorLoad(#[from] crate::prior_tree::PriorLoadError),
 }
 
-/// The dump's schema version for the SINGLE-FILE shape (every exp092
-/// corpus dump): each `files[]` section embeds the full prior
+/// The dump's schema version for the SINGLE-FILE shape: each `files[]`
+/// section embeds the full prior
 /// inventories next to its own. Bump on a breaking shape change so a
 /// harness built against the old shape can refuse loudly.
 pub const MATCH_DUMP_SCHEMA_VERSION: u64 = 1;
@@ -168,7 +168,7 @@ pub struct MatchVerbArgs<'a> {
 
 /// The whole dump: one `files[]` entry per unpacked file the verb
 /// matched. Deterministic: inventory rows are in build order and pair
-/// rows are sorted by prior span (matches_dump's dump order).
+/// rows are sorted by prior span (the dump's order).
 pub fn match_dump(args: &MatchVerbArgs<'_>) -> Result<Value, VerbError> {
     let code = humanify_ag_core::unpack::input::read_input(
         std::path::Path::new(args.input),
@@ -735,7 +735,7 @@ fn session_positions(
 
 /// One cascade's decision rows as (pairs, unmatched, ambiguous,
 /// rejections), indices into the function inventories. Pairs sort by
-/// prior span — matches_dump's dump order; the ids ride along so the
+/// prior span — the dump's order; the ids ride along so the
 /// harness never depends on the index.
 fn cascade_rows(
     result: &humanify_ag_core::matching::cascade::MatchResult,

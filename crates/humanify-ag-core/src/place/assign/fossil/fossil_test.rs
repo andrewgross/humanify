@@ -1,4 +1,4 @@
-//! The TS spec (src/split/fossil-assign.test.ts), case for case. Bodies
+//! The fossil assignment's cases. Bodies
 //! come from the real inventory (program-body fixtures — no wrapper at
 //! these sizes), hashes are the Rust statement hash (same partition).
 
@@ -307,7 +307,7 @@ fn a_statement_whose_hash_lived_in_another_prior_module_stays_there() {
     m1.file = "src/beta.js".into();
     let trail = trail_run(&b, &ledger(vec![m0, m1]));
     // The statement's module is beta's, but the statement itself is
-    // unchanged and lived in alpha's file: it stays there (exp226).
+    // unchanged and lived in alpha's file: it stays there.
     let kept = trail.rows.iter().find(|r| r.index == 4).expect("row 4");
     assert_eq!(kept.prior_file.as_deref(), Some("src/alpha.js"));
     assert_eq!(kept.file, "src/alpha.js");
@@ -316,8 +316,7 @@ fn a_statement_whose_hash_lived_in_another_prior_module_stays_there() {
     assert_eq!(init.file, "src/beta.js");
 }
 
-/// The names mode's pre-filled modules (library-names plan step 4,
-/// exp156) record their OWN trail tier: the trail is the one record of
+/// The names mode's pre-filled modules record their OWN trail tier: the trail is the one record of
 /// what the run itself moved, so a run can state its placed bytes without
 /// re-deriving the layout.
 #[test]
@@ -445,7 +444,7 @@ fn the_same_stem_match_reads_the_priors_recorded_mechanical_stem() {
 
 #[test]
 fn a_ts_era_ledgers_fossil_modules_are_refused() {
-    // The prior's fossil modules carry TS statement-hash bytes
+    // The prior's fossil modules carry another hash function's bytes
     // (hashVersion 1): never matched against the Rust's own hashes, even
     // when the bytes coincide — the module then places as with no prior
     // instead of inheriting `kept-name.js`.
@@ -460,7 +459,7 @@ fn a_ts_era_ledgers_fossil_modules_are_refused() {
     assert_eq!(second.assignment, first.assignment);
 }
 
-/// File names never come from a library import (finding #91): a module
+/// No file name comes from a library import: a module
 /// whose first declaration is `pathModule23 = require("path")` is named
 /// after its next declaration, never `path-module23.js`.
 #[test]
@@ -483,7 +482,7 @@ fn a_library_import_never_names_a_module() {
     assert_eq!(base(&a[5]), "init-fs.js", "{a:?}");
 }
 
-// ---- an unchanged module keeps its prior file when upstream splits it (exp215)
+// ---- an unchanged module keeps its prior file when upstream splits it
 
 /// v1: an init-less group (`groupRead`, `groupWrite`) is glued to the
 /// line module that follows it — the markers record ONE module.
@@ -568,7 +567,7 @@ fn a_module_whose_carried_statements_came_from_two_prior_files_takes_the_majorit
     // The prior held the helper declaration and groupRead in one file and
     // groupWrite in another: two of the three carried statements name the
     // runtime file, so the module (its new function and its init) goes
-    // there (exp234; before, any disagreement named it fresh).
+    // there (before, any disagreement named it fresh).
     let b = glued_v2();
     let mut prior = glued_prior();
     let moved = b.hashes[2].clone();
@@ -579,7 +578,7 @@ fn a_module_whose_carried_statements_came_from_two_prior_files_takes_the_majorit
     let a = &out.assignment;
     assert_eq!(a[3], "src/legacy/runtime.js", "{a:?}");
     assert_eq!(a[4], "src/legacy/runtime.js", "{a:?}");
-    // Each carried statement stays in the file it lived in (exp226).
+    // Each carried statement stays in the file it lived in.
     assert_eq!(a[1], "src/legacy/runtime.js", "{a:?}");
     assert_eq!(a[2], "src/legacy/beta.js", "{a:?}");
 }
@@ -603,7 +602,7 @@ fn a_mostly_new_module_is_named_fresh() {
     ]);
     let out = assign(&b, Some(&glued_prior()));
     let a = &out.assignment;
-    // The module's file is fresh; its one carried statement stays (exp226).
+    // The module's file is fresh; its one carried statement stays.
     for i in [2, 3, 4] {
         assert_ne!(a[i], "src/legacy/runtime.js", "statement {i}: {a:?}");
     }
@@ -612,7 +611,7 @@ fn a_mostly_new_module_is_named_fresh() {
 }
 
 // ---- an unchanged statement keeps its prior file when its run is glued
-// ---- to another module (exp226)
+// ---- to another module
 
 /// The prior ledger as the split writes it: the modules AND the
 /// per-statement layout (`hashes` + `order`, parallel to the body), with
@@ -778,7 +777,7 @@ fn the_trail_records_a_kept_statement_with_its_own_tier() {
 fn a_statement_whose_shape_this_bundle_holds_twice_is_refiled_by_its_name() {
     // A new function with the same rename-blind shape as a carried one:
     // the hash no longer says which statement the prior's was, but the
-    // name does (exp229) — the carried copy kept the prior's name, the new
+    // name does — the carried copy kept the prior's name, the new
     // one has a name the prior never declared.
     let b = body_of(&[
         ESM,
@@ -952,7 +951,7 @@ fn a_new_statement_wearing_a_prior_name_whose_code_is_still_here_stays_put() {
 }
 
 // ---- a module upstream carved out of prior modules takes the file most
-// ---- of its carried statements came from (exp234)
+// ---- of its carried statements came from
 
 /// v1: an alpha module (three helpers), a beta module (one helper), and a
 /// main module that uses them.
@@ -1019,7 +1018,7 @@ fn carved_prior() -> StableSplitLedger {
 fn a_module_carved_mostly_from_one_prior_file_takes_that_file() {
     let out = assign(&carved_v2(), Some(&carved_prior()));
     let a = &out.assignment;
-    // Each carried helper stays where it was (exp226) ...
+    // Each carried helper stays where it was ...
     assert_eq!(a[1], "src/alpha.js", "{a:?}");
     assert_eq!(a[2], "src/alpha.js", "{a:?}");
     assert_eq!(a[3], "src/beta.js", "{a:?}");
@@ -1094,7 +1093,7 @@ fn a_carved_module_never_joins_a_vendor_file_by_majority() {
 }
 
 // ---- a library module named by its own content keeps its prior name when
-// ---- an edit changes the content (exp234)
+// ---- an edit changes the content
 
 fn assign_with_library(
     b: &Body,

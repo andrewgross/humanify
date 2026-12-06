@@ -3,8 +3,8 @@
 //! two variables the harness legitimately needs from the host, and the
 //! working directory. Everything else a run depends on is a setting
 //! (`crate::settings`, flags parsed upfront) or a committed file
-//! (`crate::committed`) — the ambient env-var configuration of the TS
-//! harness is gone, and `tests/env_guard.rs` (humanify-ag-cli) fails a
+//! (`crate::committed`) — there is no ambient env-var configuration,
+//! and `tests/env_guard.rs` (humanify-ag-cli) fails a
 //! `std::env` read anywhere else in this crate.
 
 use std::path::PathBuf;

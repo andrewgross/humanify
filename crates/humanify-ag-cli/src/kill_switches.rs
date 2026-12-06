@@ -1,16 +1,16 @@
-//! Every pass switch, as data, with ONE predicate (TS original:
-//! `src/kill-switches.ts`; the registry IS the single source of truth).
+//! Every pass switch, as data, with ONE predicate (the registry IS the
+//! single source of truth).
 //!
 //! Two generations of the same lesson are carried over: these were env vars
 //! read inline at 14 sites in three incompatible predicates, then CLI flags
 //! validated against the registry at arg-parse (an unknown name is fatal and
-//! lists the valid ones). The Rust port makes the registry a CLOSED ENUM:
+//! lists the valid ones). The registry is a CLOSED ENUM:
 //! a typo is a compile error rather than a switch that silently never fires
 //! — which is the failure mode this whole file is about.
 //!
-//! Unlike the TS module-global `active` set, the applied state is a VALUE
+//! The applied state is a VALUE
 //! (`SwitchState`, `BTreeSet`-backed): humanify-ag-core receives it as config
-//! and never reads the process environment itself (02 §2).
+//! and reads nothing from the process environment itself.
 
 use std::collections::BTreeSet;
 
@@ -18,52 +18,46 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Switch {
     /// naming: the family-permute pass that rotates same-family names into
-    /// their prior slots (exp048).
+    /// their prior slots.
     FamilyPermute,
-    /// naming: a per-close-pair shingle census (instrumentation; exp053).
+    /// naming: a per-close-pair shingle census (instrumentation).
     ShingleProbe,
     /// placement: the content-anchor tier — rare string literals identify a
-    /// prior statement (exp041).
+    /// prior statement.
     ContentAnchor,
     /// placement: promoting the content anchor above the name vote when
-    /// every declared name is a minted counter (exp042).
+    /// every declared name is a minted counter.
     AnchorPreempt,
     /// placement: the near-identical disjunct of the anchor preempt — a twin
-    /// differing by a few lines out of hundreds (exp043).
+    /// differing by a few lines out of hundreds.
     AnchorNearIdent,
     /// placement: the all-same tier, which rescues a statement whose
-    /// declared names disagree but whose single-home voters are unanimous
-    /// (exp041).
+    /// declared names disagree but whose single-home voters are unanimous.
     AllSameVote,
     /// placement: the refusal to let the fingerprint claim a declaration
-    /// with no initializers — its mask is only a declarator count (exp058).
+    /// with no initializers — its mask is only a declarator count.
     EmptyDeclHashGuard,
-    /// placement: exempting export registrars from the load-order barrier
-    /// (exp049).
+    /// placement: exempting export registrars from the load-order barrier.
     RegistrarExemption,
-    /// emission: aligning within-file statement order to the prior release
-    /// (exp037/038).
+    /// emission: aligning within-file statement order to the prior release.
     EmitAlign,
     /// emission: keying the emission aligner on (hash, declared name)
-    /// instead of hash alone (exp050).
+    /// instead of hash alone.
     NameAlign,
     /// vendor: reusing a prior release's bytes for a library whose
-    /// structural signature is unchanged (exp046).
+    /// structural signature is unchanged.
     VendorInherit,
-    /// vendor: emitting _bun-modules.json in the prior release's order
-    /// (exp047).
+    /// vendor: emitting _bun-modules.json in the prior release's order.
     ManifestPriorOrder,
-    /// post-tree: the per-file rename reconcile against the prior tree
-    /// (exp054).
+    /// post-tree: the per-file rename reconcile against the prior tree.
     PostSplitReconcile,
     /// placement: assigning statements by the bundle's own module fossils
-    /// (bun __esm segments) with module-keyed file naming (exp070).
+    /// (bun __esm segments) with module-keyed file naming.
     FossilSplit,
 }
 
 impl Switch {
-    /// The name in the config file (`switches.disable = ["a", "b"]`), exactly
-    /// the TS registry's keys.
+    /// The name in the config file (`switches.disable = ["a", "b"]`).
     pub fn name(&self) -> &'static str {
         match self {
             Switch::FamilyPermute => "family-permute",
@@ -135,7 +129,7 @@ impl Switch {
     }
 }
 
-/// The two switch kinds (kill-switches.ts:36-39). Separate flags so "list
+/// The two switch kinds. Separate flags so "list
 /// of things I turned off" stays a true statement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SwitchKind {
@@ -146,8 +140,7 @@ pub enum SwitchKind {
 }
 
 /// The applied switches, built ONCE at the parse point (`crate::config`)
-/// and held in the run's `Config` (the TS module-global `active`, made a
-/// value).
+/// and held in the run's `Config`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SwitchState {
     applied: BTreeSet<Switch>,
@@ -167,7 +160,7 @@ impl SwitchState {
     /// CLI action. An unknown or wrong-kind name is an error with the valid
     /// list — a switch that could not take effect must never look accepted
     /// (the exact failure the env generation allowed: an exported typo was
-    /// silently nothing). Blank segments are skipped, as in TS.
+    /// silently nothing). Blank segments are skipped.
     pub fn configure(disable: &[String], probe: &[String]) -> Result<SwitchState, SwitchError> {
         let apply = |names: &[String],
                      kind: SwitchKind,
@@ -238,8 +231,7 @@ impl serde::Serialize for SwitchState {
     }
 }
 
-/// Names of a given kind, for validation messages and --help (the TS
-/// `switchNames`).
+/// Names of a given kind, for validation messages and --help.
 pub fn valid_names(kind: SwitchKind) -> Vec<&'static str> {
     Switch::ALL
         .iter()

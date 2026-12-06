@@ -1,11 +1,8 @@
-//! Stage 3: library detection (WPB.3) — which unpacked files are
+//! Stage 3: library detection — which unpacked files are
 //! third-party library code (skipped by the rename pipeline) and, inside
-//! scope-hoisted bundles, which comment-delimited regions are. TS
-//! originals: `src/library-detection/index.ts` (the detector registry),
-//! `banner-patterns.ts`, `comment-regions.ts`, `adapters/bun.ts`,
-//! `adapters/default.ts`, `types.ts`.
+//! scope-hoisted bundles, which comment-delimited regions are.
 //!
-//! Every TS regex is a non-unicode V8 `RegExp`; each is emulated by hand
+//! Every pattern is a non-unicode JavaScript `RegExp`; each is emulated by hand
 //! over `crate::detect::js_text`'s primitives (`\s` = ECMAScript WhiteSpace
 //! and LineTerminator, `\S` its complement, `\d` ASCII), and each emulation
 //! names the pattern it mirrors. All four banner patterns open with a
@@ -13,9 +10,9 @@
 //! the backtracking matcher has exactly one way to match at each start —
 //! the emulations are direct scans.
 //!
-//! Offsets are UTF-8 byte offsets (the Rust span unit); the TS's are UTF-16
-//! code units. `CommentRegion` carries bytes; a writer that must reproduce
-//! the TS JSON converts with `js_text::utf16_offset`.
+//! Offsets are UTF-8 byte offsets (the Rust span unit), not UTF-16 code
+//! units. `CommentRegion` carries bytes; a writer that needs UTF-16 code
+//! units converts with `js_text::utf16_offset`.
 
 pub mod discovery;
 pub mod function_carry;
@@ -80,7 +77,7 @@ pub struct MixedFileDetection {
     pub library_names: Vec<String>,
 }
 
-/// `LibraryDetectionResult`, with the TS Maps as insertion-ordered vectors
+/// The detection result; its maps are insertion-ordered vectors
 /// (a re-set key keeps its first position and takes the last value).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LibraryDetectionResult {
@@ -107,11 +104,8 @@ fn map_set<V>(map: &mut Vec<(PathBuf, V)>, key: &Path, value: V) {
 /// The vendor-record detector reads `vendor/_bun-modules.json`, the one
 /// record format every vendor-extracting adapter writes, and is chosen by
 /// "does the run's adapter write a vendor record?"
-/// (`UnpackAdapter::vendor_record_stamp`) — not by adapter NAME. Until
-/// 2026-10-04 it was registered twice, as `Bun` and `Esbuild`, each picked
-/// by adapter equality and both running the same function, so a third
-/// vendor-record adapter would silently have got `Default` (toolchain
-/// review R14; the spec I14 shape).
+/// (`UnpackAdapter::vendor_record_stamp`) — not by adapter NAME: picked
+/// by name, a new vendor-record adapter would silently get `Default`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LibraryDetector {
     VendorRecord,
@@ -186,7 +180,7 @@ pub fn detect_libraries(
 // Banner patterns
 // ---------------------------------------------------------------------------
 
-/// `BANNER_PATTERNS`, in order.
+/// The banner patterns, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Banner {
     /// `/\/\*!\s*(\S+)\s+(?:-\s+)?v[\d.]+/` — `/*! name v1.2.3` or
@@ -323,9 +317,8 @@ pub fn normalize_library_name(name: &str) -> String {
     unscoped.to_lowercase()
 }
 
-/// The first pattern (in `BANNER_PATTERNS` order) with a match anywhere in
-/// `s`, its capture normalized (`scanForBanner`, and over a 1KB prefix
-/// `detectLibraryFromHeader`).
+/// The first pattern (in `BANNERS` order) with a match anywhere in
+/// `s`, its capture normalized.
 fn first_banner_name(s: &str) -> Option<String> {
     BANNERS
         .iter()
@@ -481,8 +474,8 @@ fn detect_default(
 }
 
 // ---------------------------------------------------------------------------
-// The vendor-manifest detector (adapters/bun.ts; the same manifest format
-// serves the esbuild adapter — exp075's second bundler)
+// The vendor-manifest detector (the same manifest format serves the Bun
+// and the esbuild adapters)
 // ---------------------------------------------------------------------------
 
 /// The manifest fields the detector reads.
@@ -493,9 +486,8 @@ struct Manifest {
     factories: HashMap<String, Option<String>>,
 }
 
-/// Parse a manifest; None when it is not JSON (the TS `JSON.parse` throw,
-/// caught by the walk). A manifest without a `factories` array is an error:
-/// the TS `manifest.factories.map` throws out of `detectLibraries`.
+/// Parse a manifest; None when it is not JSON. A manifest without a
+/// `factories` array is an error.
 // default: legacy, untriaged: a Result error becomes a value here
 #[allow(clippy::disallowed_methods)]
 fn parse_manifest(raw: &str) -> Option<Result<Manifest, DetectError>> {
@@ -522,7 +514,7 @@ fn parse_manifest(raw: &str) -> Option<Result<Manifest, DetectError>> {
 }
 
 /// `loadManifest`: walk up from the first file's directory until
-/// `<dir>/vendor/_bun-modules.json` reads and parses. Uncapped (exp211): a
+/// `<dir>/vendor/_bun-modules.json` reads and parses. Uncapped: a
 /// names-mode placement files a module at its real npm path, as deep as
 /// the package nests it (`vendor/ajv/dist/compile/codegen/code.js`), and the
 /// old three-level cap missed the root whenever such a file came first —
@@ -544,7 +536,7 @@ fn load_manifest(
 }
 
 /// Node's `path.relative(from, to)` over absolute or same-rooted paths,
-/// '/'-joined (`toManifestPath`).
+/// '/'-joined.
 pub fn relative_posix(from: &Path, to: &Path) -> String {
     let norm = |p: &Path| -> Vec<String> {
         let mut out: Vec<String> = Vec::new();

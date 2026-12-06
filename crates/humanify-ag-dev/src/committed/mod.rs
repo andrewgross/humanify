@@ -1,10 +1,10 @@
 //! Every committed config file the harness reads, parsed and validated
 //! ONCE by its own typed loader (docs/dev-harness.md §2.3): serde with
 //! `deny_unknown_fields`, so a field nobody reads — or a typo — fails the
-//! load instead of being silently ignored (the `jq '... // empty'` class,
-//! finding §6 row 1). Each loader returns the value with the file's path
+//! load instead of being silently ignored (the `jq '... // empty'` class).
+//! Each loader returns the value with the file's path
 //! and sha256; the sha goes into the run identity. Files are read where
-//! they are TODAY (`crate::paths`); the `dev/` move is lane L5.
+//! `crate::paths` says they are.
 
 pub mod census;
 pub mod e2e;

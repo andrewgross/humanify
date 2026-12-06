@@ -1,6 +1,5 @@
-//! The minted-token census (exp021's meter) — TS: the binding walk and the
-//! summary of `src/rename/minted-census.ts` (the name-shape predicates live
-//! in `rename::floor`, their one owner).
+//! The minted-token census: the binding walk and the summary (the
+//! name-shape predicates live in `rename::floor`, their one owner).
 //!
 //! The walk reads Babel's scope tables through the rename state: scopes in
 //! traversal (pre-)order, each scope's bindings in `Object.entries` order
@@ -8,14 +7,14 @@
 //! map), each binding once. The floor passes consume the same list, so the
 //! order is a decision input (which candidate is attempted first).
 //!
-//! TWO universes read this walk (2026-09-30, Andrew's provenance decision):
+//! TWO universes read this walk:
 //! the MINTED walk (`collect_minted_bindings`, minifier-token-gated) is the
 //! no-minified-leftovers METER's population; the ELIGIBLE walk
 //! (`collect_eligible_bindings` — minted shape NOT asked) is the coverage
 //! sweep's candidate universe, decided by the LEDGER instead of by shape
-//! (`sweep::collect_sweep_targets`). Since 2026-09-30 single letters count
-//! as minted, so the meter finally sees the ~70 single-letter sites
-//! finding #62 measured at 2.1.216. The survivors' provenance split
+//! (`sweep::collect_sweep_targets`). Single letters count as minted, so
+//! the meter sees the single-letter sites (~70 measured at 2.1.216). The
+//! survivors' provenance split
 //! (model-chosen / asked-kept / exhausted / never-processed) is a run-level
 //! join over this walk's output and the run's outcome records — it lives
 //! in `naming::report::coverage::survivor_provenance_split`, because the
@@ -110,12 +109,12 @@ fn classify(semantic: &Semantic<'_>, state: &RenameState, binding: BindingId) ->
     }
 }
 
-/// `derivationSource(exprPath)`: the name a class/function expression's
+/// The derivation source: the name a class/function expression's
 /// inner id would take — assignment target, declarator id, or object
 /// property key (current names) — unless that name is itself minted.
-/// Target selection, deliberately KEPT strict through the 2026-09-30
-/// single-letter change: a single-letter derivation source (`const e =
-/// function f(){}`) is mint-shaped now, so the class-id floor does not
+/// Target selection is deliberately strict about single letters: a
+/// single-letter derivation source (`const e =
+/// function f(){}`) is mint-shaped, so the class-id floor does not
 /// unify `f` onto `e` — the inner id falls through to the coverage sweep
 /// instead, which can still answer `e` for it (a single-letter ANSWER is
 /// acceptable; a single-letter DERIVATION is not a descriptive name).
@@ -166,7 +165,7 @@ pub fn collect_minted_bindings(
     collect_bindings(semantic, state, eligible, true)
 }
 
-/// The provenance walk (2026-09-30, Andrew's decision): every eligible
+/// The provenance walk: every eligible
 /// binding under its CURRENT name — NO minted-shape gate. The sweep's
 /// candidate universe is decided by the LEDGER (renamed? asked?
 /// exhausted?), not by what the name looks like, so its walk must be the

@@ -1,9 +1,9 @@
-//! Validated rename (WP3.1) — TS original: `src/rename/validated-rename.ts`.
+//! Validated rename.
 //!
 //! Every path that renames a binding — prior-version transfers, votes, the
 //! LLM, the floor passes — goes through ONE applier with the same legality
-//! rules (exp013: unguarded transfer paths shipped `let NH` twice and a
-//! parameter named `delete`). The rules, in the TS order:
+//! rules (unguarded transfer paths shipped `let NH` twice and a
+//! parameter named `delete`). The rules, in the order they are checked:
 //!
 //! 1. `stale-binding` — the caller's evidence binding no longer holds the
 //!    old name (checked first, only when the caller passes one);
@@ -19,29 +19,21 @@
 //!
 //! (`capture-in-subtree` is the shadowing variant's own rule.)
 //!
-//! ## The overlay (02 §2)
+//! ## The overlay
 //!
 //! oxc's `Scoping` cannot be resealed, so names are NOT written to it. This
 //! module owns a private per-binding name OVERLAY plus Babel's per-scope
 //! binding maps (current names), and [`RenameState::attempt_validated_rename`]
 //! / [`RenameState::attempt_shadowing_rename`] are their only writers.
 //! Everything else reads names through [`RenameState::name_of`]. The render
-//! (`core::emit`, WP5.3) applies the overlay once, from [`RenameState::finish`].
+//! (`core::emit`) applies the overlay once, from [`RenameState::finish`].
 //!
 //! ## One scope table, no eras
 //!
-//! The TS runs two Babel scope trees over one AST (the graph's, retained
-//! across `clearBabelCacheAfterPriorMatch`, and the naming pass's fresh
-//! crawl), and needs a claim ledger so a rename through one is visible to
-//! guards walking the other (exp059). The Rust has ONE table, so every
-//! rename is visible everywhere by construction; `RenameClaimStats` keeps
-//! the TS counter shape, and `ledger_only_rejections` is structurally zero —
-//! matching the oracle (0 on all four oracle-b53b3a8 pairs). The TS's
-//! OTHER staleness direction (a post-clear rename through the retained
-//! tree leaves the fresh tree's map holding the dead old name) is not
-//! reproduced; the prior-version transfer stage runs entirely before that
-//! clear, so the phase-3 mechanical gate cannot observe it — the LLM era
-//! (WP4.x) is where it would show.
+//! There is ONE scope table, so every rename is visible to every guard by
+//! construction and no claim ledger is needed. `RenameClaimStats` keeps its
+//! serialized counter shape, and `ledger_only_rejections` is structurally
+//! zero.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -62,7 +54,7 @@ pub(crate) mod test_support;
 use scopes::{BScopeId, BabelScopes, BindingId, Site};
 use target::is_valid_rename_target;
 
-/// Why a rename was rejected (`RenameRejectionReason`).
+/// Why a rename was rejected.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum RejectionReason {
     InvalidTarget,
@@ -73,7 +65,7 @@ pub enum RejectionReason {
     TargetFreeName,
     ShadowsChild,
     StaleBinding,
-    /// The binding's own name IS a module export name (finding #55).
+    /// The binding's own name IS a module export name.
     ExportedName,
     /// The binding is declared inside a names-mode placed module
     /// (library-names plan step 4): library-placed code keeps the
@@ -82,7 +74,7 @@ pub enum RejectionReason {
 }
 
 impl RejectionReason {
-    /// The TS reason code (what the trail records).
+    /// The reason code the trail records.
     pub fn as_str(self) -> &'static str {
         match self {
             RejectionReason::InvalidTarget => "invalid-target",
@@ -137,7 +129,7 @@ impl RenameAttempt {
     }
 }
 
-/// `RenameClaimStats` — the TS counter shape. `claims_recorded` counts
+/// The rename claim counters, in their serialized shape. `claims_recorded` counts
 /// applied renames; the ledger-only fields are structurally zero here (one
 /// scope table; see the module docs).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize)]
@@ -168,8 +160,8 @@ pub struct AppliedRename {
     pub new_name: String,
 }
 
-/// A validated rename request — the TS call shape
-/// `attemptValidatedRename(scope, oldName, newName, expectedBinding?)`.
+/// A validated rename request: the scope, the old name, the new name and,
+/// optionally, the binding the caller expects to hold the old name.
 #[derive(Clone, Copy, Debug)]
 pub struct RenameRequest<'n> {
     pub scope: BScopeId,
@@ -183,7 +175,7 @@ pub struct RenameRequest<'n> {
 /// How the applier records an attempt on the trail.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrailSpec {
-    /// The dominant TS shape (`transferOwnedPair`, the binding cascade, the
+    /// The dominant shape (the owned-pair transfer, the binding cascade, the
     /// LLM apply): when a binding held the old name, record
     /// `{tier, applied|rejected, reason (raw code on rejection), newName}` —
     /// through `record` for a settling tier, `record_post_pass` for a post
@@ -192,7 +184,7 @@ pub enum TrailSpec {
     /// The caller records its own row (a mapped reason, an abstain) through
     /// [`RenameState::record`]. Counted.
     CallerRecords { tier: Tier },
-    /// No trail row, as in the TS paths that record elsewhere (uniquify,
+    /// No trail row, for the paths that record elsewhere (uniquify,
     /// identity renames, library prefix → the dump's name records). Counted.
     Untrailed { why: &'static str },
 }
@@ -215,7 +207,7 @@ impl TrailSpec {
     }
 }
 
-/// The trail-opt-out counters (02 §5: a tier cannot run untrailed unseen).
+/// The trail-opt-out counters (a tier cannot run untrailed unseen).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrailOptOuts {
     pub caller_records: BTreeMap<Tier, u64>,
@@ -239,9 +231,8 @@ pub struct RenameOutcome {
     pub exhausted_names: Vec<String>,
 }
 
-/// One binding's ask-ledger state (the decision ledger, 2026-09-30:
-/// Andrew's provenance targeting — "look up whether we already renamed
-/// the item" replaces "does the name look packed").
+/// One binding's ask-ledger state (the decision ledger: "look up whether
+/// we already renamed the item" replaces "does the name look packed").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Decision {
     /// The binding was asked this run and settled on a TERMINAL outcome
@@ -291,7 +282,7 @@ pub struct RenameState {
     versions: Vec<u64>,
     next_version: u64,
     next_order: u64,
-    /// `carriedNames`: bindings whose APPLIED name is below the floor.
+    /// The carried names: bindings whose APPLIED name is below the floor.
     carried: BTreeSet<BindingId>,
     /// Bindings declared inside a names-mode placed module (the
     /// library-layout spans): nothing may rename them — not the
@@ -335,7 +326,7 @@ impl RenameState {
         RenameState::build(semantic, anchor, StrategyTrail::enabled(), None)
     }
 
-    /// A state that continues an earlier pass's trail (the TS trail is one
+    /// A state that continues an earlier pass's trail (the trail is one
     /// recorder across the naming, reconcile and sweep passes).
     pub fn with_trail(
         semantic: &Semantic<'_>,
@@ -482,9 +473,8 @@ impl RenameState {
     /// A Babel RE-CRAWL of the scopes `recrawled` selects: each scope's
     /// table goes back to registration (AST) order under the CURRENT names
     /// — the order a freshly crawled Scope object's `Object.keys` shows.
-    /// The TS naming waves read block scopes through NEW paths after the
-    /// prior-match cache clear (`clearBabelCacheAfterPriorMatch`), so every
-    /// rename made before the clear (the transfer stage's) no longer sits
+    /// The naming waves read the selected scopes in that order, so every
+    /// rename made before the re-crawl (the transfer stage's) no longer sits
     /// at the end of those tables; renames after it move names to the end
     /// again.
     pub fn recrawl_order(&mut self, recrawled: impl Fn(BScopeId) -> bool) {
@@ -719,7 +709,7 @@ impl RenameState {
         let Some(binding) = self.binding_in(scope, old_name) else {
             return Some(RejectionReason::NoBinding);
         };
-        // An export name is the module's API (finding #55): the binding a
+        // An export name is the module's API: the binding a
         // named export DECLARES keeps its name. Specifier locals and
         // `export default function f` stay renameable — their external name
         // is printed separately and does not change.
@@ -747,8 +737,8 @@ impl RenameState {
     /// climbs until it meets `scope` (or runs off the root). The binding's
     /// own initialized declarator is a write too: `catch (x) { var err =
     /// e; }` renamed `err` → `x` prints `var x = x`, whose initializer
-    /// assigns the catch param, not the hoisted var (exp212, the mirror of
-    /// #15's capture guard).
+    /// assigns the catch param, not the hoisted var (the mirror of
+    /// the capture guard).
     pub fn would_rename_shadow_in_child_scope(
         &self,
         scope: BScopeId,
@@ -786,7 +776,7 @@ impl RenameState {
     }
 
     /// WHO holds `new_name`, seen from the binding `old_name` of `scope` —
-    /// what a collision re-ask discloses (2026-10-04): a binding of the
+    /// what a collision re-ask discloses: a binding of the
     /// same scope, of an enclosing scope, of an inner scope the binding is
     /// read from (`shadows-child`), or a global. `reason` is the
     /// rejection being explained, when there is one: a `shadows-child`
@@ -839,8 +829,7 @@ impl RenameState {
         // The outer binding's OWN initialized `var` declaration inside the
         // block is a write too: Annex B lets a catch body redeclare `var x`,
         // the declaration hoists but its initializer runs in the catch, so a
-        // catch param renamed to `x` swallows it (16-findings-queue #15,
-        // fixed TS-first).
+        // catch param renamed to `x` swallows it.
         b.refs
             .iter()
             .chain(&b.violations)
@@ -862,8 +851,8 @@ impl RenameState {
     }
 
     /// `referencesOwnerInside`: a read or write of `owner` whose node sits
-    /// strictly inside `block_scope`'s block (`findParent` excludes the
-    /// node itself).
+    /// strictly inside `block_scope`'s block (the node itself does not
+    /// count).
     fn references_owner_inside(&self, owner: BindingId, block_scope: BScopeId) -> bool {
         let scope = self.view.scope(block_scope);
         let b = self.view.binding(owner);
@@ -892,7 +881,7 @@ impl RenameState {
     }
 
     /// [`Self::attempt_validated_rename`] for the restoration capture's
-    /// own answers (`naming::restore`, exp160): the ONE writer the library
+    /// own answers (`naming::restore`): the ONE writer the library
     /// hold lets through. The hold protects a placed module's names from
     /// every route that GUESSES (the transfer, the waves, the reconcile,
     /// the sweep); restoration names them from the index's own answer —
@@ -941,11 +930,11 @@ impl RenameState {
         let binding = self
             .binding_in(scope, old_name)
             .expect("the no-binding rule passed");
-        // `fastRenameBinding` updates `scope`'s map; for an export-involved
-        // binding the TS falls back to Babel's `scope.rename`, which updates
-        // `binding.scope`'s. (Babel's renamer also SPLITS an
+        // The rename updates `scope`'s map; for an export-involved binding
+        // it updates the map of the binding's own scope, as Babel's
+        // `scope.rename` does. (Babel's renamer also SPLITS an
         // `export var/let/const` — unreachable here: those bindings are
-        // export names, refused above, which is what closes #16.)
+        // export names, refused above.)
         let map_scope = if self.fast_rename_allowed(binding) {
             scope
         } else {
@@ -954,7 +943,7 @@ impl RenameState {
         self.rebind(map_scope, old_name, new_name, binding);
         self.post_check(scope, old_name, new_name);
         self.claims.claims_recorded += 1;
-        // exp066 provenance rule: a below-floor name deliberately APPLIED is
+        // Provenance rule: a below-floor name deliberately APPLIED is
         // carried — the sweep must not re-roll it this run. A replay state
         // has no profile and no sweep after it: nothing to record.
         if let Some(profile) = self.profile
@@ -1025,7 +1014,7 @@ impl RenameState {
             return RenameAttempt::rejected(RejectionReason::ShadowsChild);
         }
         if !self.fast_rename_allowed(binding) {
-            // An export-involved inner id: the TS refuses the fallback.
+            // An export-involved inner id is refused.
             return RenameAttempt::rejected(RejectionReason::TargetInScope);
         }
         self.rebind(scope, old_name, new_name, binding);
@@ -1035,7 +1024,7 @@ impl RenameState {
         RenameAttempt::applied()
     }
 
-    /// `fastRenameBinding`'s gate: not export-involved, or the export
+    /// The in-place rename's gate: not export-involved, or the export
     /// declaration's own id (which renames in place).
     fn fast_rename_allowed(&self, binding: BindingId) -> bool {
         !self.is_export_involved(binding) || self.is_export_declaration_id(binding)
@@ -1044,8 +1033,8 @@ impl RenameState {
     /// The map update both rename paths make on ONE scope:
     /// `scope.bindings[new] = binding; delete scope.bindings[old]` — the new
     /// key lands at the END of the map order. The overlay takes the new
-    /// name. `fastRenameBinding` throws on an unvalidated target; here the
-    /// only callers validated first, and the assertion keeps it that way.
+    /// name. The only callers validated the target first, and the assertion
+    /// keeps it that way.
     fn rebind(&mut self, scope: BScopeId, old_name: &str, new_name: &str, binding: BindingId) {
         assert!(
             is_valid_target_for(old_name, new_name),
@@ -1061,8 +1050,7 @@ impl RenameState {
 
     /// The post-rename spot check: the binding must now live under the new
     /// name in `scope`, and nothing under the old. A split binding here is
-    /// a bug minutes before the output parse gate — fail loud, as the TS
-    /// throws.
+    /// a bug minutes before the output parse gate — fail loud.
     fn post_check(&self, scope: BScopeId, old_name: &str, new_name: &str) {
         let new_present = self.binding_in(scope, new_name).is_some();
         let old_present = self.binding_in(scope, old_name).is_some();

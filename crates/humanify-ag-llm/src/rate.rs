@@ -1,4 +1,4 @@
-//! The rate limiter (from llm/rate-limiter.ts): a concurrency cap, an
+//! The rate limiter: a concurrency cap, an
 //! optional requests-per-minute window, and retries with exponential
 //! backoff:
 //!
@@ -7,12 +7,11 @@
 //!    timestamp under one lock, sleeping and re-checking while it is full;
 //! 3. run the call with retries INSIDE the slot (backoff sleeps hold it).
 //!
-//! Finding #9 (fixed): the TS checked the window BEFORE queueing and
-//! recorded the stamp only once the slot was taken, so a burst of
-//! concurrent calls all saw the same window and all passed. Step 2 is now
-//! one critical section, run inside the slot, so every recorded stamp is a
-//! real start time. Production never sets requestsPerMinute, so pipeline
-//! output cannot depend on this.
+//! Step 2 is one critical section, run inside the slot, so every recorded
+//! stamp is a real start time: checking the window BEFORE queueing and
+//! recording the stamp only once the slot is taken would let a burst of
+//! concurrent calls all see the same window and all pass. No production run
+//! sets requestsPerMinute, so pipeline output cannot depend on this.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -47,9 +46,8 @@ pub struct RateLimited<P> {
 /// - an HTTP status — 429 or 5xx only, whatever the body text says;
 /// - anything else — a message naming a transient failure.
 ///
-/// Finding #10 (fixed): the TS `isRetryableError` matched message
-/// substrings only, so it never matched the client's two final transport
-/// messages, and it DID match a 400 whose text held "500" (a
+/// Matching message substrings alone would miss the client's two final
+/// transport messages and would match a 400 whose text held "500" (a
 /// context-length error quoting "135000 tokens").
 pub fn is_retryable(error: &LlmError) -> bool {
     match (error.kind, error.status) {
@@ -60,7 +58,7 @@ pub fn is_retryable(error: &LlmError) -> bool {
     }
 }
 
-/// The TS message patterns, for errors that carry no kind or status.
+/// The message patterns, for errors that carry no kind or status.
 fn names_a_transient_failure(message: &str) -> bool {
     const PATTERNS: [&str; 10] = [
         "network",

@@ -95,7 +95,7 @@ fn a_stored_shard_is_reused_only_while_its_key_matches() {
 
 #[test]
 fn the_plan_s_reuse_check_reads_the_key_and_agrees_with_the_full_read() {
-    // exp204: the plan asks "is this shard current?" of every stored shard
+    // The plan asks "is this shard current?" of every stored shard
     // (~285 GB on the full Bun store); the answer reads the key at the head
     // of the file, never the rows, and must agree with `read_current`.
     let store = temp_store("has-current");

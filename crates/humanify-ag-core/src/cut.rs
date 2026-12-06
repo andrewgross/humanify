@@ -177,7 +177,7 @@ impl Cut {
 // ---------------------------------------------------------------------------
 
 /// The container's statements over the AST: the wrapper body's (when the
-/// body is a block — the TS bodyPath.isBlockStatement() gate) or the
+/// body is a block) or the
 /// program's. A wrapper body that is not found (or not a block) has none.
 pub fn container_statements<'a>(
     program: &'a Program<'a>,
@@ -363,7 +363,7 @@ pub(crate) fn enclosing_function_node_ids(node_id: NodeId, nodes: &AstNodes<'_>)
 // Bindings
 // ---------------------------------------------------------------------------
 
-/// The container scope (the TS targetScope): the wrapper function's own
+/// The container scope: the wrapper function's own
 /// scope when a wrapper exists, else the program's. Its bindings are the
 /// binding pieces.
 pub fn container_scope(

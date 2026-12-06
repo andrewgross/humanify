@@ -1,4 +1,4 @@
-//! Finding #39 end to end over HTTP: the REAL live client against an
+//! The context-window refusal end to end over HTTP: the REAL live client against an
 //! in-process OpenAI-compatible stub that enforces a context window the
 //! way vLLM does (`400 … maximum context length`). One unbounded prompt is
 //! refused and every entry falls back; the context-derived batches all fit,
@@ -22,7 +22,7 @@ const COMPLETION_TOKENS: u64 = 1_000;
 /// Every user prompt the stub received, and whether it was refused.
 type Seen = Arc<Mutex<Vec<(usize, bool)>>>;
 
-/// vLLM-like token estimate: #39's refused prompts ran ~3.9 bytes/token.
+/// vLLM-like token estimate: refused prompts ran ~3.9 bytes/token.
 fn stub_tokens(body: &Value) -> u64 {
     let bytes: usize = body["messages"]
         .as_array()
@@ -111,7 +111,7 @@ fn mints(n: usize) -> Vec<SplitNameRequest> {
         .collect()
 }
 
-/// The retaining test log (finding #65): the namer tests read the calls
+/// The retaining test log: the namer tests read the calls
 /// back out of it.
 fn split_log() -> crate::artifact_dump::DispatchLog {
     crate::artifact_dump::DispatchLog::retain_for_tests(

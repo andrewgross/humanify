@@ -1,4 +1,4 @@
-//! Ported from src/split/load-order.test.ts, plus the Babel-shape cases
+//! The load-order model's cases, plus the Babel-shape cases
 //! the oxc walk has to translate (parens, chains, meta properties, labels,
 //! private names).
 
@@ -292,7 +292,7 @@ fn always_a_permutation_that_crosses_no_barrier() {
     let src = "var mod = {};\nfunction f() {}\ndefineModuleExports(mod, {});\nvar lit = \"x\";\nvar derived = lit + mod;\nfunction g() {}";
     let f = facts(src);
     let slots: Vec<usize> = (0..f.len()).collect();
-    // The TS's seeded shuffler (an LCG), 50 trials.
+    // A seeded shuffler (an LCG), 50 trials.
     let mut state: u64 = 12345;
     for _ in 0..50 {
         let mut desired = slots.clone();

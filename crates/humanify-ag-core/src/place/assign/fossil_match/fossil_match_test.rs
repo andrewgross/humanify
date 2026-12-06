@@ -1,5 +1,5 @@
-//! matchFossilModules' exact outputs (test/parity/wp51-fossil-match.json,
-//! from test/parity/wp51-fossil-match-probe.ts): the TS spec's cases plus
+//! The fossil matcher's exact outputs (test/parity/wp51-fossil-match.json):
+//! the spec's hand-written cases plus
 //! an 800-case seeded sweep — matches in RECORD order, tier counts in
 //! first-recorded order, and every pair's tier.
 
@@ -25,7 +25,7 @@ fn side(v: &Value) -> Vec<FossilSignature> {
                 .iter()
                 .map(|i| i.as_u64().unwrap() as usize)
                 .collect(),
-            // The TS capture leaves a field out where the module has none.
+            // The capture leaves a field out where the module has none.
             stem: m
                 .get("stem")
                 .and_then(Value::as_str)
@@ -94,7 +94,7 @@ fn sig(hashes: &[&str], declared: &[&str]) -> FossilSignature {
     }
 }
 
-/// exp229: a fresh module whose code AND names are a prior module's is
+/// A fresh module whose code AND names are a prior module's is
 /// never handed to another prior module that shares most of its shape
 /// but none of its names. Two prior modules carry the fresh one's exact
 /// signature (so the unique-signature tier cannot pair it), and a third

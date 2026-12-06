@@ -1,14 +1,13 @@
-//! Binding role evidence — TS original: `src/prior-version/binding-role.ts`
-//! (239 LOC), the role half of WP2.3.
+//! Binding role evidence.
 //!
 //! A module binding's role is compact plain data (no AST references) so the
 //! prior side can be computed while the prior AST is alive and compared
 //! against the fresh side's. Two consumers call [`binding_roles_agree`]:
 //! the statement-twin gate's `declared_roles_agree`
-//! (statement-twin.ts :339 — `allowContentFreeElimination` FALSE: a
+//! (`allowContentFreeElimination` FALSE: a
 //! consumer that compares many slots pairwise must not get blanket
-//! agreement on bare declarators) and, later, the single-vote pin ladder
-//! (WP3.3 — TRUE).
+//! agreement on bare declarators) and the single-vote pin ladder
+//! (`rename::votes` — TRUE).
 //!
 //! The structural-hash half is the row's own `fingerprint_hash` (the
 //! literal-preserving computeBindingFingerprint, computed at graph build —
@@ -49,11 +48,11 @@ pub struct RoleSide<'a, 's> {
     pub semantic: &'a Semantic<'s>,
     pub tables: &'a SymbolTables,
     /// Graph-row span → session id (functions AND module bindings), the
-    /// TS `callee.sessionId` join (alternation.rs `session_join`).
+    /// callee-to-session-id join (alternation.rs `session_join`).
     pub session_join: &'a HashMap<(u32, u32), String>,
 }
 
-/// Verdict with a log-friendly reason (TS `RoleAgreement` :126).
+/// Verdict with a log-friendly reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoleAgreement {
     pub agrees: bool,
@@ -75,7 +74,7 @@ impl RoleAgreement {
     }
 }
 
-/// TS `computeBindingRole` over a graph row.
+/// The role of a module binding's graph row.
 pub fn compute_binding_role(row: &ModuleBindingNode, side: &RoleSide<'_, '_>) -> BindingRole {
     let (fn_callee_ids, has_binding_callees) = split_callees(&row.internal_callees, side);
     let content_shingles =
@@ -91,7 +90,7 @@ pub fn compute_binding_role(row: &ModuleBindingNode, side: &RoleSide<'_, '_>) ->
 /// The role of a function declaration
 /// head — same shape as a module binding's, so the single-vote ladder can
 /// gate cold function heads. `row_json` is the row's own ESTree node (the
-/// babel `fn.path` the TS shingles).
+/// node the shingles are computed over).
 pub fn compute_function_role(
     row: &crate::graph::GraphFunction,
     row_json: &Value,
@@ -106,8 +105,9 @@ pub fn compute_function_role(
     }
 }
 
-/// TS `splitCallees` over the row's callee spans through the
-/// side's session join. A callee span that names no graph row is dropped
+/// Splits the row's callee spans, through the side's session join, into
+/// function-callee ids and a has-binding-callees flag. A callee span that
+/// names no graph row is dropped
 /// (the graph builds the edges from its own rows, so a miss cannot happen
 /// — alternation.rs's `neighbor_ids` convention).
 fn split_callees(spans: &[oxc_span::Span], side: &RoleSide<'_, '_>) -> (Vec<String>, bool) {
@@ -127,8 +127,8 @@ fn split_callees(spans: &[oxc_span::Span], side: &RoleSide<'_, '_>) -> (Vec<Stri
 }
 
 /// The ESTree JSON of the node holding a module binding's hashable content
-/// — the TS `resolveBindingContentPath` + the
-/// constantViolations[0] rule. ONE owner for the decision: graph.rs's
+/// (a class declaration itself, a declarator's init, or a bare declarator's
+/// first assignment). ONE owner for the decision: graph.rs's
 /// `binding_content_estree` (the same subtree `binding_fingerprint_hash`
 /// hashes — the shingle stream must cover what the fingerprint hashed).
 /// The row's positional `redeclared_spans` carry the redeclarations: oxc
@@ -150,19 +150,14 @@ fn binding_content_json(row: &ModuleBindingNode, side: &RoleSide<'_, '_>) -> Opt
 }
 
 /// Slot-blind k-gram shingles over the content's serialized token stream
-/// (TS `computeContentShingles` :58) — ONE owner: the babel-order token
-/// walk `matching::statement_align::content_shingles` (the TS walks
-/// `Object.keys(babelNode)` and the k-grams are ORDER-sensitive —
-/// 15-porting-lessons §12). This module used to carry its own mirror of
-/// the canonical serializer's walk (alphabetical key order, oxc's field
-/// set); the twins gate compared identical under both on all four pairs
-/// (2026-09-25), and the single-vote pin ladder (WP3.3) needs the TS's
-/// exact k-grams, so the mirror is gone.
+/// — ONE owner: the babel-order token walk
+/// `matching::statement_align::content_shingles` (the k-grams are
+/// ORDER-sensitive, and the walk visits Babel's node keys in Babel's order).
 pub fn compute_content_shingles(content_json: &Value, tables: &SymbolTables) -> BTreeSet<String> {
     crate::matching::statement_align::content_shingles(tables, content_json)
 }
 
-/// TS `bindingRolesAgree` (:156). Content must positively corroborate
+/// Whether two roles agree: only when content positively corroborates
 /// (equal non-null hashes, or shingle overlap at the floor) — missing
 /// evidence is a refusal, not agreement. The callee veto then compares the
 /// prior's function callees mapped through the function matches.
@@ -199,7 +194,7 @@ fn content_agreement(
             return RoleAgreement::agree("shingle-overlap");
         }
     }
-    // exp066: SYMMETRIC content absence agrees by elimination — OPT-IN,
+    // SYMMETRIC content absence agrees by elimination — OPT-IN,
     // the license is the CALLER's exclusivity gates, never the roles
     // themselves (the twin tier's pairwise comparison must NOT get it).
     if allow_content_free_elimination

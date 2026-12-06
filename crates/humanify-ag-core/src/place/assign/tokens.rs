@@ -1,5 +1,5 @@
-//! GRADED shape tokens for one fossil module — TS `moduleTokens`
-//! (fossil-assign.ts, exp078): tree-shape triples `n:<grand>><parent>><type>`
+//! GRADED shape tokens for one fossil module (held by
+//! `test/parity/wp51-tokens.json`): tree-shape triples `n:<grand>><parent>><type>`
 //! over BABEL node types ([`crate::place::babel_walk`], @babel/types
 //! `VISITOR_KEYS` order), plus the rename-proof literal values
 //! (`s:<first 40 UTF-16 units>`, `m:<JS number>`), each hashed to 8 hex of

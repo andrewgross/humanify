@@ -1,11 +1,11 @@
 //! Picking EXAMPLE hunks out of a walk's release diff, for a human to read
-//! (the port of `experiments/walk/hunks.ts`). Presentation, not
+//! (`eval walk`'s report). Presentation, not
 //! measurement: every NUMBER in the walk report comes from the scorer or
 //! the changed-line count. The classes here only decide which hunks are
 //! worth showing and what to call them.
 //!
 //! - `name-only`: removed and added lines are equal once local identifiers
-//!   are masked (the name-only predicate's `maskIdentifiers`);
+//!   are masked ([`mask_identifiers`]);
 //! - `moved`: removed and added lines are the same multiset (reordering);
 //! - `added` / `removed`: only additions / only deletions;
 //! - `real`: anything else (may still carry a rename inside an edit).
@@ -30,7 +30,7 @@ pub enum Kind {
 }
 
 /// JS keywords, never masked — masking them would equate different
-/// control flow (034 name-only-churn.ts `KEYWORDS`).
+/// control flow.
 const KEYWORDS: &[&str] = &[
     "var",
     "let",

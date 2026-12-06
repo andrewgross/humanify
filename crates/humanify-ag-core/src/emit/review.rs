@@ -1,7 +1,7 @@
 //! The byte-exact REVIEW tree and the fresh ledger's layout — the
-//! post-placement half of TS `stableSplitFromCode`:
-//! `statementAlignName`, `alignEmissionOrder` over the bundle,
-//! `emitFiles`, `buildLedger`'s layout fields.
+//! post-placement half of the split: each statement's alignment name,
+//! the emission order aligned over the bundle, the emitted files and
+//! the ledger's layout fields.
 //!
 //! The review tree is what `--split-pure` writes and what the runnable
 //! emit falls back to when it declines; its emitted layout (`emitHashes`,
@@ -56,7 +56,7 @@ pub fn review_split(
     let perm = align_emission_order(assignment, hashes, facts, prior, Some(names), switches);
     let emit_hashes: Vec<String> = perm.iter().map(|&i| hashes[i].clone()).collect();
     let emit_names: Vec<Option<String>> = perm.iter().map(|&i| names[i].clone()).collect();
-    // `emitFiles`: slot i holds body[perm[i]] and belongs to assignment[i].
+    // The emitted files: slot i holds body[perm[i]] and belongs to assignment[i].
     let mut layout: Vec<(String, Vec<usize>)> = Vec::new();
     let mut at: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for (slot, file) in assignment.iter().enumerate() {
@@ -128,12 +128,12 @@ pub enum ReconstructError {
     Mismatch,
 }
 
-/// `assertConcatEquivalence` (+ `reconstructBodyParts`): the review tree,
+/// The review tree,
 /// re-sliced per file and replayed through the ledger's `order` (per-file
 /// FIFO cursors), must hold EXACTLY the bundle's statements — as a
-/// multiset, byte for byte. The Rust cuts the tree from the same spans, so
+/// multiset, byte for byte. The tree is cut from the same spans, so
 /// this holds by construction; it is kept because a split that violates it
-/// must fail before anything is written, with the TS's message.
+/// fails here, before anything is written.
 pub fn assert_concat_equivalence(
     contents: &[(String, String)],
     order: &[String],

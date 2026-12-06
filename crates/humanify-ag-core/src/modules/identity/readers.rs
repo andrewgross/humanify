@@ -11,8 +11,8 @@
 //! a scoped package quoting itself in a message. Facts too weak to NAME a
 //! module are hints ([`HINT_READERS`]: a version constant, a repository
 //! URL, an AWS SDK client's commands): shown to the model, never a name —
-//! a repository URL names the repository, not the package (finding #95:
-//! the old URL rule named 27 modules in 2.1.216, ~20 of them wrongly:
+//! a repository URL names the repository, not the package (a
+//! URL rule named 27 modules in 2.1.216, ~20 of them wrongly:
 //! `json-schema` from json-schema.org, `w3`, `canny`, `DepType` from a
 //! property chain, `golang`, `grpc-node` for `@grpc/grpc-js`).
 //!
@@ -474,12 +474,14 @@ fn is_js_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
 }
 
-/// The banner rule (the TS parseBanner, exactly):
+/// The banner rule:
+/// ```text
 ///   text = raw.replace(/^!/, '').trim()
 ///   match /^([@\w][@\w./_-]*)(?:\s+v?(\d[\w.+-]*))?(?:\s|$)/i
 ///   pkg  = match[1] minus trailing [.,_-]+
 ///   reject: empty after strip, a license-header false positive, and
 ///           one-word headers with no version and no shape.
+/// ```
 pub fn parse_banner(raw: &str) -> BannerInfo {
     const FALSE_POSITIVES: [&str; 12] = [
         "copyright",
@@ -590,7 +592,7 @@ enum GrammarEvent {
     AliasesAssigned(Vec<String>),
 }
 
-/// The STRICT grammar shape (exp095 Part A: `{name, keywords|contains}`
+/// The STRICT grammar shape (measured: `{name, keywords|contains}`
 /// matched nothing but highlight.js in 347 packages; the loose
 /// `{name, aliases}` is also Claude Code's slash-command table): the object
 /// `{` at `open` has its own `keywords` or `contains` — or EVERY key of it
@@ -796,7 +798,7 @@ pub fn hint_repository(view: &ModuleView<'_>) -> Option<String> {
 // The version constant: a version, never a name
 // ---------------------------------------------------------------------------
 
-/// The names a package gives its version constant (exp095 Part A census:
+/// The names a package gives its version constant (census:
 /// 56 of 56 such assignments in owner-known npm source equal the true
 /// version). `version` counts only as a property ASSIGNMENT (`e.version=`):
 /// as an object field it is any record's version.

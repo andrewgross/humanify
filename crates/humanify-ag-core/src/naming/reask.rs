@@ -11,7 +11,7 @@
 //!   previous suggestion can fix it.
 //! - [`ReaskClass::InvalidSuggestion`] — the suggestion is not a legal
 //!   rename target (`invalid-target`), or it borrows one of the program's
-//!   minified names as a word (`borrowed-minified-stem`, 2026-10-03), or
+//!   minified names as a word (`borrowed-minified-stem`), or
 //!   it hands a multi-letter minified name back as itself
 //!   (`minified-echo`, round 2) — both refused at the barrier and in the
 //!   sweep (`naming::waves::processor::answer_refusal`); a budget that dies on it
@@ -21,10 +21,10 @@
 //! - [`ReaskClass::Unrecoverable`] — no suggestion can fix it:
 //!   `no-binding` / `stale-binding` are internal state bugs (retrying
 //!   hides them — they stay loud), `exported-name` rejects EVERY name for
-//!   that binding (finding #55), and `capture-in-subtree` belongs to the
+//!   that binding, and `capture-in-subtree` belongs to the
 //!   deliberate-shadow path whose target is fixed by its owner binding.
 //!
-//! The budget (2026-09-29, Andrew's call): a reaskable rejection gets at
+//! The budget: a reaskable rejection gets at
 //! most TWO disclosed re-asks by default ([`REASK_LIMIT`] — the value
 //! `--rename-retries` sizes), and each re-ask ACCUMULATES the disclosure:
 //! every prior suggestion and why it was rejected travels in the retry's
@@ -63,7 +63,7 @@ pub enum ReaskClass {
     Unrecoverable,
     /// No suggestion arrived under the asked identifier's key, and the
     /// answer used keys that belong to no asked identifier
-    /// (`naming::answer_keys`, finding #85) — a re-ask that names those
+    /// (`naming::answer_keys`) — a re-ask that names those
     /// keys and the ones to use can fix it. Never an applier rejection.
     AnswerKey,
 }
@@ -105,8 +105,8 @@ pub fn reask_again(limit: usize, spent: usize, class: ReaskClass) -> bool {
 }
 
 /// The deterministic repair once no re-ask is left — the suffix ladder,
-/// shared by the lane's resolution tail and the wave barrier (one rule,
-/// finding #74): it steps past a decoration that is TAKEN (`taken`) or
+/// shared by the lane's resolution tail and the wave barrier (one
+/// rule): it steps past a decoration that is TAKEN (`taken`) or
 /// that the scope check rejects with a name-taken class (`reject`, e.g. a
 /// nested binding already holds `requestOptionsVal`), and lands the first
 /// one neither blocks. A name-taken rejection reads finite name sets, so

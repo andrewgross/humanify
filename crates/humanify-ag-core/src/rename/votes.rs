@@ -1,21 +1,18 @@
 //! Vote propagation, the single-vote pin ladder, vote-suggest hints
-//! (WP3.3) — TS originals: `src/rename/prior-transfer.ts`'s
-//! `propagateExternalReferences` family (module-vote, module-pin,
-//! fn-name-vote, fn-name-pin, closure-capture, vote-suggest) and
-//! `src/rename/single-vote-pin.ts`; plus `src/rename/proximity.ts`
-//! ([`proximity`], the LLM prompt's used-names window).
+//! (module-vote, module-pin, fn-name-vote, fn-name-pin, closure-capture,
+//! vote-suggest); plus [`proximity`], the LLM prompt's used-names window.
 //!
 //! External-reference testimony names what nothing hash-based can: a
 //! matched function's slot that resolves OUTSIDE the function votes for
 //! the prior name of the binding it reaches. Tallies are keyed by binding
-//! IDENTITY and kept in first-vote order (the TS Maps); the ladders then
+//! IDENTITY and kept in first-vote order; the ladders then
 //! apply in that order:
 //!
 //! - module bindings and cold function heads rename at ≥2 agreeing votes;
 //!   below the floor, the single-vote pin ladder (one exact-slot vote,
 //!   one claimant across both vote maps, role corroboration, validated
 //!   rename) — and a module binding the ladder refuses still gets its
-//!   ranked vote as a `suggestedName` hint;
+//!   ranked vote as a suggested-name hint;
 //! - closure captures (a close-matched function's local reached from a
 //!   nested matched function) rename on a plain unique top vote.
 //!
@@ -39,15 +36,14 @@ use crate::rename::validated::{RejectionReason, RenameRequest, RenameState, Trai
 use crate::trail::{Attempt, Outcome, Tier};
 use crate::twins::role::{BindingRole, binding_roles_agree};
 
-/// Per-name vote tally, exact-slot-sourced votes tracked separately (TS
-/// `VoteCount`).
+/// Per-name vote tally, exact-slot-sourced votes tracked separately.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct VoteCount {
     pub total: u64,
     pub exact: u64,
 }
 
-/// A name → tally map in first-vote order (the TS `Map<string, VoteCount>`).
+/// A name → tally map in first-vote order.
 pub type Votes = Vec<(String, VoteCount)>;
 
 /// Minimum agreeing votes to rename a module binding or function head.
@@ -114,7 +110,7 @@ pub fn rank_vote_suggestion(votes: &Votes, profile: NameProfile) -> Option<Strin
     if tied { None } else { best.map(str::to_string) }
 }
 
-/// A single-vote pin request (TS `SingleVotePinRequest`).
+/// A single-vote pin request.
 pub struct PinRequest<'r> {
     pub votes: &'r Votes,
     pub name_claimants: &'r HashMap<String, u64>,
@@ -180,7 +176,7 @@ pub fn try_single_vote_pin(
     }
 }
 
-/// One function-head vote entry (TS `FunctionNameVoteEntry`).
+/// One function-head vote entry.
 struct FnNameEntry {
     binding: BindingId,
     old_name: String,
@@ -188,7 +184,7 @@ struct FnNameEntry {
     votes: Votes,
 }
 
-/// One closure-capture vote entry (TS `ClosureVoteEntry`).
+/// One closure-capture vote entry.
 struct ClosureEntry {
     binding: BindingId,
     old_name: String,
@@ -206,7 +202,7 @@ struct Tallies {
 }
 
 /// How one ref is routed (the tally loop and the witness grouping share
-/// it — TS `collectVoteWitnesses` re-classifies read-only).
+/// it).
 enum Route {
     Module(usize),
     FnDecl(Option<usize>),
@@ -369,8 +365,7 @@ fn totals(votes: &Votes) -> impl Iterator<Item = (&str, u64)> {
 }
 
 /// Record a module-node attempt on the binding currently holding the
-/// minified name (TS `recordModuleNodeTrail` — a missing binding records
-/// nothing).
+/// minified name (a missing binding records nothing).
 fn record_on(
     run: &mut TransferRun<'_, '_>,
     binding: Option<BindingId>,
@@ -499,7 +494,7 @@ fn try_module_single_vote_pin(
 }
 
 /// A binding that cleared neither the floor nor the
-/// pin ladder gets its ranked vote as the batch's `suggestedName` hint.
+/// pin ladder gets its ranked vote as the batch's suggested-name hint.
 fn suggest_from_votes(run: &mut TransferRun<'_, '_>, row: usize, votes: &Votes) {
     if run.binding_suggested[row].is_some() {
         return;

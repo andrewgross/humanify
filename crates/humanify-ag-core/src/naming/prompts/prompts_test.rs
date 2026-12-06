@@ -1,6 +1,5 @@
-//! Ported fixture-for-fixture from src/llm/prompts.test.ts, plus byte-exact
-//! snapshots per prompt type (the TS probe vectors that also ran here were
-//! retired 2026-09-28).
+//! The prompt builders' unit tests, one fixture per rule, plus byte-exact
+//! snapshots per prompt type.
 
 use humanify_ag_model::llm::{
     BatchRenameRequest, CalleeSignature, PriorReject, PriorRejects, RenameFailures, StrMap,
@@ -184,7 +183,7 @@ fn module_body_caps_used_names() {
     assert!(listed <= 200, "got {listed}");
 }
 
-/// Round 2 (2026-10-03): a MULTI-LETTER minified name returned as itself
+/// Round 2: a MULTI-LETTER minified name returned as itself
 /// is told it IS the minified name — in the function and module retries
 /// alike; a single letter keeps the generic wording.
 #[test]
@@ -265,7 +264,7 @@ fn module_prefix_includes_do_not_suggest() {
     assert!(p.contains("badName"));
 }
 
-// ---- the accumulated re-ask disclosure (2026-09-29) ----
+// ---- the accumulated re-ask disclosure ----
 
 fn rejects(id: &str, failed: &[&str], invalid: &[bool]) -> PriorRejects {
     PriorRejects(vec![(
@@ -490,7 +489,7 @@ fn batch_without_hints_has_no_hint_block() {
     assert!(!build_batch_rename_prompt(&r).contains("named as follows in the prior version"));
 }
 
-// ---- render selection (openai-compatible.ts buildBatchUserPrompt) ----
+// ---- render selection ----
 
 #[test]
 fn render_prefers_a_non_empty_user_prompt_and_system_override() {

@@ -1,5 +1,4 @@
-//! Scorer 14's NAME EVIDENCE (experiments/137-scorer-mapdefect/scorer14/
-//! tokens14.mjs) over the ported acorn tokenizer (`acorn`): what no
+//! Scorer 14's NAME EVIDENCE over the acorn tokenizer (`acorn`): what no
 //! minifier renames — string and template values, `.property` names and
 //! object-literal keys of 4+ characters for a unit; every string, template
 //! value and name of any position for an installed file, plus, from a
@@ -9,9 +8,6 @@
 //! Python did after `json.loads`: as WTF-8 bytes (`wtf8`), whose byte
 //! order is Python's code-point order and in which a lone surrogate can
 //! never be found inside decoded text.
-//!
-//! `serve` answers tokens14.mjs's own stdin/stdout protocol, byte for byte
-//! (`cargo dev library tokens14 < request.json`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -191,7 +187,8 @@ pub struct Hits {
     pub many: Vec<usize>,
 }
 
-/// tokens14.mjs `files` mode over file BYTES (`read(i)`; None: unreadable).
+/// The evidence of installed files, over file BYTES (`read(i)`; None:
+/// unreadable).
 pub fn file_hits(
     n_files: usize,
     read: impl Fn(usize) -> Option<Vec<u8>> + Sync + Send,

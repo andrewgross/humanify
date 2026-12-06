@@ -1,4 +1,4 @@
-//! The index's on-disk shapes (`humanify-library-index/1`,
+//! The index's on-disk shapes (`humanify-library-index/4`,
 //! docs/design/library-index.md §4) — written by the offline builder, read
 //! by the pipeline, so one set of types.
 //!
@@ -17,10 +17,10 @@ use crate::hash::forms::{LIBRARY_LITERALS_VERSION, LIBRARY_UNITS, VENDOR_CONTENT
 
 /// The format tag this binary writes: `/4` adds the edge tables
 /// (`edges.<slice>.bin` + `edges.<slice>.jsonl`, and the flat
-/// `callee-prints.<slice>.bin` — exp151 + exp155).
+/// `callee-prints.<slice>.bin`).
 pub const INDEX_FORMAT: &str = "humanify-library-index/4";
 
-/// The edge ROWS' version (exp151, unchanged in exp155): per unit row, the
+/// The edge ROWS' version: per unit row, the
 /// WHOLE prints of the statement units its statement references in the
 /// bundle's reference graph (`graph::references`, factory bodies cut),
 /// split by the callee's owner into INSIDE (the row's own package) and
@@ -32,7 +32,7 @@ pub const INDEX_FORMAT: &str = "humanify-library-index/4";
 /// fingerprint).
 pub const LIBRARY_EDGE_ROWS_VERSION: &str = "edges/1";
 
-/// The readable edge data's version (exp155 bumps it to `edges/2`): what a
+/// The readable edge data's version: what a
 /// `/4` index's edge data answers IN TOTAL — the edge rows
 /// ([`LIBRARY_EDGE_ROWS_VERSION`]) plus the flat callee-print table
 /// (`callee-prints.<slice>.bin`, derived from the same rows at merge
@@ -43,19 +43,19 @@ pub const LIBRARY_EDGE_ROWS_VERSION: &str = "edges/1";
 /// call-context fit tell "the index does not know this print" (version
 /// skew, print drift: silence, not evidence against the family) from "the
 /// family's rows lack it but other families record it" (refutation), which
-/// edges/1 could not (exp153's census: 9.1–9.2 MB of RIGHT claim bytes per
+/// edges/1 could not (a census: 9.1–9.2 MB of RIGHT claim bytes per
 /// bun-dev set refuted through that gap). The manifest's
 /// `fingerprints.edges`; a `/4` manifest stamped differently is refused
 /// ([`check_manifest_stamps`]).
 pub const LIBRARY_EDGES_VERSION: &str = "edges/2";
 
-/// The unit names table's version (exp159): the restored identifier names
+/// The unit names table's version: the restored identifier names
 /// beside a unit row. A manifest stamps it only through this build's
 /// fingerprints; the table's PRESENCE is the manifest's `tables` map
 /// listing `names.<slice>.bin`, never the stamp.
 pub const NAMES_VERSION: &str = "names/1";
 
-/// The names pass's shard stamp (exp159): a module shard built WITH names
+/// The names pass's shard stamp: a module shard built WITH names
 /// rows carries it in its key, so a names build never reuses a plain
 /// shard's rows (the rows differ — each unit row carries its names).
 pub const NAMES_SHARD_STAMP: &str = "unit-names/1";
@@ -211,7 +211,7 @@ pub struct UnitRow {
     pub versions: Vec<(String, String)>,
 }
 
-/// One row of `names.<slice>.jsonl` (exp159, `names/1`): one unit print's
+/// One row of `names.<slice>.jsonl` (`names/1`): one unit print's
 /// restored ORIGINAL identifier names ([`super::names::RestoredName`]) —
 /// what the package's own source declares where the minified print's
 /// declarations anchor — over the versions it was recovered in. Keyed like
@@ -229,7 +229,7 @@ pub struct NameRow {
     pub versions: Vec<(String, String)>,
 }
 
-/// One row of `edges.<slice>.jsonl` (format `/4`, exp151): the callees a
+/// One row of `edges.<slice>.jsonl` (format `/4`): the callees a
 /// unit row records ([`LIBRARY_EDGES_VERSION`]), over every version the
 /// row was seen in (a union: an index edge a bundle lacks says nothing,
 /// docs/matching-architecture.md §4). Keyed like its [`UnitRow`] (hash,
@@ -255,7 +255,7 @@ pub struct Callee {
     pub hash: String,
 }
 
-/// One print of the index's HELPER table (exp129, `helpers.jsonl`): a
+/// One print of the index's HELPER table (`helpers.jsonl`): a
 /// unit hash a helper SOURCE's own build holds (tslib, @babel/runtime,
 /// @swc/helpers: the stop-listed packages whose code is the transpiler
 /// helpers every compiled package inlines), with every helper package
@@ -312,7 +312,7 @@ pub struct FingerprintVersions {
     /// The edge rows ([`LIBRARY_EDGES_VERSION`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edges: Option<String>,
-    /// The unit names table (exp159, [`NAMES_VERSION`]); absent in an
+    /// The unit names table ([`NAMES_VERSION`]); absent in an
     /// index built before it or without the names pass — a manifest that
     /// carries the stamp MUST match it, but its absence is no refusal
     /// ([`stamp_mismatches`]).
@@ -332,8 +332,8 @@ pub fn fingerprint_versions() -> FingerprintVersions {
 }
 
 /// The stamps an index of `format` must carry to be read by this binary
-/// (field → spelling), None for a format it does not read: this build's,
-/// and for [`INDEX_FORMAT_NO_EDGES`] the same without `edges`.
+/// (field → spelling), None for a format it does not read: only
+/// [`INDEX_FORMAT`] is read, with this build's stamps.
 fn readable_stamps(format: &str) -> Option<BTreeMap<&'static str, String>> {
     let f = fingerprint_versions();
     let mut out: BTreeMap<&'static str, String> = [

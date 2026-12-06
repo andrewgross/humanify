@@ -1,9 +1,7 @@
 //! The module step: one name per NEW recorded module, from its contents,
 //! for both its lazy-init wrapper (`initColorUtils`) and its file
-//! (`color-utils.js`) — docs/design/module-naming.md (Andrew, 2026-10-05:
-//! "name files using an LLM based on some contents or some of the
-//! functional code in there as opposed to the first reference";
-//! approved 2026-10-06).
+//! (`color-utils.js`) — docs/design/module-naming.md: files are named
+//! by an LLM from their contents, not from the first reference.
 //!
 //! Bun and esbuild record every original source file as one lazy-init
 //! wrapper (`var initFoo = __esm(() => { … })`), and every split file holds
@@ -20,7 +18,7 @@
 //!    it — on a fresh run, every module) is marked "named by the module
 //!    step", so no wave asks its wrapper. That includes BARRELS (modules
 //!    that declare nothing; their setup code only loads other modules —
-//!    finding #94: left to the waves they drew filler like
+//!    Left to the waves they drew filler like
 //!    `setupModulesOnceVar` that their files then kept).
 //! 2. [`run_module_naming`], after the waves and the library-prefix pass,
 //!    before the naming floor and sweep. The modules that declare
@@ -38,12 +36,12 @@
 //!    is asked of the model with those names as evidence.
 //!
 //! Every module the model is asked about follows one ladder, so none is
-//! left minified (finding #94):
+//! left minified:
 //!
 //! - a duplicate (the first module in bundle order keeps the name) is
 //!   asked ONCE more in a small batch that lists the taken name;
 //! - anything still unnamed gets one DISCLOSED retry: why its answers
-//!   were refused, and the taken names in the #89 owner's order
+//!   were refused, and the taken names in the retry list owner's order
 //!   ([`build_retry_used_names`]: its own refused answers, then the taken
 //!   names sharing their stem, then its neighbours' names);
 //! - still unnamed: a deterministic name, never minified and never
@@ -92,11 +90,11 @@ use evidence::EvidenceSource;
 #[cfg(test)]
 mod module_names_test;
 
-/// One names-mode placement group (library-names plan step 4, exp156):
+/// One names-mode placement group:
 /// the discovery report's `placementGroups` row for one lazy module. The
 /// unpack reports it by RAW statement spans (`statements` empty); the era
 /// converts it onto its own wrapper-body indices through the exact bridge
-/// ([`convert_regions`], exp166), one entry per era statement — a raw
+/// ([`convert_regions`]), one entry per era statement — a raw
 /// statement the formatter split repeats its claim and span. Claims are
 /// the row's folded packages (pendings first, head last).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -106,7 +104,7 @@ pub struct ClaimedRegion {
     pub claims: Vec<Option<String>>,
     /// The statements' RAW bundle spans, `statements` order — the diag's
     /// claims and restoration applications are in raw coordinates; the
-    /// conversion (unpack) is the only place that knows both (exp164).
+    /// conversion (unpack) is the only place that knows both.
     pub raw_spans: Vec<(u32, u32)>,
 }
 
@@ -138,7 +136,7 @@ impl ClaimedRun {
 }
 
 /// The exact bridge from RAW bundle coordinates to the naming era's
-/// statements (exp166). The unpack knows each retained container
+/// statements. The unpack knows each retained container
 /// statement's raw span and where the edit list puts it in the runtime
 /// text; the formatter knows which runtime statement each of ITS printed
 /// statements came from ([`crate::format::Formatted::statement_origins`]).
@@ -154,7 +152,7 @@ pub struct EraBridge {
     pub factories: Vec<((u32, u32), String)>,
     /// The unpacked file the container is written to.
     pub runtime_file: String,
-    /// Site B's restorations (exp164/exp166): `(raw offset, restored
+    /// Site B's restorations: `(raw offset, restored
     /// name)` per edit, raw order — the identifiers the index actually
     /// answered, which names mode alone keeps the model off.
     pub restored: Vec<(u32, String)>,
@@ -163,7 +161,7 @@ pub struct EraBridge {
 }
 
 impl EraBridge {
-    /// DIAGNOSTICS ONLY (exp166's baseline): the claimed groups as the
+    /// DIAGNOSTICS ONLY (a baseline): the claimed groups as the
     /// retired ordinal arithmetic converted them — raw container ordinal
     /// minus every spliced-out statement before it (a statement the edits
     /// emptied), blind to the formatter's splits.
@@ -243,7 +241,7 @@ impl EraBridge {
     }
 }
 
-/// What [`convert_regions`] did (exp166): the claimed groups the unpack
+/// What [`convert_regions`] did: the claimed groups the unpack
 /// reported, how many reached this era's statements whole, and how many
 /// era statements they now cover (a split raw statement covers several).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -256,14 +254,14 @@ pub struct RegionConversion {
 }
 
 /// The claimed groups (raw spans + claims, from the unpack) onto THIS
-/// era's statements, through the exact bridge (exp166): an era statement
+/// era's statements, through the exact bridge: an era statement
 /// belongs to a group's raw statement when the bridge says it came from
 /// it, so a raw statement the formatter split into several era statements
 /// takes all of them (each with the raw statement's claim and span), and
 /// nothing is ever joined to a statement it did not come from. The ordinal
 /// arithmetic this replaces (`i - removed_before`) assumed one era
 /// statement per raw one and was content-correct for 118 of 7,628
-/// statements on cc (exp164) — it moved Claude Code's plugin installer to
+/// statements on cc — it moved Claude Code's plugin installer to
 /// `vendor/jose/` on jose's claims. A group with a raw statement no era
 /// statement came from is dropped whole: a partial join would move part
 /// of a module.
@@ -335,11 +333,11 @@ pub fn convert_runs(runs: &[ClaimedRun], era_raw: &[Option<(u32, u32)>]) -> Vec<
         .collect()
 }
 
-/// What the names-mode placement decided for the era's modules
-/// (library-names plan step 4, exp156): the wholly claimed lazy modules
+/// What the names-mode placement decided for the era's modules:
+/// the wholly claimed lazy modules
 /// that MOVE to `vendor/<package>/<file>` (with the module's index in the
 /// era's own extraction), the moved statements' spans, and the freeze —
-/// since exp166 only the restored bindings, applied BEFORE the transfer
+/// only the restored bindings, applied BEFORE the transfer
 /// and the waves in both eras.
 #[derive(Default, Debug)]
 pub struct LibraryLayout {
@@ -350,7 +348,7 @@ pub struct LibraryLayout {
     pub moved_statements: Vec<(usize, String)>,
     /// The runs as this era sees them.
     pub runs: Vec<ClaimedRun>,
-    /// The FREEZE (exp166): the declaration spans of the bindings the
+    /// The FREEZE: the declaration spans of the bindings the
     /// index restored — every hold over the run (the transfer, the waves,
     /// the reconcile, the sweep) reads these. Not the moved statements
     /// any more: see `moved_spans`.
@@ -361,7 +359,7 @@ pub struct LibraryLayout {
     /// prior-diff reconcile — resolve their own bindings and cannot read
     /// the era's coordinates, so they read these instead.
     pub generated_spans: Vec<(u32, u32)>,
-    /// The claimed statements the restoration renamed (exp160), in era
+    /// The claimed statements the restoration renamed, in era
     /// coordinates and then (after the era renders) in generated ones —
     /// the protected-span set beside the placed modules': the prior-diff
     /// reconcile holds these too, so the prior's names never overwrite
@@ -370,11 +368,11 @@ pub struct LibraryLayout {
     pub restored_generated_spans: Vec<(u32, u32)>,
     /// The moved modules' statement spans (era coordinates) — where the
     /// split puts library files. Names mode's freeze (`spans`) is NOT this
-    /// any more (exp166, "restore or ask, never freeze"): it holds only
+    /// any more ("restore or ask, never freeze"): it holds only
     /// the bindings the index restored; every other identifier in a moved
     /// module goes through the normal naming flow.
     pub moved_spans: Vec<(u32, u32)>,
-    /// The claimed regions as this era sees them (exp166: converted
+    /// The claimed regions as this era sees them (converted
     /// through the exact bridge) and what the conversion did.
     pub regions: Vec<ClaimedRegion>,
     pub conversion: Option<RegionConversion>,
@@ -384,7 +382,7 @@ pub struct LibraryLayout {
     /// coordinates) — the split pre-fills these paths, so no placement
     /// trail records them.
     pub moved_files: Vec<(String, Vec<(u32, u32)>)>,
-    /// DIAGNOSTICS ONLY (exp166's baseline): what the retired ordinal
+    /// DIAGNOSTICS ONLY (a baseline): what the retired ordinal
     /// conversion would have handed the planner from the same groups, and
     /// what the planner would then have moved. No decision reads them.
     pub ordinal_regions: Vec<ClaimedRegion>,
@@ -400,9 +398,8 @@ pub struct LibraryLayout {
 /// moves and nothing is excluded (the split would not split by modules
 /// either).
 ///
-/// exp158 tried the drift-tolerant relaxation (a join at a two-sided
-/// overlap bar, X derived from the exp157 join census at 0.55) and
-/// REFUTED it by measurement: replaying the join offline over the
+/// A drift-tolerant relaxation (a join at a two-sided overlap bar) was
+/// REFUTED by measurement: replaying the join offline over the
 /// 2.1.85→2.1.86 pair (the join inputs dumped from the binary, the replay
 /// reproducing both the strict join counts and the pair's bucket counts
 /// exactly), every bar from 0.5 to 0.95 and all three forms (two-sided,
@@ -410,8 +407,7 @@ pub struct LibraryLayout {
 /// placement — strict 34/13 moved paths held on one version only, 0.55
 /// two-sided 99/59 — because the near-miss relationships themselves do
 /// not replicate across versions (the claims flip packages wholesale,
-/// matching's territory). The strict join stays; what changed is the
-/// NAME ([`module_content_key`]) and the guard.
+/// matching's territory). The join stays strict.
 pub fn plan_library_modules(
     source: &ModuleSource<'_>,
     regions: &[ClaimedRegion],
@@ -448,7 +444,7 @@ pub fn plan_library_modules(
                 // takes the planner's synthetic spelling — stable by the
                 // module's own statement-set content key.
                 module: None,
-                // exp211: the package the prior filed this exact content
+                // The package the prior filed this exact content
                 // under — the planner keeps it when it is the claim's
                 // family twin (lodash / lodash-es).
                 carried: prior_packages.get(&sort_key).cloned(),
@@ -572,8 +568,8 @@ fn join_regions(regions: &[ClaimedRegion], extract: &FossilExtract) -> Vec<Optio
     for (i, module) in extract.modules.iter().enumerate() {
         module_of.insert(module.statements.as_slice(), i);
     }
-    // The exact pass — with exp158's package guard: two packages in one
-    // module never move.
+    // The exact pass — with the package guard: a module that holds two
+    // packages stays where it is.
     let mut sorted: Vec<usize>;
     let mut join_of: Vec<Option<usize>> = Vec::with_capacity(regions.len());
     for region in regions {
@@ -594,7 +590,7 @@ fn join_regions(regions: &[ClaimedRegion], extract: &FossilExtract) -> Vec<Optio
 
 /// The region's own claim fold — the one package its claims agree on, or
 /// `None` (unclaimed, or a fold whose own contents disagree, the
-/// [`INNER_CONTESTED`] sentinel).
+/// [`crate::place::library_layout::INNER_CONTESTED`] sentinel).
 fn region_package(claims: &[Option<String>]) -> Option<String> {
     use crate::place::library_layout::{INNER_CONTESTED, fold_claims};
     match fold_claims(claims.iter().map(|c| c.as_deref())) {
@@ -603,7 +599,7 @@ fn region_package(claims: &[Option<String>]) -> Option<String> {
     }
 }
 
-/// exp158's package guard: the claims inside the module's statements and
+/// The package guard: the claims inside the module's statements and
 /// the joining region's own claim fold must name at most ONE package —
 /// two in one vendor file would merge two packages' code, whoever
 /// agrees. `None` (an unclaimed or contested region) contributes nothing
@@ -624,7 +620,7 @@ fn packages_conflict(
     names.len() > 1
 }
 
-/// The region's content key (exp158): the module's whole statement set,
+/// The region's content key: the module's whole statement set,
 /// each statement rename-invariantly hashed, the hashes SORTED and hashed
 /// together — so the name follows the module's own content, in either
 /// statement order, and neither a sibling region's presence nor a
@@ -642,7 +638,7 @@ fn module_content_key(module: &FossilModule, body: &[Value]) -> String {
     content_key_of_hashes(&hashes)
 }
 
-/// The module content key over a module's statement hashes (exp158): the
+/// The module content key over a module's statement hashes: the
 /// hashes SORTED, each followed by `|`, SHA-256'd. The ONE spelling of the
 /// key — the era's [`module_content_key`] and the prior ledger's carry
 /// ([`prior_library_packages`]) both compute it here, so a module the
@@ -658,7 +654,7 @@ pub fn content_key_of_hashes(hashes: &[String]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// The prior release's library placement by module content key (exp211):
+/// The prior release's library placement by module content key:
 /// for every module the prior's split ledger records under
 /// `vendor/<package>/…`, its content key → that package. A key whose
 /// copies the prior filed under two packages is dropped (the prior made no
@@ -719,7 +715,7 @@ pub struct ModulePlan {
     helpers: HashSet<BindingId>,
     /// Modules whose wrapper the prior-version transfer already named.
     carried: usize,
-    /// What the init-identity carry did before the plan (exp232).
+    /// What the init-identity carry did before the plan.
     identity: init_identity::InitIdentityReport,
 }
 
@@ -727,11 +723,11 @@ pub struct ModulePlan {
 /// once by the caller and handed to the naming era.
 #[derive(Clone, Debug, Default)]
 pub struct PriorModuleCarry {
-    /// The library placement by module content key (exp211,
-    /// [`prior_library_packages`]); empty outside names mode.
+    /// The library placement by module content key
+    /// ([`prior_library_packages`]); empty outside names mode.
     pub library: std::collections::BTreeMap<String, String>,
-    /// The prior's modules' content and init names (exp232,
-    /// [`init_identity::prior_module_inits`]).
+    /// The prior's modules' content and init names
+    /// ([`init_identity::prior_module_inits`]).
     pub inits: Vec<init_identity::PriorModuleInit>,
 }
 
@@ -746,7 +742,7 @@ pub struct ModuleNamingReport {
     pub barrels: usize,
     /// Modules whose wrapper the transfer carried (never re-asked).
     pub carried: usize,
-    /// The init-identity carry (exp232): wrappers named after the prior
+    /// The init-identity carry: wrappers named after the prior
     /// module they are by content, before the plan.
     pub identity: init_identity::InitIdentityReport,
     /// Provider calls, every round together.
@@ -814,7 +810,7 @@ fn is_barrel(module: &FossilModule) -> bool {
 /// describe the bundle. `helper_names` are the lazy-init helpers' names
 /// in the text (`naming::plumbing::lazy_init_helpers_of`).
 /// A module names mode placed at a vendor path takes the same step
-/// (exp166, "restore or ask, never freeze"): its wrapper is asked unless
+/// ("restore or ask, never freeze"): its wrapper is asked unless
 /// the index restored it (a restored wrapper's row is already settled, so
 /// it counts as `carried`); its FILE path stays the placement's.
 pub fn plan_module_naming(
@@ -1138,7 +1134,7 @@ impl<'p, 'a, 's> Step<'p, 'a, 's> {
     }
 
     /// The disclosed retry's two halves for `m`: why its answers were
-    /// refused, and the taken names in the #89 owner's order (its own
+    /// refused, and the taken names in the retry list owner's order (its own
     /// refused answers, the taken module names sharing their stem, then
     /// its neighbours' names), as file names.
     fn disclosure(&self, state: &RenameState, m: usize) -> (String, Vec<String>) {

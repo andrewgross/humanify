@@ -1,12 +1,11 @@
-//! The pipeline program's flag surface (clap since config sweep step 3,
-//! 2026-10-13; the commander-13 port it replaced is gone):
+//! The pipeline program's flag surface (clap):
 //!
 //! 1. the rendered HELP text against the committed goldens
 //!    (test/golden/help/humanify-ag.txt for `--help`, humanify-ag-short.txt for
 //!    `-h`; regenerate with `humanify-ag --help > test/golden/help/humanify-ag.txt`
 //!    and `humanify-ag -h > test/golden/help/humanify-ag-short.txt` after a
 //!    deliberate change);
-//! 2. exp179: flags and config keys are ONE-TO-ONE, both generated from
+//! 2. flags and config keys are ONE-TO-ONE, both generated from
 //!    the key registry (the bijection test);
 //! 3. the commander ACCIDENTS, each now refused loudly (exit 1, the error
 //!    names the option) instead of silently resolving;
@@ -99,7 +98,7 @@ fn the_verbosity_counter_counts() {
 }
 
 /// commander: numbers were JavaScript `parseInt` (`-c 12abc` ran at 12).
-/// A count flag (exp179: every key is a flag) takes a non-negative
+/// A count flag (every key is a flag) takes a non-negative
 /// integer or is refused, naming the flag.
 #[test]
 fn a_count_flag_is_typed() {
@@ -133,7 +132,7 @@ fn usage_errors_exit_1_naming_the_problem() {
     refusal(&["-vv"], "<input>");
     refusal(&[], "<input>");
     refusal(&["a.js", "b.js"], "b.js");
-    // `env-reads` was deleted with this step (Andrew, 2026-10-13).
+    // `env-reads` is not a verb.
     refusal(&["env-reads", "dir"], "dir");
 }
 
@@ -162,7 +161,7 @@ fn a_removed_flag_gets_the_parsers_unknown_argument_error() {
     }
 }
 
-// --- flags and keys: one to one (exp179) ----------------------------------
+// --- flags and keys: one to one ----------------------------------
 
 /// A value that the key accepts, as the flag spells it.
 fn sample(kind: &Kind) -> Option<(&'static str, Val)> {
@@ -280,7 +279,7 @@ fn help_matches_the_golden_and_prints_to_stdout() {
 }
 
 /// What the help lists: every key's flag (`--help`; `-h` leaves out the
-/// library tuning sections) with its config key; no deleted TS file, no
+/// library tuning sections) with its config key; no `.ts` file name, no
 /// `.env`.
 #[test]
 fn help_lists_every_flag_and_its_key() {

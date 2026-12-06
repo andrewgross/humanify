@@ -1,4 +1,4 @@
-//! The call ledger fed by the live stack (exp206): the memo files every
+//! The call ledger fed by the live stack: the memo files every
 //! call's outcome and what it served, the limiter every sent call, the
 //! client every HTTP attempt — one record per call, whatever the layer.
 

@@ -1,12 +1,12 @@
-//! The boot gate, once (the port of `experiments/lib/boot-gate.sh`): does
+//! The boot gate, once: does
 //! a humanified Claude Code tree BOOT (`--version` must echo the version)
 //! and answer a live prompt (`-p "say exactly: boot-ok"`, pinned to the
 //! boot model)? `--version` alone proves the module graph loads, not that
 //! the tree runs — both halves, always (the prompt half can be switched
 //! off, and then says `skipped`).
 //!
-//! bun and the walked CLI stay external tools. The launch is the shell
-//! gate's exactly — `timeout <s> env -u <session vars> bun run.cjs ...` in
+//! bun and the walked CLI stay external tools. The launch is
+//! `timeout <s> env -u <session vars> bun run.cjs ...` in
 //! the tree (the boot-gate golden holds argv, cwd and which variables
 //! reach bun) — so the deadline is `timeout`'s and the scrub is `env`'s.
 //!
@@ -23,10 +23,9 @@ use super::{Ctx, text};
 /// exports state the walked CLI must not inherit:
 /// - its MODEL overrides (ANTHROPIC_MODEL, the per-tier defaults, the small
 ///   fast model): the walked CLI would remap the pinned model and the live
-///   prompt fails "issue with the selected model" (2026-10-02; the small
-///   fast model found leaking by the exp191 golden);
+///   prompt fails "issue with the selected model";
 /// - its ENDPOINT override and auth (ANTHROPIC_BASE_URL, ...): the request
-///   would die at the launcher's endpoint (2026-10-27, exp156);
+///   would die at the launcher's endpoint;
 /// - its SESSION identity (CLAUDECODE, CLAUDE_CODE_*): the walked CLI would
 ///   act as a child of the launching session, or refuse to start.
 ///

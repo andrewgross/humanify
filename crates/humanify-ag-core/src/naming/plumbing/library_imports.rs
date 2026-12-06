@@ -1,12 +1,11 @@
-//! Library imports the PIPELINE names, never the model (2026-10-06,
-//! Andrew's decision on the repeated-import collisions).
+//! Library imports the PIPELINE names, not the model.
 //!
 //! A bundle imports the same library many times into ONE scope: a Bun
 //! build of Claude Code has 307 `X = require("path")` bindings in its
 //! module scope (2.1.118), each lazy-init wrapper taking its own. Asked
 //! of the model, every one of them wanted `path`/`pathModule`; the first
 //! won and the rest walked `pathModule → pathUtil → pathLib → …` through
-//! collision re-asks into the suffix ladder. In the 2026-10-06 fresh-run
+//! collision re-asks into the suffix ladder. In one fresh-run
 //! investigation repeated library imports were 46% of the barrier's
 //! exhausted re-asks; a 2.1.215 run asked 1,337 such bindings in first
 //! rounds and 2,553 more times in re-asks (767 re-ask calls asked nothing
@@ -132,8 +131,7 @@ pub fn library_module_name(spec: &str) -> Option<String> {
 }
 
 /// The name people write for a library import — the package's own
-/// identifier (finding #91, Andrew 2026-10-06: "I do not like the import
-/// numbering"): `path` → `path`, `child_process` → `childProcess`,
+/// identifier, not a numbered one: `path` → `path`, `child_process` → `childProcess`,
 /// `node:fs/promises` → `fsPromises`, `path/posix` → `pathPosix`. A SCOPED
 /// package drops its scope (`@aws-sdk/client-s3` → `clientS3`: the scope
 /// is the publisher, the rest is the package). None for anything that is

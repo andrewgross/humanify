@@ -11,7 +11,7 @@
 //! `loadModule("<its first declaration>")`. Their names are minified while
 //! the step runs, or a model's old answer that would invite an echo.
 //!
-//! Sizes are capped by COUNT (the 2026-10-05 sizing found one entry of
+//! Sizes are capped by COUNT (a sizing run found one entry of
 //! 23.7K characters — a schema module declaring ~200 names on one `var`
 //! line): at most [`MAX_DECLARED`] declared names, [`MAX_ASSIGNS`] setup
 //! assignments, [`MAX_IMPORTS`] imports, [`MAX_LIBRARIES`] libraries,
@@ -37,7 +37,7 @@ pub const MAX_DECLARED: usize = 14;
 pub const MAX_ASSIGNS: usize = 10;
 /// Imported modules shown.
 pub const MAX_IMPORTS: usize = 8;
-/// Loaded module names shown for a barrel (finding #94).
+/// Loaded module names shown for a barrel.
 pub const MAX_LOADED_NAMES: usize = 12;
 /// Names shown per imported module.
 const NAMES_PER_IMPORT: usize = 3;
@@ -202,7 +202,7 @@ impl<'a, 's> EvidenceSource<'a, 's> {
     /// mechanical stem's order (`place::assign::fossil::module_stem`): its
     /// functions and classes first, then the other declared names that are
     /// not library imports — the deterministic fallback's words, the first
-    /// usable one wins (finding #94).
+    /// usable one wins.
     pub fn declared_in_stem_order(&self, m: usize) -> Vec<String> {
         let module = &self.modules[m];
         let imports = crate::place::assign::fossil::library_import_names(module, self.body);

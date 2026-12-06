@@ -1,6 +1,5 @@
-//! The concurrency census on planted crate trees: every case of the TS
-//! census's own test (test/concurrency-census.test.ts) plants a tiny tree
-//! in a temp dir and runs the verb on it (`--root`, `--allowlist`) — a
+//! The concurrency census on planted crate trees: every case plants a tiny
+//! tree in a temp dir and runs the verb on it (`--root`, `--allowlist`) — a
 //! flag is only worth trusting if its red has been SEEN. Plus the census
 //! on this repository, which must be green.
 

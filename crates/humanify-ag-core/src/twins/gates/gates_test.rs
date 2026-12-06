@@ -1,7 +1,5 @@
-//! Tests for the gate ladder ([`super`]) — ports the meaningful cases of
-//! TS `src/prior-version/statement-twin.test.ts` (21 tests; the AST-apply
-//! and entry-point-shape tests belong to WP3.2's transfer port and are not
-//! reproducible at this layer).
+//! Tests for the gate ladder ([`super`]). The apply half and the entry
+//! point's shape belong to the transfer stage and are tested there.
 //!
 //! Two harnesses:
 //! - [`with_twin_sides`] — the REAL match stage runs (`match_prior_version`)
@@ -9,13 +7,12 @@
 //!   `rename::transfer::statement_twins` (the settled lifecycle states +
 //!   the full binding-rename list the transfer stage gates over). The
 //!   fixtures are built to defeat the function matcher but not the
-//!   statement tier (the TS file header's design).
-//! - [`with_direct_sides`] — the TS `computeStatementTwinTransfers` direct
-//!   tests: the cascade results are SUPPLIED by hand (empty matches, chosen
-//!   claims), every row Pending. This is the only way to exercise the
-//!   conflict override and the module tier (the TS tests drive them the
-//!   same way), and the private-name gates (whose derived-mode twin pairs
-//!   the binding cascade's slot-blind fingerprints claim first — see the
+//!   statement tier.
+//! - [`with_direct_sides`] — the direct tests: the cascade results are
+//!   SUPPLIED by hand (empty matches, chosen claims), every row Pending.
+//!   This is the only way to exercise the conflict override and the module
+//!   tier, and the private-name gates (whose derived-mode twin pairs the
+//!   binding cascade's slot-blind fingerprints claim first — see the
 //!   private-drift test's note).
 
 use std::collections::{HashMap, HashSet};
@@ -36,7 +33,7 @@ use crate::twins::gates::TwinGateOutput;
 use crate::twins::{FRESH_ANCHOR, PRIOR_ANCHOR, statement_inventory_with_values};
 
 // ---------------------------------------------------------------------------
-// Fixtures (TS statement-twin.test.ts)
+// Fixtures
 // ---------------------------------------------------------------------------
 
 /// Two lazy-init arrows whose fingerprints collide (the blind structural
@@ -170,7 +167,7 @@ const FRESH_PRIVATE_SWAP: &str = "\
 class S1 { #beta; #alpha; go(si) { this.#beta = si + 111; this.#alpha = si + 222; return this.#beta + this.#alpha; } }
 ";
 
-/// exp073 module fixtures. Module A holds one `var <ident>;` and its init;
+/// Module fixtures. Module A holds one `var <ident>;` and its init;
 /// module B holds two and a two-statement init — `var <ident>;` occurs
 /// THREE times tree-wide (the unique tier abstains on every one) while the
 /// two module SIGNATURES differ, making both unique on both sides.
@@ -302,7 +299,7 @@ fn with_twin_sides_classified(
     .expect("the match stage and the twins must run");
 }
 
-/// The direct variant (TS `computeStatementTwinTransfers` tests): the
+/// The direct variant: the
 /// cascade's results are SUPPLIED — every fresh row Pending, the given
 /// fn matches / claims / identity pairs. No cascade runs.
 fn with_direct_sides(
@@ -584,7 +581,7 @@ fn vetoes_when_property_name_content_differs() {
     // at the coarse level. The ROLE gate lets it through — the shingles'
     // binding-identifier blinding makes the two contents identical, so the
     // overlap is 1.0 — and the STRUCTURAL gate fires: its canonical hash
-    // keeps property names verbatim (TS :185, the same shape).
+    // keeps property names verbatim (the same shape).
     with_twin_sides(PRIOR_STRUCTURAL, FRESH_STRUCTURAL, |sides| {
         let m = pair_map(sides.output);
         assert!(!m.contains_key("cb1"));
@@ -730,9 +727,7 @@ fn still_defers_to_the_cascade_when_it_agrees_with_the_twin() {
     );
 }
 
-/// FIXED alongside the TS (2026-09-20): the dump's stats bag carries the
-/// TRUE cascade-conflict count — the TS's flush-before-assignment
-/// staleness was reproduced until Andrew's call (fix, don't reproduce).
+/// The dump's stats bag carries the TRUE cascade-conflict count.
 #[test]
 fn the_dumped_stats_carry_the_true_cascade_count() {
     with_gate_sides(
@@ -754,7 +749,7 @@ fn the_dumped_stats_carry_the_true_cascade_count() {
 }
 
 // ---------------------------------------------------------------------------
-// Module-scoped pairing (exp073)
+// Module-scoped pairing
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -812,10 +807,9 @@ fn never_pairs_across_ambiguous_twin_modules() {
 
 #[test]
 fn bridges_a_class_twin_whose_only_structural_drift_is_private_ids() {
-    // DIRECT cascade results (the TS test drives the full pipeline; the
-    // Rust cascade's fingerprints keep private names verbatim exactly like
-    // the TS's — P=#a vs P=#registryCache differ — so neither claims the
-    // class head, and the DERIVED harness behaves the same way: see the
+    // DIRECT cascade results (the cascade's fingerprints keep private names
+    // verbatim — P=#a vs P=#registryCache differ — so it leaves the class
+    // head unclaimed, and the DERIVED harness behaves the same way: see the
     // next test). The direct shape isolates this module's private bridge
     // from whatever the cascade does.
     with_direct_sides(
@@ -858,9 +852,9 @@ fn the_derived_cascade_leaves_the_class_head_to_the_twin() {
     // FALSE: the serializer's per-class private-slot map is clobbered
     // before any private token (the take-per-node restore pattern in
     // serialize.rs), so the binding fingerprints carry privates VERBATIM
-    // exactly like the TS's — the cascade CANNOT claim C1 ↔
+    // — the cascade CANNOT claim C1 ↔
     // BaseCommandModel (#a vs #registryCache), and the twin owns the head,
-    // derived mode included. FULL parity with the TS test's renames.
+    // derived mode included.
     with_twin_sides(PRIOR_PRIVATE_DRIFT, FRESH_PRIVATE_DRIFT, |sides| {
         let m = pair_map(sides.output);
         assert_eq!(m.get("C1").map(String::as_str), Some("BaseCommandModel"));
@@ -914,8 +908,8 @@ fn abstains_from_private_transfer_when_the_target_id_already_exists() {
 fn wrapper_body_heads_bridge_and_the_arrow_locals_carry_the_owner_session() {
     // The same lazy fixture INSIDE the wrapper: the statement twins still
     // fire (the inventory reads the wrapper body), and the wrapper BODY is
-    // module level for the owner gate (TS :390 — `fnPath.node ===
-    // wrapperNode` counts as module level), so the declarator heads bridge
+    // module level for the owner gate (the wrapper function itself counts
+    // as module level), so the declarator heads bridge
     // through the module-level half exactly like program-level heads. The
     // fn-internal slots' owner is the arrow row, which is pending → they
     // bridge too, carrying the arrow's session id for the apply half's
@@ -971,17 +965,14 @@ fn wrapper_body_heads_bridge_and_the_arrow_locals_carry_the_owner_session() {
 }
 
 // ---------------------------------------------------------------------------
-// The twins' inputs as the TS reads them AT TWINS TIME (the three regimes
-// built for the posture close-out, 2026-09-25 — each one's expected rows
-// are the frozen-f7a707d TS dump of the same pair, /work/twins-posture)
+// The twins' inputs AT TWINS TIME (three constructed regimes)
 // ---------------------------------------------------------------------------
 
 /// Two CLOSE-matched (corroborated by alignment) var-declarator inits whose
 /// holders feed two same-shaped statements. The ONLY identity the bucket
 /// statements' ref keys can read is the corroborated close match's var
-/// pair (`a`→computeTotal, `e`→computeCount): the TS appends it to
-/// `bindingCascade.renames` (the SAME array `moduleBindingRenames` aliases)
-/// before the twins run.
+/// pair (`a`→computeTotal, `e`→computeCount): it is appended to the
+/// binding-rename list before the twins run.
 const PRIOR_CLOSE_VAR: &str = "\
 var computeTotal = function (items) {
   let sum = 0;
@@ -1028,7 +1019,7 @@ console.log(i, j);
 #[test]
 fn a_corroborated_close_matchs_var_pair_keys_the_bucket_tier() {
     with_twin_sides(PRIOR_CLOSE_VAR, FRESH_CLOSE_VAR, |sides| {
-        // TS: bucketTwins 2 (both register statements keyed by
+        // bucketTwins 2 (both register statements keyed by
         // bind:computeTotal / bind:computeCount), uniqueTwins 1.
         assert_eq!(sides.output.stats.bucket_twins, 2);
         assert_eq!(sides.output.stats.unique_twins, 1);
@@ -1130,12 +1121,10 @@ fn an_eval_tainted_module_freezes_the_twins_bindings() {
     });
 }
 
-/// A LIBRARY-frozen function (findings #32/#33, the library-min regime):
+/// A LIBRARY-frozen function (the library-min regime):
 /// the declarator statement still bridges its module binding, but the
-/// frozen arrow's locals abstain — a settled owner transfers nothing. The
-/// TS (fixed, 730eb99) dump of /work/lf/cases/library-min: `bridged
-/// slots=1 pairs=1` per library declarator; before the freeze was wired
-/// the Rust bridged all three slots.
+/// frozen arrow's locals abstain — a settled owner transfers nothing:
+/// `bridged slots=1 pairs=1` per library declarator.
 const PRIOR_LIBRARY: &str = "\
 var loadAlphaService = alphaRetries => {
   var alphaEndpoint = 111;

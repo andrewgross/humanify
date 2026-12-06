@@ -130,7 +130,7 @@ fn private_names_are_minified_names_not_content() {
 
 #[test]
 fn a_restyled_statement_prints_alike_and_a_real_change_does_not() {
-    // exp204 (units/4): the unit prints apply the match key's identity
+    // units/4: the unit prints apply the match key's identity
     // transforms — a concise arrow body is its braced `return`, and
     // parentheses a printer adds by position are transparent.
     let braced = prints("var f = (s) => { return ({ k: s.trim() })[0]; };\n");
@@ -145,10 +145,10 @@ fn a_restyled_statement_prints_alike_and_a_real_change_does_not() {
 /// [`PIN_FIXTURES`]). A change to WHAT a unit is or how it hashes — the
 /// unit cut, the container rules, the serializer — moves the digest, and
 /// an index built before it holds units a run can no longer produce: the
-/// form's version (`hash::forms::LIBRARY_UNITS`) MUST be bumped with it (main's 68b090e3 split esbuild 0.28's
-/// guarded `__esm` wrappers into lazy-body statements under a constant
-/// `units/2`, and every stale index shard was reused — exp096
-/// `lazy_modules.py`). Add the new (version, digest) row; never edit one.
+/// form's version (`hash::forms::LIBRARY_UNITS`) is bumped with it (a change
+/// once split esbuild 0.28's guarded `__esm` wrappers into lazy-body
+/// statements under a constant `units/2`, and every stale index shard was
+/// reused). Add the new (version, digest) row; existing rows stay as they are.
 const UNIT_MODEL_PINS: &[(u64, &str)] = &[
     // index v2's builder (a537a92b, before 68b090e3)
     (
@@ -162,7 +162,7 @@ const UNIT_MODEL_PINS: &[(u64, &str)] = &[
         3,
         "3e6f96ad7285928182214b208ff61b84aa50c679b7951585c4d14772524978f7",
     ),
-    // exp204: the serializer applies the match key's v5 identity transforms
+    // The serializer applies the match key's v5 identity transforms
     // (the unit cut is unchanged; only the prints move)
     (
         4,
@@ -266,7 +266,7 @@ fn the_unit_model_cannot_change_under_a_constant_version() {
     );
 }
 
-/// exp159: a print's canonical mapping is recoverable beside its hash (the
+/// A print's canonical mapping is recoverable beside its hash (the
 /// index's names table is built from it; the slots are the print's `$i`).
 #[test]
 fn a_named_print_carries_the_slot_mapping() {
@@ -337,7 +337,7 @@ fn the_bundle_path_still_yields_plain_prints() {
     );
 }
 
-/// exp105: the unit rows of a real bundle under the toolchain its bundler
+/// The unit rows of a real bundle under the toolchain its bundler
 /// resolves (the builder's path): (first 12 chars, kind).
 fn bundler_unit_rows(
     code: &str,
@@ -427,18 +427,16 @@ fn a_rollup_bundle_s_guarded_require_functions_are_lazy_modules() {
     assert!(has("function e(e", "stmt"), "{rows:?}");
 }
 
-/// exp105's pins for the webpack and rollup unit models (their own slices:
+/// The pins for the webpack and rollup unit models (their own slices:
 /// a change to what a webpack or rollup unit is moves this digest and
 /// needs a new `LIBRARY_UNITS` version, exactly like the rows above).
 /// Kept apart so adding the two grammars moved no Bun or esbuild pin.
-/// (The row was re-pinned once on the exp105 branch, before any index
-/// held a webpack or rollup slice: webpack's module ids blurred.)
 const BUNDLER_UNIT_MODEL_PINS: &[(u64, &str)] = &[
     (
         3,
         "6f6762668259fc470ac77ca8cab7940ca4bac8e0452875347ac2b7a6178072ff",
     ),
-    // exp204: the match key's v5 identity transforms reach the prints
+    // The match key's v5 identity transforms reach the prints
     (
         4,
         "32b35e171470024cae936280bb2d434d46eb32c03467d705bf3e546d9cc2e831",
@@ -494,7 +492,7 @@ fn the_webpack_and_rollup_unit_models_cannot_change_under_a_constant_version() {
     );
 }
 
-/// exp105: webpack's module ids are hashes of the module's path into a
+/// Webpack's module ids are hashes of the module's path into a
 /// range sized by the BUILD's module count, so one module has one id in
 /// an index build of its package and another in an app: the units read
 /// every id a require call names as one number (`n(585)` = `n(40585)`).

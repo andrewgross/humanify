@@ -1,6 +1,6 @@
 //! The async provider trait every layer implements, and [`LlmClient`] — the
 //! synchronous `NameProvider` that owns the tokio runtime and fans a wave
-//! out over the stack (02 §7: "one trait at one seam").
+//! out over the stack ("one trait at one seam").
 
 use std::future::Future;
 use std::path::Path;
@@ -52,7 +52,7 @@ impl CallTrace {
     }
 }
 
-/// One layer of the provider stack (the TS `LLMProvider` interface).
+/// One layer of the provider stack.
 pub trait AsyncProvider: Send + Sync {
     fn suggest_all_names<'a>(
         &'a self,
@@ -96,16 +96,16 @@ impl AsyncProvider for ReplayMiss {
     }
 }
 
-/// The live stack, in unified.ts `buildProvider` order. The answer memo is
-/// outermost on EVERY run (one key, one answer, finding #57); the disk
+/// The live stack. The answer memo is
+/// outermost on EVERY run (one key, one answer); the disk
 /// cache, when `--llm-cache` is set, is its backing store.
 pub type LiveStack = AnswerMemo<RateLimited<DebugProvider<OpenAiClient>>>;
 
-/// Everything `buildProvider` resolves, as values (no env reads here).
+/// Everything the CLI's `build_provider` resolves, as values (no env reads here).
 pub struct LiveOptions {
     pub config: LlmConfig,
     pub rate: RateLimitConfig,
-    /// The request key's params (the TS's: the model, a literal
+    /// The request key's params (the model, a literal
     /// temperature 0, maxTokens and reasoningEffort as configured) — the
     /// memo keys by them on every run, the disk cache too when set.
     pub key_params: CacheKeyParams,

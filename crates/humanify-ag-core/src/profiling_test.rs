@@ -1,10 +1,4 @@
-//! Profiling tests (WPB.5): `profiler.test.ts` + `trace-events.test.ts`
-//! ported case-for-case. (The frozen TS-probe vectors — recorded reports
-//! whose trace bytes, console summaries, percentiles and `formatDuration`
-//! outputs had to equal the TS's — were retired 2026-09-28, taking with
-//! them the three deliberate departures of finding #11: `formatDuration`
-//! 59999 → "1m 0s" and 3599999 → "1h 0m", and the `rich` summary's
-//! "p95: 1m 0s" where the TS printed "60.0s" / "59m 60s".)
+//! Profiling tests: the profiler, the trace events and the console summary.
 
 use std::time::Duration;
 
@@ -16,7 +10,7 @@ use serde_json::json;
 
 use crate::profiling::{Profiler, compute_percentile, format_profile_summary, to_trace_events};
 
-// ---- layer 1a: profiler.test.ts --------------------------------------------
+// ---- the profiler ----------------------------------------------------------
 
 #[test]
 fn records_spans_with_correct_timing() {
@@ -151,7 +145,7 @@ fn concurrency_sampling_records_until_stopped() {
     );
     // Wait for the first sample (bounded) rather than a fixed 30 ms: on a
     // loaded 64-core box the sampler thread may not be scheduled that soon
-    // (it read 0 samples twice on 2026-09-26). `finalize` would stop the
+    // (a fixed wait has read 0 samples). `finalize` would stop the
     // sampler, so the wait watches the sampler's own tick count.
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     std::thread::sleep(Duration::from_millis(30));
@@ -188,7 +182,7 @@ fn compute_percentile_matches_ts_cases() {
     assert_eq!(compute_percentile(&sorted, 100.0), 10.0);
 }
 
-// ---- layer 1b: trace-events.test.ts ----------------------------------------
+// ---- the trace events ------------------------------------------------------
 
 fn make_report(spans: Vec<ProfileSpan>, snapshots: Vec<ConcurrencySnapshot>) -> ProfileReport {
     ProfileReport {
@@ -300,11 +294,11 @@ fn omits_args_when_span_has_no_metadata() {
     assert!(!serde_json::to_string(x).unwrap().contains("args"));
 }
 
-// ---- the console summary (the retained half of the retired wpb5 layer) ---
+// ---- the console summary -------------------------------------------------
 
-/// The summary block keeps finding #11's deliberate departures from the
-/// TS: `formatDuration` 59999ms → "1m 0s" and 3599999ms → "1h 0m" (the TS
-/// printed "60.0s" / "59m 60s"), and the stage lines carry the `[n spans]`
+/// The summary block's durations carry into the next unit:
+/// `formatDuration` 59999ms → "1m 0s" and 3599999ms → "1h 0m" (not
+/// "60.0s" / "59m 60s"), and the stage lines carry the `[n spans]`
 /// marker on multi-span stages.
 #[test]
 fn summary_text_renders_the_report() {
@@ -367,7 +361,7 @@ fn summary_text_renders_the_report() {
     );
 }
 
-// ---- the library index block (exp154, library-names-plan step 3) ------------
+// ---- the library index block (library-names-plan step 3) ------------
 
 /// The `library.index.*` spans become one small block after the stage
 /// breakdown: the first line says what the machinery DID (found / built /

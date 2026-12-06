@@ -95,8 +95,8 @@ fn an_offline_plan_refuses_a_package_it_has_no_snapshot_of() {
 fn a_refuse_spec_removes_the_version_and_records_the_reason() {
     let (_scratch, mut cfg) = config("refuse", "2020-12-01T23:59:59.999Z");
     cfg.refuse = vec![
-        // exp161: a package whose build OOMs workers solo gets one refusal
-        // entry, never a special-case retry path (Andrew, 2026-10-29)
+        // A package whose build OOMs workers solo gets one refusal
+        // entry, not a special-case retry path
         "ms@2.1.1:memory-hog per Andrew 2026-10-29: unpopular, OOMs workers at 64GB".into(),
     ];
     let p = plan(&cfg, Default::default()).expect("plan");
@@ -194,10 +194,10 @@ fn merge_only_builds_nothing_and_merges_what_the_store_holds() {
 
 #[test]
 fn a_module_shard_key_spells_the_rows_edge_stamp_never_the_readable_one() {
-    // exp155: the readable edge data's stamp is edges/2 (the rows plus the
+    // The readable edge data's stamp is edges/2 (the rows plus the
     // derived callee-print table), but a module shard HOLDS only rows, so
     // its key keeps edges/1 — an edges/2 index re-merges an edges/1 store
-    // (exp152's) without one re-fingerprint. If these stamps ever collapse
+    // without one re-fingerprint. If these stamps ever collapse
     // or swap, this is the line that says which one a shard is keyed by.
     use crate::build::shard_inputs;
     use crate::shard::ShardKind;
@@ -234,7 +234,7 @@ fn a_module_shard_key_spells_the_rows_edge_stamp_never_the_readable_one() {
         "the readable stamp never keys a shard: {}",
         module.fingerprint
     );
-    // exp159: a names build's shard key spells it — the rows differ (each
+    // A names build's shard key spells it — the rows differ (each
     // unit row carries its names) — and a plain build's does not
     let plain = shard_inputs("ms", "2.1.2", &slices, SpongeRegions::Drop, false);
     assert_eq!(plain, inputs, "names off is the old key");
@@ -423,7 +423,7 @@ fn the_literal_shard_holds_only_files_a_build_contains() {
 #[test]
 fn a_source_file_credited_to_two_modules_labels_neither() {
     // Bun 1.4.0's maps can credit a whole module to the wrong file in a
-    // large bundle (exp095 selection lab: 5.5% of held-out keyed bytes).
+    // large bundle (measured: 5.5% of held-out keyed bytes).
     // A source file maps to ONE module per bundle, so a file the map
     // credits to two modules is wrong for at least one; neither is
     // labelled.
@@ -561,8 +561,8 @@ fn a_work_directory_reached_through_a_symlink_keeps_its_bundled_literals() {
 
 #[test]
 fn unit_rows_of_a_pre_bundled_file_are_dropped_by_evidence() {
-    // exp097 step 3: a published file that pre-bundles OTHER packages
-    // ("sponge": prettier's index.mjs) would name their code as its own.
+    // A published file that pre-bundles OTHER packages
+    // ("sponge": prettier's main file) would name their code as its own.
     // Evidence, each read off the file: a bundler module marker naming
     // another package's node_modules path, or a vendored directory. The
     // package's own files keep their rows — its own minified build too
@@ -580,7 +580,7 @@ fn unit_rows_of_a_pre_bundled_file_are_dropped_by_evidence() {
         "node_modules/sp/package.json",
         r#"{"name":"sp","version":"3.0.0"}"#,
     );
-    // every file holds the statement's source (exp213: a row its file does
+    // every file holds the statement's source (a row its file does
     // not confirm is refused, whatever the sponge evidence says)
     let body = "t.split(',').map(e => e.trim().toLowerCase());\n";
     write(
@@ -833,9 +833,9 @@ fn row_groups(rows: &[crate::shard::ShardUnit]) -> Vec<(String, String, String, 
 
 #[test]
 fn a_pre_bundled_file_keeps_its_own_code_outside_the_foreign_regions() {
-    // exp124: one `//#region node_modules/<other>/...` marker used to drop
-    // EVERY unit of the file (exp097's whole-file sponge), so a package's
-    // own rolldown/esbuild chunk was never indexed (exp123: apps-esbuild
+    // One `//#region node_modules/<other>/...` marker used to drop
+    // EVERY unit of the file (the whole-file sponge rule), so a package's
+    // own rolldown/esbuild chunk was not indexed (apps-esbuild
     // 1.72 points of library bytes). The markers delimit the inlined
     // copies exactly: rolldown `//#region` .. `//#endregion` (plus a lazily
     // initialised module's body after its `//#endregion`, up to the next
@@ -877,7 +877,7 @@ fn a_foreign_region_can_be_credited_to_the_package_its_marker_names() {
     );
 }
 
-/// exp162's fixture: two packages (ms's committed packument plus an
+/// The parallel-merge fixture: two packages (ms's committed packument plus an
 /// inline second one), and every planned shard filled with rows whose
 /// unit prints straddle the four-way range split (2^62 multiples) and
 /// share one callee list across ranges.
@@ -956,7 +956,7 @@ fn two_version_store(root: &std::path::Path) -> (std::path::PathBuf, std::path::
     (registry, store)
 }
 
-/// exp162's merge-only config over the fixture.
+/// A merge-only config over the fixture.
 fn merge_only_config(
     root: &std::path::Path,
     merge_jobs: usize,
@@ -1002,7 +1002,7 @@ fn index_bytes(out: &std::path::Path) -> std::collections::BTreeMap<String, Vec<
         .collect()
 }
 
-/// exp162: `--merge-jobs N` over the fixture store — merges into
+/// `--merge-jobs N` over the fixture store — merges into
 /// BYTE-IDENTICAL index directories at 1, 4 and 8 workers.
 #[test]
 fn merge_jobs_partitions_merge_into_the_same_index_dir() {
@@ -1097,7 +1097,7 @@ fn chunks_deal_packages_round_robin_so_a_family_spreads_over_every_chunk() {
 
 #[test]
 fn only_a_date_blocked_install_is_retried_at_the_grace_cutoff() {
-    // the 2026-11-04 build's own error text
+    // a real build's own error text
     let late = "npm error code ETARGET\nnpm error notarget No matching version found for \
                 @aws-sdk/client-s3@3.1038.0 with a date before 4/27/2026, 8:10:59 PM.";
     let blocked = NpmError::from_stderr(late);
@@ -1129,7 +1129,7 @@ fn only_a_date_blocked_install_is_retried_at_the_grace_cutoff() {
     assert!(!NpmError::LockIncomplete.date_blocked());
 }
 
-/// exp213 (exp210 §5b): Bun's map can file one package's statement under
+/// Bun's map can file one package's statement under
 /// a NEIGHBOURING package's source (string_decoder's `isEncoding` under
 /// readable-stream's `async_iterator.js`). The file the map names does not
 /// hold the statement's strings and property names: the row is refused,
@@ -1235,8 +1235,8 @@ fn a_unit_row_its_source_file_does_not_confirm_is_refused() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// exp213: an install dir that kept its lockfile and builds but lost its
-/// tree (exp152's work dirs after the 2026-11-10 cleanup) is restored
+/// An install dir that kept its lockfile and builds but lost its
+/// tree is restored
 /// from the lock, never wiped and re-resolved: its stored builds' maps
 /// name THAT tree. Anything else takes the ordinary install path.
 #[test]
@@ -1256,7 +1256,7 @@ fn an_install_that_kept_its_lock_and_builds_is_restorable() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// exp213: a restore is exact only when the tree holds every package the
+/// A restore is exact only when the tree holds every package the
 /// lock lists (optional ones may be absent: a platform binary for another
 /// OS). `npm ci --legacy-peer-deps` "succeeds" leaving the lock's peer
 /// packages out (react-three/fiber without three.js) — that tree is not

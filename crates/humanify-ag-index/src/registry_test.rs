@@ -166,7 +166,7 @@ fn the_parsed_packument_round_trips_through_its_snapshot_format() {
 /// doc that has a `time` (holding an `unpublished` entry) and NO
 /// `versions` map. It is absence, not a broken fetch — the planner
 /// skips and records it like any other 404 (208 of these surfaced on
-/// the first default-spec fetch, exp184).
+/// the first default-spec fetch).
 #[test]
 fn an_unpublished_tombstone_doc_reads_as_absent() {
     let doc: serde_json::Value = serde_json::from_str(

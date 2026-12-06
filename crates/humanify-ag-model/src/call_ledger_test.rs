@@ -1,4 +1,4 @@
-//! The call ledger's categories (exp206): one fixed classification per
+//! The call ledger's categories: one fixed classification per
 //! call, three views that never mix.
 
 use crate::call_ledger::{

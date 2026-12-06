@@ -16,7 +16,7 @@ Bun code path. This file answers two questions:
    properly, and which of those pieces are real plug points today? — the
    spec.
 
-Read with [`pipeline-stages.md`](./pipeline-stages.md) (the twelve stages)
+Read with [`pipeline-stages.md`](./pipeline-stages.md) (the stages)
 and [`responsibility.md`](./responsibility.md) (who owns which question).
 
 **Update 2026-10-04 (finding #76, branch `feat/detected-toolchain`) — the
@@ -261,7 +261,7 @@ given).
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------- | ------ |
 | I25 | `modules/wrapper.rs:26,54,68` and its callers: `place/input.rs:100-107`, `emit/stable_split.rs:205,246`, `graph.rs:1101`, `prior.rs:544,595`, `twins.rs:171`, `naming/driver/era.rs:421`, `naming/passes/family_permute.rs:209`, `unpack/bun.rs:542` | the bundle is ONE wrapper function (called, `!`-called, `.call`ed, or bare) holding the whole program, with at least 50 names declared directly in it                | Bun CJS, esbuild iife | **wrong**               | High   |
 | I26 | `humanify-ag-cli/src/unified.rs:669-690`                                                                                                                                                                                                             | the split, the prior carry and the reports read the LAST file the naming stage processed — for Bun and esbuild that is `runtime.js`, which the adapter writes last   | Bun, esbuild          | **wrong** for webpack   | Medium |
-| I27 | `emit/load_order.rs:832`, `emit/bun_helpers.rs:107` (`identify_bun_lazy_init`)                                                                                                                                                                       | the lazy-init helper is found by Bun's exact text `x && (y = x(x = 0))`; its calls are then known to do nothing at load time, so the statements around them may move | Bun                   | harmless (conservative) | Low    |
+| I27 | `emit/load_order.rs:832`; then `identify_bun_lazy_init` in `git show m4:crates/humanify-core/src/emit/bun_helpers.rs`, now `ModuleWrapperGrammar::lazy_init_helpers` in `toolchain.rs`                                                                                                                                                                       | the lazy-init helper is found by Bun's exact text `x && (y = x(x = 0))`; its calls are then known to do nothing at load time, so the statements around them may move | Bun                   | harmless (conservative) | Low    |
 | I28 | `emit/load_order.rs:710` (`registrar_name`)                                                                                                                                                                                                          | the export registrar is found by shape (a two-parameter arrow with `for (k in src) defineProperty(target, k, {get: src[k]})`)                                        | Bun, esbuild          | selected (by shape)     | Low    |
 | I29 | `unpack.rs:111` (`provides_module_fossils`)                                                                                                                                                                                                          | which adapters record the original module layout ("fossils") the split follows                                                                                       | Bun, esbuild          | selected                | Low    |
 | I30 | `twins/fossil.rs:121` (`is_esm_helper`) via `twins/gates.rs:1365`                                                                                                                                                                                    | the module-layout grammar (Bun's and esbuild's `__esm` init shapes) is also read by matching on every input, not only when the adapter declares fossils              | Bun, esbuild          | harmless (by shape)     | Low    |
@@ -290,9 +290,9 @@ given).
 
 | #   | where                                                   | what it assumes                                                                                                                                                                                                                                                              | sev    |
 | --- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| H1  | `experiments/lib/boot-gate.sh`                          | the boot check runs the tree with `bun` and asks it a live Claude Code question — it can only judge Claude Code trees                                                                                                                                                        | Low    |
+| H1  | `crates/humanify-ag-dev/src/runners/boot.rs` (`cargo dev boot-gate`) | the boot check runs the tree with `bun` and asks it a live Claude Code question — it can only judge Claude Code trees                                                                                                                                                        | Low    |
 | H2  | `experiments/034-eval-harness/` (the four scored pairs) | every scored pair, noise band and self-hop range is a Claude Code (Bun) release; nothing scores esbuild or webpack output                                                                                                                                                    | Medium |
-| H3  | `experiments/lib/js/wrapper.ts:14`                      | the harness's own copy of the ≥50 wrapper rule; statement-level KPIs cannot read a bundle without a wrapper                                                                                                                                                                  | Low    |
+| H3  | `git show experiments-code-final:experiments/lib/js/wrapper.ts` | the harness's own copy of the ≥50 wrapper rule; statement-level KPIs could not read a bundle without a wrapper (the copy and the statement-hash scorer that needed it are deleted)                                                                                                                                                                  | Low    |
 | H4  | `test/e2e/fixtures/`                                    | the only real bundler builds in the gate are two **unminified esbuild iife** builds; there is no committed real Bun build (Bun is covered by synthetic snippets in `crates/humanify-ag-cli/tests/pipeline_stages.rs` and unit tests), no minified build, no ESM-format build | Medium |
 
 ## Part 2 — the spec: what a plugin must provide
@@ -1073,7 +1073,7 @@ Every plugin must ship, in `test/e2e/fixtures/<bundler>-bundle*/`:
   deterministic stdout report, so the e2e's boot step proves the split tree
   behaves exactly like the input.
 
-`scripts/e2e.ts` then runs each fixture fresh and with `--prior-version`,
+`cargo dev e2e` (`crates/humanify-ag-dev/src/e2e/`) then runs each fixture fresh and with `--prior-version`,
 twice each for byte-determinism, and boots the tree. Plus the per-piece
 unit tests listed above.
 
@@ -1236,7 +1236,7 @@ if its helpers survive, and a minified fixture.
 
 Ordered so each step is small, provable, and unblocks the next. Every step
 must leave Claude Code (Bun) output byte-identical: prove it with a **warm**
-`experiments/lib/neutrality.sh` run, not the eval (rule 11).
+`cargo dev eval neutrality` run, not the eval (rule 11).
 
 1. **One "what did we detect" value, passed down** — bundler, minifier and
    adapter, chosen once, replacing the string comparisons (`"bun"`,
@@ -1260,7 +1260,7 @@ must leave Claude Code (Bun) output byte-identical: prove it with a **warm**
 5. **Recognise minified esbuild** (I2), with a committed minified esbuild
    fixture first. The extraction code already handles the shape.
    **Fixture committed 2026-10-04:** `test/e2e/fixtures/esbuild-minified`
-   (a declared known gap in `scripts/e2e.ts`: detected unknown →
+   (a declared known gap in `git show experiments-code-final:scripts/e2e.ts`: detected unknown →
    passthrough, no `vendor/`; with `--bundler esbuild` the same build
    extracts 26 vendor files and boots — the fix is detection alone).
    **DONE 2026-10-12** (finding #96): detection by the module helper's
@@ -1278,7 +1278,7 @@ must leave Claude Code (Bun) output byte-identical: prove it with a **warm**
    inventory. (P9's routing half is done — finding #77: every reader asks
    `BundleLayout`; what remains is the second layout. P13 is unchanged:
    one rule, `AppFile::LastProcessed`.) **Fixtures committed 2026-10-04**
-   (declared known gaps in `scripts/e2e.ts`, all failing "no recognizable
+   (declared known gaps in `git show experiments-code-final:scripts/e2e.ts`, all failing "no recognizable
    bundle wrapper" after unpack + naming): `esbuild-esm`,
    `bun-esm-minified`, and `esbuild-cjs` — esbuild's `--format=cjs` is
    top-level too (Node's module wrapper is implicit), and it is the layout

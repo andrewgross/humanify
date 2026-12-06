@@ -1,9 +1,6 @@
-//! Stage 2: unpack (WPB.2) — split a bundle into the files the rest of the
-//! pipeline processes. TS originals: `src/unpack/index.ts` (the adapter
-//! registry), `src/unpack/types.ts`, `src/unpack/adapters/{bun,passthrough,
-//! webcrack}.ts`; `src/plugins/webcrack.ts` is NOT ported — webcrack runs as
-//! a subprocess shim (`webcrack`). The registry's post-cutover fourth
-//! adapter is esbuild (exp075's module form, ported to Rust 2026-10-02):
+//! Stage 2: unpack — split a bundle into the files the rest of the
+//! pipeline processes. Webcrack runs as a subprocess shim (`webcrack`).
+//! The esbuild adapter is
 //! the same vendor-extraction flow as bun (`bun::unpack_bun`, stamped
 //! with the adapter's name) — the two bundlers differ only in two wrapper
 //! shapes ([`crate::modules::factory_arg_function`]) and esbuild's
@@ -11,7 +8,7 @@
 //! object key ([`crate::modules::FactoryRecord::source_path`]).
 //!
 //! The Bun adapter's classification and naming halves live in
-//! `crate::modules` (classification, WP1.5) and `crate::modules::
+//! `crate::modules` (classification) and `crate::modules::
 //! vendor_names` (the naming cascade's file names, the manifest, the LLM
 //! fallback pass); this module owns the ADAPTER — which one runs, the tree
 //! it writes, and the files it hands downstream.
@@ -29,9 +26,8 @@ use humanify_ag_model::detection::{BundlerDetectionResult, BundlerType};
 use crate::output_tree::OutputTree;
 use crate::toolchain::{Chosen, Reason};
 
-/// Module metadata webcrack reports for one extracted file
-/// (`plugins/webcrack.ts ModuleMetadata`): the default library detector's
-/// path layer reads `module_path`.
+/// Module metadata webcrack reports for one extracted file: the default
+/// library detector's path layer reads `module_path`.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct ModuleMetadata {
     /// Module ID from the bundler (e.g. "0", "abc123").
@@ -58,9 +54,7 @@ pub struct UnpackResult {
     pub files: Vec<UnpackedFile>,
 }
 
-/// The registered adapters — the TS registry (`adapters` in
-/// src/unpack/index.ts`) plus esbuild (exp075's second bundler, ported to
-/// the Rust pipeline), in registry order — the first whose `supports`
+/// The registered adapters, in registry order — the first whose `supports`
 /// holds wins, and passthrough is last because it supports everything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnpackAdapter {
@@ -109,8 +103,8 @@ impl UnpackAdapter {
     }
 
     /// `providesModuleFossils`: the bundle records its original module
-    /// layout as `__esm` fossils (exp070; the grammar covers both bundlers
-    /// — esbuild's init thunks and object-wrapped modules too, exp075).
+    /// layout as `__esm` fossils (the grammar covers both bundlers
+    /// — esbuild's init thunks and object-wrapped modules too).
     /// The bun and esbuild adapters declare it; webcrack and passthrough
     /// do not.
     pub fn provides_module_fossils(self) -> bool {
@@ -238,7 +232,7 @@ impl<'n> AdapterRun<'n> {
 
 /// What the adapter produced: a vendor-record adapter's full outcome, or
 /// the plain file list (with library discovery over the raw bundle when
-/// the run asked for it — exp105: webpack and rollup bundles reach no
+/// the run asked for it — webpack and rollup bundles reach no
 /// vendor-record adapter).
 pub enum AdapterOutcome {
     VendorRecord(Box<bun::BunUnpackOutcome>),

@@ -1,5 +1,5 @@
-//! `rederive_stale_era_hashes`: a stale-era ledger (the TS's, or an older
-//! Rust hash era's) re-keyed onto this run's own statement hashes through a
+//! `rederive_stale_era_hashes`: a stale-era ledger (an older hash
+//! version's) re-keyed onto this run's own statement hashes through a
 //! PROVEN bijection, or left untouched.
 
 use std::collections::HashMap;
@@ -18,7 +18,8 @@ fn prior() -> String {
     )
 }
 
-/// The "TS bytes": a relabelling of the Rust classes (same partition).
+/// The stale era's bytes: a relabelling of the current classes (same
+/// partition).
 fn ts_of(rust: &str) -> String {
     format!("ts-{}", &rust[..6])
 }
@@ -120,7 +121,7 @@ fn a_failed_rederivation_leaves_the_ledger_untouched_and_refused() {
     assert_eq!(format!("{ledger:?}"), before);
     assert!(!ledger.hashes_current());
 
-    // The partitions differ: the TS split one Rust class in two.
+    // The partitions differ: the stale era split one current class in two.
     let (mut ledger, _) = ts_ledger();
     ledger.hashes.as_mut().unwrap()[2] = "ts-split".into();
     let before = format!("{ledger:?}");
@@ -149,14 +150,13 @@ fn a_failed_rederivation_leaves_the_ledger_untouched_and_refused() {
 
 #[test]
 fn an_older_rust_era_ledger_is_rekeyed_from_the_prior_text() {
-    // exp094b bumped the STATEMENT form's version: a ledger the PREVIOUS Rust
-    // era stamped (`hashVersion: 2`) is a stale era's, exactly like a
-    // TS-era one, and the same prior-text bijection re-keys it — the
+    // A ledger an earlier STATEMENT form version stamped (`hashVersion: 2`)
+    // is a stale era's, exactly like a `hashVersion: 1` one, and the same
+    // prior-text bijection re-keys it — the
     // refusal must come from the version GATE, never from a silent
     // mis-join (a function-spelled wrapper keeps its bytes across this
     // era, so the gate alone stands between a stale ledger and a
-    // half-inherited split, the mirror of exp093's factory-manifest
-    // lesson).
+    // half-inherited split).
     let (mut ledger, rust) = ts_ledger();
     ledger.hash_version = 2;
     let report = rederive_stale_era_hashes(

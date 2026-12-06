@@ -1,4 +1,4 @@
-//! The restoration rule (exp160, library-names plan step 7): for a
+//! The restoration rule (library-names plan step 7): for a
 //! claimed unit whose captured answer is a single name list, the
 //! pipeline's names for that unit's slots come from the index, never the
 //! model — the index's answer is what the package's own source declares
@@ -69,7 +69,7 @@ pub struct RestorationOutcome {
     /// that re-parse the generated text (the prior-diff reconcile: the
     /// prior's names must not overwrite the index's).
     pub spans: Vec<(u32, u32)>,
-    /// Per visited statement, what the pass saw and decided (exp164) —
+    /// Per visited statement, what the pass saw and decided —
     /// the diagnostics dump's evidence, never a decision input.
     pub sites: Vec<RestorationSite>,
 }
@@ -97,7 +97,7 @@ impl SiteSkip {
     }
 }
 
-/// One print's answer state at a visited statement (exp164).
+/// One print's answer state at a visited statement.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SitePrint {
@@ -114,7 +114,7 @@ pub struct SitePrint {
     pub answered: Vec<(u32, String)>,
 }
 
-/// One visited statement's restoration evidence (exp164, diagnostics
+/// One visited statement's restoration evidence (diagnostics
 /// only): every print's answer state and every apply decision. A
 /// statement visited with no captured print is itself a finding — the
 /// claim existed, the index's answer did not.
@@ -133,7 +133,7 @@ pub struct RestorationSite {
 }
 
 /// The naming era's restoration evidence for the diagnostics dump
-/// (exp164, measurement only — no decision reads it): the era's own
+/// (measurement only — no decision reads it): the era's own
 /// statement coordinates, the library freeze's bindings, the claimed
 /// regions as converted, and Site A's per-statement rows. The offline
 /// census joins the shipped minted bindings against this by statement
@@ -149,12 +149,12 @@ pub struct EraDump {
     /// freeze time)` — a frozen binding is never renamed after this, so
     /// the name is the shipped one.
     pub frozen: Vec<(usize, u32, String)>,
-    /// The claimed regions as the era converted them (exp166: through the
+    /// The claimed regions as the era converted them (through the
     /// exact bridge), with the statements' raw bundle spans.
     pub regions: Vec<ClaimedRegion>,
     /// Site A's rows.
     pub sites: Vec<RestorationSite>,
-    /// exp166's placement-precision inputs, from the exact raw-to-era
+    /// The placement-precision inputs, from the exact raw-to-era
     /// bridge: each era statement's RAW bundle span (`body_spans` order;
     /// None when the run had no bridge), the moved statements' era spans
     /// (the freeze), and every vendored factory's raw span and file.
@@ -227,7 +227,7 @@ type Want = (SymbolId, String);
 /// Fold a statement's prints' answers into per-symbol wanted names;
 /// conflicts abstain. Only `RestoreAnswer::Single` answers — an
 /// ambiguous one is silence (see the module docs). `site` collects the
-/// per-print evidence (exp164).
+/// per-print evidence.
 fn fold_answers(
     prints: &crate::libindex::units::NamedStatementPrints,
     restorations: &BTreeMap<String, RestorationRow>,
@@ -305,7 +305,7 @@ fn fold_answers(
 
 /// Apply the wanted names through the validated path; the settled and the
 /// already-restored keep what they have. `site` (Site A only) records the
-/// per-decision evidence (exp164).
+/// per-decision evidence.
 fn apply_wants(
     state: &mut RenameState,
     wants: Vec<Want>,
@@ -373,8 +373,7 @@ pub struct RestorationEdits {
 /// per-file naming loop), so the unpack is the only site that can name
 /// them. The container statements (the unspliced lazy-init wrappers) are
 /// the same question: the library layout freezes their bindings and the
-/// waves never ask them, so the unpack names them too (exp164 — the mint
-/// premium).
+/// waves leave them unasked, so the unpack names them too.
 ///
 /// The application runs on the BUNDLE, not on the vendored text: the
 /// capture joined the index by print hash, and the prints are the

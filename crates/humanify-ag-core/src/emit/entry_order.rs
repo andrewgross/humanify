@@ -1,4 +1,4 @@
-//! The runnable tree's ENTRY order (exp227): which order `index.js`
+//! The runnable tree's ENTRY order: which order `index.js`
 //! requires every split file in.
 //!
 //! The entry used to list the files in the bundle's first-statement order.

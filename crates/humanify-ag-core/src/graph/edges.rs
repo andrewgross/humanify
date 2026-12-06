@@ -9,7 +9,7 @@
 //! - the FUNCTION graph ([`super::build_unified_graph`]): call edges
 //!   between function rows with babel's recursive-traverse attribution
 //!   (EVERY ancestor function of a call accumulates its edge — the
-//!   wrapper holds them all), plus the module bindings' TS-ported
+//!   wrapper holds them all), plus the module bindings'
 //!   dependency edges (4a/4b) and caller edges (4d, over babel's
 //!   `referencePaths`, which drops assignment targets). The cascade, the
 //!   propagation rungs, the alternation and the naming graph read its rows
@@ -24,7 +24,7 @@
 //! discovery's fixpoint. Both now speak [`Edge`], and [`CodeGraph`] joins
 //! them over one node set, so a rule reads one graph (step 4).
 //!
-//! **Region scope** (Andrew, 2026-10-13): an edge touching a region (a set
+//! **Region scope**: an edge touching a region (a set
 //! of pieces believed to be one library) is INSIDE it, INTO it or OUT OF
 //! it. The scope is stored as the two ends' regions ([`EdgeScope`]) and
 //! read RELATIVE to a region ([`EdgeScope::relative_to`]): an edge between

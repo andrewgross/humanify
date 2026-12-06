@@ -1,13 +1,12 @@
 //! Names the PIPELINE chooses, never the model: the bundler's own runtime
-//! plumbing, recognised by shape by the run's toolchain (2026-10-05,
-//! Andrew's decision (a) on the "Once" pattern).
+//! plumbing, recognised by shape by the run's toolchain.
 //!
 //! Today that is one binding: the lazy-init helper (`__esm` in Bun's and
 //! esbuild's runtimes, minified to a letter in a Bun build), recognised by
 //! `toolchain::ModuleWrapperGrammar::lazy_init_helpers` — the ONE shape
 //! owner the split's load order and the fossil layout already read. Every
 //! lazy-init wrapper in the bundle is `var X = helper(() => { … })`, and
-//! since the prompts show CURRENT names (finding #83) every wrapper's ask
+//! since the prompts show CURRENT names every wrapper's ask
 //! shows the helper's name. When the model chose that name it echoed it:
 //! in 2.1.197/198 it named the helper `once`, and 40% of the wrapper
 //! answers that saw `once(() => …)` came back as `initFooOnce` (1,642

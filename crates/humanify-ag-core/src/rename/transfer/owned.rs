@@ -1,10 +1,8 @@
-//! The bindings a function OWNS (WP3.2) — TS original:
-//! `src/rename/function-bindings.ts`, whole: the single traversal behind
+//! The bindings a function OWNS: the single traversal behind
 //! both entry points plus the shadowed-block second pass.
 //!
-//! - [`collect_owned_binding_infos`] — the LLM naming path (WP4.3's
-//!   consumer). Excludes nested function DECLARATION names: each function
-//!   names itself in its own pass.
+//! - [`collect_owned_binding_infos`] — the LLM naming path. Excludes nested
+//!   function DECLARATION names: each function names itself in its own pass.
 //! - [`build_owned_binding_map`] — the prior-version transfer path.
 //!   Includes them: exact-match pairs legitimately carry them.
 //! - [`collect_shadowed_block_bindings`] — after the main pass, the
@@ -25,7 +23,7 @@
 //!    CURRENT name.
 //!
 //! Names are read at call time; the transfer tiers build the map lazily
-//! once per transfer call and never refresh it (the TS's `ownedMap ??=`).
+//! once per transfer call and keep it for the whole call.
 
 use std::collections::HashSet;
 

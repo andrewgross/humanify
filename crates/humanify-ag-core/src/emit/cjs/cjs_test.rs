@@ -1,10 +1,9 @@
-//! The runnable emit replayed against the REAL TS on every cjs-emit.test.ts
-//! fixture and the Babel-shape extras (test/parity/wp53-cjs-probe.ts →
-//! wp53-cjs.json): the whole emitted tree byte for byte, the aliases, the
-//! emitted layout — or the TS's exact decline reason. One deliberate
-//! departure (exp223): a statement is written re-indented to its own depth,
-//! so the 9 emitted files whose statements span lines were re-recorded —
-//! each differs from the TS's bytes only by leading spaces removed from a
+//! The runnable emit replayed against the frozen spec
+//! `test/parity/wp53-cjs.json` (the emit fixtures and the Babel-shape
+//! extras): the whole emitted tree byte for byte, the aliases, the
+//! emitted layout — or the exact decline reason. A statement is written
+//! re-indented to its own depth, so the 9 emitted files whose statements
+//! span lines were re-recorded with the leading spaces removed from a
 //! statement's continuation lines.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
@@ -39,8 +38,8 @@ fn replay(v: &Value) -> Result<(), String> {
     let files = strings(&v["files"]);
     let emit_hashes = strings(&v["emitHashes"]);
     let bundle_hashes = strings(&v["bundleHashes"]);
-    // The TS's prior aliases were one per module tree-wide, so every
-    // importer's prior require line bound that alias.
+    // The spec's prior aliases are one per module tree-wide, so every
+    // importer's prior require line binds that alias.
     let prior_aliases: Option<PriorImportAliases> = v["priorAliases"].as_object().map(|m| {
         let per_module: HashMap<String, String> = m
             .iter()
@@ -85,9 +84,9 @@ fn replay(v: &Value) -> Result<(), String> {
     });
     match (got, v["declined"].as_str()) {
         (Err(rust), Some(ts)) if rust.reason.to_string() == ts => {
-            // Finding #40: what the decline leaves on the persisted ledger
+            // What the decline leaves on the persisted ledger
             // — the emitted layout once the tree is being assembled. (The
-            // TS's `aliases` are no longer recorded: finding #88.)
+            // spec's `aliases` are not recorded on the ledger.)
             let want = &v["declinedLedger"];
             let ts_indexes: Option<Vec<usize>> = want["emitIndexes"].as_array().map(|a| {
                 a.iter()
@@ -139,8 +138,8 @@ fn replay(v: &Value) -> Result<(), String> {
                     )
                 })
                 .collect();
-            // Per importer now (finding #88): every require the tree
-            // writes must bind the TS's one-per-module alias — true on
+            // Per importer now: every require the tree
+            // writes binds the spec's one-per-module alias — true on
             // every vector, none of which has two importers disagree.
             let ts_alias: HashMap<&str, &str> = ts_aliases
                 .iter()
@@ -295,7 +294,7 @@ fn a_file_read_at_load_while_mid_load_loads_its_lazy_deps_on_first_use() {
 }
 
 /// No load-order hazard: the requires stay in the header, byte for byte
-/// as before (the frozen TS vectors above hold every other shape).
+/// as before (the frozen vectors above hold every other shape).
 #[test]
 fn without_a_load_order_hazard_requires_stay_in_the_header() {
     let mut code = String::from("(function (exports, require, module) {\n");
@@ -344,7 +343,7 @@ fn require_line_of(files: &[(String, String)], importer: &str, module_rel: &str)
         .to_string()
 }
 
-/// The validatePathVal case (eval review 2026-10-05, 2.1.216): ONE
+/// The validatePathVal case (2.1.216): ONE
 /// importer gained a local named like the module's alias, and the alias
 /// widened in all 91 importers. Each importer now chooses its own alias:
 /// only the importer holding the clashing name widens.
@@ -478,7 +477,7 @@ fn each_importer_carries_its_own_prior_alias() {
     );
 }
 
-/// exp223: a top-level statement is written as if printed at its own depth
+/// A top-level statement is written as if printed at its own depth
 /// in its file — column 0, its body one level in — never with the
 /// indentation it had nested in the bundle's wrapper (`function f() {` at
 /// column 0, the body at 4, the closing `}` at 2). A template literal's
@@ -524,7 +523,7 @@ fn entry_modules(files: &[(String, String)]) -> Vec<String> {
     crate::emit::entry_order::parse_entry_modules(entry).expect("an emitted entry")
 }
 
-/// exp227: the entry keeps the prior tree's order for files whose load is
+/// The entry keeps the prior tree's order for files whose load is
 /// effect-free — the bundle moving a module is not a source change — while
 /// files with load-time effects keep their bundle order relative to each
 /// other (their effects run in the same order as without a prior).

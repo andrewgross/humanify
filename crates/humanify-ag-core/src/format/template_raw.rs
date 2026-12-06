@@ -5,15 +5,14 @@
 //! unescaped `` ` `` or `${`), and otherwise RECOMPUTES `cooked` from the
 //! raw text — null when it holds an invalid escape.
 //!
-//! The TS beautifier's `.concat` fold built its template from a string's
-//! COOKED value used as raw (finding #42): a string with a backtick or
-//! `${` made the whole stage-6 beautify throw (finding #44) and a
-//! backslash was lost. The fold now builds the raw text with
+//! A `.concat` fold that used a string's COOKED value as raw would make
+//! the whole stage-6 beautify throw on a string with a backtick or `${`
+//! and would lose a backslash. The fold builds the raw text with
 //! [`raw_for_string`], which uses [`template_element_cooked`] to prove the
 //! raw text cooks back to the string's value.
 
 /// The template raw text whose cooked value is `value`, for a string the
-/// `.concat` fold moves into a template (findings #42, #44): the string
+/// `.concat` fold moves into a template: the string
 /// literal's own source escapes when it has them (`source` is its
 /// `extra.raw`, quotes included — `"a\nb"` stays `a\nb`), with a backtick
 /// and `${` escaped; otherwise escaped from the value. The source-derived

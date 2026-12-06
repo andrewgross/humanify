@@ -1,39 +1,31 @@
-//! Ingest (WP1.2): oxc parse + semantic analysis over the TS-beautified
-//! text (docs/rust-port/10-work-breakdown.md §2 WP1.2).
+//! Ingest: oxc parse + semantic analysis over the formatted text.
 //!
-//! During phases 1-5a the Rust pipeline consumed TS-beautified text (the
-//! `--beautified-input` ingestion decision, 00-control §3); since WP5.6d it
-//! parses the native formatter's output (`crate::format`, byte-identical to
-//! the TS beautify). The ingest owns:
+//! The pipeline parses the native formatter's output (`crate::format`).
+//! The ingest owns:
 //! the parse, the semantic build (symbols/scopes/references — oxc's model
-//! IS our identity model, 02 §1), and the arena that holds the AST for the
+//! IS our identity model), and the arena that holds the AST for the
 //! run. Span UNIT: oxc spans are UTF-8 byte offsets natively — matching
-//! the dump's decided unit (07 §1) — so ingest spans need no conversion
-//! while the input is the TS-beautified text.
-//!
-//! WP1.2's gate: parse all four oracle pairs' beautified text with zero
-//! errors; symbol/scope counts recorded (the counts table lands in the
-//! merge message, Babel's counts beside them for the first comparison).
+//! the dump's decided unit — so ingest spans need no conversion.
 
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::SourceType;
 
-/// What one successful ingest carries. The arena is the ONE arena ever
-/// (02 §6): the fresh bundle's; the caller holds it for the run.
+/// What one successful ingest carries. The arena is the ONE arena ever:
+/// the fresh bundle's; the caller holds it for the run.
 pub struct Ingest<'a> {
-    /// The text ingested (the TS-beautified bundle). Kept alongside the AST:
+    /// The text ingested. Kept alongside the AST:
     /// every span indexes into it, and the canonical-text tables are built
-    /// from it (07 §1's anchored texts).
+    /// from it.
     pub text: &'a str,
     /// The program, allocated INTO the arena so every structure hangs off
-    /// one lifetime (02 §6: the arena is held for the run and dropped after
+    /// one lifetime (the arena is held for the run and dropped after
     /// the final render).
     pub program: &'a oxc_ast::ast::Program<'a>,
     /// PRIVATE, read through [`Ingest::semantic`] only: the shared-accessor
     /// wrapper that makes "no module outside `core::emit` holds
-    /// `&mut Scoping`" a compile-checked fact (02 §2, WP3.1's gate). oxc's
+    /// `&mut Scoping`" a compile-checked fact. oxc's
     /// `Semantic::scoping_mut` / `Scoping::set_symbol_name` are public and
     /// cannot be resealed, so the only way to keep names out of reach is to
     /// never hand out `&mut Semantic`. Names change through the validated
@@ -97,7 +89,7 @@ pub fn parse_estree_json(text: &str) -> serde_json::Value {
 /// oxc's ESTree JSON back.
 ///
 /// oxc's JSON follows `JSON.parse`, which is looser than serde_json in
-/// two places that real JavaScript reaches (exp219), and either used to
+/// two places that real JavaScript reaches, and either used to
 /// turn a WHOLE program into `Null`:
 /// - a string holding a lone surrogate (`"\ud800"`, or a tagged template's
 ///   cooked text over a surrogate range) — legal JavaScript, not legal
@@ -250,12 +242,12 @@ impl<'a> Ingest<'a> {
 
     /// Babel `transform()`'s parse: no `sourceType` given, so Babel's
     /// default `"module"` (strict mode) — the stage-6 beautify's parse
-    /// quirk (17-formatter-swap §1.1), NOT the pipeline's `"unambiguous"`.
+    /// quirk, NOT the pipeline's `"unambiguous"`.
     ///
     /// Babel's parser also raises the early errors oxc leaves to its
     /// semantic checker (legacy octal and `with` in strict mode, an export
-    /// of an undeclared name, a redeclaration), and a Babel throw fails the
-    /// TS stage — so this parse runs the checker and reports them too.
+    /// of an undeclared name, a redeclaration), so this parse runs the
+    /// checker and reports them too.
     pub fn parse_module(allocator: &'a Allocator, text: &'a str) -> Ingest<'a> {
         Ingest::parse_checked(allocator, text, SourceType::mjs(), true)
     }
@@ -295,8 +287,8 @@ impl<'a> Ingest<'a> {
         }
     }
 
-    /// Babel's `sourceType: "unambiguous"` (the TS `parseSourceAst` default,
-    /// which the unpack classifier parses the RAW bundle with): a script
+    /// Babel's `sourceType: "unambiguous"` (what the unpack classifier
+    /// parses the RAW bundle with): a script
     /// unless the text only parses as a module (import/export,
     /// `import.meta`). Parsed as a script first; a script parse with
     /// diagnostics is retried as a module and the module parse is taken

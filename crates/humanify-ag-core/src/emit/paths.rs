@@ -1,7 +1,7 @@
 //! Relative-import path computation shared by the runnable-tree emitters
-//! (TS `src/split/emitter.ts`: the runnable emit here, the Bun re-link in
-//! WP5.4). Paths are relative to the output root (`src/app.js`,
-//! `lib/shared.js`); `/` is the only separator.
+//! (the runnable emit here, the Bun re-link in `finish::relink`). Paths
+//! are relative to the output root (`src/app.js`, `lib/shared.js`); `/`
+//! is the only separator.
 
 /// `computeRelativeImportPath(fromFile, toFile)`: the specifier a file at
 /// `from_file` uses to require `to_file`. Only `./` and `../` mark a

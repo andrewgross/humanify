@@ -1,13 +1,13 @@
-//! The reconcile pass's line lexer — diff-reconcile.ts `tokenizeLine`,
-//! `compareLinePair` and `lineSkeleton`.
+//! The reconcile pass's line lexer: line tokens, line-pair comparison and
+//! line skeletons.
 //!
-//! The TS walks a JS string, so every index and column here is a UTF-16
-//! code unit and every character class is the TS one: the ident/number
+//! The line is read as a JS string, so every index and column here is a
+//! UTF-16 code unit and every character class is the JS one: the ident/number
 //! classes are ASCII (`[A-Za-z_$]`, `[A-Za-z0-9_$]`, `[0-9A-Za-z_$.]`), and
 //! `\s` / `trim()` are ECMAScript WhiteSpace ∪ LineTerminator
 //! (`humanify_ag_model::js::is_js_whitespace`). Token texts are kept as UTF-16
-//! slices: a lone surrogate is a one-unit punctuation token in the TS, and
-//! two different lone surrogates must not compare equal (a lossy UTF-8
+//! slices: a lone surrogate is a one-unit punctuation token, and
+//! two different lone surrogates compare unequal (a lossy UTF-8
 //! conversion would merge them).
 
 use humanify_ag_model::js::is_js_whitespace;
@@ -85,7 +85,7 @@ const RESERVED_TOKEN_WORDS: [&str; 42] = [
     "of",
 ];
 
-/// `get`/`set` complete the TS set (kept apart only for the array length).
+/// `get`/`set` complete the set (kept apart only for the array length).
 const RESERVED_ACCESSORS: [&str; 2] = ["get", "set"];
 
 /// Tokens after which `/` is division.

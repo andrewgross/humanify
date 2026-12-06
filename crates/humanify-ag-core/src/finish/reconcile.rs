@@ -1,6 +1,4 @@
-//! Post-split prior-diff reconciliation (exp054) in its TEXT form — TS
-//! `src/split/post-split-reconcile.ts` (12 §5: the plan-based form flips
-//! post-cutover behind its own proof).
+//! Post-split prior-diff reconciliation in its TEXT form.
 //!
 //! Each emitted split file is reconciled against the prior release's file
 //! at the same path: the reconcile tiers ([`crate::naming::reconcile`])
@@ -12,7 +10,7 @@
 //! ledger's `emitNames` / `nameToFiles` (never `emitHashes`: the statement
 //! hash masks names).
 //!
-//! Best-effort throughout, as the TS: any failure is a DISCARD of that
+//! Best-effort throughout: any failure is a DISCARD of that
 //! file, never a failed run.
 //!
 //! The pass halves (perf-inventory item 3): the per-file READ+COMPUTE —
@@ -24,9 +22,8 @@
 //! the ledger patches (`nameToFiles` is shared: one file's patch
 //! APPENDS to a list the next file's patch and stale count read), the
 //! stale counts, the trail, the claim totals, the changed list and the
-//! renames — is re-joined serially in LEDGER FILE order, the exact
-//! order the TS iterated, so the outputs are byte-identical by
-//! construction. The determinism pin over that boundary is
+//! renames — is re-joined serially in LEDGER FILE order, so the outputs
+//! equal a serial run's by construction. The determinism pin over that boundary is
 //! `results_are_byte_identical_under_scrambled_completion_order`.
 
 use std::collections::{HashMap, HashSet};
@@ -70,7 +67,7 @@ pub struct PostSplitRename {
     pub locator: Option<(usize, usize)>,
 }
 
-/// `PostSplitReconcileStats`.
+/// The pass's counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PostSplitStats {
     pub considered: usize,
@@ -85,7 +82,7 @@ pub struct PostSplitStats {
     pub incoherent: usize,
 }
 
-/// `PostSplitReconcileResult`.
+/// What the pass did.
 #[derive(Clone, Debug, Default)]
 pub struct PostSplitResult {
     /// Only the files whose text changed, in ledger order.
@@ -95,11 +92,10 @@ pub struct PostSplitResult {
     /// What the pass recorded into the run's strategy trail, per file in
     /// visit order: the file's path, its text (the rows' spans index it)
     /// and its rows — one entry per binding NODE, never merged with the
-    /// naming era's rows (finding #50: labelled by the file, not
+    /// naming era's rows (labelled by the file, not
     /// "generated").
     pub trail: Vec<crate::naming::report::diagnostics::ExtraText>,
-    /// The validated renames' claim counters (the run-wide
-    /// `renameClaimStats`).
+    /// The validated renames' claim counters (run-wide).
     pub claims: crate::rename::validated::RenameClaimStats,
     /// The first failed `diff` (file, error), in ledger order — what
     /// [`diff_failure_warning`] names.
@@ -202,7 +198,7 @@ fn patch_ledger(ledger: &mut SplitLedger, file: &str, renames: &[PostSplitRename
     patch_name_homes(ledger, file, &applicable);
 }
 
-/// `countStaleLedgerEntries` (a stat: must be 0).
+/// Stale ledger entries after the patch (a stat: 0 on a sound run).
 fn count_stale(ledger: &SplitLedger, file: &str, renames: &[PostSplitRename]) -> usize {
     let top: Vec<&PostSplitRename> = renames.iter().filter(|r| r.top_level).collect();
     let targets: HashSet<&str> = top.iter().map(|r| r.to_name.as_str()).collect();
@@ -240,7 +236,7 @@ fn count_stale(ledger: &SplitLedger, file: &str, renames: &[PostSplitRename]) ->
 
 /// `identifierTokenAt(line, col)`: the ECMAScript IdentifierName standing
 /// at UTF-16 column `col` (ID_Start/`$`/`_`, then ID_Continue/`$`/ZWNJ/ZWJ).
-/// Not ASCII-only — that read mangled `café` into `caféé` (finding #28).
+/// Not ASCII-only — that read mangled `café` into `caféé`.
 pub(crate) fn ident_at(line: &str, col: usize) -> Option<String> {
     let units: Vec<u16> = line.encode_utf16().collect();
     let rest = String::from_utf16_lossy(units.get(col..)?);
@@ -259,9 +255,9 @@ pub(crate) fn substitution_text(shorthand_key: Option<&str>, new_name: &str) -> 
     }
 }
 
-/// Every occurrence span of a renamed binding → its final name (the
-/// `fastRenameBinding` set: declaration, identifier references, write
-/// targets), keyed by span start.
+/// Every occurrence span of a renamed binding → its final name
+/// (declaration, identifier references, write targets), keyed by span
+/// start.
 fn renamed_occurrences(state: &RenameState, source: &str) -> HashMap<u32, String> {
     let view = state.view();
     let mut out = HashMap::new();
@@ -518,7 +514,7 @@ struct DeclSide<'s, 'a> {
 /// declaration is found in the rewritten parse (by its new name and line)
 /// and mapped to the fresh parse by its rank in source order (a rename
 /// never adds, drops or reorders a declaration). Counting in the rewritten
-/// file instead mis-carried a chain (finding #31): after X `a`→`b`,
+/// file instead mis-carried a chain: after X `a`→`b`,
 /// Y `b`→`c` read as the 2nd `b` of the statement, which in the bundle is
 /// a third binding W.
 fn locate_renames(
@@ -592,7 +588,7 @@ struct FileWork {
 
 impl FileWork {
     /// A pre-compute failure (`FileOutcome::discarded`, nothing
-    /// recorded) — the Err the TS's caller swallowed into a discard.
+    /// recorded) — an error becomes a discard.
     fn failed() -> FileWork {
         FileWork {
             outcome: discarded(),
@@ -724,7 +720,7 @@ fn reconcile_one_file(
     })
 }
 
-/// What the pass is given (`PostSplitReconcileInput`). The read closures
+/// What the pass is given. The read closures
 /// run on the rayon pool's workers (the per-file reads), so they must be
 /// `Sync` — they are shared, immutable-side reads of the two trees.
 pub struct PostSplitInput<'i> {
@@ -748,8 +744,7 @@ pub struct PostSplitInput<'i> {
 /// [`crate::par::map_ordered`]'s input-order pattern — plain data out,
 /// results back in ledger order — and the cross-file half (the ledger
 /// patches, the stale counts, the trail, the claim totals, the changed
-/// list, the renames) is re-joined serially below in that same order,
-/// the exact order the TS iterated.
+/// list, the renames) is re-joined serially below in that same order.
 pub fn post_split_reconcile(input: PostSplitInput<'_>) -> PostSplitResult {
     let mut result = PostSplitResult::default();
     if input.disabled {

@@ -3,8 +3,8 @@
 What actually runs, in order, and which stages can have their strategy swapped.
 
 This exists because the working mental model was **four** stages — detect,
-unbundle, name, place — and the code has **twelve**. The four that were named
-are real; the eight that were not are where most of the measured noise has come
+unbundle, name, place — and the code had **twelve** (thirteen now: stage 0,
+reading the input layout, was added later). The four that were named are real; the eight that were not are where most of the measured noise has come
 from. `vendor/` alone went unscored for thirteen experiments at 2.4× the entire
 measured `src/` noise (measurement-pitfalls rule 8), and it is a stage nobody
 had written down.

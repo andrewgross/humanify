@@ -1,4 +1,4 @@
-//! The origin layer (experiments/096 `origins.py`): for each mapped byte
+//! The origin layer: for each mapped byte
 //! of a source-mapped bundle, the ORIGIN package when the shipping package
 //! carries a recognisable copy of another package's code — a vendored
 //! directory in the path, or a bundler module marker in the shipped file
@@ -24,8 +24,8 @@ const BUILD_KEYS: [&str; 3] = [
     "bundledDependencies",
 ];
 
-/// Which shapes the layer recognises (origins.py `RULES7/10/12`; all off =
-/// scorer 4).
+/// Which shapes the layer recognises (`corpus::RULES7` / `RULES10` /
+/// `RULES12`; all off = scorer 4).
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Rules {
     pub lazybody: bool,
@@ -37,7 +37,7 @@ pub struct Rules {
 /// One marker region: (first line, origin, marker path, kind).
 pub(crate) type Region = (usize, Option<String>, Option<String>, Option<&'static str>);
 
-/// origins.py `marker_regions`: (first line, origin) per module marker.
+/// (first line, origin) per module marker.
 fn marker_regions(content: &str) -> Vec<(usize, Option<String>)> {
     let mut out = Vec::new();
     for (i, line) in content.split('\n').enumerate() {
@@ -52,7 +52,8 @@ fn marker_regions(content: &str) -> Vec<(usize, Option<String>)> {
     out
 }
 
-/// origins.py `marker_regions7`.
+/// The marker regions with scorer 7's lazy bodies and scorer 12's patched
+/// marker paths, each switchable.
 pub(crate) fn marker_regions7(content: &str, lazybody: bool, patched: bool) -> Vec<Region> {
     let lines: Vec<&str> = content.split('\n').collect();
     let mut out: Vec<Region> = Vec::new();
@@ -86,7 +87,7 @@ pub(crate) fn marker_regions7(content: &str, lazybody: bool, patched: bool) -> V
     out
 }
 
-/// origins.py `path_version`.
+/// The version of `pkg` a pnpm path names.
 pub(crate) fn path_version(path: &str, pkg: &str) -> Option<String> {
     pyre::pnpm_pkgs(path)
         .into_iter()
@@ -94,7 +95,7 @@ pub(crate) fn path_version(path: &str, pkg: &str) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
-/// origins.py `chunk_candidates`: a built file's stem's `-`-prefixes.
+/// A built file's stem's `-`-prefixes.
 fn chunk_candidates(rest: &str) -> Vec<String> {
     let base = pyre::strip_src_ext(rest.rsplit('/').next().unwrap_or(rest));
     let parts: Vec<&str> = base.split('-').collect();
@@ -113,7 +114,7 @@ type Deps = (BTreeSet<String>, BTreeSet<String>);
 /// An origin layer's tables: (names, kinds, runs).
 pub type Runs = (Vec<String>, Vec<String>, Vec<(i64, i64, i64)>);
 
-/// The cached npm metadata the chunk rule reads (origins7.py `inputs`):
+/// The cached npm metadata the chunk rule reads:
 /// registry manifests and tarball license collections.
 pub struct Inputs {
     registry: std::path::PathBuf,
@@ -207,7 +208,7 @@ fn names_of(v: Option<&Value>) -> BTreeSet<String> {
     }
 }
 
-/// origins.py `chunk_origin`.
+/// The build-input package a chunk file is named after, if any.
 fn chunk_origin(
     owner: &str,
     version: Option<&str>,
@@ -227,7 +228,7 @@ fn chunk_origin(
 /// One origin: (kind, package).
 pub type Origin = Option<(String, String)>;
 
-/// origins.py `Origins`: origin(source index, original line).
+/// origin(source index, original line).
 pub struct Origins {
     whole: HashMap<usize, (String, String)>,
     regions: HashMap<usize, (Vec<usize>, Vec<Origin>)>,
@@ -373,7 +374,7 @@ impl Origins {
     }
 }
 
-/// origins.py `origin_runs`: per segment its origin, run-length coded.
+/// Per segment its origin, run-length coded.
 pub fn origin_runs(segs: &[(i64, i64, i64)], origins: &Origins) -> Runs {
     let (mut names, mut kinds, mut runs) = (Vec::new(), Vec::new(), Vec::new());
     let (mut ni, mut ki): (HashMap<String, i64>, HashMap<String, i64>) =

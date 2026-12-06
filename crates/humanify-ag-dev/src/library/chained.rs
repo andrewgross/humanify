@@ -1,8 +1,6 @@
 //! The chained-source layers (scorers 5, 9 and 11): a truth source the
 //! bundler reached through an installed package's OWN source map takes
-//! that package. Ported from experiments/106 `scorer5/chained.py`,
-//! experiments/120 `scorer9/chained9.py` and experiments/128
-//! `scorer11/chained11.py`; each reads the frozen corpus map and truth plus
+//! that package. Each reads the frozen corpus map and truth plus
 //! the app's install on this host (the entry's `origin` directory).
 
 use std::collections::{BTreeMap, HashMap};
@@ -16,8 +14,8 @@ use super::pypath::{basename, dirname, join, normpath, relpath, walk_files};
 use super::value::{dict, kv, s};
 use crate::committed::library::{CorpusEntry, LayerKind};
 
-/// The npm "does `name@latest` exist" cache scorer 9 reads (fetch_metadata.py
-/// fills it; this host's copy).
+/// The npm "does `name@latest` exist" cache scorer 9 reads (this host's
+/// copy).
 pub const NPM_REGISTRY: &str = "/work/exp104-data/registry";
 
 /// Every `*.map` under the node_modules dirs, in os.walk order.
@@ -38,7 +36,7 @@ fn package_maps(nm_dirs: &[String]) -> Vec<PathBuf> {
     out
 }
 
-/// chained.py `install_dirs`.
+/// The install directories the entry's sources name.
 fn install_dirs(base: &str, srcs: &[Value]) -> Vec<String> {
     let mut out: Vec<String> = srcs
         .iter()
@@ -59,7 +57,7 @@ fn install_dirs(base: &str, srcs: &[Value]) -> Vec<String> {
 }
 
 /// A package map's JSON, if it is a readable object with a `sources` list
-/// and mentions one of `stems` (chained.py's cheap prefilter).
+/// and mentions one of `stems` (a cheap prefilter).
 fn read_package_map(mp: &Path, stems: &[Vec<u8>]) -> Option<(Vec<Value>, String)> {
     let size = std::fs::metadata(mp).ok()?.len();
     if size > 64 << 20 {
@@ -100,8 +98,9 @@ fn is_scheme(s: &str) -> bool {
     false
 }
 
-/// chained.py `map_holders` (`both_bases`: chained11's variant, which also
-/// resolves against the map FILE's path and matches URL sources verbatim).
+/// The package maps that hold each missing source (`both_bases`: scorer
+/// 11's variant, which also resolves against the map FILE's path and
+/// matches URL sources verbatim).
 fn map_holders(
     missing: &BTreeMap<String, Vec<usize>>,
     nm: &[String],
@@ -151,7 +150,7 @@ fn map_holders(
     holders
 }
 
-/// chained.py `holder_row`: [package, version, path relative to its
+/// [package, version, path relative to its
 /// node_modules] of the first holder map's package.
 fn holder_row(maps: Option<&Vec<String>>, p: &str) -> Option<Vec<Value>> {
     let (pkg, root, _) = package_root(maps?.first()?)?;
@@ -253,7 +252,7 @@ fn by_index(missing: &BTreeMap<String, Vec<usize>>) -> Vec<(&String, &Vec<usize>
     v
 }
 
-/// chained.py `entry_layer`.
+/// Scorer 5's layer for one entry.
 fn layer5(e: &EntryInput) -> Vec<(String, Value)> {
     let mut missing: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, (src, label)) in e.srcs.iter().zip(&e.labels).enumerate() {
@@ -279,7 +278,7 @@ fn layer5(e: &EntryInput) -> Vec<(String, Value)> {
     out
 }
 
-/// chained9.py `entry_layer`.
+/// Scorer 9's layer for one entry.
 fn layer9(e: &EntryInput, npm: &mut Npm) -> Result<Vec<(String, Value)>, String> {
     let mut missing: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, (src, label)) in e.srcs.iter().zip(&e.labels).enumerate() {
@@ -318,7 +317,7 @@ fn layer9(e: &EntryInput, npm: &mut Npm) -> Result<Vec<(String, Value)>, String>
     Ok(out)
 }
 
-/// chained11.py `entry_layer`.
+/// Scorer 11's layer for one entry.
 fn layer11(e: &EntryInput, npm: &mut Npm) -> Result<Vec<(String, Value)>, String> {
     let dirs = install_dirs(&e.base, &e.srcs);
     let installed = |pkg: &str| {

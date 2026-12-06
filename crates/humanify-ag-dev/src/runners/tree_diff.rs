@@ -21,7 +21,7 @@ pub const LINE_DIFF_FLAGS: &[&str] = &["--minimal"];
 const DIFF_DEADLINE: Duration = Duration::from_secs(60 * 60);
 
 /// The diagnostics-only sidecars excluded from every byte-identity
-/// verdict (neutrality.sh `DIAGNOSTIC_ONLY`, run.sh's warm self-hop):
+/// verdict (`eval neutrality`, `eval score`'s warm self-hop):
 /// written for a reader, consumed by nothing. `humanified.js` and
 /// `layout.json` are NOT here: they are the next release's prior.
 pub const DIAGNOSTIC_ONLY: &[&str] = &[

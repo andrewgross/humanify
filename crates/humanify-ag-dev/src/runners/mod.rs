@@ -1,4 +1,4 @@
-//! Every runner the harness launches (docs/dev-harness.md §5 lane L3):
+//! Every runner the harness launches (docs/dev-harness.md §5):
 //! `eval score`, `eval neutrality`, `eval walk`, the library runner's
 //! discover launches, the boot gate, `index build`, `run stub` and
 //! `build-bin <ref>`. Each one's launches are held byte-identical to the
@@ -55,7 +55,7 @@ pub struct Ctx {
     pub echo: bool,
     said: Mutex<Vec<String>>,
     /// A lane's context says into its slot of the run's ordered
-    /// transcript instead (`lanes`, exp207).
+    /// transcript instead (`lanes`).
     lane: Option<(Arc<lanes::Lanes>, usize)>,
 }
 

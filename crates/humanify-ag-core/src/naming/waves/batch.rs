@@ -1,4 +1,4 @@
-//! The batch-until-done loop of ONE lane — TS `runBatchRenameLoop`:
+//! The batch-until-done loop of ONE lane:
 //! batch windows with per-identifier retries, free retries
 //! for names claimed mid-call, adaptive batch sizing, the straggler pass,
 //! the algorithmic resolution of what remains, and the identity records of
@@ -9,8 +9,8 @@
 //! request, and [`Lane::feed`] consumes the response. Within a wave round
 //! every lane reads only FROZEN shared state (the barrier applies renames
 //! between rounds) plus its own claims, so a lane's sequence of requests is
-//! independent of how lanes interleave — the TS's concurrent dispatch
-//! order is not a decision input; the barrier's apply order is.
+//! independent of how lanes interleave — the dispatch order is not a
+//! decision input; the barrier's apply order is.
 //!
 //! What the lane decides lands in [`Lane::effects`] — the wave-collected
 //! renames and identity records, in collection order.
@@ -41,10 +41,7 @@ pub const DEFAULT_LANE_THRESHOLD: usize = 25;
 
 /// The processor's tunables (config `naming.batch_size`, `max_retries`,
 /// `max_free_retries`, `lane_threshold`, `rename_retries`,
-/// `code_window_lines`;
-/// createRenamePlugin's `batchSize` / `maxRetriesPerIdentifier` /
-/// `maxFreeRetries` / `laneThreshold`, plus the Rust-run re-ask budget).
-/// The default is the TS's optionless run.
+/// `code_window_lines`). The default is a run with no option set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WaveTunables {
     /// The lane's window size (halved on truncation from here).
@@ -114,8 +111,8 @@ enum FailureReason {
     Unchanged,
 }
 
-/// `IdentifierAttemptState` (the decision fields + the round trail the
-/// report carries).
+/// One identifier's attempt state (the decision fields + the round trail
+/// the report carries).
 #[derive(Clone, Debug, Default)]
 struct IdState {
     attempts: u32,
@@ -129,20 +126,20 @@ struct IdState {
     last_rejection: Option<RejectionReason>,
     /// The model's OWN last word for this id, before the strategy's
     /// transform (the prior-name snap) — what a later disclosure must
-    /// name when the applied name differs (Fix B, 2026-10-03).
+    /// name when the applied name differs.
     last_raw: Option<String>,
-    /// The all-failed rule exhausted this id's window before its round-2
-    /// (2026-10-04): a colliding answer here was never told it collided.
+    /// The all-failed rule exhausted this id's window before its round-2:
+    /// a colliding answer here was not told it collided.
     cut_off: bool,
     /// The model's OWN answers that collided (a duplicate failure, free or
     /// not), oldest first — every round's, for the retry's disclosure and
-    /// do-not list (2026-10-06).
+    /// avoid-list.
     refused: Vec<String>,
     trail: Option<Vec<RoundAttempt>>,
 }
 
 impl IdState {
-    /// `recordAttempt`: the round is the attempt's position.
+    /// Record one attempt: the round is the attempt's position.
     fn record(&mut self, proposed: Option<&str>, result: AttemptResult) {
         let trail = self.trail.get_or_insert_with(Vec::new);
         trail.push(RoundAttempt {
@@ -153,17 +150,17 @@ impl IdState {
     }
 }
 
-/// What a finished lane reports (`runBatchRenameLoop`'s result).
+/// What a finished lane reports.
 #[derive(Clone, Debug, Default)]
 pub struct LaneReport {
     pub outcomes: Outcomes,
     pub finish_reasons: Vec<Option<String>>,
     /// The identifiers still unrenamed after the resolution tail.
     pub remaining: Vec<String>,
-    /// `resolveRemaining`'s collision decorations (contention events).
+    /// The tail resolution's collision decorations (contention events).
     pub contention: Vec<ContentionEvent>,
     /// Suggestions the scope-safety check rejected at claim time that
-    /// flowed into the retry lane (the repaired `late` drop — 2026-09-28).
+    /// flowed into the retry lane (the repaired `late` drop).
     pub late_rejections: usize,
     /// Resolution-tail finishes whose last suggestion was invalid and got
     /// sanitized instead of identity.
@@ -173,11 +170,11 @@ pub struct LaneReport {
     /// feedback straggler).
     pub all_failed_windows: usize,
     /// Colliding answers of all-failed windows handed to the barrier
-    /// undecorated, for its disclosed re-ask (2026-10-04).
+    /// undecorated, for its disclosed re-ask.
     pub collision_handoffs: usize,
     /// Answers whose lane round-2 collided AGAIN, handed to the barrier
     /// undecorated for its disclosed re-ask instead of the tail's suffix
-    /// ladder (2026-10-06, Andrew: the silent `validatePathVal`).
+    /// ladder (the silent `validatePathVal` case).
     pub lane_end_handoffs: usize,
 }
 
@@ -205,12 +202,12 @@ pub struct LaneEnv<'e> {
     /// `wouldReject`: the full scope-safety check — as the REASON it would
     /// reject (None = the rename is safe; the lane bool-checks with
     /// `.is_some()`). The reason is recorded on the claim-rejected id and
-    /// travels with its retry call (the 2026-09-29 reason thread), so the
+    /// travels with its retry call, so the
     /// ask trace can name the class instead of the generic duplicate
     /// derivation; nothing in the flow reads it.
     pub would_reject: &'e dyn Fn(&str, &str) -> Option<RejectionReason>,
-    /// `transformSuggestion` (the prior-name snap), when the strategy has
-    /// one.
+    /// The suggestion transform (the prior-name snap), when the strategy
+    /// has one.
     pub transform: Option<&'e Transform<'e>>,
     /// The run's minifier name profile (the echo refusal's token shape).
     pub name_profile: NameProfile,
@@ -235,7 +232,7 @@ pub struct LaneCall {
     /// own history in `refused` instead (the processor adds the holders).
     pub prior_rejects: Option<PriorRejects>,
     /// The lane's own colliding answers per asked id, oldest first (ids
-    /// with none are absent) — the lane round-2's disclosure (2026-10-06).
+    /// with none are absent) — the lane round-2's disclosure.
     pub refused: Vec<(String, Vec<String>)>,
 }
 
@@ -281,7 +278,7 @@ pub struct Lane {
     identity: bool,
     pub effects: Vec<LaneEffect>,
     finished: bool,
-    /// `totalLLMCalls` during the loop: every window call ATTEMPTED (a
+    /// The calls during the loop: every window call ATTEMPTED (a
     /// provider throw counts) — the straggler's round reads it.
     attempted_calls: u64,
     pub report: LaneReport,
@@ -293,7 +290,7 @@ pub struct Lane {
     pub proposed: HashMap<String, String>,
     /// id → the model's own answer KEY, for every id whose latest answer
     /// the answer-key owner matched tolerantly (`naming::answer_keys`,
-    /// finding #85: `y$$_` answering `y$_`) — the barrier's trail row
+    /// `y$$_` answering `y$_`) — the barrier's trail row
     /// records it.
     pub answer_keys: HashMap<String, String>,
     /// id → the latest answer's STRAY keys (keys that belonged to no asked
@@ -302,11 +299,11 @@ pub struct Lane {
     stray_for: HashMap<String, Vec<String>>,
     /// Whether a re-ask budget exists (`--rename-retries` > 0): a colliding
     /// answer the all-failed rule cut off goes to the barrier's disclosed
-    /// re-ask instead of the tail's ladder (2026-10-04).
+    /// re-ask instead of the tail's ladder.
     handoff: bool,
     /// old name → the lane's EARLIER refused answers of every id handed to
     /// the barrier (its last answer travels as the entry's own word): the
-    /// barrier's re-ask discloses them first (2026-10-06).
+    /// barrier's re-ask discloses them first.
     pub earlier: HashMap<String, Vec<String>>,
 }
 
@@ -378,8 +375,7 @@ impl Lane {
         let mut rejections = Vec::new();
         for name in batch {
             let s = &self.states[name];
-            // The disclosure is the MODEL's own word (finding #73's module
-            // leftover, 2026-10-03): the prior-name snap turned
+            // The disclosure is the MODEL's own word: the prior-name snap turned
             // `setupApplication` into the taken prior `setupApplication12`,
             // and the round-2 showed the snap. `last_suggestion` keeps the
             // transformed word — the resolution tail applies THAT.
@@ -392,7 +388,7 @@ impl Lane {
                 Some(FailureReason::Missing) => {
                     f.missing.push(name.clone());
                     // The answer that left it unanswered used keys that
-                    // belong to no asked id: name them (finding #85).
+                    // belong to no asked id: name them.
                     for key in self.stray_for.get(name).into_iter().flatten() {
                         if !f.stray_keys.contains(key) {
                             f.stray_keys.push(key.clone());
@@ -535,8 +531,8 @@ impl Lane {
         self.exhausted.extend(exhausted);
         // The all-failed exhaustion (`validThisCall === 0 && nextRetry.length
         // === batchSizeBefore`): burn the window on the spot rather than
-        // re-asking — UNLESS the window produced `late` rejections
-        // (2026-09-28): those ids were never TOLD their name was taken, so
+        // re-asking — UNLESS the window produced `late` rejections:
+        // those ids were not TOLD their name was taken, so
         // they keep their disclosed round-2, bounded by `max_retries` (the
         // second all-failed round exhausts them through attempts).
         if applied == 0 && next.len() == batch.len() && !late_rejected {
@@ -564,8 +560,8 @@ impl Lane {
         if let Stage::Straggler { next, .. } = &mut self.stage {
             *next += pending.batch.len().max(1);
         }
-        // `callNum = priorLLMCalls + finishReasons.length + 1`: the window
-        // calls are counted TWICE (attempted, then answered) — the TS's.
+        // The round is attempted calls + answered calls + 1: the window
+        // calls are counted TWICE (attempted, then answered).
         let round = self.attempted_calls + self.report.finish_reasons.len() as u64 + 1;
         let Ok((renames, finish)) = response else {
             return;
@@ -585,7 +581,7 @@ impl Lane {
     }
 
     /// Read a response through the ONE answer-key owner
-    /// (`naming::answer_keys`, finding #85): a mangled key lands on its one
+    /// (`naming::answer_keys`): a mangled key lands on its one
     /// asked id (remembered in [`Lane::answer_keys`] for the trail); the
     /// ids the answer left unanswered remember its stray keys for their
     /// round-2's disclosure. A key that is a name already in use is never
@@ -609,7 +605,7 @@ impl Lane {
     }
 
     /// The straggler pass's admission rule: an id the model never answered
-    /// (the TS rule), plus — the 2026-09-28 fix — an INVALID-failed id
+    /// plus an INVALID-failed id
     /// whose window died under the all-failed rule BEFORE its round-2
     /// (`attempts < max_retries`): it never got the feedback ask
     /// "that name is not allowed", and the tail can only sanitize it.
@@ -620,7 +616,8 @@ impl Lane {
             || (s.last_failure == Some(FailureReason::Invalid) && s.attempts < self.max_retries)
     }
 
-    /// `validateBatchRenames`.
+    /// Sort one answer's entries for `batch` into valid, duplicate, invalid
+    /// and unchanged.
     fn validate(&self, renames: &Renames, batch: &[String], env: &LaneEnv<'_>) -> Validation {
         let expected: HashSet<&str> = batch.iter().map(String::as_str).collect();
         let mut v = Validation::default();
@@ -653,12 +650,11 @@ impl Lane {
         v
     }
 
-    /// `applyValidRenames`: the check-and-claim. A suggestion the
-    /// scope-safety check rejects (`late`) is REMOVED from `valid` — the
-    /// 2026-09-28 fix: it used to stay in, and `classify`'s success
-    /// short-circuit then skipped the id (no retry, no exhaustion, no last
-    /// suggestion — a silent identity settle, log-proven 4/18). Removed,
-    /// it flows into the retry lane through `duplicates` with the
+    /// The check-and-claim. A suggestion the
+    /// scope-safety check rejects (`late`) is REMOVED from `valid`: left
+    /// in, `classify`'s success short-circuit would skip the id (no retry,
+    /// no exhaustion, no last suggestion — a silent identity settle).
+    /// Removed, it flows into the retry lane through `duplicates` with the
     /// duplicate failure preamble, like any other rejected suggestion.
     fn apply_valid(
         &mut self,
@@ -732,7 +728,7 @@ impl Lane {
         self.renamed.insert(old.to_string());
     }
 
-    /// `classifyFailedIdentifiers`.
+    /// Classify the batch's failed identifiers.
     fn classify(
         &mut self,
         batch: &[String],
@@ -814,10 +810,9 @@ impl Lane {
 
     /// A colliding last answer goes to the barrier's disclosed re-ask, not
     /// the tail's suffix ladder. Two shapes: the lone-collision gap
-    /// (finding #74's open item, 2026-10-04 — an answer the all-failed rule
-    /// cut off before its round-2, never TOLD it collided) and, since
-    /// 2026-10-06 (Andrew: the silent `validatePathVal`, ~2,420 names per
-    /// fresh run), an answer whose lane round-2 collided AGAIN. With a
+    /// (an answer the all-failed rule cut off before its round-2, not
+    /// TOLD it collided) and an answer whose lane round-2 collided AGAIN
+    /// (the silent `validatePathVal` case). With a
     /// re-ask budget the tail hands the model's answer to the barrier
     /// UNDECORATED: the barrier sees the collision and gives it the
     /// disclosed re-ask every other conflict gets (`--rename-retries`,
@@ -864,8 +859,8 @@ impl Lane {
     }
 
     /// The loop's tail after the last call: resolve the remaining
-    /// identifiers from their last suggestions (`resolveRemaining`, over a
-    /// used-name SNAPSHOT), then record identity outcomes for the rest.
+    /// identifiers from their last suggestions (over a used-name
+    /// SNAPSHOT), then record identity outcomes for the rest.
     pub fn finish(&mut self, env: &LaneEnv<'_>) {
         debug_assert!(matches!(self.stage, Stage::Done));
         let remaining: Vec<String> = self
@@ -886,7 +881,7 @@ impl Lane {
             .collect();
         let snapshot = self.claimed.clone();
         let snap_used = |n: &str| (env.used)(n) || snapshot.contains(n);
-        // `resolveOneRemaining`'s round: the answered calls + 1.
+        // The tail resolution's round: the answered calls + 1.
         let round = self.report.finish_reasons.len() as u64 + 1;
         let mut left: Vec<String> = Vec::new();
         let mut echoed: HashSet<String> = HashSet::new();
@@ -927,11 +922,11 @@ impl Lane {
                 continue;
             }
             // The ladder steps past a decoration the scope check rejects
-            // exactly as it steps past a taken one (finding #74,
-            // `reask::ladder`): the first scope-safe decoration lands. It
-            // used to give up on a scope-unsafe pick and record IDENTITY —
-            // a valid answer silently dropped (2.1.215's axios adapter
-            // `t`: `requestOptionsVal` was held by a nested callback that
+            // exactly as it steps past a taken one (`reask::ladder`): the
+            // first scope-safe decoration lands. Giving up on a
+            // scope-unsafe pick would record IDENTITY — a valid answer
+            // silently dropped (2.1.215's axios adapter `t`:
+            // `requestOptionsVal` was held by a nested callback that
             // reads `t`). The id's OWN name stops the ladder (it keeps it).
             let resolved = ladder(name, &suggested, snap_used, |n| (env.would_reject)(name, n));
             if (env.would_reject)(name, &resolved).is_some() {
@@ -958,7 +953,7 @@ impl Lane {
             if echoed.contains(name) {
                 // The model handed a multi-letter minified name back as
                 // its answer: a REFUSED answer, not a keep — the barrier
-                // re-asks it (round 2, 2026-10-03), module lanes too.
+                // re-asks it (round 2), module lanes too.
                 self.effects.push(LaneEffect::Echo { name: name.clone() });
             } else if self.identity {
                 self.effects
@@ -972,7 +967,7 @@ impl Lane {
     }
 }
 
-/// `buildUnrenamedOutcome`: by the last failure; `attempts` counts one
+/// The unrenamed outcome, by the last failure; `attempts` counts one
 /// more when any free retry happened.
 fn unrenamed_outcome(state: &IdState, last_finish: Option<String>) -> IdentifierOutcome {
     let attempts = u64::from(state.attempts) + u64::from(state.free_retries > 0);
@@ -1011,7 +1006,7 @@ fn unique(names: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// `transformSuggestion` over every entry, keys and order kept.
+/// The suggestion transform over every entry, keys and order kept.
 fn transform(renames: &Renames, t: &Transform<'_>) -> Renames {
     Renames::from_entries(
         renames
@@ -1021,7 +1016,7 @@ fn transform(renames: &Renames, t: &Transform<'_>) -> Renames {
     )
 }
 
-/// `BatchValidationResult` (the decision fields).
+/// One answer's validation result (the decision fields).
 #[derive(Clone, Debug, Default)]
 struct Validation {
     valid: Vec<(String, String)>,

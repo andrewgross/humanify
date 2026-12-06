@@ -1,6 +1,6 @@
-//! Port of src/llm/rate-limiter.test.ts, fixture for fixture, plus the
-//! requests-per-minute window (untested in the TS) on tokio's paused clock,
-//! and the retry envelope end to end over the real client + stub server.
+//! The rate limiter's tests, with the requests-per-minute window on tokio's
+//! paused clock and the retry envelope end to end over the real client +
+//! stub server.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -221,9 +221,8 @@ fn recognizes_various_retryable_error_patterns() {
     }
 }
 
-/// Finding #10 FIXED: the client's final "Connection error." / "Request
-/// timed out." are transient and retry here (the TS classifier matched
-/// neither string); a status decides by the status alone, so a 4xx never
+/// The client's final "Connection error." / "Request timed out." are
+/// transient and retry; a status decides by the status alone, so no 4xx
 /// retries even when its text contains "500" or "timeout".
 #[test]
 fn transient_transport_errors_retry_and_client_errors_do_not() {
@@ -322,7 +321,7 @@ fn a_context_length_400_is_not_retried() {
     assert_eq!(server.requests(), 1);
 }
 
-/// The limiter files every sent call in the call ledger (exp206; it fed
+/// The limiter files every sent call in the call ledger (it fed
 /// the never-wired MetricsTracker before — "tracks successful calls").
 #[test]
 fn tracks_successful_calls() {
@@ -358,7 +357,7 @@ fn number(stats: &humanify_ag_model::call_ledger::CallStats, path: &[&str]) -> f
     leaf.as_f64().expect("a number")
 }
 
-/// requestsPerMinute (no TS test): with a limit of 2, the third request
+/// requestsPerMinute: with a limit of 2, the third request
 /// started AFTER the first two waits until the oldest leaves the 60 s window.
 #[tokio::test(start_paused = true)]
 // concurrency: test harness: #[tokio::test] builds this test's own runtime (paused clock)
@@ -396,7 +395,7 @@ async fn requests_per_minute_waits_for_the_window() {
     assert_eq!(flaky.attempts(), 3);
 }
 
-/// Finding #9 FIXED: the window check and the timestamp record are ONE
+/// The window check and the timestamp record are ONE
 /// step, so a BURST of concurrent callers cannot all see the same empty
 /// window. Limit 2, four concurrent calls: two start at once, the other two
 /// wait for the first stamps to age out of the 60 s window.
@@ -497,8 +496,8 @@ async fn backoff_doubles_per_attempt() {
     assert_eq!(flaky.attempts(), 4);
 }
 
-/// The retry budget MULTIPLIES (concurrency audit 2026-10, R1 — a
-/// characterization, not a fix): the SDK layer's `sdk_max_retries` (2) run
+/// The retry budget MULTIPLIES (a characterization, not a fix): the SDK
+/// layer's `sdk_max_retries` (2) run
 /// INSIDE each of the limiter's `1 + retry_attempts` (4) attempts, so one
 /// call against a persistently failing server sends 3 × 4 = 12 requests —
 /// and every one of up to `max_concurrent` calls does the same, holding

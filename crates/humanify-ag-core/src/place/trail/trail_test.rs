@@ -1,4 +1,4 @@
-//! The TS spec (src/split/placement-trail.test.ts), case for case.
+//! The placement trail's recording rules, case by case.
 
 use super::{PlacementEvidence, PlacementTrail, TrailEntry};
 use humanify_ag_testkit::strings;

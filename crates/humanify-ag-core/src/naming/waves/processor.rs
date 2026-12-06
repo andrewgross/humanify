@@ -1,5 +1,4 @@
-//! The wave processor — TS `RenameProcessor.processUnified` and its wave
-//! loop (processor.ts), with the scheduler mechanics of wave-scheduler.ts.
+//! The wave processor: the wave loop with its scheduler mechanics.
 //!
 //! Wave N = every pending node whose dependencies settled in waves < N (the
 //! deadlock-break tiers as deterministic steps). A step runs in ROUNDS:
@@ -11,14 +10,14 @@
 //!   order through validated rename; losers become next-step retry seeds;
 //!   then, per function in node order, the shadowed-binding second pass is
 //!   computed and uniquified (it mutates, so it runs inside the barrier);
-//! - round B: the shadowed pass (phase 1) collects;
-//! - barrier B: applies it.
+//! - round B: the shadowed pass's lanes (phase 1) are only stored; they run
+//!   with the next step's round A and are applied by its barrier.
 //!
-//! The TS dispatches every round's requests concurrently (32 in flight) and
-//! the dispatch ORDER depends on promise timing — but nothing a decision
-//! reads can move within a round, so each lane's request sequence and the
-//! barrier's apply order are fixed: those are reproduced exactly; the
-//! dispatch order is not a decision input (the dump's `seq`).
+//! A round's requests are dispatched concurrently and the dispatch ORDER
+//! depends on timing — but nothing a decision reads can move within a
+//! round, so each lane's request sequence and the barrier's apply order
+//! are fixed; the dispatch order is not a decision input (the dump's
+//! `seq`).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -101,22 +100,22 @@ pub struct WaveInputs<'a, 's> {
     pub transferred_pairs: &'a [Option<Vec<(String, String)>>],
     /// Per function row: the close context (a pending close match).
     pub close: &'a [Option<CloseContext>],
-    /// Per module-binding row: `suggestedName`.
+    /// Per module-binding row: the suggested name.
     pub suggested: &'a [Option<String>],
     /// How many module-level names one request carries (the toolchain's
     /// per-bundler tuning, `toolchain::BundlerTuning` — esbuild 15, else
     /// 10).
     pub module_group_size: usize,
     pub params: CacheKeyParams,
-    /// ONE scope epoch: no prior version, so `clearBabelCacheAfterPriorMatch`
-    /// never ran — every traversal reuses the graph build's cached paths
+    /// ONE scope epoch: no prior version, so the scopes were not cleared
+    /// after a prior match — every traversal reuses the graph build's paths
     /// and scopes (no fresh-era re-crawl; a context reads the live names).
     pub single_epoch: bool,
     /// `--batch-size` / `--max-retries` / `--max-free-retries` /
     /// `--lane-threshold`.
     pub tunables: WaveTunables,
     /// How many rendered prompts may be alive at once (in flight plus the
-    /// backfill headroom — finding #65's bounded prompt window; the
+    /// backfill headroom — the bounded prompt window; the
     /// rate limiter's slot count plus headroom, never the whole round).
     pub window: usize,
     /// The program's original minified names an answer may not borrow
@@ -146,7 +145,7 @@ pub struct DispatchRecord {
     pub ask: AskSite,
 }
 
-/// One recorded name (the dump's `recordName`): the declaration identifier
+/// One recorded name of the dump: the declaration identifier
 /// span, old/new names, kind and functionId.
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,16 +170,16 @@ pub struct WaveOutcome {
     /// The processor's reports and counters (coverage + diagnostics).
     pub processor: ProcessorReport,
     /// Name strings the function contexts' used-identifier Sets hold at
-    /// the end of the run — the memory bound's observable (finding #56).
+    /// the end of the run — the memory bound's observable.
     pub context_set_names: usize,
     /// The most rendered prompts alive at once over the run (in flight,
-    /// plus the round's not-yet-committed records) — finding #65's
-    /// observable, bounded by the run's `window`.
+    /// plus the round's not-yet-committed records) — bounded by the run's
+    /// `window`.
     pub peak_live_dispatches: usize,
     /// [`Self::peak_live_dispatches`]' byte total: every alive prompt's
     /// system + user + request-code lengths.
     pub peak_live_prompt_bytes: u64,
-    /// Finding #66's owner gauges: what the wave `Run` retained at era
+    /// The owner gauges: what the wave `Run` retained at era
     /// end, per owner, in estimated deep heap bytes (observation only —
     /// see [`gauges`]).
     pub gauges: WaveGauges,
@@ -212,7 +211,7 @@ impl WaveOutcome {
 }
 
 /// What [`Run::prepare_dispatch`] keeps for the recorder besides the call:
-/// the mode's material (finding #65 — `Off` keeps nothing, the `Asks` mode
+/// the mode's material (`Off` keeps nothing, the `Asks` mode
 /// keeps the ask row's small fields, `Full` keeps the record that streams
 /// at commit).
 #[allow(clippy::large_enum_variant)] // the pipeline's per-dispatch record —
@@ -223,7 +222,7 @@ enum Prepared {
     Ask(AskRowParts),
     /// The dump-streaming run's pipelined record: only the REPLAY SOURCE
     /// survives the round (a round can hold ten thousand dispatches at
-    /// ~2MB of prompt material each — finding #65); the record is
+    /// ~2MB of prompt material each); the record is
     /// rebuilt at the round's canonical commit, byte-identical because
     /// every read it makes is the round's frozen state.
     Replay(Replay),
@@ -244,8 +243,8 @@ enum ReplaySource {
 }
 
 /// One not-yet-started item of a pipelined round, in dispatch order: the
-/// retries first, then the lanes' first calls (finding #65's backfill —
-/// an item's request is BUILT when a window slot frees, never upfront).
+/// retries first, then the lanes' first calls (the backfill: an item's
+/// request is BUILT when a window slot frees, not upfront).
 enum Backlog {
     Retry(usize),
     Lane(usize),
@@ -284,12 +283,12 @@ impl InFlight {
 
 /// A rendered call's held bytes: its two prompts plus the request's code —
 /// the material that made a full round of them the 99GB holder's
-/// second-biggest term (finding #65).
+/// second-biggest term.
 fn prompt_bytes(call: &LlmCall) -> u64 {
     (call.system_prompt.len() + call.user_prompt.len() + call.request.code.len()) as u64
 }
 
-/// The per-node wave bookkeeping (`WaveNodeCtx`).
+/// The per-node wave bookkeeping.
 struct NodeCtx {
     node_index: usize,
     wave: u64,
@@ -333,7 +332,7 @@ enum ApplyTarget {
     },
 }
 
-/// One deferred wave entry (`WaveEntry`).
+/// One deferred wave entry.
 #[derive(Clone)]
 struct Entry {
     node_index: usize,
@@ -352,14 +351,14 @@ struct Entry {
     /// Empty for a lane's first-round entry; nonempty marks a re-ask entry.
     rejects: Vec<Reject>,
     /// The lane's EARLIER refused answers of an id it handed to the
-    /// barrier (2026-10-06): disclosed first by every re-ask, never
+    /// barrier: disclosed first by every re-ask, not
     /// counted against the re-ask budget (that is `rejects`).
     earlier: Vec<Reject>,
     /// The model's OWN word behind `new` (a prior-name snap or the lane's
     /// decoration can make them differ) — what a rejection discloses.
     proposed: String,
     /// The model's answer KEY when the answer-key owner matched it
-    /// tolerantly (`naming::answer_keys`, finding #85) — the trail row
+    /// tolerantly (`naming::answer_keys`) — the trail row
     /// records it. None for an exact key.
     answer_key: Option<String>,
 }
@@ -372,8 +371,7 @@ struct Reject {
     word: String,
     /// The rejection code — None for a used-set collision.
     code: Option<&'static str>,
-    /// WHO holds the name (`prompts::holder_phrase`), when the scopes know
-    /// (2026-10-04).
+    /// WHO holds the name (`prompts::holder_phrase`), when the scopes know.
     held_by: Option<String>,
 }
 
@@ -384,7 +382,7 @@ pub(crate) const BORROWED_STEM: &str = "borrowed-minified-stem";
 
 /// The rejection code of an answer refused for handing a multi-letter
 /// minified name back as itself (`rename::floor::is_minified_echo`,
-/// round 2, 2026-10-03) — no applier code either.
+/// round 2) — no applier code either.
 pub(crate) const MINIFIED_ECHO: &str = "minified-echo";
 
 /// The ONE answer-quality question every LLM naming site asks before an
@@ -461,7 +459,7 @@ struct RetryItem {
     binding: Option<BindingInfo>,
 }
 
-/// Barrier rejections of one node+phase (`WaveRetrySeed`).
+/// Barrier rejections of one node+phase.
 struct RetrySeed {
     ctx: usize,
     phase: u8,
@@ -496,7 +494,7 @@ enum Strategy {
         batch: Vec<usize>,
         windowed: Vec<String>,
         /// The target scope's renamed names — the builder-side filter of
-        /// [`module_request`] reads the same droppable rule.
+        /// `module_request` reads the same droppable rule.
         taken: TakenNames,
     },
 }
@@ -510,9 +508,9 @@ struct FnContext {
     /// The names the covered scopes' bindings were RENAMED to earlier in
     /// this run (`renamed_in` over the scope chain): a TAKEN name is never
     /// droppable from an ask's avoid-list, however eligible it looks
-    /// (the collision fix, 2026-09-28). Shared per-scope snapshots —
+    /// (the collision fix). Shared per-scope snapshots —
     /// one `renamed_layers` `Arc` per chain scope, frozen at build time
-    /// by the `Arc`'s immutability (the #56 pattern; finding #66's fix).
+    /// by the `Arc`'s immutability.
     taken: TakenNames,
 }
 
@@ -599,7 +597,7 @@ struct Run<'a, 's, 'p, 'l, P: NameProvider> {
     fresh_scopes: Vec<(u32, u32, BScopeId)>,
     wave: u64,
     // dump
-    /// The run's per-dispatch recorder (finding #65): rows stream at
+    /// The run's per-dispatch recorder: rows stream at
     /// commit; the tests' log is the only one that retains records.
     log: &'l mut DispatchLog,
     /// The retained records — the tests' log only (empty in production).
@@ -608,7 +606,7 @@ struct Run<'a, 's, 'p, 'l, P: NameProvider> {
     names: Vec<NameRecord>,
     misses: usize,
     errors: usize,
-    /// The run's peak in-flight rendered prompts (finding #65's gauge).
+    /// The run's peak in-flight rendered prompts (a gauge).
     peak_live: (usize, u64),
     // reports
     processor: ProcessorReport,
@@ -625,8 +623,8 @@ struct Run<'a, 's, 'p, 'l, P: NameProvider> {
     replaying: std::cell::Cell<bool>,
 }
 
-/// Run the LLM naming waves over the transfer stage's state
-/// (`processUnified`). `log` is the run's per-dispatch recorder.
+/// Run the LLM naming waves over the transfer stage's state.
+/// `log` is the run's per-dispatch recorder.
 pub fn run_waves<P: NameProvider>(
     inp: &WaveInputs<'_, '_>,
     provider: &P,
@@ -646,7 +644,7 @@ pub fn run_waves<P: NameProvider>(
     // The RETAINED (graph-era) tables of those scopes, as the clear left
     // them: a function's context walks `fn.path.scope.parent` — graph-era
     // objects — and a rename made through a fresh-era scope object never
-    // reaches them (the TS's two scope epochs, exp059).
+    // reaches them (the two scope epochs).
     let n_scopes = state.view().scopes.len();
     let graph_era: HashMap<BScopeId, JsSet> = (0..n_scopes)
         .map(|i| BScopeId(i as u32))
@@ -714,7 +712,7 @@ pub fn run_waves<P: NameProvider>(
     };
     run.used = run.module_used_names();
     run.wave_loop();
-    // `processUnified`'s tail: after the module reports (pushed at
+    // The run's tail: after the module reports (pushed at
     // settle), every function's report in graph node order.
     let mut processor = std::mem::take(&mut run.processor);
     processor.prompt_guard = run.guard.take();
@@ -759,16 +757,16 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         shared + self.sets.iter().map(UsedSet::owned_names).sum::<usize>()
     }
 
-    /// Finding #66's gauges (docs/perf-inventory.md item 1): what this
+    /// The owner gauges (docs/perf-inventory.md item 1): what this
     /// `Run` retains at era end, per owner, in estimated deep heap bytes.
     /// Pure observation — this walks borrowed data and retains nothing
-    /// (#65's lesson: an instrument that holds a copy is a bug); the
+    /// (an instrument that holds a copy is a bug); the
     /// arithmetic lives in [`gauges`], pinned case-for-case in
     /// `gauges_test`. Shared `Arc` layers are counted ONCE, by pointer,
     /// exactly as [`Self::context_set_names`] counts their names.
     fn gauges(&self) -> WaveGauges {
         use gauges as g;
-        // The strategy split (finding #66's taken-set sub-gauge): the
+        // The strategy split (the taken-set sub-gauge): the
         // six constituents sum to `strategy_bytes`. The taken term
         // counts each DISTINCT retained snapshot once, by pointer, and
         // never the copy the `renamed_layers` map already charges to
@@ -961,7 +959,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `computeWaveMembers`: ready nodes in graph order; else ready when
+    /// The wave's members: ready nodes in graph order; else ready when
     /// scope-parent edges are ignored; else every pending node.
     fn wave_members(&self, pending: &[usize], done: &[bool]) -> Vec<usize> {
         let ng = self.inp.ng;
@@ -989,7 +987,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         pending.to_vec()
     }
 
-    /// `settleWaveNodes`: nodes whose work fully resolved, in node order.
+    /// Settle the nodes whose work fully resolved, in node order.
     fn settle_nodes(&mut self, live: &[RetrySeed]) {
         // A node settles once ALL its work is done: no live retry seed and
         // no deferred shadowed pass.
@@ -1174,10 +1172,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     }
 
     /// The references and writes of the binding `scope.getBinding(old)`
-    /// resolves, each counted once (finding #35: the TS's two scope epochs
-    /// re-registered a retained binding's references inside every fresh-era
-    /// crawl, so the count read up to 2x; the diagnostics count the binding,
-    /// not the crawls).
+    /// resolves, each counted once (the diagnostics count the binding, not
+    /// the crawls of the two scope epochs).
     fn ref_count(&self, b: BindingId) -> u32 {
         let bb = self.state.view().binding(b);
         (bb.refs.len() + bb.violations.len()) as u32
@@ -1219,10 +1215,9 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         Ok(bindings)
     }
 
-    /// `groupByProximity(mbNodes, 50, max)`: the TS's 50 was a RADIUS, and
-    /// it compared against `radius * 2` — so a group spans at most 100
-    /// lines from its first binding (the `<= 100` below, which is right),
-    /// and holds at most `module_group_size` bindings.
+    /// Group the module bindings by proximity: a group spans at most 100
+    /// lines from its first binding (the `<= 100` below) and holds at most
+    /// `module_group_size` bindings.
     fn group_by_proximity(&self, mbs: &[usize]) -> Vec<Vec<usize>> {
         let max = self.inp.module_group_size;
         let line = |j: usize| self.inp.ng.mb_text[j].declaration_line;
@@ -1248,7 +1243,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     // function passes
     // ------------------------------------------------------------------
 
-    /// `processFunctionBatched` up to dispatch: build the context,
+    /// A function's batched pass up to dispatch: build the context,
     /// register the phase, make the lanes.
     fn start_fn_phase(
         &mut self,
@@ -1263,8 +1258,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         {
             // The registration the setup's dark 60% paid for: the per-node
             // map inserts (a binding-info CLONE each) and the strategy the
-            // run retains for the whole era (a second clone — finding
-            // #66's `strategy_bytes` owner).
+            // run retains for the whole era (a second clone — the
+            // `strategy_bytes` owner).
             let _ph = crate::profiling::phase("setup:register-bindings");
             for (i, b) in bindings.iter().enumerate() {
                 self.ctxs[ctx].order.insert((phase, b.name.clone()), i);
@@ -1323,7 +1318,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         let chain = self.scope_chain(f);
         let layers = self.used_layers(&chain);
         // The taken view over the SAME chain's renamed-name snapshots —
-        // shared `Arc`s, not a union clone per context (finding #66: the
+        // shared `Arc`s, not a union clone per context (the
         // private clones were ~31 GB of a fresh 2.1.182 run's ~58 GB
         // peak; membership over the layers is membership over the
         // union, and the `Arc`s freeze the build-time state exactly as
@@ -1490,7 +1485,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
             .collect()
     }
 
-    /// `applyUniquifyRename`: `<name>_<k>`, bumping past name collisions.
+    /// The uniquify rename: `<name>_<k>`, bumping past name collisions.
     fn apply_uniquify(
         &mut self,
         b: &BindingInfo,
@@ -1627,8 +1622,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     /// sweep seed's accumulated one as it came; for a lane round-2, the
     /// lane's OWN history of colliding answers per duplicate id (every
     /// round, oldest first), each saying WHO holds the name where the
-    /// scopes know (2026-10-06, Andrew: every retry prompt — the #73/#74
-    /// disclosure the barrier already gave). A last answer the scope check
+    /// scopes know (every retry prompt gets the disclosure the barrier
+    /// gives). A last answer the scope check
     /// rejected for another class than a taken name gets no holder.
     fn disclosure(
         &self,
@@ -1753,10 +1748,10 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `computeWindowedUsedNames`. A name this run already APPLIED to a
-    /// covered binding is never droppable (`taken`): the avoid-list must
-    /// carry it whether or not it looks eligible — the model is otherwise
-    /// never told a natural name is in use.
+    /// The windowed used names. A name this run already APPLIED to a
+    /// covered binding is kept whatever the window (`taken`): the avoid-list
+    /// carries it whether or not it looks eligible — otherwise the model is
+    /// not told a natural name is in use.
     fn windowed_used_names(
         &self,
         f: usize,
@@ -1792,8 +1787,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         )
     }
 
-    /// `computeAlreadyRenamed`, minus every entry keyed by a name this call
-    /// is ASKING for (finding #70's residual). The section is keyed by the
+    /// The already-renamed record, minus every entry keyed by a name this
+    /// call is ASKING for. The section is keyed by the
     /// minified NAME, and a minifier reuses short names across sibling
     /// blocks: an asked `Z` is by definition not renamed yet, so a `Z → x`
     /// entry here is ANOTHER binding's carry — shown to the model as "the
@@ -1818,7 +1813,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
             .filter(|m| !m.0.is_empty())
     }
 
-    /// The name-keyed already-renamed record (TS `computeAlreadyRenamed`).
+    /// The name-keyed already-renamed record.
     fn already_renamed_by_name(&self, f: usize, ctx: usize, is_retry: bool) -> Option<StrMap> {
         let mut out: Option<JsRecord> = None;
         if let Some(pairs) = &self.inp.transferred_pairs[f]
@@ -1839,7 +1834,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         out.map(|r| StrMap(r.0))
     }
 
-    /// The function strategy's `transformSuggestion`, when it has one.
+    /// The function strategy's suggestion transform, when it has one.
     fn fn_transform(&self, f: usize) -> Option<Box<Transform<'_>>> {
         let close = self.inp.close[f].as_ref()?;
         let index = if close.prior_names.is_empty() {
@@ -1868,7 +1863,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         format!("module-binding-batch:{}", names.join(","))
     }
 
-    /// `buildModuleBindingBatchCallbacks`: the windowed names arrive from
+    /// The module-binding batch's strategy: the windowed names arrive from
     /// the per-step [`ProximityWindow`] (extracted once per step, windowed
     /// per batch — the snapshot reads the same state this group's own
     /// per-group computation read, so the lane plan is byte-identical). A
@@ -2045,7 +2040,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// The module strategy's `transformSuggestion`.
+    /// The module strategy's suggestion transform.
     fn module_transform(&self, strategy: usize) -> Box<Transform<'_>> {
         let Strategy::Module { batch, .. } = &self.strategies[strategy] else {
             unreachable!("a module strategy");
@@ -2072,7 +2067,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     // retries
     // ------------------------------------------------------------------
 
-    /// `buildWaveRetryCallbacks` (at round-A time of the next step).
+    /// Start one wave retry (at round-A time of the next step).
     fn start_retry(&mut self, seed: RetrySeed, window: Option<&ProximityWindow>) -> RetryRun {
         let ctx = seed.ctx;
         match self.ctxs[ctx].kind.clone() {
@@ -2116,7 +2111,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `executeWaveRetry`'s request. The retry's prompt carries the
+    /// The wave retry's request. The retry's prompt carries the
     /// ACCUMULATED disclosure: `previous_attempt` holds each id's LAST
     /// failed suggestion, `prior_rejects` every failed suggestion with
     /// its rejection class — the second re-ask of a colliding identifier
@@ -2126,7 +2121,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         let mut prev = JsRecord::default();
         let mut prior = PriorRejects::default();
         for item in &r.seed.items {
-            // The model's own last word (Fix B): never our decoration.
+            // The model's own last word, not our decoration.
             let last = item.rejects.last().map_or(&item.prev_name, |r| &r.word);
             prev.set(&item.id, last);
             // The lane's earlier refused answers first, then the barrier's
@@ -2149,7 +2144,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
                 ..RenameFailures::default()
             },
             // The barrier seed's cause is threaded at its own dispatch
-            // (`run_retries` → `AskSite::reask`), not through the lane.
+            // (`AskSite::reask`), not through the lane.
             rejections: Vec::new(),
             prior_rejects: Some(prior),
             refused: Vec::new(),
@@ -2171,8 +2166,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         request
     }
 
-    /// `collectWaveRetryEntries` from the retry's response, read through
-    /// the ONE answer-key owner (`naming::answer_keys`, finding #85): a
+    /// Collect the barrier entries from the retry's response, read through
+    /// the ONE answer-key owner (`naming::answer_keys`): a
     /// mangled key lands on its one asked id (its entry carries the key
     /// for the trail); a key that is a live name is never a misspelling.
     fn collect_retry_entries(&mut self, r: &RetryRun, renames: &Renames) {
@@ -2234,7 +2229,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `buildWaveRetrySeeds`: per (node, phase), in rejection order.
+    /// Build the retry seeds: per (node, phase), in rejection order.
     fn build_retry_seeds(&self, rejections: Vec<Rejection>) -> Vec<RetrySeed> {
         let mut seeds: Vec<RetrySeed> = Vec::new();
         let mut index: HashMap<(usize, u8), usize> = HashMap::new();
@@ -2263,8 +2258,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
             }
             // The item's accumulated history: the entry's prior failures
             // plus the one that just seeded this re-ask — every further
-            // retry discloses all of it. The MODEL's word is disclosed
-            // (Fix B, 2026-10-03): our decoration `ONE_HOUR_MSVal` in the
+            // retry discloses all of it. The MODEL's word is disclosed:
+            // our decoration `ONE_HOUR_MSVal` in the
             // do-not list let the model re-offer `ONE_HOUR_MS` and collide
             // again (233 of 869 first re-asks in the seeded candidate run).
             let mut rejects = entry.rejects.clone();
@@ -2297,7 +2292,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
 
     /// Run every lane and retry of a round to completion, PIPELINED —
     /// through a BOUNDED window of rendered
-    /// prompts (finding #65). The retries and the lanes' first calls form
+    /// prompts. The retries and the lanes' first calls form
     /// a backlog in dispatch order; only the first `window` are prepared
     /// now, and each completion starts backlog items (and the finished
     /// lane's follow-up, which needs its answer) as slots free — a round's
@@ -2425,7 +2420,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     }
 
     /// Prepare one backlog item's first call for the pipelined window
-    /// (finding #65: its request is BUILT here, when a slot frees — never
+    /// (its request is BUILT here, when a slot frees — not
     /// upfront). A lane with no first call finishes now (its contention
     /// events filed under (0, lane)) and frees its slot.
     fn start_backlog_item(
@@ -2513,7 +2508,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `processBatch`: one report per (node, phase) over its lanes, in
+    /// Process a batch: one report per (node, phase) over its lanes, in
     /// lane order, attached before the barrier patches it; then each
     /// lane's effects become barrier entries.
     fn collect_lanes(&mut self, lanes: Vec<LaneRun>) {
@@ -2537,8 +2532,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `processBatch`'s report over one phase's lanes, then
-    /// `fn.renameReport = merge(...)` / `ctx.report = report`.
+    /// The report over one phase's lanes, merged into the function's
+    /// rename report and set as the context's report.
     fn attach_report(&mut self, ctx: usize, strategy: usize, lanes: Vec<LaneReport>) {
         let (ty, target_id, identifiers, hash) = match &self.strategies[strategy] {
             Strategy::Fn { f, bindings, .. } => {
@@ -2566,7 +2561,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
             calls += lane.finish_reasons.len() as u64;
             finish_reasons.extend(lane.finish_reasons);
             remaining.extend(lane.remaining);
-            // The lane-repair counters (2026-09-28): the repaired `late`
+            // The lane-repair counters: the repaired `late`
             // drop, the sanitized invalid finishes, the all-failed windows.
             self.processor.late_rejections += lane.late_rejections;
             self.processor.invalid_suggestion_finishes += lane.invalid_suggestion_finishes;
@@ -2595,7 +2590,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `recordWaveRejectionOutcome`: a barrier-rejected entry reads as a
+    /// Record a rejection's outcome: a barrier-rejected entry reads as a
     /// duplicate until its retry overwrites it (keyed by the OLD name —
     /// a shadowed-pass `name#2` entry's rejection lands on `name`).
     fn record_rejection_outcome(&mut self, ctx: usize, old: &str, new: &str) {
@@ -2614,7 +2609,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `recordWaveRetryOutcome`.
+    /// Record a retried identifier's renamed outcome.
     fn record_retry_outcome(&mut self, ctx: usize, id: &str, final_name: &str) {
         if let Some(r) = self.ctxs[ctx].report.as_mut() {
             let round = r.total_llm_calls.unwrap_or(1);
@@ -2623,7 +2618,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `recordWaveRetryGiveUp`'s outcome half. `failed` is the suggestion
+    /// Record a retry give-up's outcome. `failed` is the suggestion
     /// the LAST attempt made; `attempts` counts every ask the identifier
     /// has had (the initial plus each disclosed re-ask).
     fn record_retry_give_up(&mut self, ctx: usize, id: &str, failed: &str, attempts: u64) {
@@ -2709,8 +2704,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         lr.lane = lane;
     }
 
-    /// Turn a lane's effects into barrier entries (`collectWaveRename` /
-    /// `collectWaveIdentity`).
+    /// Turn a lane's effects into barrier entries.
     fn collect_lane_effects(&mut self, lr: LaneRun) {
         let (live, target_kind) = match &self.strategies[lr.strategy] {
             Strategy::Fn { set, .. } => (Live::Fn(*set), Some(*set)),
@@ -2792,7 +2786,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     }
 
     /// A request's prompts and the recorder's material for it (the mode
-    /// decides what survives the dispatch — finding #65; the call itself
+    /// decides what survives the dispatch; the call itself
     /// always carries the rendered prompts, dropped once dispatched). The
     /// record's `seq` and `round` are assigned by the commit, in dispatch
     /// order. `site` is the ask-trace context (phase and recorded re-ask
@@ -2953,7 +2947,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     /// A pipelined call's prepared record: in the tests' retaining mode
     /// the full record (it is read back out); in a dump-streaming run
     /// only the replay source — the canonical commit is at the round's
-    /// end, and no per-ask material may sit out the round (finding #65).
+    /// end, and no per-ask material may sit out the round.
     fn prepare_pipelined(
         &self,
         request: BatchRenameRequest,
@@ -2987,7 +2981,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     }
 
     /// Fold a dispatch's live material into the run's peak gauge
-    /// (finding #65's observable — bounded by the run's window).
+    /// (bounded by the run's window).
     fn note_live(&mut self, live: usize, bytes: u64) {
         self.peak_live = (self.peak_live.0.max(live), self.peak_live.1.max(bytes));
     }
@@ -2998,7 +2992,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         self.errors += tally.errors;
     }
 
-    /// `dumpTargetForWaveCtx`.
+    /// The dump targets of a wave context: each target's session id and
+    /// span.
     fn dump_targets(&self, ctx: usize) -> Vec<(String, Span)> {
         let graph = self.inp.graph;
         match &self.ctxs[ctx].kind {
@@ -3027,7 +3022,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `applyWaveBarrier` over every collected entry. A rejected entry
+    /// Apply the barrier over every collected entry. A rejected entry
     /// runs the retry policy (`naming::reask`): a reaskable rejection
     /// with budget left seeds another DISCLOSED re-ask (the accumulated
     /// reject history travels on the entry, so every re-ask tells the
@@ -3052,8 +3047,8 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
                 self.record_identity(entry.ctx, &entry.old, entry.binding.as_ref());
                 continue;
             }
-            // Fix A (2026-10-03): an answer wearing one of the program's
-            // minified names as a word — or (round 2) handing a
+            // An answer wearing one of the program's
+            // minified names as a word — or handing a
             // multi-letter minified name back as itself — is refused
             // BEFORE it can apply: the invalid-answer path (a disclosed
             // re-ask, then give-up).
@@ -3080,7 +3075,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
                 )
             };
             // A first-pass rejection reads as a duplicate until its retry
-            // overwrites it (`recordWaveRejectionOutcome`).
+            // overwrites it.
             let first_pass = entry.rejects.is_empty();
             if first_pass {
                 self.record_rejection_outcome(entry.ctx, &entry.old, &entry.new);
@@ -3119,7 +3114,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
                 // was promised this ladder; a first-pass entry reaches it
                 // only when `--rename-retries 0` disabled the re-ask.
                 let suggestion = entry.new.clone();
-                // The shared ladder (`reask::ladder`, finding #74): it
+                // The shared ladder (`reask::ladder`): it
                 // steps past a decoration a nested binding holds exactly as
                 // past a taken one, and stops at the id's own name.
                 let scope = self.entry_scope(&entry);
@@ -3166,7 +3161,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
     }
 
     /// WHO holds the name a rejected entry wanted, as its re-ask words it
-    /// (2026-10-04) — only when the disclosed word IS the rejected name (a
+    /// — only when the disclosed word IS the rejected name (a
     /// prior-name snap can make them differ; then nothing is claimed).
     fn holder_of(&self, entry: &Entry, reason: Option<RejectionReason>) -> Option<String> {
         if entry.proposed != entry.new {
@@ -3192,7 +3187,7 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         }
     }
 
-    /// `recordWaveIdentity`.
+    /// Record an identity outcome: the name is kept.
     fn record_identity(&mut self, ctx: usize, name: &str, binding: Option<&BindingInfo>) {
         let CtxKind::Fn(f) = self.ctxs[ctx].kind else {
             return;
@@ -3209,13 +3204,13 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
             function_id: self.inp.graph.functions[f].session_id.clone(),
         });
         self.ctxs[ctx].names.set(name, name);
-        // The decision ledger: asked and kept — the sweep must not
-        // re-ask it this run (2026-09-30 provenance targeting).
+        // The decision ledger: asked and kept — the sweep skips what is
+        // marked asked this run.
         self.state.mark_asked(b.binding);
     }
 
-    /// The entry's apply closure: `applyFunctionRename` /
-    /// `applyModuleRename` through `applyLlmRename`. The second half is
+    /// The entry's apply closure, through [`Self::llm_rename`]. The second
+    /// half is
     /// the validated applier's rejection reason — the barrier's re-ask
     /// policy (`naming::reask`) reads it; `None` on success.
     fn apply(&mut self, entry: &Entry, name: &str) -> (bool, Option<RejectionReason>) {
@@ -3289,11 +3284,10 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
             == Some(b)
     }
 
-    /// `applyLlmRename`: validated rename + the `llm` trail row on the
+    /// Apply an LLM rename: validated rename + the `llm` trail row on the
     /// binding `scope.getBinding(old)` resolves (captured BEFORE). Returns
     /// the attempt and its rejection reason (None on success). The row
-    /// carries the model's answer key when it was matched tolerantly
-    /// (finding #85).
+    /// carries the model's answer key when it was matched tolerantly.
     fn llm_rename(
         &mut self,
         scope: BScopeId,
@@ -3367,9 +3361,9 @@ pub fn extract_retry_snippet(code: &str, identifiers: &[String]) -> String {
             ..=(i + RETRY_SNIPPET_CONTEXT_LINES).min(lines.len() - 1)
     };
     // Every retried identifier's FIRST occurrence is kept whatever the
-    // budget (the prompt guard's audit, 2026-10-04 — `naming::shown`):
-    // the budget used to be the first 80 line indices in line order, so an
-    // identifier used often early could crowd a later one out entirely.
+    // budget (`naming::shown`): a budget of the first line indices in line
+    // order would let an identifier used often early crowd a later one out
+    // entirely.
     let mut kept: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     kept.insert(0);
     let mut seen: HashSet<&str> = HashSet::new();
@@ -3443,8 +3437,8 @@ pub fn refused_answers(
 
 /// The retry do-not list — the "Names already in use" list of EVERY retry
 /// prompt (a lane round-2, a barrier re-ask, a sweep re-ask) — and the ONE
-/// owner of its order (Andrew, 2026-10-06: "prioritize the names that were
-/// chosen that already collided at the top … ahead of the globals"):
+/// owner of its order (the names that already collided come first, ahead
+/// of the globals):
 ///
 /// 1. the model's OWN refused answers (`refused`, all rounds), never cut;
 /// 2. the in-use names that share a refused answer's stem
@@ -3452,9 +3446,8 @@ pub fn refused_answers(
 /// 3. the windowed program names;
 /// 4. the windowed built-ins and globals (`is_well_known_name`) last —
 ///
-/// to [`RETRY_USED_NAMES_CAP`]. Before, the list was the refused answers
-/// then the windowed list, built-ins FIRST: of 25 names ~1.4 came from
-/// the program (the 2026-10-06 investigation).
+/// to [`RETRY_USED_NAMES_CAP`]. With the built-ins first, of 25 names
+/// ~1.4 came from the program.
 pub fn build_retry_used_names<S: AsRef<str>>(
     refused: &[String],
     in_use: impl IntoIterator<Item = S>,

@@ -413,7 +413,7 @@ fn arrow_block<'a>(a: &'a ArrowFunctionExpression<'a>) -> Option<&'a [Statement<
 
 /// Which unit holds a byte position — the innermost one: a body unit
 /// (lazy-init or factory body) before its container, a module of a
-/// webpack table before the table's statement (exp105: units nest to any
+/// webpack table before the table's statement (units nest to any
 /// depth). The ONE owner of the position → unit question (the reference
 /// graph's edges and discovery's seeds both ask it).
 #[derive(Clone, Debug, Default)]

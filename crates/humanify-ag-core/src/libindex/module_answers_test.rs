@@ -1,5 +1,5 @@
 //! The names-mode module-answer reader's fixtures (library-names plan
-//! step 4, exp156): the `modules.<slice>.jsonl` rows the index writes,
+//! step 4): the `modules.<slice>.jsonl` rows the index writes,
 //! keyed by whole-module vendor content key, become the planner's
 //! per-module answers.
 

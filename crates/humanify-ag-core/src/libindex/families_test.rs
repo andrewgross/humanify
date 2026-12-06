@@ -65,16 +65,16 @@ fn the_shipped_derived_links_parse_and_join_a_known_rename() {
 
 #[test]
 fn the_shipped_derived_links_cover_the_default_index_s_packages() {
-    // exp119: the links are derived over EVERY package of the default index
+    // The links are derived over EVERY package of the default index
     // (k2-all), so a GitHub-recorded fork the index holds under a scope is its
-    // original's family (exp113/exp117 saw @redocly/ajv claim ajv's code).
+    // original's family (@redocly/ajv was seen claiming ajv's code).
     let f = PackageFamilies::shipped().with_shipped_links();
     assert!(f.same("ajv", "@redocly/ajv"));
 }
 
 #[test]
 fn the_shipped_derived_links_cover_every_corpus_truth_label() {
-    // exp120: the links are also derived over every package name a scoring
+    // The links are also derived over every package name a scoring
     // corpus's truth labels with, so a fork that only the truth names (Snyk's
     // @snyk/graphlib, apps-webpack) is its original's family.
     let f = PackageFamilies::shipped().with_shipped_links();

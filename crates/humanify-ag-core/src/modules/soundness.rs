@@ -1,5 +1,4 @@
-//! Detection of constructs that make name-based renaming unsound (WP1.5) —
-//! TS original: `src/analysis/soundness.ts`.
+//! Detection of constructs that make name-based renaming unsound.
 //!
 //! A `with (obj) { ... }` block resolves bare identifiers against obj's
 //! properties at RUNTIME; a direct `eval(...)` executes source that can
@@ -12,9 +11,8 @@
 //! the module-level bindings too. Functions off the scope chain keep
 //! renaming — eval'd code cannot see their locals.
 //!
-//! Span-based port: the TS taint set is `Set<t.Node>` over function NODES;
-//! the Rust set is the functions' SPANS (the dump's identity). Runs once
-//! per file at graph-build time; the rename passes (WP2+) freeze tainted
+//! The taint set is the functions' SPANS (the dump's identity). Runs once
+//! per file at graph-build time; the rename passes freeze tainted
 //! functions — and, when any site exists, module bindings — so neither the
 //! LLM pass nor prior-version transfer renames them.
 
@@ -50,7 +48,7 @@ pub fn collect_eval_with_taint(semantic: &Semantic<'_>) -> EvalWithTaint {
         }
         site_count += 1;
         // Walk up from the site, collecting every enclosing function's span
-        // (the TS taintScopeChain's getFunctionParent chain) — via the one
+        // (the function-parent chain) — via the one
         // owner of the enclosing-functions question.
         for id in crate::cut::enclosing_function_node_ids(node.id(), nodes) {
             let span = nodes.get_node(id).span();

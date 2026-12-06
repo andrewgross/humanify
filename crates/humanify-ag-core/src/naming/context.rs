@@ -1,5 +1,5 @@
-//! The per-function naming context — src/rename/context-builder.ts
-//! `buildContext`: callee signatures, call sites, the identifiers already
+//! The per-function naming context: callee signatures, call sites, the
+//! identifiers already
 //! in use, and (when the scope parent is still pending) the parent scope's
 //! declarations as read-only context.
 //!
@@ -8,18 +8,16 @@
 //! order (a rename moves a binding's key to the END of its scope's table),
 //! and generated code for non-trivial params, callee bodies and parent
 //! declarations. That state belongs to the rename overlay and the renderer
-//! (WP4.3 / rename::validated), so this module takes it as a [`ContextView`]
-//! and owns everything the TS decides FROM it: the callee name precedence,
+//! (`rename::validated`), so this module takes it as a [`ContextView`]
+//! and owns everything decided FROM it: the callee name precedence,
 //! the param forms, the 3-line snippet, the ordered union of used names,
 //! and the context-var rules (first line, JS trim, ≤ 120 UTF-16 units,
-//! stop after 30). Gated against every buildContext call of the four
-//! oracle pairs with the TS's own view captured at call time
-//! (`humanify-ag prompt-gate`, context section).
+//! stop after 30).
 
 use humanify_ag_model::js::{trim, utf16_len};
 use humanify_ag_model::llm::CalleeSignature;
 
-/// A callee parameter as the TS classifies it.
+/// A callee parameter and its classification.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ParamView {
@@ -35,7 +33,7 @@ pub enum ParamView {
     Other { code: String },
 }
 
-/// One internal callee, as `getCalleeSignatures` reads it.
+/// One internal callee, as the callee-signature builder reads it.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalleeView {
@@ -52,7 +50,7 @@ pub struct CalleeView {
     pub body_code: String,
 }
 
-/// A parent-scope binding's declaration, as `getBindingDeclCode` reads it.
+/// A parent-scope binding's declaration.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeclView {
     /// A function or class declaration — contributes nothing.
@@ -145,7 +143,7 @@ fn callee_signature(c: &CalleeView) -> CalleeSignature {
 
 /// Every binding name from the function's scope outward, then the file's
 /// free names — an insertion-ordered set.
-/// The Set's order has ONE owner, [`UsedSet`] (the wave processor holds
+/// The Set's order has ONE owner, [`crate::naming::waves::used_set::UsedSet`] (the wave processor holds
 /// the same layers shared across contexts).
 fn used_identifiers(view: &ContextView) -> Vec<String> {
     use crate::naming::waves::used_set::{NameLayer, UsedSet};
@@ -159,7 +157,7 @@ fn used_identifiers(view: &ContextView) -> Vec<String> {
     UsedSet::new(layers).order().map(str::to_string).collect()
 }
 
-/// `getParentScopeContextVars`: eligible bindings' declaration first
+/// The parent scope's context vars: eligible bindings' declaration first
 /// lines, JS-trimmed, at most 120 UTF-16 units, stopping once 30 are kept.
 fn parent_context_vars(
     bindings: &[ParentBinding],

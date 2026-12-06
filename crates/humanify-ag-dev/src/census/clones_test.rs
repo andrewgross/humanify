@@ -1,7 +1,7 @@
 //! The clone census is a review ratchet: a cross-file twin among non-test
 //! functions exits nonzero unless allowlisted. Both directions are proven
 //! on planted trees (a detector whose red was never observed is a zero
-//! nobody validated) — the port of test/clone-census.test.ts.
+//! nobody validated).
 
 use std::path::Path;
 

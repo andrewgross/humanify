@@ -1,5 +1,4 @@
-//! The per-identifier strategy trail (WP3.1) — TS original:
-//! `src/rename/strategy-trail.ts`.
+//! The per-identifier strategy trail.
 //!
 //! Every naming strategy that CONSIDERS a binding records its attempt
 //! (applied / rejected / abstained / vote-routed + reason). Recording for a
@@ -9,15 +8,13 @@
 //! Post passes (naming floor, reconcile, sweep) legitimately act on settled
 //! bindings: `record_post_pass` keeps appending and moves `terminal_by`.
 //!
-//! Identity: the TS keys entries by the declaration IDENTIFIER NODE (epoch-
-//! stable across Babel's scope re-crawls, exp059). The Rust key is the
-//! declaration identifier's span in its anchored text — the same identity,
-//! and the one the dump joins on. Entries keep FIRST-RECORD order (the TS
-//! `Map` insertion order): the report and the funnel read it.
+//! Identity: the key is the declaration identifier's span in its anchored
+//! text — the one the dump joins on. Entries keep FIRST-RECORD order: the
+//! report and the funnel read it.
 //!
 //! The trail is owned by the rename state's applier (`rename::validated`):
 //! tiers do not write it directly for renames — `attempt_validated_rename`
-//! records the attempt it decided (02 §5: a tier cannot run untrailed; the
+//! records the attempt it decided (a tier cannot run untrailed; the
 //! applier counts the calls that opted out).
 
 use std::collections::BTreeMap;
@@ -25,8 +22,8 @@ use std::collections::BTreeMap;
 use humanify_ag_model::dump::{SpanKey, TransferAttempt, TransferRow};
 use oxc_span::Span;
 
-/// A naming strategy — the closed set of tiers the TS records (`strategy`
-/// strings, pinned against the oracle's transfers.json tiers).
+/// A naming strategy — the closed set of tiers the trail records (the
+/// `strategy` strings of transfers.json).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Tier {
     ExactMatch,
@@ -54,19 +51,19 @@ pub enum Tier {
     ToolchainPlumbing,
     /// A name the pipeline chooses for a library import from its specifier
     /// (`require("path")` -> `pathModule`, `naming::plumbing::
-    /// name_library_imports`, 2026-10-06): never asked of the model.
+    /// name_library_imports`): not asked of the model.
     LibraryImport,
     /// A lazy-init wrapper named `init<Name>` from its module's name — the
     /// model's answer to "what is this file for?" (`naming::module_names`,
     /// docs/design/module-naming.md), the same name its file takes.
     ModuleNaming,
     /// A library identifier's name restored from the index's own answer
-    /// (`naming::restore`, exp160, library-names plan step 7): the name
+    /// (`naming::restore`, library-names plan step 7): the name
     /// the package's source declares, never asked of the model, never a
     /// guess — absent slots keep whatever named them.
     Restoration,
     /// A lazy-init wrapper given the init name of the prior module it is
-    /// by content (`naming::module_names::init_identity`, exp232): the
+    /// by content (`naming::module_names::init_identity`): the
     /// prior's own name, before the module step plans its asks.
     ModuleIdentity,
     /// A class-private member's name (`naming::private_members`): the
@@ -75,7 +72,7 @@ pub enum Tier {
 }
 
 impl Tier {
-    /// The TS strategy string.
+    /// The strategy string.
     pub fn as_str(self) -> &'static str {
         match self {
             Tier::ExactMatch => "exact-match",
@@ -128,7 +125,7 @@ impl Outcome {
     }
 }
 
-/// Which anchored text a declaration span indexes into (07 §1): naming-era
+/// Which anchored text a declaration span indexes into: naming-era
 /// records anchor `fresh`; the reconcile pass parses the generated output;
 /// the deferred sweep the reconciled output (else the generated).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -150,7 +147,7 @@ impl Anchor {
     }
 }
 
-/// One recorded attempt (`StrategyAttempt`).
+/// One recorded attempt.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Attempt {
     pub tier: Tier,
@@ -159,7 +156,7 @@ pub struct Attempt {
     /// `newName` — the proposed name.
     pub proposed_name: Option<String>,
     /// References the binding had WHEN THIS ATTEMPT RAN; None = not
-    /// measured (never collapsed into zero — the exp059 smoking gun).
+    /// measured (kept apart from zero: a zero count is itself a finding).
     pub ref_count: Option<u32>,
     /// The scope block the rename went through (`scopeBlock`, the byte
     /// span; the diagnostics print it as UTF-16 `start:end`) — the llm
@@ -167,7 +164,7 @@ pub struct Attempt {
     pub scope_block: Option<oxc_span::Span>,
     /// The model's own answer KEY when it was not the asked identifier
     /// verbatim and the answer-key owner (`naming::answer_keys`) matched
-    /// it tolerantly (`y$` for the asked `y$_`, finding #85). None for an
+    /// it tolerantly (`y$` for the asked `y$_`). None for an
     /// exact key and for every non-LLM tier.
     pub answer_key: Option<String>,
 }
@@ -230,7 +227,7 @@ fn target_key(e: &TrailEntry) -> SpanKey {
     }
 }
 
-/// One binding's trail (`StrategyTrailEntry`).
+/// One binding's trail.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TrailEntry {
     pub target: TrailTarget,
@@ -247,17 +244,16 @@ pub struct TrailEntry {
     pub post_settle_votes: u32,
 }
 
-/// `strategy → outcome → count`, in first-seen order (the TS object order).
+/// `strategy → outcome → count`, in first-seen order.
 pub type Funnel = Vec<(Tier, Vec<(Outcome, u64)>)>;
 
-/// The recorder (`StrategyTrailRecorder`).
+/// The recorder.
 #[derive(Clone, Debug, Default)]
 pub struct StrategyTrail {
     enabled: bool,
     entries: Vec<TrailEntry>,
     index: BTreeMap<TrailTarget, usize>,
-    /// The run-wide validated-rename claim counters (TS: a module-level
-    /// recorder like the trail): each pass state starts from the trail it
+    /// The run-wide validated-rename claim counters: each pass state starts from the trail it
     /// continues and writes its total back on `finish`.
     pub claims: crate::rename::validated::RenameClaimStats,
 }
@@ -383,10 +379,9 @@ impl StrategyTrail {
         funnel
     }
 
-    /// transfers.json rows (`writeTransfers`): every entry, span-keyed in
-    /// its own anchored text, sorted by span key (stable — ties keep
-    /// first-record order, as the TS `Array.sort` does). Spans are the
-    /// text's UTF-8 byte offsets already (07 §1's decided unit).
+    /// transfers.json rows: every entry, span-keyed in its own anchored
+    /// text, sorted by span key (stable — ties keep first-record order).
+    /// Spans are the text's UTF-8 byte offsets already.
     pub fn transfer_rows(&self) -> Vec<TransferRow> {
         let mut rows: Vec<TransferRow> = self
             .entries

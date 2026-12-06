@@ -1,4 +1,4 @@
-//! The restoration rule's unit tests (exp160, library-names plan step 7):
+//! The restoration rule's unit tests (library-names plan step 7):
 //! the index's answer names a claimed statement's slots, a slot the answer
 //! does not cover falls back to the era's own naming, an ambiguous answer
 //! abstains, conflicting prints abstain, and a binding the validated path
@@ -35,7 +35,7 @@ fn region(statements: &[usize]) -> Vec<ClaimedRegion> {
 }
 
 /// One captured answer keyed by the print hash the test computed locally —
-/// in production the key comes from the index (exp159), here from the same
+/// in production the key comes from the index, here from the same
 /// walk the application runs.
 fn row(answer: RestoreAnswer) -> RestorationRow {
     RestorationRow {
@@ -255,7 +255,7 @@ fn an_unanswered_hash_is_silence() {
 }
 
 // ---------------------------------------------------------------------------
-// The per-statement site rows (exp164): what the restoration SAW at each
+// The per-statement site rows: what the restoration SAW at each
 // claimed statement — every print's answer state, every apply decision —
 // the measurement the minted-premium census reads.
 // ---------------------------------------------------------------------------
@@ -526,7 +526,7 @@ fn a_vendored_body_s_slot_is_restored_on_the_bundle() {
 
 #[test]
 fn a_container_statement_s_answer_is_restored_on_the_bundle() {
-    // exp164: the mint premium. The claimed CONTAINER statements (the
+    // The mint premium. The claimed CONTAINER statements (the
     // unspliced lazy-init wrappers) were Site B's blind spot — their
     // bindings are frozen by the library layout and never asked, so they
     // minted. The capture carries their answers too; the unpack applies

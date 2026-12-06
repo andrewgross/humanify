@@ -1,6 +1,6 @@
 //! acorn 8.19.0's TOKENIZER (`acorn.tokenizer(text, {ecmaVersion:
 //! "latest", sourceType: "script", allowHashBang, ...})`), the one
-//! `tokens14.mjs` runs for scorer 14's map-defect layer: the same token
+//! scorer 14's map-defect layer was built with: the same token
 //! stream and the same error position, over the same UTF-16 code units.
 //! Tokenizer-only mode guesses regex-vs-division from acorn's token
 //! context stack (`tokencontext.js`), not from a parse; that guess is
@@ -13,8 +13,8 @@
 //! Regular-expression PATTERN validation (acorn's `regexp.js`) is
 //! delegated to `oxc_regular_expression` (the same ECMAScript grammar,
 //! Annex B included); flags are validated here exactly as acorn does.
-//! Proof (b') and the token-stream differential (`tokens14` verb) are
-//! what show the two accept the same patterns on the corpora's inputs.
+//! The frozen layer re-freezing byte for byte (`library layers`) is what
+//! shows the two accept the same patterns on the corpora's inputs.
 
 use super::acorn_tables::{ASTRAL_CHAR, ASTRAL_START, BMP_CHAR, BMP_START};
 

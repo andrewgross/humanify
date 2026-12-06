@@ -1,4 +1,4 @@
-//! The CLI crate (02 §2): the ONE parse point (`surface` declares the
+//! The CLI crate: the ONE parse point (`surface` declares the
 //! options, `config` resolves and validates them into the run's typed
 //! `Config`), the ONE environment reader (`env`), exit codes / ERROR
 //! blocks / progress UI. Below the parse point nothing reads argv, the

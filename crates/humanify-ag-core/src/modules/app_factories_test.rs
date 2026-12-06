@@ -1,4 +1,4 @@
-//! exp172: the app-factory decision (pure) and the entry gate (parsed).
+//! The app-factory decision (pure) and the entry gate (parsed).
 
 use std::collections::BTreeSet;
 

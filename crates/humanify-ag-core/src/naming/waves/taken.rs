@@ -1,15 +1,14 @@
 //! A context's TAKEN names (the names the covered scopes' bindings were
-//! RENAMED to earlier in this run), held as SHARED per-scope snapshots —
-//! the #56 pattern on the renamed-name field.
+//! RENAMED to earlier in this run), held as SHARED per-scope snapshots.
 //!
 //! The question the set answers never changed: at prompt and validation
 //! time, "is this name already used in a scope I care about" — a TAKEN
 //! name is never droppable from an ask's avoid-list, however eligible it
-//! looks (the collision fix, 2026-09-28). What changed is the holding:
+//! looks (the collision fix). What changed is the holding:
 //! `build_context` used to UNION the scope chain's renamed names into one
 //! private `HashSet` per context — a full clone of every name, retained
 //! for the whole era, ~590 KB per function pass and ~31 GB of the fresh
-//! 2.1.182 run's ~58 GB peak (finding #66's split). Here each layer is
+//! 2.1.182 run's ~58 GB peak. Here each layer is
 //! the `renamed_layers` map's immutable snapshot of ONE scope's renamed
 //! names, shared (`Arc`) by every context built while that scope's table
 //! is unchanged; membership over the chain's layers is membership over
@@ -44,7 +43,7 @@ impl TakenNames {
         &self.layers
     }
 
-    /// The view's OWN estimated heap bytes for finding #66's gauges
+    /// The view's OWN estimated heap bytes for the owner gauges
     /// (naming::waves::processor::gauges): the per-context Arc list —
     /// deliberately NOT the shared snapshots' contents (the split counts
     /// each distinct snapshot once, by pointer, across every context

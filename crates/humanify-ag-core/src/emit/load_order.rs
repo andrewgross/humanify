@@ -1,5 +1,4 @@
-//! Load-time dependency model for a module's top-level statements (exp038)
-//! — TS `src/split/load-order.ts`.
+//! Load-time dependency model for a module's top-level statements.
 //!
 //! What each statement READS, WRITES and whether it has an observable
 //! EFFECT while the module loads. Function/arrow BODIES are excluded (they
@@ -9,7 +8,7 @@
 //! unconstrained, and every edge points forward in bundle order (so the
 //! bundle order is always a legal answer).
 //!
-//! The walk is Babel's, over oxc's typed AST: the TS dispatches on Babel
+//! The walk is Babel's, over oxc's typed AST: it dispatches on Babel
 //! node types (`t.isIdentifier`, `t.isFunction`, …) and falls back to
 //! `VISITOR_KEYS` for everything else, so every Babel Identifier the walk
 //! can reach is a READ — labels, catch parameters, a nested declarator's
@@ -70,7 +69,7 @@ pub struct LoadOrderOptions {
     pub target_writing_call_names: HashSet<String>,
 }
 
-/// An insertion-ordered set of names (the TS `Set<string>`).
+/// An insertion-ordered set of names.
 #[derive(Default)]
 struct NameSet {
     order: Vec<String>,
@@ -228,7 +227,7 @@ impl<'o> Ctx<'o> {
         }
     }
 
-    /// `walkAssignment`.
+    /// An assignment: what it writes and reads.
     fn assignment(&mut self, a: &oxc_ast::ast::AssignmentExpression<'_>) {
         match &a.left {
             AssignmentTarget::AssignmentTargetIdentifier(id) => {
@@ -245,7 +244,7 @@ impl<'o> Ctx<'o> {
         self.expr(&a.right);
     }
 
-    /// `walkUpdate`.
+    /// An update (`x++`): what it writes and reads.
     fn update(&mut self, u: &oxc_ast::ast::UpdateExpression<'_>) {
         match &u.argument {
             SimpleAssignmentTarget::AssignmentTargetIdentifier(id) => {
@@ -301,7 +300,7 @@ impl<'o> Ctx<'o> {
         }
     }
 
-    /// `walkMember`: the base binding is read; the read itself is
+    /// A member access: the base binding is read; the read itself is
     /// effect-free.
     fn member(&mut self, m: &MemberExpression<'_>) {
         match m {
@@ -330,7 +329,7 @@ impl<'o> Ctx<'o> {
         }
     }
 
-    /// `walkCall` for a (Babel) CallExpression / OptionalCallExpression.
+    /// A (Babel) CallExpression / OptionalCallExpression.
     fn call(&mut self, call: &CallExpression<'_>) {
         let name = callee_name(&call.callee);
         if let Some(name) = name
@@ -954,10 +953,10 @@ fn build_dependencies(
     preds
 }
 
-/// `orderRespectingLoadOrder`: `slots` as close to `desired` as the
+/// `slots` as close to `desired` as the
 /// load-time dependencies allow — greedy topological scheduling, taking
 /// the ready statement the desired order wants soonest (ties never occur:
-/// ranks are a permutation; the index breaks them as the TS heap does).
+/// ranks are a permutation; the index breaks them).
 pub fn order_respecting_load_order(
     slots: &[usize],
     desired: &[usize],

@@ -2,7 +2,7 @@
 //! semantics — the wave processor's shared name sets are read in insertion
 //! order (the prompt's first-50 used names, the proximity window) and
 //! mutated by `delete(old); add(new)` pairs, which move a name to the END
-//! (15-porting-lessons §4: order is a decision input).
+//! (order is a decision input).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -59,7 +59,7 @@ impl JsSet {
         self.iter().cloned().collect()
     }
 
-    /// The Set's estimated deep heap bytes for finding #66's gauges
+    /// The Set's estimated deep heap bytes for the owner gauges
     /// (naming::waves::processor::gauges): every member is stored TWICE —
     /// once as the `pos` HashMap's key, once as the `order` BTreeMap's
     /// value — so both sides are counted. Deterministic lower-bound
@@ -111,7 +111,7 @@ impl JsRecord {
         }
     }
 
-    /// The record's estimated deep heap bytes for finding #66's gauges:
+    /// The record's estimated deep heap bytes for the owner gauges:
     /// the pair Vec's element slots plus every key and value buffer.
     /// Deterministic lower-bound arithmetic, pinned in gauges_test.
     pub fn deep_bytes(&self) -> u64 {

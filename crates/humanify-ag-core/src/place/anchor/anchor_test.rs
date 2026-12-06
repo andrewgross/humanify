@@ -1,5 +1,5 @@
-//! contentAnchorVerdicts + changedLineFraction, case for case with the TS
-//! (test/parity/wp51-anchor.json, from test/parity/wp51-anchor-probe.ts).
+//! The content-anchor verdicts and the changed-line fraction, case for case
+//! with the frozen spec (test/parity/wp51-anchor.json).
 
 use super::{PriorStatement, changed_line_fraction, content_anchor_verdicts, literals_of};
 use serde_json::Value;

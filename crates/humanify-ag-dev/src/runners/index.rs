@@ -1,7 +1,5 @@
 //! `index build <spec>`: build a library fingerprint index from its
-//! committed spec, chunked (the port of `scripts/build-index.sh`, branch
-//! exp184-index-spec, on today's binary: the builder is
-//! `humanify-ag index build` since exp186).
+//! committed spec, chunked (the builder is `humanify-ag index build`).
 //!
 //! The builder holds the plan and the execution, but one builder process
 //! runs at most `--jobs` package builds at a time, and a full build is
@@ -13,7 +11,7 @@
 //! then ONE `--merge-only`. A rerun skips every shard the store holds, so
 //! a stopped build resumes.
 //!
-//! No host-wide lock (exp205): the coordinating agent decides what runs
+//! No host-wide lock: the coordinating agent decides what runs
 //! beside a build, from its footprint. Two builds must still never write
 //! one store (a shard's temp name is fixed per shard, so two writers of one
 //! shard collide) or one work dir (logs, the dry run's state), so the build

@@ -1,4 +1,4 @@
-//! The statement reference graph (exp095 library discovery,
+//! The statement reference graph (library discovery,
 //! docs/design/library-discovery.md §4): what each top-level statement of
 //! the app code references, at STATEMENT granularity, over every resolved
 //! binding — one of the two builders of the ONE graph
@@ -11,7 +11,7 @@
 //! ([`crate::cut::units::container_units`], without factory bodies: a
 //! bundled module is one external unit here).
 //!
-//! **Edges** u → v, for every binding scope analysis resolves (design §4):
+//! **Edges** u → v, for every binding scope analysis resolves:
 //!
 //! - a READ in `u` points at the declaring unit AND at every unit that
 //!   writes the binding (a lazy module's body statement `x = …` is the real
@@ -272,7 +272,7 @@ pub fn build_reference_graph<'a>(
 
 /// [`build_reference_graph`], and with `factory_bodies` each bundled
 /// CommonJS module cut into its body statements (`FactoryBody` units, the
-/// index side's unit model: exp128), its wrapper pointing at each of them
+/// index side's unit model), its wrapper pointing at each of them
 /// as a lazy wrapper does.
 pub fn build_reference_graph_with<'a>(
     _code: &str,

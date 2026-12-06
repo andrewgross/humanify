@@ -11,7 +11,9 @@
 //! heap. (`humanify-library-index/2` parsed every JSONL row into hash maps
 //! on load: 2.3 s and ~1.3 GB per run on the 577 MB step-4 index.)
 //!
-//! Five tables, one writer and one reader each, in this file:
+//! Five lookup tables, one writer and one reader each, in this file (the
+//! names table, [`NameTable`], is a sixth, described beside it; the helper
+//! table [`HELPERS_FILE`] is only named here and read by `lookup`):
 //!
 //! - [`PACKAGES_FILE`] — every owner package, sorted by name; an owner id
 //!   is its position.
@@ -55,7 +57,7 @@ use super::lookup::UnitHit;
 pub const PACKAGES_FILE: &str = "packages.json";
 /// The literal lookup table.
 pub const LITERALS_FILE: &str = "literals.bin";
-/// The helper table (exp129, [`super::format::HelperRow`] lines); an index
+/// The helper table ([`super::format::HelperRow`] lines); an index
 /// whose manifest lists none has no helper prints.
 pub const HELPERS_FILE: &str = "helpers.jsonl";
 
@@ -874,7 +876,7 @@ pub fn names_rows_file(slice: &str) -> String {
     format!("names.{slice}.jsonl")
 }
 
-/// `names.<slice>.bin`: a slice's names lookup table (exp159, `names/1`),
+/// `names.<slice>.bin`: a slice's names lookup table (`names/1`),
 /// keyed by unit row id ([`UnitHit::row`]).
 pub fn names_file(slice: &str) -> String {
     format!("names.{slice}.bin")
@@ -926,7 +928,7 @@ impl NameInterner {
     }
 }
 
-/// One names row in the merger's interned form (exp161): the unit row id
+/// One names row in the merger's interned form: the unit row id
 /// ([`unit_row_ids`]'s order, the bin's keys) and the row's name lists —
 /// each entry (slot, name id, kind ordinal) in the interner's id space,
 /// the lists in ([`super::names::RestoredName`])'s order (slot, name
@@ -1006,7 +1008,7 @@ pub fn compact_name_rows(
 /// [`NAMES_STRINGS_FILE`]. No names rows, no names files (an index built
 /// without the names pass carries neither).
 ///
-/// The rows come in the merger's interned form ([`NameRowCompact`], exp161
+/// The rows come in the merger's interned form ([`NameRowCompact`]
 /// — the full merge holds millions of them, so no Strings ride the merge
 /// path); the interner is already populated (every distinct name, sorted —
 /// the ids are its positions) and is read here, never grown.
@@ -1061,7 +1063,7 @@ pub struct RawName {
     pub kind: u32,
 }
 
-/// What a unit print's restore lookup answers (exp159): nothing — no
+/// What a unit print's restore lookup answers: nothing — no
 /// names table, no row, nothing recovered — or the names its versions
 /// were recovered with, one list when they agree, several (an ambiguous
 /// answer) when the sources disagree.
@@ -1073,7 +1075,7 @@ pub enum RestoreAnswer {
     Ambiguous(Vec<Vec<super::names::RestoredName>>),
 }
 
-/// One print hash's captured restoration (exp160): the package that
+/// One print hash's captured restoration: the package that
 /// claimed the print and the index's answer for it. Keyed by print hash
 /// — the discovery capture builds the map; the naming side looks its
 /// units up in it.
@@ -1100,7 +1102,7 @@ impl NameTable {
     /// `unit_rows` supply the row count and the ids' order
     /// ([`unit_row_ids`]'s, the order the run reads); `rows` are already
     /// in row-id order, each row's lists in ([`super::names::RestoredName`]'s)
-    /// order and unique — the merger's guarantee (exp161), checked here.
+    /// order and unique — the merger's guarantee, checked here.
     pub fn encode(unit_rows: &[UnitRow], rows: &[NameRowCompact]) -> Result<Vec<u8>, TableError> {
         let n_rows = unit_rows.len() as u64;
         let mut row_starts: Vec<u64> = Vec::with_capacity(rows.len() + 1);

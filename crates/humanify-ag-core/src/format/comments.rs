@@ -6,7 +6,7 @@
 //!
 //! With `comments: false` nothing here is printed (only an `@license` /
 //! `@preserve` comment would be, and `super::format_file` prints those as
-//! a file header — [`license_comments`], finding #46), but
+//! a file header — [`license_comments`]), but
 //! attached comments still decide output bytes: parentheses kept around a
 //! parenthesized expression with a leading block comment, `(`…`)` at a
 //! no-line-terminator position with a newline comment, an arrow's lone
@@ -393,7 +393,7 @@ fn drop_source_map_comments(tree: &mut Tree) {
 
 /// The comments Babel's `shouldPrintComment` keeps with `comments: false`
 /// — exactly the `@license` / `@preserve` ones — in source order, each as
-/// its source text (`/*…*/` or `//…`). Finding #46: the formatter prints
+/// its source text (`/*…*/` or `//…`). The formatter prints
 /// them as a header (see `super::format_file`).
 pub fn license_comments(tree: &Tree) -> Vec<String> {
     tree.comments

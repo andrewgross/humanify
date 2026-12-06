@@ -1,5 +1,5 @@
-//! The JavaScript-regex semantics the TS detectors inherit from V8, as
-//! explicit primitives (WPB.1). The TS patterns are non-unicode-mode
+//! The JavaScript-regex semantics the detectors' patterns are written in, as
+//! explicit primitives. The patterns are non-unicode-mode
 //! `RegExp`s, so:
 //!
 //! - `\s` is ECMAScript WhiteSpace + LineTerminator — it includes U+FEFF
@@ -77,7 +77,7 @@ pub fn js_prefix(s: &str, units: usize) -> &str {
 }
 
 /// The UTF-16 code-unit offset of byte offset `byte_at` (a char boundary
-/// of `s`) — a JS string index, for writers that must reproduce the TS's
+/// of `s`) — a JS string index, for writers that record JS string
 /// offsets from a Rust byte span.
 pub fn utf16_offset(s: &str, byte_at: usize) -> usize {
     s[..byte_at].chars().map(char::len_utf16).sum()

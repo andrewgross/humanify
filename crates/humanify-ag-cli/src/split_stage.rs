@@ -1,5 +1,4 @@
-//! Stages 10-12 as the pipeline runs them — TS unified.ts `runSplit` /
-//! `tryStableSplit`: load the prior ledger, the split
+//! Stages 10-12 as the pipeline runs them: load the prior ledger, the split
 //! ([`humanify_ag_core::emit::stable_split`]), then the COMMIT into the
 //! output tree (drop the consumed source, put the tree, the ledger, the
 //! `-vv` match map, the humanified bundle, the stage hashes), then the
@@ -9,8 +8,7 @@
 //!
 //! Every handoff is an in-process value: the shipped text and the prior
 //! carry come from the naming stage, the ledger and the runnable file list
-//! from the split. The per-stage verbs (`humanify-ag emit`, `humanify-ag
-//! finish`) call the same core owners.
+//! from the split.
 
 use std::path::Path;
 
@@ -44,7 +42,7 @@ use humanify_ag_core::output_tree::OutputTree;
 /// What the split stage is given.
 pub struct SplitStageInput<'a> {
     pub layout: crate::layout_stage::LayoutInput<'a>,
-    /// The embedded files the linked input reads by path (exp217): the
+    /// The embedded files the linked input reads by path: the
     /// runnable tree's `embedded/`.
     pub embedded_files: &'a [humanify_ag_core::unpack::chunk_link::EmbeddedFile],
     /// The run's input bundle (`filename`).
@@ -67,19 +65,19 @@ pub struct SplitStageInput<'a> {
     pub markers: MarkerOffer,
     pub switches: &'a SwitchState,
     pub provider: &'a dyn NameProvider,
-    /// The run's per-dispatch recorder (finding #65): the `folders` site's
+    /// The run's per-dispatch recorder: the `folders` site's
     /// rows stream at commit.
     pub log: &'a mut humanify_ag_core::artifact_dump::DispatchLog,
     /// How big one split-namer prompt may get (`--context-tokens`, `--max-tokens`).
     pub namer_budget: SplitNamerBudget,
-    /// The rendered-prompt window (finding #65).
+    /// The rendered-prompt window.
     pub prompt_window: usize,
     /// The naming stage's input text (the beautified, pre-rename runtime) —
-    /// the vendor bridge's (finding #60) raw-name anchor. None when no
+    /// the vendor bridge's raw-name anchor. None when no
     /// naming outcome exists.
     pub fresh: Option<&'a str>,
-    /// The factories the unpack kept as the app's own CommonJS modules
-    /// (exp172), by raw name — the split groups them with the app.
+    /// The factories the unpack kept as the app's own CommonJS modules,
+    /// by raw name — the split groups them with the app.
     pub app_modules: &'a [String],
     /// The run's ORIGINAL input bundle — the text the unpack stage saw,
     /// before its vendor extraction spliced the CJS factories out. The
@@ -95,10 +93,9 @@ pub struct SplitStageInput<'a> {
     /// The vendor record THIS run's unpack adapter wrote (None when the
     /// adapter writes none, or fell back to a single file). The split's
     /// vendor captures and the finish's re-link read it — never whatever
-    /// record happens to sit in the output folder (toolchain review R6).
+    /// record happens to sit in the output folder.
     pub vendor_record: Option<&'a humanify_ag_core::modules::vendor_names::BunModulesManifest>,
-    /// The names mode's placed modules (library-names plan step 4,
-    /// exp156): `(module index, vendor path)` from the naming stage's
+    /// The names mode's placed modules: `(module index, vendor path)` from the naming stage's
     /// layout — the fossil split pre-fills those paths. Empty in every
     /// other mode.
     pub library: &'a [(usize, String)],
@@ -122,7 +119,7 @@ fn load_prior_split_ledger(
     ));
     // A stale-era ledger's statement hashes are not this binary's (an older
     // `hashVersion`): re-key them from the
-    // prior text they were written from, or refuse them LOUDLY (WP5.6e) —
+    // prior text they were written from, or refuse them LOUDLY —
     // never a silent mis-join.
     renderer.message(
         &settle_prior_hashes(
@@ -186,7 +183,7 @@ pub enum SplitEnded {
 /// split-era sections.
 pub struct SplitRecords {
     pub ended: SplitEnded,
-    /// The per-statement placement trail (`placementTrail`).
+    /// The per-statement placement trail.
     pub trail: PlacementTrail,
     /// The dump's split-era sections (None: not split).
     pub dump: Option<SplitSections>,
@@ -462,7 +459,7 @@ fn report_cycle_moves(moves: &[(usize, String, String)], renderer: &mut dyn Prog
     ));
 }
 
-/// The split namer's batch outcome (finding #39: its failures used to be
+/// The split namer's batch outcome (its failures used to be
 /// debug-log only, which hid that it had never named a fossil mint).
 fn report_namer(namer: &ProviderSplitNamer<'_>, renderer: &mut dyn ProgressRenderer) {
     if namer.calls == 0 {
@@ -531,7 +528,7 @@ fn commit_and_finish(
         input_file: input.input_file,
         working_dir: input.working_dir,
         switches: finish_switches,
-        // Finding #60: the vendor captures the split resolved to owner
+        // The vendor captures the split resolved to owner
         // files + live accessor names, for the finish's vendor bridge.
         bridges: outcome.vendor_bridges.clone(),
         name_profile: input.toolchain.name_profile.piece,
@@ -615,7 +612,7 @@ fn commit_and_finish(
         "Stable split: {} file(s) in {} folder(s){runnable}{tail}",
         stats.files, stats.folders
     ));
-    // The output FOLDER (exp179): `--prior-version` resolves it to its
+    // The output FOLDER: `--prior-version` resolves it to its
     // `.humanify/humanified.js` (crate::config::PRIOR_IN_FOLDER).
     renderer.message(&format!(
         "Next release: --prior-version {}",

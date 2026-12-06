@@ -1,9 +1,6 @@
-//! The prior-version transfer stage (WP3.2) — TS original:
-//! `src/rename/prior-transfer.ts` (`applyPriorVersionIfPresent` →
-//! `TRANSFER_PIPELINE`), plus the rename half of
-//! `src/prior-version/prior-version.ts` ([`evidence`]),
-//! `src/rename/function-bindings.ts` ([`owned`]) and
-//! `src/rename/lifecycle.ts` ([`lifecycle`]).
+//! The prior-version transfer stage: [`apply_prior_version`] runs
+//! [`TRANSFER_PIPELINE`] over the inputs [`evidence`] builds, with the
+//! owned-binding map ([`owned`]) and the row states ([`lifecycle`]).
 //!
 //! Applies the names recovered from a matched prior humanified version
 //! BEFORE the LLM waves, in evidence-strength order — stronger evidence
@@ -27,10 +24,11 @@
 //! applier, and every attempt lands on the strategy trail — the phase-3
 //! gate (`transfers-mechanical.json`) compares that trail row for row.
 //!
-//! ORDER is decision input throughout (15-porting-lessons §4): the tiers
+//! ORDER is decision input throughout: the tiers
 //! iterate graph-row order, match order (the cascades' `MatchMap`), close
-//! assignment order and first-reference order, exactly as the TS Maps
-//! iterate — which rename claims a contested name first decides who is
+//! assignment order and first-reference order (the frozen trail in
+//! `test/parity/wp32-transfers.json` holds it) — which rename claims a
+//! contested name first decides who is
 //! rejected and who lands through the retry pass.
 
 pub mod carry;
@@ -60,14 +58,13 @@ use lifecycle::Lifecycle;
 use retry::RejectedTransfer;
 use rows::Rows;
 
-/// Per-tier transfer counters (TS `TransferStats`).
+/// Per-tier transfer counters.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TransferStats {
     pub attempted: u64,
     pub applied: u64,
     pub skipped: u64,
-    /// `rejected`: validation rejections by reason, in first-counted order
-    /// (absent in the TS record until the first one).
+    /// `rejected`: validation rejections by reason, in first-counted order.
     pub rejected: Vec<(String, u64)>,
 }
 
@@ -84,7 +81,7 @@ impl TransferStats {
     }
 }
 
-/// One external-reference vote (TS `ExternalRefPair`): a matched
+/// One external-reference vote: a matched
 /// function's slot names an OUTSIDE binding — testimony for vote
 /// propagation, never applied by the producing tier.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,8 +98,8 @@ pub struct ExternalRef {
     pub exact_slot: bool,
 }
 
-/// The mutable state the pipeline threads (TS `TransferContext` + the
-/// graph nodes' mutable fields).
+/// The mutable state the pipeline threads (the transfer context plus the
+/// per-row state the graph rows lack).
 pub struct TransferRun<'a, 's> {
     pub semantic: &'a Semantic<'s>,
     pub graph: &'a UnifiedGraph,
@@ -113,14 +110,14 @@ pub struct TransferRun<'a, 's> {
     /// Per function row: `fn.priorVersionTransferred`.
     pub fn_transferred: Vec<HashSet<String>>,
     /// Per function row: `fn.priorVersionTransferredPairs` (the applied
-    /// close-match pairs — first-round prompt context, WP4).
+    /// close-match pairs — first-round prompt context).
     pub fn_transferred_pairs: Vec<Option<Vec<(String, String)>>>,
     /// Per function row: `fn.priorVersionContext` is set (a pending
     /// close-matched function).
     pub fn_prior_context: Vec<bool>,
     /// Per module-binding row: lifecycle state.
     pub binding_state: Vec<Lifecycle>,
-    /// Per module-binding row: `suggestedName` (an LLM hint).
+    /// Per module-binding row: the suggested name (an LLM hint).
     pub binding_suggested: Vec<Option<String>>,
     pub retry_queue: Vec<RejectedTransfer>,
     /// External-reference testimony per producing step.
@@ -128,7 +125,7 @@ pub struct TransferRun<'a, 's> {
     pub refs_exact: Vec<ExternalRef>,
     pub refs_close: Vec<ExternalRef>,
     /// The twins' private-name rewrites (not scope bindings — the render
-    /// applies them, WP5.3).
+    /// applies them).
     pub private_renames: Vec<PrivateRenameSet>,
     /// Applied binding-cascade renames (old → new), in apply order.
     pub applied_binding_renames: Vec<(String, String)>,
@@ -163,7 +160,7 @@ impl<'a, 's> TransferRun<'a, 's> {
 
     /// Settle the graph node keyed by the
     /// binding's ORIGINAL name — and by its owner SCOPE, so the row settles
-    /// only for the module binding itself (exp178). A nested binding of the
+    /// only for the module binding itself. A nested binding of the
     /// same spelling is another binding: names mode restores library source
     /// names (lru-cache's local `dt`) beside a minified module binding `dt`,
     /// and settling by name alone froze that module row unrenamed when the
@@ -212,18 +209,17 @@ pub struct TransferOutcome {
     /// for every binding rename — the split's identity map reads the row's
     /// FINAL name once every pass has run ([`carry::build_prior_match_map`]).
     pub matched_module_bindings: Vec<(usize, String)>,
-    /// What the match collected for the split (TS `MatcherCarry`).
+    /// What the match collected for the split.
     pub carry: carry::MatcherCarry,
     /// The plugin result's prior-version counters.
     pub counts: PriorCounts,
 }
 
-/// `applyPriorVersionIfPresent`'s counters (the coverage summary and
-/// stats.json read them): `functionsMatched` / `functionsAlreadyNamed`
-/// (applyExactMatches: translated pairs vs every slot already alike),
-/// `closeMatchCount` (the close context's size) and the module bindings
-/// applied (`appliedBindingRenames.size` — a Map keyed by old name — plus
-/// the propagated votes and single-vote pins).
+/// The transfer stage's counters (the coverage summary and stats.json read
+/// them): `functions_matched` / `functions_already_named` (exact matches:
+/// translated pairs vs every slot already alike), `close_match_count` (the
+/// close context's size) and the module bindings applied (distinct binding
+/// renames plus the applied module votes).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PriorCounts {
     pub functions_matched: usize,
@@ -232,16 +228,15 @@ pub struct PriorCounts {
     pub bindings_applied: usize,
 }
 
-/// One named, documented pass of the mechanical transfer phase (TS
-/// `TransferStep`; `name` matches the strategy-trail label; the
-/// description renders into docs/naming-pipeline.md).
+/// One named, documented pass of the mechanical transfer phase (`name`
+/// matches the strategy-trail label; the description renders into
+/// docs/naming-pipeline.md).
 pub struct TransferStep {
     pub name: &'static str,
     pub description: &'static str,
 }
 
-/// The mechanical transfer phase, in
-/// evidence-strength order (descriptions verbatim from the TS registry).
+/// The mechanical transfer phase, in evidence-strength order.
 pub const TRANSFER_PIPELINE: [TransferStep; 7] = [
     TransferStep {
         name: "statement-twin",
@@ -335,8 +330,8 @@ pub fn run_transfer_pipeline(
     }
 }
 
-/// TS `applyPriorVersionIfPresent` after the match (the plugin's
-/// pre-transfer freezes included): settle the exact matches, gate the
+/// The prior-version transfer after the match (the pre-transfer freezes
+/// included): settle the exact matches, gate the
 /// statement twins over those states, run `TRANSFER_PIPELINE`. Returns the
 /// outcome and the twins' gate output (the dump's `twin-gates.json`).
 /// `profile` is the run's minifier name profile (the fresh state's

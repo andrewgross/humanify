@@ -5,9 +5,9 @@
 //! the lookup side reads — library discovery's isolation veto asks it which
 //! neighbours are "the same package" (docs/design/library-discovery.md §3b).
 //!
-//! The LINKS npm registry metadata derives (exp104: one repository, a
+//! The LINKS npm registry metadata derives (one repository, a
 //! renamed-to deprecation, a GitHub fork republished under a scope;
-//! `families-derived.json`, the ONE file the exp096 scorer and this matcher
+//! `families-derived.json`, the ONE file the library scorer and this matcher
 //! both read) join two packages PAIRWISE ([`PackageFamilies::same`]): a
 //! chain of links counts, a chain through a scope family does not
 //! (`@openpgp/tweetnacl` ~ `tweetnacl` and `@openpgp/jsdoc` ~ `jsdoc` must
@@ -20,7 +20,7 @@ use serde::Deserialize;
 /// The shipped families.
 pub const FAMILIES_JSON: &str = include_str!("families.json");
 
-/// The shipped metadata-derived links (exp104's `families-derived.json`).
+/// The shipped metadata-derived links (`families-derived.json`).
 pub const DERIVED_JSON: &str = include_str!("families-derived.json");
 
 #[derive(Deserialize)]

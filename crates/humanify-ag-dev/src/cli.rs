@@ -17,7 +17,7 @@ struct Verb {
     /// The settings it reads: harness keys or whole sections.
     settings: &'static [&'static str],
     /// What it consumes, so the coordinating agent can decide what runs
-    /// together (exp205: there is no host-wide lock). `LIGHT` for a verb
+    /// together (there is no host-wide lock). `LIGHT` for a verb
     /// that only reads and writes a few files.
     footprint: Footprint,
     /// What running it comes to.
@@ -462,6 +462,11 @@ const VERBS: &[Verb] = &[
         run: |_, parsed| gate::shims::run(parsed, &env::host()),
     },
 ];
+
+/// Every verb's words, for the check that a named verb exists.
+pub fn verb_words() -> Vec<&'static [&'static str]> {
+    VERBS.iter().map(|v| v.words).collect()
+}
 
 fn name(v: &Verb) -> String {
     v.words.join(" ")

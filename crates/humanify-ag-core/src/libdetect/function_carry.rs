@@ -1,37 +1,29 @@
 //! The library freeze's classification — which functions of a mixed file
-//! are library code (findings #32/#33). TS originals:
-//! `src/library-detection/function-carry.ts`, `comment-regions.ts`
-//! (`libraryAtOffset`), `src/rename/plugin.ts` (`detectAndMarkLibraries` /
-//! `markLibraryFunctionsPreDone`), the dump's `libraryFunctions`.
+//! are library code.
 //!
 //! **The rule.** A function is library code iff its RAW start (an offset
 //! into the file text the banners were found in, pre-beautify) lies in a
 //! banner region `[banner, nextBanner)`, the last one open to EOF. A
 //! beautified offset is NEVER compared with a region: beautify expands
 //! minified text and drops every comment, so the two coordinate spaces
-//! disagree (the TS bug #32).
+//! disagree.
 //!
-//! ONE owner, [`LibraryClassification`], with the two sources the port
-//! needs, both reduced to the same (fresh span → library) join onto the
-//! graph's function rows:
+//! ONE owner, [`LibraryClassification`], with two sources, both reduced
+//! to the same (fresh span → library) join onto the graph's function rows:
 //!
-//! - [`LibraryClassification::Carried`] — the pipeline (since WP5.6d, the
-//!   Rust owns stage 6): [`carry_format_tree`] classifies the native
+//! - [`LibraryClassification::Carried`] — the pipeline:
+//!   [`carry_format_tree`] classifies the native
 //!   formatter's OUTPUT tree (its function nodes still carry raw spans) by
 //!   raw start, per ordinal of ONE shared pre-order walk (the JSON twin,
 //!   [`carry_function_libraries`] / [`functions_in_tree_order`], walks an
 //!   ESTree tree in the same order); [`resolve_function_libraries`] replays
 //!   the walk over the re-parsed printed text and fails loud on a count or
 //!   per-ordinal type mismatch. The ordinal is taken over the OUTPUT tree,
-//!   never the raw one: flipComparisons reorders functions (it once
-//!   swapped a template literal with expressions to the right, running
-//!   the other side's code first — the frozen `reorder` case, retired
-//!   with the library-carry.json probe 2026-09-28).
+//!   not the raw one: flipComparisons reorders functions.
 //! - [`LibraryClassification::Consumed`] — a classification given as
 //!   keys (fresh span in UTF-8 bytes, sessionId, library), joined by the
-//!   function node's fresh span (the sessionId cross-checked). The TS-dump
-//!   verbs that read it from `regions.json` were deleted at the cutover;
-//!   the unit tests drive the join through it.
+//!   function node's fresh span (the sessionId cross-checked). The
+//!   unit tests drive the join through it.
 //!
 //! The walk is babel's `Function` alias set (FunctionDeclaration,
 //! FunctionExpression, ArrowFunctionExpression, ObjectMethod, ClassMethod,
@@ -40,7 +32,7 @@
 //! oxc ESTree tree. A method's span is babel's ONE node's: the Property /
 //! MethodDefinition, key included.
 //!
-//! What classifies nothing (`detectAndMarkLibraries`, unchanged by #32):
+//! What classifies nothing:
 //! `skipLibraries` off, or a wrapper IIFE detected — see
 //! [`classify_library_functions`].
 
@@ -162,10 +154,10 @@ pub struct FunctionLibraryCarry {
     pub types: Vec<String>,
 }
 
-/// `carryFunctionLibraries`: classify every function of the beautify
+/// Classify every function of the beautify
 /// transform's OUTPUT tree (`transformed`, spans still RAW) by its raw
 /// start. Fails on an empty span: the beautifier synthesizing a function
-/// would break the premise the carry rests on (the TS: no raw `start`).
+/// would break the premise the carry rests on.
 pub fn carry_function_libraries(
     transformed: &Value,
     regions: &[CommentRegion],
@@ -180,14 +172,14 @@ pub fn carry_function_libraries(
     )
 }
 
-/// `carryFunctionLibraries` over the NATIVE stage 6's output tree
-/// ([`crate::format`], WP5.6c): the same pre-order walk (children in
-/// `VISITOR_KEYS` order, from the `File` root — the TS's `file.ast`), each
+/// [`carry_function_libraries`] over the NATIVE stage 6's output tree
+/// ([`crate::format`]): the same pre-order walk (children in
+/// `VISITOR_KEYS` order, from the `File` root), each
 /// function classified by its RAW start ([`crate::format::ast::Node::span`], the
 /// converter's offset into the unformatted text; None = a synthesized
-/// node, which fails loud as the TS's missing `start` does). A node the
+/// node, which fails loud). A node the
 /// transforms SHARE between two parents is visited once per parent, as
-/// the TS's object-graph walk visits it — and as the printed text holds it.
+/// the printed text holds it.
 pub fn carry_format_tree(
     tree: &FormatTree,
     root: FormatNodeId,
@@ -272,17 +264,17 @@ pub struct LibraryFunctionKey {
 pub enum LibraryClassification {
     /// A classification given as keys (the unit tests' join driver).
     Consumed(Vec<LibraryFunctionKey>),
-    /// The native stage 6's ordinal carry (the pipeline, WP5.6c/d).
+    /// The native stage 6's ordinal carry (the pipeline).
     Carried(FunctionLibraryCarry),
     /// The file has banner regions but no classification reached the
     /// naming stage — consulting it fails loud (raw offsets cannot
-    /// classify beautified functions, #32).
+    /// classify beautified functions).
     Missing,
 }
 
 impl LibraryClassification {
     /// The (graph function row, library) of every library function, in
-    /// graph row order (`collectAllFunctions` order — the prefix pass's).
+    /// graph row order (the prefix pass's).
     /// `fresh` is the fresh program's ESTree JSON (read by the carry).
     pub fn classify(
         &self,
@@ -341,7 +333,7 @@ fn join_rows(
         .collect())
 }
 
-/// `detectAndMarkLibraries`: nothing is classified when `skipLibraries` is
+/// Nothing is classified when `skipLibraries` is
 /// off or a wrapper IIFE was detected; otherwise the file's
 /// classification (None = the file has no banner regions).
 pub fn classify_library_functions(
@@ -357,7 +349,7 @@ pub fn classify_library_functions(
     }
 }
 
-/// The `libraryFunctions` rows the dump writes (`captureRegionsDump`):
+/// The `libraryFunctions` rows the dump writes:
 /// each classified function's fresh span, sessionId and library, sorted by
 /// span start.
 pub fn library_function_rows(

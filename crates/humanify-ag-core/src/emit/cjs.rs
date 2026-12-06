@@ -1,5 +1,4 @@
-//! Runnable CommonJS emission for a stable-split tree (exp026/exp027) —
-//! TS `src/split/cjs-emit.ts`.
+//! Runnable CommonJS emission for a stable-split tree.
 //!
 //! The review tree is byte-exact statement slices; this is the RUNNABLE
 //! form. Cross-file references become `const <alias> = require("./x.js")`
@@ -13,13 +12,13 @@
 //! load-time effects allow ([`super::entry_order`]). Every rewrite is a byte-range splice of the ONE
 //! parse's reference nodes — never a re-parse, never name matching.
 //!
-//! The emitter DECLINES (an `Err` with the TS's reason) where the input
+//! The emitter DECLINES (an `Err` with the reason) where the input
 //! cannot be represented faithfully: cross-file function redeclaration,
 //! redeclaration through a destructuring declarator, a redeclared wrapper
 //! parameter, a load-time require cycle, an unsupported redeclaration
 //! position. The caller then ships the review tree.
 //!
-//! Scope questions go to [`BabelScopes`] (Babel's model, WP3.1): the
+//! Scope questions go to [`BabelScopes`] (Babel's model): the
 //! wrapper scope's bindings in `Object.keys` order, their reference paths
 //! and constant violations. Path questions go to [`babel`].
 
@@ -57,7 +56,7 @@ use babel::{
 // The wrapper
 // ---------------------------------------------------------------------------
 
-/// The wrapper function as the emit reads it (`WrapperFunctionResult`).
+/// The wrapper function as the emit reads it.
 pub struct WrapperView<'a> {
     /// The Function / ArrowFunctionExpression node (the load-time and
     /// `this` classification boundary).
@@ -148,8 +147,8 @@ pub struct RunnableInput<'a, 's> {
     pub bundle_names: &'s [Option<String>],
     pub facts: &'s [LoadOrderFacts],
     pub switches: AlignSwitches,
-    /// Owner files that must EXPORT a binding for a vendored body to read
-    /// (finding #60): (file, accessor name). A binding only cross-file
+    /// Owner files forced to EXPORT a binding for a vendored body to read:
+    /// (file, accessor name). A binding only cross-file
     /// referenced from vendor/ would otherwise get no accessor line — the
     /// emit's export set is driven by app-file references — leaving the
     /// vendor bridge nothing to require.
@@ -188,16 +187,16 @@ fn line_count(text: &str) -> u32 {
 pub struct RunnableTree {
     /// One per ledger file, in `files` order.
     pub lines: Vec<FileLines>,
-    /// Relative path → content, in the TS Map's insertion order (ledger
-    /// files, then the bundle runtime, then the entry).
+    /// Relative path → content, in insertion order (ledger files, then
+    /// the bundle runtime, then the entry).
     pub files: Vec<(String, String)>,
     /// (importer, module, alias) for every require the tree writes,
     /// sorted by importer then module.
     pub aliases: Vec<(String, String, String)>,
     /// Per file (first-statement order), the bundle statement indexes in
-    /// emitted order (`stmtIdxsByFile`).
+    /// emitted order.
     pub layout: Vec<(String, Vec<usize>)>,
-    /// The layout per ledger slot (`recordEmittedLayout`).
+    /// The layout per ledger slot (`record_emitted_layout`).
     pub emit_hashes: Vec<String>,
     pub emit_names: Vec<Option<String>>,
     pub emit_indexes: Vec<usize>,
@@ -268,7 +267,7 @@ struct Plan<'a, 's> {
     statements: &'a [Statement<'a>],
     ranges: Vec<(u32, u32)>,
     /// The printer's view of the bundle text: writes every statement
-    /// re-indented to its own depth (exp223), raw literal lines kept.
+    /// re-indented to its own depth, raw literal lines kept.
     text: TextView<'a>,
     /// statement index → owning file id (relocated).
     stmt_file: Vec<usize>,
@@ -1032,7 +1031,7 @@ fn lazy_require_line(ns: &str, rel: &str) -> String {
 // The import scope ([`super::import_alias`] chooses the aliases)
 // ---------------------------------------------------------------------------
 
-/// Babel Identifier-node names per statement file (`identifierNamesByFile`):
+/// Babel Identifier-node names per statement file:
 /// every identifier in a binding or reference position, minus property
 /// positions and the cross-file reads the emit itself rewrites.
 fn identifier_names_by_file(
@@ -1296,7 +1295,7 @@ pub fn load_graph(input: &RunnableInput<'_, '_>) -> Result<LoadGraph, EmitError>
 // Rendering
 // ---------------------------------------------------------------------------
 
-/// `applyEdits`, re-indented (exp223): the text of `[start, end)` with
+/// The text of `[start, end)`, re-indented, with
 /// the non-overlapping splices applied, every line moved left by the
 /// indentation of the line `start` sits on — the bytes the formatter
 /// prints for the node at depth 0, wherever it sat in the bundle. A line
@@ -1508,7 +1507,7 @@ impl Plan<'_, '_> {
         EmitError::UnsupportedRedeclaration(names)
     }
 
-    /// `stmtText`: the statement re-indented to its own depth (exp223),
+    /// `stmtText`: the statement re-indented to its own depth,
     /// spliced where it was rewritten.
     fn stmt_text(&self, idx: usize) -> Result<String, EmitError> {
         let (start, end) = self.ranges[idx];
@@ -2019,12 +2018,10 @@ fn written_aliases(plan: &Plan<'_, '_>) -> Vec<(String, String, String)> {
     out
 }
 
-/// `emitRunnableCjs`: the runnable tree, or the decline reason.
-/// A declined runnable emit (`tryEmitRunnableCjs`' `onDecline`): the
-/// reason, and what the TS had ALREADY written onto the ledger the caller
-/// persists when the throw came (finding #40): the emitted layout once
-/// the tree is being assembled (`recordEmittedLayout` before the per-file
-/// assembly). The ledger no longer records aliases (finding #88: they are
+/// A declined runnable emit: the reason, and what is ALREADY on the
+/// ledger the caller persists when the decline comes: the emitted layout
+/// once the tree is being assembled (`record_emitted_layout` runs before
+/// the per-file assembly). The ledger no longer records aliases (they are
 /// per importer, carried from the prior tree's own require lines).
 #[derive(Debug)]
 pub struct EmitDecline {
@@ -2124,7 +2121,7 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
         plan.plan_binding(name, *bid)?;
     }
     plan.plan_wrapper_context()?;
-    // Vendor bridges (finding #60): the owner files must export their
+    // Vendor bridges: the owner files export their
     // captured bindings whether or not any app file references them.
     for (file, name) in input.forced_exports {
         let Some(f) = input.files.iter().position(|p| p == file) else {

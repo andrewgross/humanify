@@ -1,11 +1,11 @@
-//! The bundler tools' tests (exp181): every recipe bundler's tool lives
+//! The bundler tools' tests: every recipe bundler's tool lives
 //! in the store (`<root>/tools/<bundler>-<version>/`), found there by one
 //! rule, and a recipe resolves to the build that runs it.
 //!
 //! WHAT IS STUBBED: the installs. A stub "installed" tool is the files
 //! [`find_tool`] checks for (a `node_modules/.bin/<bin>` script, or the
 //! bundler's package.json beside its recipe script); nothing is fetched or
-//! run. Fetching is proven by the lane's real builds (exp181 README).
+//! run. Fetching is proven by real builds, not here.
 
 use std::path::{Path, PathBuf};
 

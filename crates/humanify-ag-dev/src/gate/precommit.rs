@@ -1,7 +1,6 @@
 //! `cargo dev precommit`: the git pre-commit hook (`.githooks/pre-commit`,
-//! installed with `git config core.hooksPath .githooks`). The successor of
-//! husky + lint-staged + scripts/rustfmt-staged.sh + the TS census's
-//! `--files` mode. On the STAGED files:
+//! installed with `git config core.hooksPath .githooks`). On the STAGED
+//! files:
 //!
 //! - `*.rs`: rustfmt in place and re-staged (a file that also has
 //!   unstaged changes is refused instead: formatting it would stage
@@ -13,9 +12,7 @@
 //!
 //! The hook is not the gate: it never runs the test suites.
 //!
-//! Each clone installs it once: `git config core.hooksPath .githooks`
-//! (husky's `prepare` script used to do that on `npm install`; husky went
-//! with the TypeScript harness in lane L5).
+//! Each clone installs it once: `git config core.hooksPath .githooks`.
 
 use std::path::Path;
 use std::time::Duration;

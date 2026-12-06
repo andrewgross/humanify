@@ -1,13 +1,7 @@
-//! The pipeline's selection records (TS: the record of
-//! `src/pipeline/selection-record.ts`) — the selection itself is
+//! The pipeline's selection records — the selection itself is
 //! `humanify_ag_core::toolchain`.
-//!
-//! `FileContext` (the per-file plugin context) is not here yet: its only
-//! consumers are the per-file stages (format, rename) that are NOT-YET in
-//! the Rust driver; it lands with them.
 
-/// TS `PipelineSelectionRecord` — the stats file's `selection` block, in
-/// `pipelineSelectionRecord`'s literal order.
+/// The stats file's `selection` block.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PipelineSelectionRecord {

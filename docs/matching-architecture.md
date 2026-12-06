@@ -505,10 +505,12 @@ stability). Needs an eval.
 ## 7. Refactor order and gates
 
 Each of steps 1-4 is its own branch and merge. Gate for each: `npm run check`
-green (run bare), then WARM neutrality on 2.1.215→2.1.216:
+green (run bare), then WARM neutrality on 2.1.215→2.1.216 (run then with
+`git show experiments-code-final:experiments/lib/neutrality.sh`; the same run
+today is):
 
 ```bash
-experiments/lib/neutrality.sh <base> 2.1.215:2.1.216 --cache /work/neutrality-cache
+cargo dev eval neutrality <base> 2.1.215:2.1.216 --cache /work/neutrality-cache
 ```
 
 with **0 differing files, 0 differing lines, and the baseline leg +0 cache

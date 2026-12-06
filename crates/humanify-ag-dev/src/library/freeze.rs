@@ -1,16 +1,12 @@
 //! `library corpus freeze <corpus>`: freeze a corpus — copy every input
 //! bundle and map under `<DATA>/corpus/<id>/`, build its ground truth
 //! under `<DATA>/truth/`, and write its manifest (`corpus-<corpus>.json`)
-//! with every sha256 — exactly as the Python freezers did:
-//! experiments/096 `corpus.py` (`map_truth`, `sources_table`,
-//! `install_versions`, `cc_truth`, `freeze_cc`),
-//! experiments/181 `kind_corpus.py freeze` (the `kind-*` corpora) and
-//! experiments/150 `bun_corpus.py freeze` (`bun-dev`, `bun-held`).
+//! with every sha256. The recipes here are the `kind-*` corpora's, the
+//! Bun corpora's (`bun-dev`, `bun-held`) and the Claude Code sample's.
 //!
 //! A corpus's RECIPE says which inputs make its entries (the build
 //! outputs the `build` step left, the plan that drew the apps); the dev
-//! corpus's recipe read inputs this host no longer has
-//! (`/work/exp095-index-v2-data/eval`) and is not ported.
+//! corpus has no recipe: its inputs are not on this host.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +18,7 @@ use super::pypath;
 use super::value::{dict, int, kv, opt_s, s};
 use crate::json::frozen::compact;
 
-/// How an entry's truth is made (corpus.py `build_truth`'s `how`).
+/// How an entry's truth is made.
 #[derive(Clone, Debug)]
 pub enum How {
     /// Source-map truth; versions from the install under `base`.
@@ -47,8 +43,8 @@ pub struct Plan {
 
 // ---------------------------------------------------------------- truth
 
-/// truth.py `package_root`: (package, its root in the source string,
-/// the file inside it).
+/// A source path under `node_modules/`: (package, its root in the source
+/// string, the file inside it).
 pub fn package_root(src: &str) -> Option<(String, String, String)> {
     let k = src.rfind("node_modules/")?;
     let (head, rest) = (&src[..k], &src[k + "node_modules/".len()..]);
@@ -63,7 +59,7 @@ pub fn package_root(src: &str) -> Option<(String, String, String)> {
     ))
 }
 
-/// corpus.py `sources_table`.
+/// The truth's sources table: one row per source of the map.
 fn sources_table(
     sources: &[Value],
     app: Option<&str>,
@@ -93,7 +89,7 @@ fn sources_table(
     Value::Array(out)
 }
 
-/// corpus.py `install_versions(base)`: package.json's `version` beside
+/// package.json's `version` beside
 /// the mapped file, cached per path.
 fn install_version(base: &str, root: &str, cache: &mut BTreeMap<String, Value>) -> Value {
     let p = pypath::normpath(&pypath::join(&pypath::join(base, root), "package.json"));
@@ -128,7 +124,7 @@ fn read_value(p: &Path) -> Result<Value, String> {
 /// A source's version, from its package root (and name).
 type VersionOf = Box<dyn FnMut(&str, &str) -> Value>;
 
-/// corpus.py `map_truth`.
+/// The source-map truth of one bundle.
 fn map_truth(js: &str, how: &How) -> Result<Value, String> {
     let text = read_text(Path::new(js))?;
     let smap = super::corpus::read_map(Path::new(&format!("{js}.map")))?;
@@ -162,7 +158,7 @@ fn map_truth(js: &str, how: &How) -> Result<Value, String> {
     ]))
 }
 
-/// corpus.py `cc_truth`: Claude Code's labelled sample (never committed).
+/// The truth from Claude Code's labelled sample (not committed).
 fn cc_truth(neg: &str) -> Result<Value, String> {
     let mut specs: BTreeMap<String, String> = BTreeMap::new();
     let spec_file = format!("{neg}/exactlab/specs.txt");
@@ -331,9 +327,9 @@ pub fn freeze(plan: Plan, data: &Path) -> Result<Frozen, String> {
 /// `split` setting.
 pub const PLAN_SPLIT: &str = "split";
 
-/// exp150's apps (`/work/exp150-data/bun`): the draw and the builds.
+/// The Bun corpora's apps: the draw and the builds.
 pub const BUN_APPS: &str = "/work/exp150-data/bun";
-/// exp181's bundler-kind builds.
+/// The bundler-kind builds.
 pub const KIND_DATA: &str = "/work/exp181-data";
 /// Claude Code 2.1.216's extracted entry and its labelled sample.
 pub const CC_BUNDLE: &str = "/Users/andrewgross/Development/claude-code-versions/inputs/claude-code-2.1.216/binary-decompiled/src/entrypoints/index.js";
@@ -367,7 +363,7 @@ fn app_package(a: &Value) -> String {
     }
 }
 
-/// kind_corpus.py `do_freeze`.
+/// The freeze plan of one `kind-*` corpus.
 fn kind_plan(corpus: &str, kind: &str) -> Result<Plan, String> {
     let desc = match kind {
         "esbuild" => {
@@ -440,7 +436,7 @@ fn kind_plan(corpus: &str, kind: &str) -> Result<Plan, String> {
     })
 }
 
-/// bun_corpus.py `do_freeze`.
+/// The freeze plan of a Bun corpus.
 fn bun_plan(corpus: &str) -> Result<Plan, String> {
     let (split, note) = match corpus {
         "bun-dev" => (
@@ -502,7 +498,7 @@ fn bun_plan(corpus: &str) -> Result<Plan, String> {
     })
 }
 
-/// corpus.py `freeze_cc`.
+/// The freeze plan of the Claude Code corpus.
 fn cc_plan() -> Plan {
     Plan {
         head: vec![

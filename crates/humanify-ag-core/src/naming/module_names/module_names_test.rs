@@ -448,7 +448,7 @@ fn the_split_names_each_file_by_its_module_name() {
     assert!(file_of("var initThemePicker").ends_with("/theme-picker.js"));
 }
 
-// ---- names mode: library placement (exp156) ----------------------------------
+// ---- names mode: library placement ----------------------------------
 
 use crate::naming::module_names::{ClaimedRegion, EraBridge, LibraryLayout};
 
@@ -497,7 +497,7 @@ fn run_with_regions(
     .expect("the stage runs")
 }
 
-/// `run_with_regions` with captured restoration answers (exp160).
+/// `run_with_regions` with captured restoration answers.
 fn run_with_restorations(
     fresh: &str,
     prior: Option<&str>,
@@ -547,7 +547,7 @@ fn era_print_facts(fresh: &str, statement: usize, declares: &str) -> (String, u3
     (prints.whole.print.hash, slot)
 }
 
-/// exp160: a claimed statement whose index answer is a single name list is
+/// A claimed statement whose index answer is a single name list is
 /// named by the INDEX, before the model is ever asked — the restored
 /// identifier never appears in a wave prompt, its name ships, and a slot
 /// the answer does NOT cover falls back to the era's own naming (the
@@ -599,7 +599,7 @@ fn restoration_names_a_claimed_statement_before_the_model_is_ever_asked() {
     );
 }
 
-// ---- exp166: "restore or ask, never freeze" — names mode keeps the model
+// ---- "restore or ask, never freeze" — names mode keeps the model
 // off ONLY what the index restored; every other identifier of a moved
 // module takes the normal flow (the prior's carry, then the model). And
 // the claimed regions reach the era through the exact raw-to-era bridge,
@@ -793,7 +793,7 @@ fn a_minifier_shaped_restoration_is_not_a_hold() {
     assert!(!code.contains("var Hq = "), "{code}");
 }
 
-/// The cc 2.1.215 shape (exp166's trace): a raw statement the formatter
+/// The cc 2.1.215 shape: a raw statement the formatter
 /// splits (`var p = 1, q = 2, r = 3;` → three statements) sits BEFORE an
 /// app module and a claimed library module. Ordinal arithmetic put the
 /// library's claims on the app module two statements earlier (the plugin
@@ -897,7 +897,7 @@ fn an_unjoinable_region_moves_nothing() {
     );
 }
 
-// ---- exp158: the synthetic name is the module's own statement-set hash,
+// ---- the synthetic name is the module's own statement-set hash,
 // the join stays strict (the drift-tolerant relaxation was measured and
 // refuted — see plan_library_modules), and a module two packages claim
 // never moves -------------------------------------------------------------------
@@ -920,7 +920,7 @@ fn era_body(source: &str) -> Vec<serde_json::Value> {
         .clone()
 }
 
-/// [`era_layout`] with the prior release's placement carry (exp211).
+/// [`era_layout`] with the prior release's placement carry.
 fn era_layout_with_prior(
     source: &str,
     regions: &[ClaimedRegion],
@@ -968,7 +968,7 @@ var ma = W(() => {\n  gB();\n});\n\
 function hb(x) {\n  return x + \"b-three\";\n}\n\
 var mb = W(() => {\n  gC();\n});\n";
 
-// exp158, the brief's composition fixture: the same library module
+// The composition fixture: the same library module
 // discovered with a sibling added elsewhere in the package must land the
 // SAME vendor path. Under the head-hash scheme the tied wrappers fell to
 // arrival order (`-2`, `-3`), so the sibling — sorting first — renamed
@@ -1060,7 +1060,7 @@ var mc2 = W(() => {\n  g();\n});\n";
     );
 }
 
-// exp158, the join stays STRICT (the drift-tolerant relaxation was
+// The join stays STRICT (the drift-tolerant relaxation was
 // measured and refuted on the 2.1.85→2.1.86 pair — every overlap bar from
 // 0.5 to 0.95, in all three forms, INCREASED the era's one-sided placed
 // paths instead of collapsing the trulyAdded files it targeted: the
@@ -1090,7 +1090,7 @@ fn a_region_the_module_mostly_does_not_hold_does_not_join() {
     );
 }
 
-// exp158, the package guard: a module two packages claim (here the region
+// The package guard: a module two packages claim (here the region
 // covers m2 exactly, but statement 8 — its own wrapper — is claimed by
 // zod) is never moved, whoever agrees: moving it would merge two
 // packages' code into one vendor file.
@@ -1105,7 +1105,7 @@ fn a_module_two_packages_claim_is_never_moved() {
     );
 }
 
-// exp211: the prior release's library placement, by module CONTENT key —
+// The prior release's library placement, by module CONTENT key —
 // the same key the era names a synthetic vendor file by — read from the
 // prior's split ledger (`fossilModules`: each module's file and sorted
 // statement hashes).
@@ -1184,7 +1184,7 @@ fn a_stale_era_ledger_carries_nothing() {
     );
 }
 
-// exp211 end to end through the era: the prior filed module m1 (statements
+// End to end through the era: the prior filed module m1 (statements
 // 3..=4) under `lodash-es`; this version's discovery claims it for
 // `lodash`, its family twin. The prior's package is kept, by the module's
 // own content key — the key the ledger carry computes the same way.
@@ -1225,7 +1225,7 @@ fn the_era_keeps_the_prior_s_package_for_a_family_twin_claim() {
     );
 }
 
-// exp232: an init's name follows its module. The prior's modules come from
+// An init's name follows its module. The prior's modules come from
 // its split ledger; here they are read off the prior text the same way the
 // split records them (statement hashes, the init's own name).
 fn prior_inits_of(prior: &str) -> crate::naming::module_names::PriorModuleCarry {

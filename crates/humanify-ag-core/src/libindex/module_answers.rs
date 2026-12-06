@@ -1,6 +1,5 @@
-//! The names-mode module-answer reader (library-names plan step 4,
-//! exp156): the `modules.<slice>.jsonl` rows the index builder writes and
-//! nothing read before now, streamed once into the planner's per-module
+//! The names-mode module-answer reader: the `modules.<slice>.jsonl` rows
+//! the index builder writes, streamed once into the planner's per-module
 //! answers.
 //!
 //! The rows are keyed by the whole-module VENDOR CONTENT key
@@ -10,12 +9,11 @@
 //! was loaded, so the rows here are this fingerprint era's. A key held by
 //! two packages is TWO rows (build-time collisions are evidence, never
 //! dropped): the reader answers it with both owners, each with its own
-//! files, and the planner decides whether the claim is one of them
-//! (exp211; before, both owners and no file, always a disagreement).
+//! files, and the planner decides whether the claim is one of them.
 //!
 //! A missing `modules.<slice>.jsonl` when a key was asked for is a
 //! REFUSAL, never an empty answer — a broken or half-written index must
-//! not masquerade as recorded silence (the exp155 callee-prints rule).
+//! not masquerade as recorded silence (the callee-prints table's rule).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufRead;
@@ -96,7 +94,7 @@ pub fn read_module_answers(
 /// One key's rows into one answer: every holding package with ITS files
 /// (sorted and de-duplicated — the builder sorts, this re-sorts so the
 /// planner's contract holds whatever the file says). Two or more holders
-/// keep every owner's files (exp211): whether the claim is one of them is
+/// keep every owner's files: whether the claim is one of them is
 /// the planner's question, not the reader's.
 fn answer_of(rows: Vec<ModuleRow>) -> ModuleAnswer {
     let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new();

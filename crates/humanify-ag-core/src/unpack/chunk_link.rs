@@ -1,4 +1,4 @@
-//! Stage 2's input side (exp216): a Bun code-split layout, linked back
+//! Stage 2's input side: a Bun code-split layout, linked back
 //! into the ONE program every later stage reads.
 //!
 //! From Claude Code 2.1.242 (Bun 1.4), a compiled app ships as code-split
@@ -14,7 +14,7 @@
 //! (`unpack::input`, whose `read_input` is the one reader of a run's input
 //! file), chosen when [`is_chunked_entry`] holds; any other file takes the
 //! `single-file` fallback and is returned byte-for-byte (every bundle
-//! before 2.1.242, every e2e fixture but `bun-chunks`). This layout is linked into the
+//! before 2.1.242, every e2e fixture that is not code-split). This layout is linked into the
 //! shape of the single-file Bun bundle that came before it, so detection,
 //! the unpack adapter (bun) and everything after run unchanged:
 //!
@@ -25,8 +25,8 @@
 //! - every import of a chunk becomes a direct reference to the exporting
 //!   chunk's binding (re-export chains followed); top-level names that
 //!   would collide are renamed apart ([`names`]);
-//! - module evaluation order is ESM's, exactly ([`graph::placement`],
-//!   exp218): the entry's static closure runs at the top level in ESM
+//! - module evaluation order is ESM's, exactly ([`graph::placement`]):
+//!   the entry's static closure runs at the top level in ESM
 //!   order; a chunk reached only lazily runs every statement in an init
 //!   built with Bun's `__esm` shape, which runs once, first the inits of
 //!   the lazy chunks it imports, then its external loads, then its body.

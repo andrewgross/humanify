@@ -3,12 +3,10 @@
 //!
 //! The rule the helpers encode: only a PURE per-item map is parallel, and
 //! its results come back in INPUT order, so the caller sees exactly the
-//! Vec a sequential `.iter().map().collect()` would build. (The TS-parity
-//! reason this rule was born with — "porting lesson 4: iteration order is
-//! a decision input" — died at the cutover; what backs it today is
-//! sequential equivalence: a parallel stage in input order is
+//! Vec a sequential `.iter().map().collect()` would build. (What backs
+//! the rule is sequential equivalence: a parallel stage in input order is
 //! byte-indistinguishable from its sequential loop, which is what the
-//! neutrality gate proves. docs/audits/ordering-2026-10.md, inventory (a).)
+//! neutrality gate proves.)
 //! Decision code — the cascade's tier loop, ambiguous-map insertion,
 //! propagation, demote/revoke, pool assignment — stays sequential and
 //! never calls here.

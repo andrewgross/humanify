@@ -54,7 +54,7 @@ fn run_applier(dir: &std::path::Path) -> Result<String, String> {
     std::fs::read_to_string(&out).map_err(|e| e.to_string())
 }
 
-/// Findings #48/#49 for the standalone applier: it replays every recorded
+/// The standalone applier replays every recorded
 /// form (a printed occurrence, a stage edit, a post stage, non-ASCII text
 /// in JS string units) to exactly the Rust replay, checks the pinned output
 /// hash, and a bundle-sized ledger (12 MB, 2M occurrences) finishes in

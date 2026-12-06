@@ -210,7 +210,7 @@ fn chunk_keys(chunks: &[Chunk]) -> Vec<[u8; 32]> {
 
 /// Six base-62 characters of a chunk's content key: the linker's names
 /// for a chunk's init (`i<stem>`), namespace object (`n<stem>`) and
-/// default-export binding (`d<stem>`) (exp221). They used to be the
+/// default-export binding (`d<stem>`). They used to be the
 /// chunk's position in the written order (`__chunkInit<k>`), so one chunk
 /// added early renamed every later one in every file that called it, and
 /// their bundler-helper shape (`__word…`) kept the naming stage, the

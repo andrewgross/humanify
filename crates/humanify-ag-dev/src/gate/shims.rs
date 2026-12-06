@@ -1,9 +1,8 @@
 //! `cargo dev shims`: the JavaScript that remains after the harness moved
 //! to Rust parses. What remains is SHIMS only — code that runs a tool and
 //! holds no harness logic (docs/dev-harness.md §2.4): the webcrack shim
-//! the pipeline runs for webpack / browserify unpacking (Andrew: kept).
-//! The successor of the TS gate's typecheck / lint / knip stages, whose
-//! subject (the harness TypeScript) is ported. `node --check` parses each
+//! the pipeline runs for webpack / browserify unpacking.
+//! `node --check` parses each
 //! file (node strips TypeScript types itself); behaviour is the e2e
 //! stage's to prove.
 

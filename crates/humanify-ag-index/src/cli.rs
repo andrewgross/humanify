@@ -1,20 +1,19 @@
 //! `humanify-ag index`: the offline library fingerprint index builder
 //! (docs/design/library-index.md), a subcommand of the one `humanify-ag`
-//! binary (exp186; it was the separate `humanify-index` binary before).
+//! binary (it was the separate `humanify-index` binary before).
 //! Not part of a deobfuscation run: it reads the npm registry, installs
 //! and bundles packages, and writes an index directory a run can later be
-//! pointed at. The binary's global allocator (mimalloc, exp111) is the
+//! pointed at. The binary's global allocator (mimalloc) is the
 //! builder's: glibc's per-thread arenas keep the peak of every large
 //! bundle a worker fingerprinted, so a long build ratchets up to the worst
 //! concurrent peak it ever met and stays there.
 //!
-//! Since exp184 the build is driven by ONE committed spec file
-//! (`experiments/184-index-spec/README.md`, Andrew 2026-11-02: "it
-//! shouldn't be 'here is a list of 25 random packages to also add and if
-//! you don't have this hardcoded list then it won't work'"): `--spec
-//! <file>` says which packages (rules over replayable public signals),
+//! The build is driven by ONE committed spec file, with no hardcoded
+//! package list: `--spec <file>` says which packages (rules over
+//! replayable public signals),
 //! which versions of each (rules, with per-package overrides), the
-//! recipes, the pinned tools and the refusals. The resolved plan — every
+//! recipes, the pinned tools and the refusals (`--replay <index-dir>`
+//! rebuilds an existing index's plan instead). The resolved plan — every
 //! package@version and the rule that chose it — is written into the
 //! index's `build.json` sidecar.
 
@@ -466,7 +465,7 @@ fn build(spec_path: &std::path::Path, args: &BuildArgs) -> Result<String, Comman
     Ok(outcome.index_id)
 }
 
-/// `--replay <index-dir>` (exp204, `crate::replay`): the source index's
+/// `--replay <index-dir>` (`crate::replay`): the source index's
 /// exact plan, built under this binary's fingerprint forms. The pins go
 /// through the pinned-plan path the run-time build uses (`BuildConfig::pinned`,
 /// policy `PinsOnly`), so a version is re-planned against the same registry

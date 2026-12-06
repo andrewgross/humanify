@@ -3,8 +3,8 @@
 //! with, both `compact: false`, no source maps, no `preserveFormat`, no
 //! auxiliary comments, `comments: false`:
 //!
-//! - [`Mode::Beautify`] — stage 6 (`transformWithPlugins`, `retainLines:
-//!   false`): `newline()` is real, so every statement of a `printSequence`
+//! - [`Mode::Beautify`] — stage 6 (`retainLines: false`): `newline()` is
+//!   real, so every statement of a `printSequence`
 //!   and every property of an object literal lands on its own line, and a
 //!   single-identifier arrow parameter prints without parentheses. With
 //!   comments off there is never a blank line (the only `newline(2)` comes
@@ -20,7 +20,7 @@
 //!
 //! Comments are never printed (`shouldPrintComment` is false for every
 //! comment without `@license` / `@preserve`, and `format` prints those as
-//! a file header instead — finding #46),
+//! a file header instead),
 //! but ATTACHED comments still steer the output exactly where the
 //! generator reads them without printing: a parenthesized expression with
 //! a leading block comment keeps its parentheses; a newline-carrying
@@ -62,7 +62,7 @@ struct Buffer {
     queued: i32,
     /// `_position.line`.
     line: u32,
-    /// Statement provenance (exp166): while set, the next visible
+    /// Statement provenance: while set, the next visible
     /// character a TOKEN appends (never a flushed queued char — that is
     /// the previous statement's tail) records its output offset in `hit`.
     watch: bool,
@@ -235,11 +235,11 @@ pub struct Printer<'t> {
     nltan: Option<NodeId>,
     /// Plant (gate red runs): synthesized numbers through Rust's `{}`.
     rust_numbers: bool,
-    /// Statement provenance (exp166), when asked for: see [`Marks`].
+    /// Statement provenance, when asked for: see [`Marks`].
     marks: Option<Marks>,
 }
 
-/// Statement provenance (exp166): for every statement printed in a
+/// Statement provenance: for every statement printed in a
 /// statement list, the output offset of its first character and the
 /// INPUT offset of the first source-spanned node printed inside it — so a
 /// statement the beautify synthesized (a declarator split, `a,b;` →
@@ -294,7 +294,7 @@ impl<'t> Printer<'t> {
         }
     }
 
-    /// Record statement provenance while printing (exp166): read it back
+    /// Record statement provenance while printing: read it back
     /// with [`Printer::generate_with_origins`].
     pub fn record_statement_origins(&mut self) {
         self.marks = Some(Marks::default());

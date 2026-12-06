@@ -1,4 +1,4 @@
-//! The build-cache slimmer (exp131): a sourcemap loses its
+//! The build-cache slimmer: a sourcemap loses its
 //! `sourcesContent` and nothing the builder reads; a file shared by hard
 //! links is rewritten once, through its inode, and stays shared.
 

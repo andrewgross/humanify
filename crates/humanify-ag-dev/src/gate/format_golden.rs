@@ -1,8 +1,7 @@
 //! `cargo dev format-golden`: the release binary's formatter
 //! (`core::format`, pipeline stage 6) replayed against the committed
-//! goldens — test/parity/format-goldens.json, captured from the TS
-//! beautifier before the cutover and now the formatter's FROZEN SPEC
-//! (test/parity/README.md). The successor of scripts/format-golden.sh.
+//! goldens — test/parity/format-goldens.json, the formatter's FROZEN SPEC
+//! (test/parity/README.md).
 //!
 //! Two runs, because a check that cannot fail proves nothing:
 //!   1. every golden case must format to its recorded bytes;

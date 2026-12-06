@@ -1,19 +1,14 @@
-//! The cascade's tests (WP2.1 part 2), ported from
-//! `src/analysis/fingerprint-index.test.ts`. Two layers:
+//! The cascade's tests. Two layers:
 //!
-//! 1. BEHAVIOR: the TS suite's meaningful cases re-run against the Rust
-//!    cascade — the same fixtures, the same assertions (counts and stats).
-//! 2. PARITY against the frozen TS probe (`test/parity/wp21-cascade-probe.mjs`,
-//!    frozen at `test/parity/wp21-cascade-synthetic.json`): the cascade's
+//! 1. BEHAVIOR: small fixtures run through the cascade, asserting counts
+//!    and stats.
+//! 2. PARITY against the frozen spec
+//!    `test/parity/wp21-cascade-synthetic.json`: the cascade's
 //!    DECISION OUTPUTS — matches, tiers, rejections, the whole stats bag —
 //!    asserted exactly (these are decisions, not hash bytes).
 //!
-//! The TS suite's two propagation-dependent tests are ADAPTED here because
-//! `enable_propagation` is a STUB in this scope (the hook point is wired,
-//! the pass is not): "propagation re-resolves demoted claims injectively"
-//! and "resolves ambiguous functions that cascade alone cannot" pin the
-//! stub's semantics (unchanged result, `propagationResolved: 0`) and note
-//! the TS expectations that come back once the pass is ported.
+//! The tests that pass `enable_propagation` run the real propagation pass
+//! (`crate::propagation`); the parity scenarios run without it.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -48,8 +43,7 @@ struct SideRefs<'a> {
 }
 
 impl SideRefs<'_> {
-    /// The session id of the function row NAMED `name` (the TS helpers find
-    /// ids through the AST's function id).
+    /// The session id of the function row NAMED `name`.
     fn id_of(&self, name: &str) -> String {
         self.graph
             .functions
@@ -69,13 +63,12 @@ impl SideRefs<'_> {
             .unwrap_or_else(|| session_id.to_string())
     }
 
-    /// TS `matchFunctions(oldIndex, newIndex)` over the function indexes.
+    /// The cascade over the function indexes.
     fn match_fn(&self, new: &SideRefs<'_>, options: MatchOptions<'_>) -> MatchResult {
         cascade::match_functions(self.fn_index, new.fn_index, self.ctx, new.ctx, options)
     }
 
-    /// The same cascade over the BINDING indexes (TS `buildBindingIndexAsMap`
-    /// + `matchFunctions`).
+    /// The same cascade over the BINDING indexes.
     fn match_bindings(&self, new: &SideRefs<'_>, options: MatchOptions<'_>) -> MatchResult {
         cascade::match_functions(
             self.binding_index,
@@ -175,8 +168,7 @@ fn assert_injective(matches: &HashMap<String, String>) {
     );
 }
 
-/// A relational array is sorted (the `arraysEqual` precondition; the TS
-/// suite's `isSorted`).
+/// A relational array is sorted (the `arrays_equal` precondition).
 fn is_sorted(a: &[String]) -> bool {
     a.windows(2).all(|w| w[0] <= w[1])
 }
@@ -185,7 +177,7 @@ fn is_sorted(a: &[String]) -> bool {
 // buildFingerprintIndex
 // ---------------------------------------------------------------------------
 
-/// TS "indexes all functions by structuralHash".
+/// Indexes all functions by structuralHash.
 #[test]
 fn indexes_all_functions_by_structural_hash() {
     with_sides(
@@ -198,7 +190,7 @@ fn indexes_all_functions_by_structural_hash() {
     );
 }
 
-/// TS "groups duplicate structures under same structuralHash".
+/// Groups duplicate structures under same structuralHash.
 #[test]
 fn groups_duplicate_structures_under_same_hash() {
     with_sides(INJECT_V1, INJECT_V1, |old, _new| {
@@ -213,7 +205,7 @@ fn groups_duplicate_structures_under_same_hash() {
 // matchFunctions — the core tiers
 // ---------------------------------------------------------------------------
 
-/// TS "matches identical functions across versions".
+/// Matches identical functions across versions.
 #[test]
 fn matches_identical_functions_across_versions() {
     let code = "\n      function add(a, b) { return a + b; }\n      function sub(a, b) { return a - b; }\n    ";
@@ -225,7 +217,7 @@ fn matches_identical_functions_across_versions() {
     });
 }
 
-/// TS "handles renamed identifiers (minification)".
+/// Handles renamed identifiers (minification).
 #[test]
 fn handles_renamed_identifiers() {
     with_sides(
@@ -239,7 +231,7 @@ fn handles_renamed_identifiers() {
     );
 }
 
-/// TS "marks changed functions as unmatched".
+/// Marks changed functions as unmatched.
 #[test]
 fn marks_changed_functions_unmatched() {
     with_sides(
@@ -253,7 +245,7 @@ fn marks_changed_functions_unmatched() {
     );
 }
 
-/// TS "uses callee shapes to disambiguate duplicates".
+/// Uses callee shapes to disambiguate duplicates.
 #[test]
 fn uses_callee_shapes_to_disambiguate_duplicates() {
     with_sides(SHAPES_V1, SHAPES_V2, |old, new| {
@@ -263,7 +255,7 @@ fn uses_callee_shapes_to_disambiguate_duplicates() {
     });
 }
 
-/// TS "reports ambiguous when cannot disambiguate".
+/// Reports ambiguous when cannot disambiguate.
 #[test]
 fn reports_ambiguous_when_cannot_disambiguate() {
     with_sides(
@@ -283,7 +275,7 @@ fn reports_ambiguous_when_cannot_disambiguate() {
 // resolutionStats tracking
 // ---------------------------------------------------------------------------
 
-/// TS "counts structuralHashUnique when each function has a unique hash".
+/// Counts structuralHashUnique when each function has a unique hash.
 #[test]
 fn counts_structural_hash_unique() {
     let code =
@@ -296,7 +288,7 @@ fn counts_structural_hash_unique() {
     });
 }
 
-/// TS "counts unmatched when hash not found".
+/// Counts unmatched when hash not found.
 #[test]
 fn counts_unmatched_when_hash_not_found() {
     with_sides(
@@ -310,7 +302,7 @@ fn counts_unmatched_when_hash_not_found() {
     );
 }
 
-/// TS "records WHY the enclosing-statement rung abstained".
+/// Records WHY the enclosing-statement rung abstained.
 #[test]
 fn records_why_the_enclosing_rung_abstained() {
     with_sides(ABSTAIN_V1, ABSTAIN_V2, |old, new| {
@@ -334,7 +326,7 @@ fn records_why_the_enclosing_rung_abstained() {
     });
 }
 
-/// TS "attributes a cap exclusion to the cap, not to the catch-all".
+/// Attributes a cap exclusion to the cap, not to the catch-all.
 #[test]
 fn attributes_cap_exclusion_to_the_cap() {
     let (v1, v2) = cap_fixtures();
@@ -356,7 +348,7 @@ fn attributes_cap_exclusion_to_the_cap() {
 // cross-version matching integration
 // ---------------------------------------------------------------------------
 
-/// TS "handles realistic minification scenario".
+/// Handles realistic minification scenario.
 #[test]
 fn handles_realistic_minification() {
     with_sides(MINIFY_V1, MINIFY_V2, |old, new| {
@@ -367,7 +359,7 @@ fn handles_realistic_minification() {
     });
 }
 
-/// TS "detects when function internals change".
+/// Detects when function internals change.
 #[test]
 fn detects_when_function_internals_change() {
     with_sides(
@@ -381,7 +373,7 @@ fn detects_when_function_internals_change() {
     );
 }
 
-/// TS "matches functions when unrelated code is added".
+/// Matches functions when unrelated code is added.
 #[test]
 fn matches_functions_when_unrelated_code_is_added() {
     with_sides(
@@ -403,7 +395,7 @@ fn matches_functions_when_unrelated_code_is_added() {
 // callerShapes disambiguation
 // ---------------------------------------------------------------------------
 
-/// TS "resolves when callerShapes differ".
+/// Resolves when callerShapes differ.
 #[test]
 fn resolves_when_caller_shapes_differ() {
     with_sides(
@@ -420,7 +412,7 @@ fn resolves_when_caller_shapes_differ() {
     );
 }
 
-/// TS "falls through when callerShapes also identical".
+/// Falls through when callerShapes also identical.
 #[test]
 fn falls_through_when_caller_shapes_identical() {
     with_sides(
@@ -436,7 +428,7 @@ fn falls_through_when_caller_shapes_identical() {
     );
 }
 
-/// TS "falls through when callerShapes empty".
+/// Falls through when callerShapes empty.
 #[test]
 fn falls_through_when_caller_shapes_empty() {
     with_sides(
@@ -460,7 +452,7 @@ fn falls_through_when_caller_shapes_empty() {
 // memberKey disambiguation
 // ---------------------------------------------------------------------------
 
-/// TS "resolves two identical-hash functions by different object keys".
+/// Resolves two identical-hash functions by different object keys.
 #[test]
 fn resolves_two_identical_hash_functions_by_object_keys() {
     with_sides(MEMBERKEY_V1, MEMBERKEY_V2, |old, new| {
@@ -474,7 +466,7 @@ fn resolves_two_identical_hash_functions_by_object_keys() {
     });
 }
 
-/// TS "memberKey runs before callerShapes in the cascade".
+/// MemberKey runs before callerShapes in the cascade.
 #[test]
 fn member_key_runs_before_caller_shapes() {
     with_sides(
@@ -494,7 +486,7 @@ fn member_key_runs_before_caller_shapes() {
     );
 }
 
-/// TS "falls through when functions have no memberKey".
+/// Falls through when functions have no memberKey.
 #[test]
 fn falls_through_when_functions_have_no_member_key() {
     with_sides(
@@ -510,7 +502,7 @@ fn falls_through_when_functions_have_no_member_key() {
     );
 }
 
-/// TS "falls through when memberKey filter yields 0 matches".
+/// Falls through when memberKey filter yields 0 matches.
 #[test]
 fn falls_through_when_member_key_filter_yields_zero() {
     with_sides(
@@ -530,7 +522,7 @@ fn falls_through_when_member_key_filter_yields_zero() {
 // stop-on-empty cascade
 // ---------------------------------------------------------------------------
 
-/// TS "a candidate rejected by memberKey cannot win at a weaker stage".
+/// A candidate rejected by memberKey cannot win at a weaker stage.
 #[test]
 fn candidate_rejected_by_member_key_cannot_win_at_a_weaker_stage() {
     with_sides(
@@ -549,10 +541,9 @@ fn candidate_rejected_by_member_key_cannot_win_at_a_weaker_stage() {
     );
 }
 
-/// TS "propagation does not match a candidate that contradicts a matched
-/// callee" — this one needs no adaptation: the expected matches (C→Cn,
-/// H→Hn) close at the unique-hash tier, before propagation runs, and the
-/// stub correctly leaves P ambiguous.
+/// Propagation does not match a candidate that contradicts a matched
+/// callee: the expected matches (C→Cn, H→Hn) close at the unique-hash
+/// tier, before propagation runs, and propagation leaves P ambiguous.
 #[test]
 fn propagation_does_not_match_a_candidate_contradicting_a_matched_callee() {
     with_sides(
@@ -579,7 +570,7 @@ fn propagation_does_not_match_a_candidate_contradicting_a_matched_callee() {
 // singleton-bucket corroboration gate
 // ---------------------------------------------------------------------------
 
-/// TS "rejects a singleton match whose memberKeys contradict".
+/// Rejects a singleton match whose memberKeys contradict.
 #[test]
 fn rejects_singleton_match_with_contradicting_member_keys() {
     with_sides(SINGLETON_V1, SINGLETON_V2, |old, new| {
@@ -594,12 +585,12 @@ fn rejects_singleton_match_with_contradicting_member_keys() {
     });
 }
 
-/// TS "accepts a singleton when the signal is one-sided (no contradiction)".
+/// Accepts a singleton when the signal is one-sided (no contradiction).
 #[test]
 fn accepts_singleton_when_signal_is_one_sided() {
     with_sides(
         SINGLETON_V1,
-        // fixed:{was: `return 2;`, why: exp093 — numbers exact; same-number
+        // fixed:{was: `return 2;`, why: numbers are exact; same-number
         // body keeps the pair a singleton candidate with a one-sided signal.}
         "\n      var runner = function (y) {\n        for (let j = 0; j < 10; j++) { if (y > j) console.log(j); }\n        return 1;\n      };\n    ",
         |old, new| {
@@ -610,7 +601,7 @@ fn accepts_singleton_when_signal_is_one_sided() {
     );
 }
 
-/// TS "reports singleton accepts the guard could not examine, per cascade":
+/// Reports singleton accepts the guard could not examine, per cascade:
 /// function fingerprints carry features so every singleton accept IS
 /// examined; binding fingerprints carry neither features nor a memberKey so
 /// EVERY singleton accept is unexamined.
@@ -653,7 +644,7 @@ fn reports_singleton_accepts_the_guard_could_not_examine() {
 // injectivity
 // ---------------------------------------------------------------------------
 
-/// TS "never matches two old functions to the same new function".
+/// No two old functions match the same new function.
 #[test]
 fn never_matches_two_old_functions_to_the_same_new_function() {
     with_sides(INJECT_V1, INJECT_V2, |old, new| {
@@ -675,25 +666,23 @@ fn never_matches_two_old_functions_to_the_same_new_function() {
 }
 
 /// The ambiguous map's ORDER: parks append in walk order and a demote
-/// re-park APPENDS at the map's end — the TS `Map.set` on a key that has no
-/// entry, because a demoted prior was MATCHED and so never parked. The
-/// port's previous reconstruction (old-index entry order) re-positioned the
-/// re-parks at their index positions, mid-map, which changed which entries
-/// saw whose claims during propagation — the WP2.1 residual (a
-/// stillAmbiguous pool of 10 candidates in TS vs 7 in Rust on 2.1.85→86,
-/// pinned by the traced dump against the TS replay probe).
+/// re-park APPENDS at the map's end, because a demoted prior was MATCHED
+/// and so had not parked. Rebuilding the order from the old index's entry
+/// order would put the re-parks at their index positions, mid-map, which
+/// changes which entries see whose claims during propagation (and with it
+/// the size of a stillAmbiguous pool).
 ///
 /// Fixture: keyA1/keyA2 share a memberKey and both claim newKeyA (the
 /// cascade does not enforce injectivity) — both demoted, re-parked with the
 /// full bucket; plain parks during the walk (its 2-candidate bucket has no
-/// distinguishing feature). Walk order keyA1, keyA2, plain — so the TS's
+/// distinguishing feature). Walk order keyA1, keyA2, plain — so the
 /// final map order is [plain, keyA1, keyA2], NOT the index order
 /// [keyA1, keyA2, plain].
 #[test]
 fn demote_reparks_append_at_the_ambiguous_maps_end() {
     // fixed:{was: `return 1/2/1` vs `return 5/5/5` — the old fixture kept
     // all six functions in ONE blur class via the number-magnitude buckets;
-    // exp093 made numbers exact, splitting the claims apart (demotes
+    // numbers are exact now, which split the claims apart (demotes
     // dropped to 0 and the order assertion went vacuous). Same-LENGTH
     // strings hold the class together now: the twins differ by content but
     // share the `__STR_1__` blurred class, so both still over-claim n1 and
@@ -726,13 +715,10 @@ fn demote_reparks_append_at_the_ambiguous_maps_end() {
     });
 }
 
-/// TS "propagation re-resolves demoted claims injectively" — ADAPTED for
-/// the stub: the TS expects matches == 2 / ambiguous == 1 once propagation
-/// gives the single new leaf to leaf1 via the caller constraint. The stub
-/// leaves the demotion in place, so this pins the DEMOTION instead: the
-/// claims stay injective, bigCaller keeps its unique match, both leaf
-/// priors sit in ambiguous. When the propagation pass is ported, this
-/// assertion should be tightened to the TS's (2 matches, 1 ambiguous).
+/// Propagation re-resolves demoted claims injectively: both leaf priors
+/// claim the single new leaf and are demoted; propagation then gives it to
+/// leaf1 via the caller constraint, so the result is 2 matches and
+/// 1 ambiguous, with the claims injective.
 #[test]
 fn propagation_re_resolves_demoted_claims_injectively_stub_semantics() {
     with_sides(
@@ -747,10 +733,9 @@ fn propagation_re_resolves_demoted_claims_injectively_stub_semantics() {
                 },
             );
             assert_injective(&result.matches);
-            // The propagation pass is WIRED: the TS expects 2 matches /
-            // 1 ambiguous — propagation re-resolves ONE leaf via the
-            // caller constraint (leaf1 into L; leaf2's pool shrinks to
-            // nothing... the TS's own expectation).
+            // 2 matches / 1 ambiguous — propagation re-resolves ONE leaf
+            // via the caller constraint (leaf1 into L); leaf2 stays
+            // ambiguous.
             assert_eq!(
                 result.matches.len(),
                 2,
@@ -765,10 +750,10 @@ fn propagation_re_resolves_demoted_claims_injectively_stub_semantics() {
 }
 
 // ---------------------------------------------------------------------------
-// enablePropagation integration
+// enable_propagation integration
 // ---------------------------------------------------------------------------
 
-/// TS "propagationResolved is 0 when propagation not enabled".
+/// PropagationResolved is 0 when propagation not enabled.
 #[test]
 fn propagation_resolved_is_zero_when_not_enabled() {
     let code = "function a() { return 1; }";
@@ -782,7 +767,7 @@ fn propagation_resolved_is_zero_when_not_enabled() {
 // shingle tier on the binding cascade
 // ---------------------------------------------------------------------------
 
-/// TS "counts consultations the tier cannot examine (no functions map)".
+/// Counts consultations the tier cannot examine (no functions map).
 #[test]
 fn shingle_unconsultable_is_counted_on_the_binding_cascade() {
     with_sides(BINDING_V1, BINDING_V2, |old, new| {
@@ -800,11 +785,11 @@ fn shingle_unconsultable_is_counted_on_the_binding_cascade() {
 // relational fingerprint arrays are canonical at construction
 // ---------------------------------------------------------------------------
 
-/// The TS suite's shared fixture: enough call structure that every
+/// The shared fixture: enough call structure that every
 /// relational array is non-empty on BOTH builders.
 const RELATIONAL_CODE: &str = "\n    function zetaLeaf(v) { return v + 313; }\n    function alphaLeaf(v) { return v * 727; }\n    function midOne(a) { return zetaLeaf(a) + alphaLeaf(a); }\n    function midTwo(b) { return alphaLeaf(b) - zetaLeaf(b); }\n    function top(c) { return midOne(c) + midTwo(c); }\n    const configHolder = { limit: 5, mode: \"fast\" };\n    function readsHolder() { return configHolder.limit; }\n    const comboList = [zetaLeaf, alphaLeaf, midOne];\n    const namedPair = { a: alphaLeaf, z: zetaLeaf, m: midTwo };\n    module.exports = { top, readsHolder, configHolder, comboList, namedPair };\n  ";
 
-/// TS `checkSorted`: every multi-element array the positional comparator
+/// Every multi-element array the positional comparator
 /// touches is sorted; returns how many it actually looked at (0 would make
 /// the check vacuous).
 fn check_sorted(index: &FingerprintIndex<'_>, label: &str) -> usize {
@@ -853,7 +838,7 @@ fn check_sorted(index: &FingerprintIndex<'_>, label: &str) -> usize {
     checked
 }
 
-/// TS "sorts every array arraysEqual compares — function fingerprints".
+/// Sorts every array `arrays_equal` compares — function fingerprints.
 #[test]
 fn sorts_every_array_arrays_equal_compares_function_fingerprints() {
     with_sides(RELATIONAL_CODE, RELATIONAL_CODE, |old, _new| {
@@ -861,7 +846,7 @@ fn sorts_every_array_arrays_equal_compares_function_fingerprints() {
     });
 }
 
-/// TS "sorts every array arraysEqual compares — binding fingerprints".
+/// Sorts every array `arrays_equal` compares — binding fingerprints.
 #[test]
 fn sorts_every_array_arrays_equal_compares_binding_fingerprints() {
     with_sides(RELATIONAL_CODE, RELATIONAL_CODE, |old, _new| {
@@ -869,7 +854,7 @@ fn sorts_every_array_arrays_equal_compares_binding_fingerprints() {
     });
 }
 
-/// TS "the sort is what makes arraysEqual agree with calleeShapesEqual":
+/// The sort is what makes `arrays_equal` agree with `callee_shapes_equal`:
 /// `callee_shapes_equal` re-sorts its inputs (order-insensitive); the
 /// positional comparator does NOT — hence the construction-time sort.
 #[test]
@@ -908,13 +893,13 @@ fn the_sort_makes_arrays_equal_agree_with_callee_shapes_equal() {
 }
 
 // ---------------------------------------------------------------------------
-// certifyInterchangeablePools (exp036 task B)
+// certify_interchangeable_pools
 // ---------------------------------------------------------------------------
 
 const CERTIFY_V1: &str = "\n    function helperAlpha(v) { let s = v + 111; while (s > 9) { s -= 3; } return s; }\n    function helperBeta(v) { let t = v * 222; if (t > 99) { t = t % 7; } return t; }\n    function wrapAlphaCall(a) { return helperAlpha(a); }\n    function wrapBetaCall(b) { return helperBeta(b); }\n    function firstSameWrap(c) { return helperAlpha(c); }\n    function secondSameWrap(d) { return helperAlpha(d); }\n  ";
 const CERTIFY_V2: &str = "\n    function hA(v) { let s = v + 111; while (s > 9) { s -= 3; } return s; }\n    function hB(v) { let t = v * 222; if (t > 99) { t = t % 7; } return t; }\n    function w1(a) { return hA(a); }\n    function w2(b) { return hB(b); }\n    function s1(c) { return hA(c); }\n    function s2(d) { return hA(d); }\n  ";
 
-/// TS `certified()` — cascade, then ordinal, then the certificate. The
+/// Cascade, then ordinal, then the certificate. The
 /// pool shape is returned as NAMES so it survives the scope (and the
 /// session ids inside the certificate are compared through them).
 fn certified_shape(v1: &str, v2: &str) -> Vec<(Vec<String>, Vec<String>, String)> {
@@ -943,7 +928,7 @@ fn certified_shape(v1: &str, v2: &str) -> Vec<(Vec<String>, Vec<String>, String)
     })
 }
 
-/// TS "certifies the reciprocal indistinguishable pool without assigning".
+/// Certifies the reciprocal indistinguishable pool without assigning.
 #[test]
 fn certifies_the_reciprocal_pool_without_assigning() {
     with_sides(CERTIFY_V1, CERTIFY_V2, |old, new| {
@@ -967,7 +952,7 @@ fn certifies_the_reciprocal_pool_without_assigning() {
     });
 }
 
-/// TS "refuses unequal counts (membership churn)".
+/// Refuses unequal counts (membership churn).
 #[test]
 fn refuses_unequal_counts() {
     let v2_short = CERTIFY_V2.replace("function s2(d) { return hA(d); }", "");
@@ -978,7 +963,7 @@ fn refuses_unequal_counts() {
     );
 }
 
-/// TS "is stable across a re-parse of the same sources".
+/// Is stable across a re-parse of the same sources.
 #[test]
 fn certificate_is_stable_across_a_reparse() {
     let a = certified_shape(CERTIFY_V1, CERTIFY_V2);
@@ -987,13 +972,13 @@ fn certificate_is_stable_across_a_reparse() {
 }
 
 // ---------------------------------------------------------------------------
-// assignInterchangeablePools (exp036 task C)
+// assign_interchangeable_pools
 // ---------------------------------------------------------------------------
 
 const ASSIGN_V1: &str = "\n    function helperAlpha(v) { let s = v + 111; while (s > 9) { s -= 3; } return s; }\n    function helperBeta(v) { let t = v * 222; if (t > 99) { t = t % 7; } return t; }\n    function wrapBeta(b) { return helperBeta(b); }\n    function uniqueLeft(x) { let u = x + 13; for (let i = 0; i < 4; i++) { u ^= i; } return u; }\n    function firstWrap(c) { return helperAlpha(c); }\n    function uniqueRight(y) { let w = y * 31; do { w -= 5; } while (w > 50); return w; }\n    function secondWrap(d) { return helperAlpha(d); }\n  ";
 const ASSIGN_V2_SWAPPED: &str = "\n    function hA(v) { let s = v + 111; while (s > 9) { s -= 3; } return s; }\n    function hB(v) { let t = v * 222; if (t > 99) { t = t % 7; } return t; }\n    function wB(b) { return hB(b); }\n    function uR(y) { let w = y * 31; do { w -= 5; } while (w > 50); return w; }\n    function s2(d) { return hA(d); }\n    function uL(x) { let u = x + 13; for (let i = 0; i < 4; i++) { u ^= i; } return u; }\n    function s1(c) { return hA(c); }\n  ";
 
-/// TS `assigned()`: cascade + ordinal + assign, returning the resolved
+/// Cascade + ordinal + assign, returning the resolved
 /// count, the matches as (old-name, new-name) pairs and the tier counter.
 /// The matches are collected SORTED so two runs compare equal.
 fn assigned_shape(v1: &str, v2: &str) -> (usize, Vec<(String, String)>, usize) {
@@ -1017,7 +1002,7 @@ fn assigned_shape(v1: &str, v2: &str) -> (usize, Vec<(String, String)>, usize) {
     })
 }
 
-/// TS "follows matched anchors when bundle positions swapped".
+/// Follows matched anchors when bundle positions swapped.
 #[test]
 fn follows_matched_anchors_when_bundle_positions_swapped() {
     let (resolved, by_name, interchangeable) = assigned_shape(ASSIGN_V1, ASSIGN_V2_SWAPPED);
@@ -1036,7 +1021,7 @@ fn follows_matched_anchors_when_bundle_positions_swapped() {
     assert_eq!(interchangeable, 2);
 }
 
-/// TS "is the identity on a self-hop (same sources both sides)".
+/// Is the identity on a self-hop (same sources both sides).
 #[test]
 fn assignment_is_identity_on_a_self_hop() {
     let (_, by_name, _) = assigned_shape(ASSIGN_V1, ASSIGN_V1);
@@ -1051,7 +1036,7 @@ fn assignment_is_identity_on_a_self_hop() {
     assert_eq!(get("secondWrap"), "secondWrap");
 }
 
-/// TS "is deterministic across repeated runs".
+/// Is deterministic across repeated runs.
 #[test]
 fn assignment_is_deterministic_across_repeated_runs() {
     let a = assigned_shape(ASSIGN_V1, ASSIGN_V2_SWAPPED);
@@ -1059,7 +1044,7 @@ fn assignment_is_deterministic_across_repeated_runs() {
     assert_eq!(a, b, "assignment must be deterministic");
 }
 
-/// TS "ordinal pairing refuses a bucket holding a demoted prior".
+/// Ordinal pairing refuses a bucket holding a demoted prior.
 #[test]
 fn ordinal_pairing_refuses_a_bucket_holding_a_demoted_prior() {
     let code = "\n      function helperOne(v) { let s = v + 111; while (s > 9) { s -= 3; } return s; }\n      function wrapA(a) { return helperOne(a); }\n      function wrapB(b) { return helperOne(b); }\n    ";
@@ -1098,7 +1083,7 @@ fn ordinal_pairing_refuses_a_bucket_holding_a_demoted_prior() {
     });
 }
 
-/// TS "never lets two pools claim the same fresh candidate (injectivity)":
+/// Two pools cannot claim the same fresh candidate (injectivity):
 /// two certified pools CAN overlap (evidence keys omit twoHop and
 /// call-graph evidence; propagation narrows ambiguous pools in place), so
 /// the assign tier must abstain on any pool whose candidate is already
@@ -1163,7 +1148,7 @@ const SHAPES_V2: &str = "\n      function a() { return b(); }\n      function c(
 const MEMBERKEY_V1: &str = "\n      var store = {\n        getCount: function() { return 1; },\n        getLabel: function() { return 1; }\n      };\n    ";
 const MEMBERKEY_V2: &str = "\n      var s = {\n        getCount: function() { return 1; },\n        getLabel: function() { return 1; }\n      };\n    ";
 const SINGLETON_V1: &str = "\n      var api = {\n        run: function (x) {\n          for (let i = 0; i < 10; i++) { if (x > i) console.log(i); }\n          return 1;\n        }\n      };\n    ";
-// fixed:{was: `return 2;`, why: exp093 made MatchKey numbers exact, so the
+// fixed:{was: `return 2;`, why: MatchKey numbers are exact, so the
 // differing literal split the hash class and the pair stopped being a
 // singleton CANDIDATE at all — the gate under test never ran. Same number
 // now: the scenario keeps testing what it meant to (a singleton match
@@ -1178,7 +1163,7 @@ const ABSTAIN_V1: &str = "register(() => x, () => x);";
 const ABSTAIN_V2: &str = "register(() => x, () => x, () => x);";
 
 // ---------------------------------------------------------------------------
-// PARITY: the frozen TS probe (test/parity/wp21-cascade-probe.mjs)
+// PARITY: the frozen spec (test/parity/wp21-cascade-synthetic.json)
 // ---------------------------------------------------------------------------
 
 fn parity_json() -> serde_json::Value {
@@ -1190,9 +1175,9 @@ fn parity_json() -> serde_json::Value {
         .expect("probe JSON parses")
 }
 
-/// The probe's id→name mapping: a row's OWN id name, else the session id
-/// (TS `path.node.id?.name ?? sessionId` — anonymous rows display as their
-/// id; Rust `GraphFunction.name` is "" for exactly those rows). Module
+/// The spec's id→name mapping: a row's OWN id name, else the session id
+/// (anonymous rows display as their id; `GraphFunction.name` is "" for
+/// exactly those rows). Module
 /// bindings always carry a name (`module:<name>`).
 fn display_name(side: &SideRefs<'_>, session_id: &str) -> String {
     let row_name = side
@@ -1214,10 +1199,9 @@ fn display_name(side: &SideRefs<'_>, session_id: &str) -> String {
     }
 }
 
-/// The probe's `freeze()`: the cascade's decision outputs, keyed by source
-/// name. `unmatched` keeps PUSH order; matches/ambiguous/demoted are sorted
-/// (the TS freeze sorts them); pairResolutions/pairRejections keep their
-/// row order.
+/// The spec's shape: the cascade's decision outputs, keyed by source
+/// name. `unmatched` keeps PUSH order; matches/ambiguous/demoted are
+/// sorted; pairResolutions/pairRejections keep their row order.
 fn freeze(result: &MatchResult, old: &SideRefs<'_>, new: &SideRefs<'_>) -> serde_json::Value {
     let matches: serde_json::Map<String, serde_json::Value> = result
         .matches
@@ -1281,9 +1265,9 @@ fn freeze(result: &MatchResult, old: &SideRefs<'_>, new: &SideRefs<'_>) -> serde
     })
 }
 
-/// Every scenario of the frozen probe, asserted exactly. These are
+/// Every scenario of the frozen spec, asserted exactly. These are
 /// DECISIONS (matches, tiers, rejections, the whole stats bag), not hash
-/// bytes — the structuralHash bytes are part-1/WP1.4 parity's job.
+/// bytes.
 #[test]
 fn parity_frozen_ts_cascade() {
     let probe = parity_json();
@@ -1334,9 +1318,8 @@ fn parity_frozen_ts_cascade() {
         assert_eq!(freeze(&result, old, new), probe["F"], "F: injectivity");
     });
 
-    // G: crossed containers revoked (propagation is the stub, so the frozen
-    // ground truth is the pure cascade + revocation behavior — see the
-    // probe's scenario-G comment).
+    // G: crossed containers revoked (propagation is off, so the frozen
+    // ground truth is the pure cascade + revocation behavior).
     with_sides(&cross_v1(), &cross_v2(), |old, new| {
         let result = old.match_fn(new, MatchOptions::default());
         assert_eq!(freeze(&result, old, new), probe["G"], "G: revocation");
@@ -1363,7 +1346,7 @@ fn parity_frozen_ts_cascade() {
         assert_eq!(freeze(&result, old, new), probe["I"]["cap"], "I: cap");
     });
 
-    // J: the exp036 tiers, step by step.
+    // J: the tail tiers, step by step.
     with_sides(ASSIGN_V1, ASSIGN_V2_SWAPPED, |old, new| {
         let mut result = old.match_fn(new, MatchOptions::default());
         assert_eq!(
@@ -1440,11 +1423,10 @@ fn cap_fixtures() -> (String, String) {
 // crossed-container revocation
 // ---------------------------------------------------------------------------
 
-/// TS "revokes a cross-container pair and lets propagation re-resolve it" —
+/// Revokes a cross-container pair and lets propagation re-resolve it —
 /// the wrappers are REORDERED, so pooling by position hands alpha's arrow
-/// to beta; the post-pass revokes the provable crossings. Propagation is
-/// the stub here, so the assertions are exactly the ones the TS test makes:
-/// parent-consistency over the REMAINING matches and a nonzero revoke
+/// to beta; the post-pass revokes the provable crossings. The assertions
+/// are parent-consistency over the REMAINING matches and a nonzero revoke
 /// count.
 #[test]
 fn revokes_a_cross_container_pair() {

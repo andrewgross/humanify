@@ -1,13 +1,12 @@
-//! `MatchResult.matches` with the TS `Map`'s ITERATION ORDER (WP3.2).
+//! `MatchResult.matches` with a JS `Map`'s ITERATION ORDER.
 //!
-//! The cascade only ever looked `matches` up, counted it, or sorted it
-//! before output, so a hash map was enough through phase 2. The transfer
-//! stage is the first consumer whose DECISIONS read the insertion order:
-//! `deriveBindingRenames` walks the binding cascade's matches and
-//! `collectFunctionVarNameTransfers` the function cascade's, and the
-//! resulting rename list is APPLIED in that order — which rename claims a
+//! The cascade only looks `matches` up, counts it, or sorts it
+//! before output. The transfer
+//! stage is the consumer whose DECISIONS read the insertion order:
+//! it walks the binding cascade's matches and the function cascade's, and
+//! the resulting rename list is APPLIED in that order — which rename claims a
 //! contested name first decides who is rejected (`target-in-scope`) and who
-//! lands through the retry pass (15-porting-lessons §4: order is a decision
+//! lands through the retry pass (order is a decision
 //! input, reproduced by construction).
 //!
 //! JS `Map` semantics, exactly: `set` on a NEW key appends; `set` on an

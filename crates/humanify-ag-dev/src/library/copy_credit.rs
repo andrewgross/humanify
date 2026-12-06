@@ -1,4 +1,4 @@
-//! Scorer 15's COPY CREDIT (exp214): a claim the truth calls wrong is
+//! Scorer 15's COPY CREDIT: a claim the truth calls wrong is
 //! credited — in its own column, never as `right` — when the code is
 //! provably the CLAIMED package's own code and the truth's package
 //! provably ships a copy of it (a renamed fork, a re-published or bundled

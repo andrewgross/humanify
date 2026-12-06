@@ -1,13 +1,14 @@
 //! How the builder makes what it fingerprints — the ONLY place that spells
 //! a bundler's command line (docs/design/library-index.md §6). A slice is
 //! a build recipe (`libindex::recipe::Recipe`: bundler, target, format,
-//! minify), named by `--recipe`; everything downstream receives the value.
+//! minify), named in the spec's `build.recipes`; everything downstream
+//! receives the value.
 //!
 //! Every rule here is part of [`RECIPE_VERSION`], which is in every shard
 //! key: change a rule, bump the version, and the next build rebuilds. One
-//! exception, by proof: no recipe writes a map's `sourcesContent` (exp131),
+//! exception, by proof: no recipe writes a map's `sourcesContent`,
 //! a byte the builder never reads, so the builds cached before it stay
-//! current (index tables byte-identical, `experiments/131-cache-slim/`).
+//! current (index tables byte-identical).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,8 +51,8 @@ pub fn is_source_file(path: &str) -> bool {
 }
 
 /// A pre-bundled, minified, CDN or browser build ("sponge"): it holds
-/// other packages' code, so its literals claim everything (exp095 scale
-/// lane: the cause of most wrong literal claims at top-2,000). The lab's
+/// other packages' code, so its literals claim everything (measured:
+/// the cause of most wrong literal claims at top-2,000). The
 /// rule, on the file NAME: `bundled`, `bundle.`, `.min.`, `.global.`,
 /// `.umd.`, `browser` anywhere in it, or a name starting `cdn.`.
 pub fn is_sponge_file(path: &str) -> bool {
@@ -258,7 +259,7 @@ impl RecipeBuild {
             .map_err(|e| RecipeRunError::Rename("bun map", e))?;
         }
         // Bun has no flag for it: whatever a bundler embedded, the map
-        // keeps only what the builder reads (exp131)
+        // keeps only what the builder reads
         let map = out_dir.join("out.js.map");
         if map.exists() {
             crate::slim::slim_map_file(&map, None)?;

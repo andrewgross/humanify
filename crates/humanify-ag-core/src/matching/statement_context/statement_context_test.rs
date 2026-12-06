@@ -40,11 +40,11 @@ fn fn_row<'g>(graph: &'g UnifiedGraph, text: &str, needle: &str) -> &'g GraphFun
 fn loop_head_statements_are_the_enclosing_statement() {
     // babel's Statement alias includes the LOOP forms (ForOfStatement,
     // ForInStatement, ForStatement, WhileStatement, DoWhileStatement —
-    // probed against @babel/types): TS `getStatementParent` stops at the
+    // probed against @babel/types): babel's `getStatementParent` stops at the
     // loop HEAD when the function sits inside it, NOT at the loop's
     // enclosing block. Missing them made the walk climb past the loop to
-    // the block — a statement over the 50-line cap that TS hashed fine
-    // (the WP2.1 pair 2.1.85→86: a `for await (… of agentGenerator({
+    // the block — a statement over the 50-line cap where the loop head is
+    // under it (the pair 2.1.85→86: a `for await (… of agentGenerator({
     // onCacheSafeParams: cond ? arrow : undefined }))` head).
     let (text, graph, ctx) = contexts_of(
         r#"
@@ -66,7 +66,7 @@ fn loop_head_statements_are_the_enclosing_statement() {
     // declaration: the init VariableDeclaration is a Statement, but it sits
     // in the for's `init` field — a NON-array container — and babel's break
     // requires `Array.isArray(path.container)` (probed against
-    // @babel/traverse, 2026-09-20). The last one sits in a loop BODY — its
+    // @babel/traverse). The last one sits in a loop BODY — its
     // statement is the inner `tap(...)` call.
     let cases: [(&str, &str); 8] = [
         ("return 1;", "for await"),
@@ -106,9 +106,9 @@ fn loop_head_statements_are_the_enclosing_statement() {
 /// @babel/traverse ancestry.js:37). A Statement in a single-statement slot
 /// (an unbraced `if`/`for` body, an `else if` chain's nested arm) or in an
 /// export's `declaration` field is NOT the answer — the climb continues.
-/// Probed against @babel/traverse, 2026-09-20; the miss was the LAST WP2.1
-/// matches-gate divergence (2.1.85→86: 28 prior-side rows resolved their
-/// statement one slot short, 7 of them crossing a span bucket).
+/// Probed against @babel/traverse; missing it made 28 prior-side rows of
+/// 2.1.85→86 resolve their statement one slot short, 7 of them crossing a
+/// span bucket.
 #[test]
 fn statements_in_non_array_containers_are_climbed_past() {
     let (text, graph, ctx) = contexts_of(

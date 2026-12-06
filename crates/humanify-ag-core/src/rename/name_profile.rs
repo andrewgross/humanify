@@ -1,8 +1,7 @@
 //! The minifier NAME PROFILE: which names look minifier-made, for the
-//! minifier that actually produced this input (Andrew, 2026-10-03: "the
-//! token checking ... should be loaded dynamically based on the detected
-//! minifier, so we don't run bun detection on esbuild etc. The generic
-//! ones are fine to run always").
+//! minifier that actually produced this input (the token checks are chosen
+//! from the detected minifier, so Bun's are not run on esbuild output; the
+//! generic ones always run).
 //!
 //! Selected ONCE per run from detection ([`select_name_profile`], the
 //! unpack registry's style: a registry in fixed order, each profile's
@@ -10,7 +9,7 @@
 //! of the name-shape predicates in `rename::floor` — nothing below the
 //! selection names a minifier.
 //!
-//! What each renamer emits, measured 2026-10-03 on the same input
+//! What each renamer emits, measured on the same input
 //! (typescript.js, ~7,600 bindings) minified by esbuild 0.27.2, terser
 //! 5.51.2 and bun 1.3.14: all three draw from the same 64-character
 //! alphabet — first character `[A-Za-z_$]`, later ones `[A-Za-z0-9_$]` —
@@ -30,18 +29,15 @@
 //!   and stay out (precision first). swc's mangler is terser's base-54
 //!   scheme. The four share one rule set because the measured shapes
 //!   agree; they are separate entries so a measured difference has
-//!   somewhere to land. Replayed over every binding of the eight Claude
-//!   Code inputs, the shared rule and Bun's old one disagree on ONE name,
-//!   `___` (a convention placeholder the sweep never asks about).
+//!   somewhere to land.
 //!
-//!   UNTIL 2026-10-06 the Bun profile added three rules calibrated on the
-//!   Claude Code corpus (scan B1): `$` anywhere, any trailing `_`, and a
-//!   mint head (`^[A-Za-z]{1,2}[0-9_]`) at ANY length — so the model's
-//!   half-copied answers (`do7Function`) counted as minted. Bun's renamer
+//!   The Bun profile has no long-shape rules of its own (`$` anywhere, any
+//!   trailing `_`, a
+//!   mint head (`^[A-Za-z]{1,2}[0-9_]`) at ANY length). Bun's renamer
 //!   emits none of those long shapes, and as the fallback for every unsure
-//!   input they misfired on real names in other apps (RxJS `user$`,
-//!   Angular `$scope`, Svelte `$store`, snake_case `to_string`). What they
-//!   were for — the answer copies a minified name — is the program
+//!   input they misfire on real names in other apps (RxJS `user$`,
+//!   Angular `$scope`, Svelte `$store`, snake_case `to_string`). Whether
+//!   the answer copies a minified name (`do7Function`) is the program
 //!   lookup's job (`floor::borrowed_minified_stem`, which reads THIS
 //!   program's minified bindings, `$`/`_`-bearing ones included).
 //! - [`NameProfile::NotMinified`] — a declared-unminified input
@@ -49,13 +45,13 @@
 //!   P10: "a not-minified verdict picks a profile that counts nothing as
 //!   minted"). Every name is the author's.
 //!
-//! WHICH SIGNALS ARE TRUSTED (docs/plugin-spec.md P10, 2026-10-03): only
+//! WHICH SIGNALS ARE TRUSTED (docs/plugin-spec.md P10): only
 //! a confident verdict switches away from Bun, and an unsure one stays on
-//! Bun until minifier detection is fixed — since 2026-10-06 that fallback
-//! is the generic renamer rule, not a Claude-Code-tuned one. Trusted:
+//! Bun until minifier detection is fixed — that fallback
+//! is the generic renamer rule, not an app-tuned one. Trusted:
 //! the `--minifier` and `--bundler` flags, and a DEFINITIVE bundler
 //! detection (bun's and esbuild's runtime markers). NOT trusted, so never
-//! read here: every minifier detection signal. Measured 2026-10-03 —
+//! read here: every minifier detection signal. Measured:
 //! terser's signals (`void 0`, `!0`) fire on any minified file (detection
 //! calls esbuild- and bun-minified typescript.js "terser"; the
 //! terser-minified copy reads "unknown"); the "esbuild minifier" signal is
@@ -66,8 +62,8 @@
 //! The profiles nest: NotMinified reads nothing, the four minifier
 //! profiles read the same tokens.
 //!
-//! Profile-INDEPENDENT (the always-on generic checks, Andrew's "fine to
-//! run always"): the convention placeholders (`_`, `$` —
+//! Profile-INDEPENDENT (the always-on generic checks): the convention
+//! placeholders (`_`, `$` —
 //! `floor::is_convention_carveout`), single letters as an acceptable
 //! answer, CONSTANT_CASE, the reconcile's wordless-shape metric, and the
 //! borrowed-stem check's PROGRAM LOOKUP (a piece of the answer that is
@@ -139,7 +135,7 @@ impl NameProfile {
 
 /// The profile when nothing confident is known: Bun (docs/plugin-spec.md
 /// P10 — an unsure verdict must not silently move any output until
-/// minifier detection can be trusted). Since 2026-10-06 the Bun profile
+/// minifier detection can be trusted). The Bun profile
 /// IS the generic renamer rule, so the fallback assumes nothing about the
 /// app.
 pub const FALLBACK_PROFILE: NameProfile = NameProfile::Bun;

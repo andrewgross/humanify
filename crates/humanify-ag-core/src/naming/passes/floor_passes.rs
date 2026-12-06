@@ -1,7 +1,6 @@
-//! The naming floor's two DETERMINISTIC passes over the naming-era state —
-//! TS: `src/rename/class-id-floor.ts` (class/function-expression inner-id
-//! derivation) and `src/rename/decoration-retry.ts` (restore a decorated
-//! name's bare stem). No LLM; every apply goes through validated rename,
+//! The naming floor's two DETERMINISTIC passes over the naming-era state:
+//! class/function-expression inner-id derivation, and the decoration
+//! retry (restore a decorated name's bare stem). No LLM; every apply goes through validated rename,
 //! every gate skips; eval/with-frozen bindings are never touched.
 
 use oxc_ast::AstKind;

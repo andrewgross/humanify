@@ -1,4 +1,4 @@
-//! Source confirmation (exp213): a unit row is kept only when its source
+//! Source confirmation: a unit row is kept only when its source
 //! file holds its strings and property names.
 
 use std::collections::BTreeSet;
@@ -143,7 +143,7 @@ fn a_string_is_found_word_by_word_and_a_minority_miss_is_tolerated() {
 
 /// A source spells a control character as an escape (`'\0SLASH'`,
 /// `"\x00__link"`, `"\nfoo"`); the unit's token is the cooked string. Its
-/// words are found behind the escape (exp213 sample: brace-expansion's
+/// words are found behind the escape (brace-expansion's
 /// `\0SLASH` sentinels, echarts' `\0__throttle…` keys were refused).
 #[test]
 fn a_string_the_source_spells_with_escapes_is_found() {
@@ -163,7 +163,7 @@ fn a_string_the_source_spells_with_escapes_is_found() {
 
 /// A bundler that inlines `__dirname` / `__filename` writes the BUILD
 /// host's absolute path as a string: no source file spells it, so it is
-/// not checkable (exp213 sample: import-fresh, terser-webpack-plugin).
+/// not checkable (seen in import-fresh, terser-webpack-plugin).
 #[test]
 fn a_build_host_path_the_bundler_inlined_is_not_checked() {
     let src = SourceWords::of(

@@ -1,6 +1,6 @@
-//! The fresh grouping's size targets scale to the input (finding B1 of
-//! the 2026-10-05 app-specific scan): the old fixed targets were Claude
-//! Code's real source tree, and they stay EXACT at Claude Code's size.
+//! The fresh grouping's size targets scale to the input: the fixed targets
+//! are Claude Code's real source tree, and they stay EXACT at Claude
+//! Code's size.
 
 use super::{
     ClusterConfig, ClusterSizing, DEFAULT_CLUSTER_CONFIG, REFERENCE_APP_LINES,
@@ -121,7 +121,7 @@ fn a_module_that_fits_one_file_is_never_cut_inside() {
     );
 }
 
-/// The fixed sizing is the replay path's (the frozen TS split calls).
+/// The fixed sizing is the replay path's (the frozen split calls).
 #[test]
 fn fixed_sizing_is_used_verbatim() {
     let mut c = DEFAULT_CLUSTER_CONFIG;
@@ -133,7 +133,7 @@ fn fixed_sizing_is_used_verbatim() {
     );
 }
 
-/// exp172: a factory statement the unpack kept as the app's own module is
+/// A factory statement the unpack kept as the app's own module is
 /// grouped with the app; every other factory statement is vendored.
 #[test]
 fn an_app_factory_statement_is_grouped_with_the_app() {

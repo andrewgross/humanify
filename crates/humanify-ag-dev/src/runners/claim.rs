@@ -1,4 +1,4 @@
-//! A live run's claim on a folder it writes (exp205). There is no
+//! A live run's claim on a folder it writes. There is no
 //! host-wide lock: the coordinating agent decides what runs together from
 //! each verb's footprint (`cargo dev` prints it). What is left is the
 //! ACCIDENT — two runs writing one folder — and that is refused, never

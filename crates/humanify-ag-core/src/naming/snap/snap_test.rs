@@ -1,4 +1,4 @@
-//! src/rename/prior-name-snap.test.ts, case for case.
+//! The prior-name snap's cases.
 
 use super::{build_prior_stem_index, name_stem, snap_suggestion_to_prior, snap_to_known_prior};
 

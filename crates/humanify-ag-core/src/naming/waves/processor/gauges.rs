@@ -1,4 +1,4 @@
-//! Finding #66's owner gauges (docs/perf-inventory.md item 1): what the
+//! The owner gauges (docs/perf-inventory.md item 1): what the
 //! wave `Run` retains at era end, per owner, in estimated deep heap
 //! bytes — the instrument that splits a fresh run's ~58 GB between the
 //! candidate owners the perf survey enumerated (stored fn contexts,
@@ -7,7 +7,7 @@
 //!
 //! Two rules, both load-bearing:
 //!
-//! - **Observe, never retain** (#65's lesson): a gauge that holds a copy
+//! - **Observe, retain nothing**: a gauge that holds a copy
 //!   of what it measures is the bug it was sent to find. Everything here
 //!   reads borrowed data; [`super::Run::gauges`] assembles the owners.
 //! - **Every heap allocation is counted once, deterministically.** A
@@ -23,7 +23,7 @@
 //! Retention is the criterion for membership: a round's LANES and its
 //! collected ENTRIES die at the round's barrier (`mem::take` in
 //! `Run::barrier` — measured zero at era end), and the in-flight prompts
-//! are #65's separately-gauged bounded window, so none of those are
+//! are the separately-gauged bounded window, so none of those are
 //! gauge fields. The formulas are pinned case-for-case in `gauges_test`.
 
 use std::collections::{HashMap, HashSet};
@@ -63,7 +63,7 @@ pub struct WaveGauges {
     /// The per-node contexts (the `ctxs` Vec): binding maps, phase
     /// orders, applied-name records, the nodes' reports.
     pub ctx_bytes: u64,
-    /// The used-identifier material (the #56 residue): the shared
+    /// The used-identifier material: the shared
     /// `NameLayer`s and renamed-name layers, each counted ONCE (they are
     /// shared `Arc`s), plus every context's own barrier-edit sets.
     pub used_set_bytes: u64,
@@ -73,8 +73,7 @@ pub struct WaveGauges {
     /// round counter, the module used-names Set, the graph-era tables,
     /// the fresh-scope index.
     pub bookkeeping_bytes: u64,
-    /// The #56-style observable for the taken sets (finding #66's
-    /// taken-set follow-up): the name strings the strategies' retained
+    /// The observable for the taken sets: the name strings the strategies' retained
     /// taken snapshots hold, each DISTINCT snapshot counted once by
     /// pointer — the number that collapses when private per-context
     /// clones become shared snapshots.
@@ -141,7 +140,7 @@ pub(crate) fn binding_infos_bytes(v: &[BindingInfo]) -> u64 {
 }
 
 /// One retained taken-name snapshot's byte contribution to the strategy
-/// split (finding #66's taken-set sub-gauge): ZERO when the
+/// split (the taken-set sub-gauge): ZERO when the
 /// `renamed_layers` map holds this snapshot (`used_set_bytes` already
 /// charges it — the map keeps one live copy per scope), full bytes the
 /// first time a strategy-held snapshot is seen, zero ever after — so

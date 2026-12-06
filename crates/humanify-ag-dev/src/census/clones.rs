@@ -1,6 +1,5 @@
 //! `cargo dev census clones [--loose] [--root D]`: copy-paste twin
-//! functions across `crates/` — the successor of `scripts/clone-census.ts`
-//! (which scanned the harness TypeScript with Babel), now over the Rust.
+//! functions across `crates/`.
 //!
 //! **What it sees**: every function [`rust_fns`] lists under
 //! `<root>/crates` (default root: this repository), test and non-test,
@@ -11,12 +10,11 @@
 //! **What it finds** ([`detect`], the ONE detector — `census slop` reads
 //! its clone share from it):
 //! - IDENTICAL groups: two or more functions of at least
-//!   [`STRICT_MIN_TOKENS`] tokens whose masked streams are identical (the
-//!   TS census's only kind).
+//!   [`STRICT_MIN_TOKENS`] tokens whose masked streams are identical.
 //! - SHARED-RUN pairs: two functions that are not identical but share a
 //!   contiguous run of at least [`RUN_MIN_TOKENS`] masked tokens, with
 //!   every binding blinded to one `$` (so a renamed local cannot break a
-//!   run). This is the near-copy the TS census was blind to: a twin that
+//!   run). This is the near-copy an identical-only census misses: a twin that
 //!   grew one extra statement (the `matching.rs` fingerprint builders,
 //!   docs/dev-harness.md §6, share a run of 80-99 tokens). A run that more
 //!   than [`RUN_IDIOM_CAP`] functions share is an idiom and pairs nobody.
@@ -30,10 +28,9 @@
 //! census exits 1 — the gate prints REVIEW, never FAIL. Act on a finding
 //! by unifying the code (CLAUDE.md code style) or allowlisting it with a
 //! justification. Findings made only of TEST code are listed apart and
-//! never fail: the TS census skipped test files entirely; this one shows
-//! test twins so a reviewer can see them, without gating on them. Unlike
-//! the TS census a SAME-FILE finding is reviewed too: the one live twin
-//! the design names sits in one file.
+//! cannot fail: the census shows test twins so a reviewer can see them,
+//! without gating on them. A SAME-FILE finding is reviewed too: the one
+//! live twin the design names sits in one file.
 //!
 //! **Loose mode (`--loose`, always exit 0)**: the review sweep, cross-file
 //! only: identical groups between [`LOOSE_MIN_TOKENS`] and the strict
@@ -42,8 +39,7 @@
 //! [`LOOSE_RUN_MIN_TOKENS`].
 //!
 //! The cutoffs count masked tokens. 60 was tuned by inspection on the
-//! repository (the TS census's 300 masked characters played the same
-//! role): it keeps a 6-8 line helper and drops the one-line accessors,
+//! repository: it keeps a 6-8 line helper and drops the one-line accessors,
 //! `Default` bodies and builders that dominate below it and are idiom,
 //! not duplication.
 

@@ -1,5 +1,5 @@
 //! The declared-identity readers, one at a time, on the shapes the census
-//! found in real bundles (/work/library-identity-2026-10-10/declared-info.md)
+//! found in real bundles
 //! — including its measured false positives.
 
 use super::readers::{

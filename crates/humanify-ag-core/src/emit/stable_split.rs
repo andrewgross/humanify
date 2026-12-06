@@ -1,12 +1,10 @@
-//! The split stage as the pipeline runs it — TS `stableSplitFromCode`
-//! (src/split/stable-split.ts) + `tryEmitRunnableCjs` (unified.ts): ONE
+//! The split stage as the pipeline runs it: ONE
 //! owner of the order parse → statement hashes → placement regime →
 //! emission alignment → review tree → ledger → runnable emit. The
 //! pipeline (`humanify-ag <input> --split`) calls [`stable_split`].
 //!
-//! The statement hashes are the Rust's own (`hash::statement_hash`,
-//! `hashVersion` = the [`STATEMENT`] form's version); the TS-byte injection that
-//! bridged the migration ended at WP5.6e (00-control §3).
+//! The statement hashes are `hash::statement_hash`'s (`hashVersion` = the
+//! [`STATEMENT`] form's version).
 
 use oxc_allocator::Allocator;
 
@@ -37,7 +35,7 @@ use crate::modules::vendor_names::ManifestCapture;
 use crate::twins::fossil::declared_names as fossil_declared_names;
 use serde_json::Value;
 
-/// What the split is asked to do (`StableSplitOptions` + the runnable
+/// What the split is asked to do (its own options + the runnable
 /// emit's switches).
 pub struct SplitOptions<'a, 'n> {
     /// Whether the run's toolchain offers the module markers (P11). The
@@ -65,7 +63,7 @@ pub struct SplitOptions<'a, 'n> {
     pub split_pure: bool,
     /// The placement trail (`--diagnostics`).
     pub trail: Option<&'a mut PlacementTrail>,
-    /// The unpack's vendor capture records (finding #60), read back from
+    /// The unpack's vendor capture records, read back from
     /// the manifest: each names the raw binding a vendored body READS. The
     /// split resolves each against the FRESH text (below) and its own
     /// (renamed) statements and placement.
@@ -86,8 +84,8 @@ pub struct SplitOptions<'a, 'n> {
     /// The run's module wrapper grammar (the toolchain's P3 piece): the
     /// module helper the fresh grouping's vendor bucket takes (review R7).
     pub module_wrappers: crate::toolchain::ModuleWrapperGrammar,
-    /// The names mode's placed modules (library-names plan step 4,
-    /// exp156): `(module index, vendor path)` per module the naming
+    /// The names mode's placed modules:
+    /// `(module index, vendor path)` per module the naming
     /// stage's layout moved — the fossil split pre-fills those paths
     /// before any match or fresh name. The indices are the era's own
     /// extraction's, which the wrapper-body 1:1 alignment makes valid
@@ -99,14 +97,14 @@ pub struct SplitOptions<'a, 'n> {
     /// stays. Refused with a non-fossil regime, like `library`.
     pub library_statements: &'a [(usize, String)],
     /// The factories the unpack kept in the app as the app's OWN CommonJS
-    /// modules (exp172, `modules::app_factories`), by RAW name: resolved
+    /// modules (`modules::app_factories`), by RAW name: resolved
     /// against the FRESH text like the capture records, their statements
     /// are grouped with the app instead of vendored.
     pub app_modules: &'a [String],
 }
 
 /// Where the split's ≥50 wrapper-binding gate is read. Being a bundled
-/// app is a property of the run's INPUT (2026-10-02): the post-extraction
+/// app is a property of the run's INPUT: the post-extraction
 /// runtime this split is handed has lost one wrapper-scope binding per
 /// vendored module, so a mid-size app whose vendor half dominates lands
 /// UNDER the threshold on it and still splits on the strength of its
@@ -151,7 +149,7 @@ fn module_ends_kept(choice: &SplitChoice, markers: MarkerOffer, body: &[Value]) 
     }
 }
 
-/// `StableSplitStats`.
+/// The split's counters.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SplitStats {
     pub statements: usize,
@@ -164,7 +162,7 @@ pub struct SplitStats {
 pub struct SplitOutcome {
     /// The split method the bundle got, and why.
     pub method: SplitChoice,
-    /// What `writeSplitTree` writes: the runnable tree, or the review tree
+    /// The files to write: the runnable tree, or the review tree
     /// when `--split-pure` or the runnable emit declined.
     pub files: Vec<(String, String)>,
     /// The runnable emit's file map keys (the finishing stage's split-file
@@ -192,8 +190,8 @@ pub struct SplitOutcome {
     pub lines: Vec<super::cjs::FileLines>,
     pub facts: Vec<LoadOrderFacts>,
     /// The vendor captures RESOLVED to (raw name, owner file, live
-    /// accessor name) — what the finishing stage's vendor bridge splices
-    /// (finding #60). Empty for review trees and declines.
+    /// accessor name) — what the finishing stage's vendor bridge splices.
+    /// Empty for review trees and declines.
     pub vendor_bridges: Vec<VendorBridge>,
 }
 
@@ -291,7 +289,7 @@ pub enum SplitError {
     BridgeUnplaced { statement: usize, name: String },
 }
 
-/// `stableSplitFromCode` + `tryEmitRunnableCjs` over the shipped text.
+/// The split and the runnable emit over the shipped text.
 pub fn stable_split(
     shipped: &str,
     options: SplitOptions<'_, '_>,
@@ -483,9 +481,8 @@ pub fn stable_split(
             outcome.runnable = Some(tree.files.iter().map(|(p, _)| p.clone()).collect());
             outcome.files = tree.files;
             outcome.lines = tree.lines;
-            // The dump's emit.json is `captureRunnableEmitLayout`'s, which
-            // runs inside `recordEmittedLayout` — past its `--disable
-            // emit-align` return, so the review capture stays then.
+            // The dump's emit.json is the runnable layout, except under
+            // `--disable emit-align`, where the review capture stays.
             if options.align.emit_align_disabled {
                 outcome.layout = review.layout;
             } else {
@@ -495,15 +492,15 @@ pub fn stable_split(
         }
         Some(Err(decline)) => {
             // The byte-exact review tree is written — but the persisted
-            // ledger keeps what the TS emit had already set on it when it
-            // threw (finding #40): the emitted layout (and the dump's emit
+            // ledger keeps what the emit had already set on it when it
+            // declined: the emitted layout (and the dump's emit
             // capture) once the assembly had begun.
             outcome.layout = review.layout;
             if let Some(layout) = decline
                 .layout
                 .filter(|_| !options.align.emit_align_disabled)
             {
-                // `captureRunnableEmitLayout` ran: the dump's emit.json is
+                // The layout was recorded: the dump's emit.json is
                 // the runnable layout.
                 ledger.emit_hashes = layout.emit_hashes.clone();
                 ledger.emit_names = layout.emit_names.clone();
@@ -577,7 +574,7 @@ fn write_split(ctx: &WriteContext<'_, '_>, assignment: &[String]) -> Result<Writ
         &review.emit_hashes,
         &review.emit_names,
     );
-    // `assertConcatEquivalence` (finding #41): the review tree must
+    // `assert_concat_equivalence`: the review tree is checked to
     // reconstruct the bundle's statements — a pre-commit failure.
     super::review::assert_concat_equivalence(
         &review.contents,
@@ -598,7 +595,7 @@ fn write_split(ctx: &WriteContext<'_, '_>, assignment: &[String]) -> Result<Writ
     };
     drop(ph);
     let _ph = phase("split:runnable-cjs");
-    // Vendor bridges (finding #60): resolve the unpack's capture records —
+    // Vendor bridges: resolve the unpack's capture records —
     // raw names read by vendored bodies — against the FRESH text (the
     // beautified pre-rename runtime, whose wrapper statements align 1:1
     // with this split's renamed ones) and this split's placement. The
@@ -700,7 +697,7 @@ fn guard_load_time_cycles(
 }
 
 /// The statements (body indexes) holding the factories the unpack kept as
-/// the app's own modules (exp172), resolved like the capture records: the
+/// the app's own modules, resolved like the capture records: the
 /// FRESH text still declares the RAW names and aligns statement-for-
 /// statement with the shipped one. A statement counts only when every
 /// name it declares is an app module's (a statement that also declares a
@@ -736,7 +733,7 @@ fn app_factory_statements(
         .collect())
 }
 
-/// Resolve the unpack's vendor capture records (finding #60) against the
+/// Resolve the unpack's vendor capture records against the
 /// FRESH text — the naming stage's input, so the captured RAW name is still
 /// there — and this split's own (renamed) statements and placement. The two
 /// statement lists align index-for-index (renaming substitutes names
@@ -746,8 +743,8 @@ fn app_factory_statements(
 /// names the owner file.
 ///
 /// Anything that does not resolve is a HARD error: an unresolved capture
-/// would leave a free name in a vendor file, the exact hole finding #51
-/// closed — better a failed split than a tree that lies.
+/// would leave a free name in a vendor file — better a failed split
+/// than a tree that lies.
 fn resolve_vendor_bridges(
     captures: &[ManifestCapture],
     fresh: Option<&str>,

@@ -69,9 +69,8 @@ fn number_to_string_covers_non_finite_values() {
 }
 
 /// `format_duration`, one owner for the LLM metrics and the profile
-/// summary. Finding #11 FIXED: the TS rounded seconds under FLOORED
-/// minutes (59,999 ms → "60.0s"; 3,599,999 ms → "59m 60s"); a value that
-/// rounds up to the next unit now carries into it.
+/// summary. A value that rounds up to the next unit carries into it
+/// (59,999 ms → "1m 0s"; 3,599,999 ms → "1h 0m").
 #[test]
 fn format_duration_carries_rounding_into_the_next_unit() {
     use crate::js::format_duration;
@@ -93,9 +92,7 @@ fn format_duration_carries_rounding_into_the_next_unit() {
 
 /// `String.prototype.trim`'s whitespace set differs from Rust's
 /// `char::is_whitespace` on U+FEFF (JS strips it) and U+0085 (JS keeps
-/// it) — the two edges that made a naive port wrong. The full per-code-
-/// point comparison against the TS's set was retired with the wp42 probe
-/// vectors (2026-09-28).
+/// it): the two edges checked here.
 #[test]
 fn js_whitespace_keeps_the_probed_edges() {
     assert_eq!(crate::js::trim("\u{feff} a b\u{85}\n"), "a b\u{85}");
@@ -171,7 +168,7 @@ fn utf16_prefix_counts_code_units_like_js_slice() {
 /// Exact ties at the shortest digit: ECMA-262 picks the EVEN digit (V8:
 /// `String(1658206780088562.25)` is "1658206780088562.2"); Rust's `{:e}`
 /// picks the upper one. 235,115 of 3.5 M sampled doubles differed before
-/// the owner moved to `dragonbox_ecma` (finding #47).
+/// the owner moved to `dragonbox_ecma`.
 #[test]
 fn number_to_string_breaks_exact_ties_to_even_like_v8() {
     let cases = [

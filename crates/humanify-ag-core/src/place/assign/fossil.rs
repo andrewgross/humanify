@@ -1,5 +1,5 @@
-//! Fossil-guided statement assignment — TS `src/split/fossil-assign.ts`
-//! (exp070): emit the file layout the bundle RECORDS instead of
+//! Fossil-guided statement assignment:
+//! emit the file layout the bundle RECORDS instead of
 //! approximating one.
 //!
 //! - each fossil module ([`crate::twins::fossil`]) becomes ONE file;
@@ -12,14 +12,13 @@
 //!   single record of it ([`module_stem_of_wrapper`]). A wrapper that does
 //!   not carry one (a barrel's, a refused answer's) falls back to the
 //!   mechanical [`module_stem`] — never a guess and never a position. The
-//!   same stems name the inferred folders. (The warm-hop mint namer this
-//!   replaced went away with it, 2026-10-06.)
+//!   same stems name the inferred folders.
 //! - the eager zone (entry tail, no fossil) goes to `src/index.js`.
 //!
 //! Folder hierarchy is INFERRED from the import DAG ([`infer_fossil_placements`]):
 //! barrels, dominant-importer nesting, co-importer groups, importer
 //! consensus, then small-folder collapse — each pass sequential in module
-//! order, exactly as the TS mutates its placement array.
+//! order, mutating the one placement array.
 
 use crate::ingest::node_type;
 use std::collections::{HashMap, HashSet};
@@ -37,10 +36,10 @@ use crate::twins::fossil::{
     extract_fossil_modules,
 };
 
-/// The eager zone's file: the program's entry file (exp074).
+/// The eager zone's file: the program's entry file.
 pub const FOSSIL_BOOTSTRAP_FILE: &str = "src/index.js";
 
-/// Files-per-folder below which a folder dissolves into its parent (exp076).
+/// Files-per-folder below which a folder dissolves into its parent.
 pub const MIN_FOLDER_FILES: usize = 2;
 /// Share of a file's importers that must agree on a folder to move it.
 const CONSENSUS: f64 = 0.5;
@@ -72,10 +71,10 @@ pub struct FossilStats {
     pub modules: usize,
     pub inherited_files: usize,
     /// Unmatched modules that kept the one prior file their carried
-    /// statements lived in ([`kept_prior_file`], exp215).
+    /// statements lived in ([`kept_prior_file`]).
     pub kept_files: usize,
     /// Carried statements filed in their prior file although their module
-    /// went elsewhere ([`keep_carried_statements`], exp226).
+    /// went elsewhere ([`keep_carried_statements`]).
     pub kept_statements: usize,
     pub fresh_named_files: usize,
     /// Fresh files named by their module name (read back from the
@@ -96,8 +95,8 @@ pub struct FossilAssignment {
     pub stats: FossilStats,
 }
 
-/// A JS `Set<string>` in insertion order (the `used` path set: its order
-/// feeds the mint namer's sibling lists).
+/// A set of strings that also records insertion order (the `used` path
+/// set, which decides `claim_path` collisions).
 #[derive(Default)]
 struct OrderedSet {
     order: Vec<String>,
@@ -115,7 +114,7 @@ impl OrderedSet {
     }
 }
 
-/// oxc keeps `ParenthesizedExpression` nodes Babel drops (lesson 2).
+/// oxc keeps `ParenthesizedExpression` nodes Babel drops.
 fn unparen(v: &Value) -> &Value {
     let mut cur = v;
     while node_type(cur) == "ParenthesizedExpression" {
@@ -142,7 +141,7 @@ pub fn module_stem(module: &FossilModule, body: &[Value]) -> String {
             return stem_of(name);
         }
     }
-    // A library import never names a file (finding #91): `pathModule23 =
+    // A library import does not name a file: `pathModule23 =
     // require("path")` says nothing about what the module is for, and its
     // number is the bundle's, not the file's.
     let imports = library_import_names(module, body);
@@ -240,7 +239,7 @@ fn is_init_call_statement(s: &Value) -> bool {
             .is_some_and(|c| node_type(c) == "Identifier")
 }
 
-/// `initBodyIsOnlyInitCalls` (fossil-map.ts): the first declarator whose
+/// Is the init body only init calls? The first declarator whose
 /// init is a call taking a block-bodied function decides — a non-empty
 /// body of nothing but zero-arg init calls (a barrel's re-export index).
 pub fn init_body_is_only_init_calls(stmt: &Value) -> bool {
@@ -364,7 +363,7 @@ fn place_barrels(
     }
 }
 
-/// `dominantImporterParents`: parent[i] = the unique importer of i (else
+/// `dominantImporterParents`: `parent[i]` = the unique importer of i (else
 /// none), cycles broken in module order.
 fn dominant_importer_parents(modules: &[FossilModule]) -> Vec<Option<usize>> {
     let n = modules.len();
@@ -622,7 +621,7 @@ fn folder_of_path(file: &str) -> String {
     }
 }
 
-/// `hoistSingletonFolders` (exp076): a fresh file alone in its folder —
+/// `hoistSingletonFolders`: a fresh file alone in its folder —
 /// counting the FINAL tree, inherited paths included — moves up a level,
 /// unless the hoist would collide. Returns the number hoisted.
 fn hoist_singleton_folders(
@@ -720,8 +719,7 @@ pub struct FossilOptions<'t> {
     pub min_folder_files: usize,
     /// The placement trail to record into (`--diagnostics`), if armed.
     pub trail: Option<&'t mut PlacementTrail>,
-    /// The names mode's placed modules (library-names plan step 4,
-    /// exp156): `(module index, vendor path)` pre-filled before the
+    /// The names mode's placed modules: `(module index, vendor path)` pre-filled before the
     /// prior match — the index's path wins over anything the prior or a
     /// fresh name would say, and seeds `used` so nothing claims it.
     pub library: &'t [(usize, String)],
@@ -776,7 +774,7 @@ pub fn assign_fossil(
         return Err(FossilSplitError::NoFossils);
     }
     // A module's identity is its hash multiset: a ledger hashed by another
-    // function (the TS era) has no modules this run can match.
+    // function has no modules this run can match.
     let prior_modules: &[FossilLedgerModule] = prior
         .filter(|p| p.hashes_current())
         .and_then(|p| p.fossil_modules.as_deref())
@@ -806,7 +804,7 @@ pub fn assign_fossil(
     let mut used = OrderedSet::default();
     used.add(FOSSIL_BOOTSTRAP_FILE);
     let mut file_of_module: Vec<Option<String>> = vec![None; extract.modules.len()];
-    // The names mode's placed modules first (exp156): their vendor paths
+    // The names mode's placed modules first: their vendor paths
     // are the index's spelling, decided upstream of any match — the prior
     // hop's ledger inherited the same path, so the two mechanisms agree;
     // on a disagreement the index wins, never the model's fresh name.
@@ -828,7 +826,7 @@ pub fn assign_fossil(
         file_of_module[fresh_idx] = Some(file);
     }
     // A module the matcher left unpaired whose carried statements all
-    // lived in ONE prior file keeps that file (exp215): upstream split a
+    // lived in ONE prior file keeps that file: upstream split a
     // prior module in two (an init-less group, glued to the next module,
     // got its own init), the matcher pairs the prior with one half, and
     // the other half — unchanged code — would otherwise move to a new file.
@@ -955,8 +953,8 @@ pub fn assign_fossil(
     })
 }
 
-/// The prior path a library module keeps instead of its synthetic one
-/// (exp234). A synthetic vendor name is the module's own content key
+/// The prior path a library module keeps instead of its synthetic one.
+/// A synthetic vendor name is the module's own content key
 /// ([`is_synthetic_vendor_path`]), so one edit to the module renames its
 /// file, and every app file that loads it changes its `require` line and
 /// its module alias. When the matcher pairs the module with a prior
@@ -991,7 +989,7 @@ const KEPT_BY_CONTENT: &str = "kept-by-content";
 /// "which prior file did this statement live in" in the marker split: the
 /// trail's `priorFile`, the keep-module step and the keep-statement step
 /// share it. It reads the prior's per-statement layout (`hashes` +
-/// `order`, the files the statements were actually written to, exp226).
+/// `order`, the files the statements were actually written to).
 /// A ledger without that layout, or whose layout never wrote a file one
 /// of its modules names (the split always writes a module's init to the
 /// module's file, so only a hand-edited ledger reads so), falls back to
@@ -1030,8 +1028,8 @@ fn prior_hash_files<'p>(
     out
 }
 
-/// Which prior file a fresh statement came from, read two ways (exp229):
-/// its HASH (the prior held that exact statement in one file, exp226) or,
+/// Which prior file a fresh statement came from, read two ways:
+/// its HASH (the prior held that exact statement in one file) or,
 /// when the hash gives no evidence, its NAMES (every name it declares is
 /// declared by this one statement of the bundle and by one statement of
 /// the prior, all in the same prior file). A name is the prior's when the
@@ -1181,11 +1179,11 @@ fn layout_is_usable(prior: &StableSplitLedger, prior_modules: &[FossilLedgerModu
 
 /// The prior file an unmatched module keeps. Its carried statements (those
 /// with a prior file, [`CarriedEvidence::prior_file`]) must be more than
-/// half the module, and then either all name the SAME file (exp215), or
-/// more than half of them name one APP file (exp234: upstream carved a new
+/// half the module, and then either all name the SAME file, or
+/// more than half of them name one APP file (upstream carved a new
 /// module out of prior modules — a new chunk, a new init — and most of its
 /// code came from one file; its carried statements stay where they were
-/// either way (exp226), so the choice only decides where the module's init
+/// either way, so the choice only decides where the module's init
 /// and its new statements go, and a fresh file there is a new file every
 /// importer of the init must require). New statements (no prior file) and
 /// ambiguous ones (several) do not vote. None otherwise — the module is
@@ -1241,7 +1239,7 @@ fn app_module_file(file: &str) -> bool {
 
 /// Every carried statement — a hash this bundle holds once and the prior
 /// held in exactly ONE file — goes back to that file when its module went
-/// to another (exp226). The
+/// to another. The
 /// markers cut a module at its init, so an init-less run of declarations
 /// is glued to whichever module the bundler emits next; when the bundler
 /// emits another module in between, or a new init appears, the run joins
@@ -1254,7 +1252,7 @@ fn app_module_file(file: &str) -> bool {
 fn keep_carried_statements(input: &CarriedInput, assignment: &mut [String]) -> usize {
     // The hash is rename-blind, so small shapes collide: a statement is
     // the prior's by hash only when this bundle holds its hash once, and
-    // otherwise by its names (exp229).
+    // otherwise by its names.
     let mut kept = 0;
     for (i, module) in input.extract.modules.iter().enumerate() {
         let file = input.final_file[i].as_str();
@@ -1280,7 +1278,7 @@ fn keep_carried_statements(input: &CarriedInput, assignment: &mut [String]) -> u
 
 /// An export registration (`register(ns, { name: () => binding })`) goes
 /// where the statement declaring its namespace went, when that statement
-/// is in the same module and was refiled (exp229): its shape repeats for
+/// is in the same module and was refiled: its shape repeats for
 /// every module with the same number of exports, so its hash never says
 /// which file it came from. Returns how many were refiled.
 fn follow_namespaces(
@@ -1380,7 +1378,7 @@ struct FossilTrailInput<'a> {
     hashes: &'a [String],
     prior_files: &'a HashMap<&'a str, Option<&'a str>>,
     matched: &'a HashMap<usize, &'static str>,
-    /// The names mode's pre-filled modules (exp156): they record their
+    /// The names mode's pre-filled modules: they record their
     /// own tier so the trail is the one record of what the index moved.
     library: &'a [(usize, String)],
     /// The statements a neighbour run moved.

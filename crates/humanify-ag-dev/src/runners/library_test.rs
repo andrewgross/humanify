@@ -1,7 +1,7 @@
 //! The library runner's launches — the build, each `discover` under
-//! `taskset` and its config file — against the exp191 library goldens. The
-//! goldens' `python ::` lines are `corpus.py verify` and `score.py`: the
-//! corpus and the scoring are the library scorer's (lane L2b), so they are
+//! `taskset` and its config file — against the library goldens. The
+//! goldens' `python ::` lines are the corpus check and the scoring: those
+//! are the library scorer's, so they are
 //! left out of the comparison; every other line is compared byte for byte.
 
 use std::path::Path;

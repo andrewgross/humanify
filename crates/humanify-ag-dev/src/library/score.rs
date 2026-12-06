@@ -138,7 +138,7 @@ struct ReportDoc {
     library_discovery: Option<Report>,
 }
 
-/// score.py `run_units`.
+/// The units of one run's report.
 fn run_units(report: &Report) -> Result<Vec<Unit>, String> {
     units_of(&report.unit_rows)
 }
@@ -263,7 +263,7 @@ pub fn scored_units(units: &[Unit]) -> Vec<&Unit> {
 
 // ---------------------------------------------------------------- verdicts
 
-/// score.py `prf`: precision, recall, F1 and F0.5 over bytes.
+/// Precision, recall, F1 and F0.5 over bytes.
 fn prf(
     named: f64,
     wrong_family: f64,
@@ -323,7 +323,7 @@ struct Judge<'a> {
 }
 
 impl Judge<'_> {
-    /// score.py `judge`.
+    /// The verdict of one claim against the unit's label.
     fn judge(&self, claimed: &str, label: &str) -> String {
         match label {
             "<self>" => if Some(claimed) == self.app_pkg {
@@ -340,7 +340,7 @@ impl Judge<'_> {
         }
     }
 
-    /// score.py `judge_origin`: (new verdict, shipper-only verdict).
+    /// The verdict with the origin layer: (new verdict, shipper-only verdict).
     fn judge_origin(&self, claimed: &str, row: &Label) -> (String, String) {
         let old = self.judge(claimed, &row.label);
         if (old == "wrongFamily" || old == "selfOther")
@@ -502,7 +502,7 @@ fn scope_block(sc: &ScopeCounts) -> Value {
     dict(e)
 }
 
-/// score.py `totals_scope`: a scope with no per-unit verdicts.
+/// A scope with no per-unit verdicts.
 fn totals_scope(lib: i64, named: i64, wrong: i64, app: i64, misses: Value) -> Value {
     let mut e = vec![kv("libraryBytes", int(lib)), kv("namedBytes", int(named))];
     e.extend(prf_i(named, wrong, app, lib, ""));
@@ -563,7 +563,7 @@ fn claims_by_unit<'a>(
     out
 }
 
-/// score.py's `vetoed`: unit index -> the vetoed package (last wins).
+/// Unit index -> the vetoed package (last wins).
 fn vetoed_by_unit(vetoed: &[SpanRow], key: &HashMap<(i64, i64), usize>) -> HashMap<usize, String> {
     let mut spans: std::collections::BTreeMap<(i64, i64), &str> = Default::default();
     for v in vetoed {
@@ -1019,7 +1019,7 @@ impl Scorer<'_> {
     }
 }
 
-/// score.py `score_floor`: no discovery ran; the denominator is the
+/// The floor card: no discovery ran; the denominator is the
 /// MAPPED library bytes.
 fn score_floor(entry: &CorpusEntry, truth: &Truth) -> Result<Vec<(String, Value)>, String> {
     if truth.method == "sample" {
@@ -1230,7 +1230,7 @@ fn no_credit_precision(t: &HashMap<&str, i64>) -> (String, Value) {
     )
 }
 
-/// score.py `aggregate`: per set, summed bytes and shares from the sums.
+/// Per set, summed bytes and shares from the sums.
 fn aggregate(
     sets: &std::collections::BTreeMap<String, Vec<(CardSum, Value)>>,
 ) -> Vec<(String, Value, f64)> {
@@ -1352,7 +1352,7 @@ struct Pipeline {
 }
 
 /// Where a rescore writes: the committed results dir (cards of a private
-/// corpus beside its reports, as score.py does), or one directory.
+/// corpus beside its reports), or one directory.
 pub enum Out {
     Committed,
     Dir(PathBuf),
@@ -1412,7 +1412,7 @@ fn entry_texts(corpus: &Corpus, entry: &CorpusEntry) -> Result<EntryTexts, Strin
 
 impl Run<'_> {
     /// The index slice `slice` of the label's index, loaded once; its
-    /// identity is its manifest's sha (run.py `index_facts`), so a dir
+    /// identity is its manifest's sha, so a dir
     /// that moved since the run (a re-pointed `current`) is refused.
     fn index(&mut self, slice: &str) -> Result<(), String> {
         if self.indexes.contains_key(slice) {
@@ -1488,7 +1488,7 @@ impl Run<'_> {
         }
     }
 
-    /// One entry's card (score.py's `card` dict) and its breakdown.
+    /// One entry's card and its breakdown.
     fn card(
         &mut self,
         label: &str,
@@ -1591,7 +1591,7 @@ fn bars(agg: &[(String, Value, f64)]) -> Value {
     ])
 }
 
-/// Score one label (score.py `main`). Returns the lines score.py prints.
+/// Score one label. Returns the report lines.
 pub fn rescore(
     repo: &Path,
     label: &str,
@@ -1842,7 +1842,7 @@ fn check_layers(corpus: &Corpus, sha: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// score.py's per-entry progress line.
+/// The per-entry progress line.
 fn entry_line(id: &str, card: &Value) -> String {
     let t = card.get("totals").expect("totals");
     let f = |k: &str| t.get(k).and_then(Value::as_f64).unwrap_or(0.0);

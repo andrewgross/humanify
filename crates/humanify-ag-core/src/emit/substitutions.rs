@@ -1,12 +1,11 @@
-//! Positional text substitutions over a file's lines — TS
-//! `src/split/substitutions.ts`, the one owner of "rewrite these (line,
-//! col) occurrences in TEXT" (bundle-carry and post-split reconcile, WP5.4,
-//! are its consumers). The guard — skip a second substitution at the same
-//! position — is the unified behaviour: a second splice at one position
+//! Positional text substitutions over a file's lines: the one owner of
+//! "rewrite these (line, col) occurrences in TEXT" (the bundle carry and
+//! the post-split reconcile are its consumers). The guard — skip a second
+//! substitution at the same position — is the unified behaviour: a second splice at one position
 //! would land inside the first replacement's text.
 //!
-//! Columns are JS string indices (UTF-16 code units), as the TS producers
-//! record them from Babel `loc`; `from`'s length is its UTF-16 length.
+//! Columns are JS string indices (UTF-16 code units), as a Babel `loc`
+//! counts them; `from`'s length is its UTF-16 length.
 
 /// One occurrence to rewrite.
 #[derive(Clone, Debug, PartialEq, Eq)]

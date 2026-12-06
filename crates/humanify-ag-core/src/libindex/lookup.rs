@@ -1,5 +1,5 @@
-//! Looking statement units up in a library index (exp095 library
-//! discovery's index seeds; docs/design/library-discovery.md §5): the
+//! Looking statement units up in a library index (library discovery's
+//! index seeds; docs/design/library-discovery.md §5): the
 //! structural rule (the lab's Step B, S1 — whole-statement or largest
 //! function hashes covering half the unit, with neighbour support), the
 //! specificity rule, and agreement with the literal rule.
@@ -40,15 +40,15 @@ pub struct LibraryIndex {
     /// empty when built from rows.
     pub slice: String,
     /// The index's files, as the shell opened them: where a names-mode run
-    /// reads its whole-module answers (`modules.<slice>.jsonl`, exp156);
+    /// reads its whole-module answers (`modules.<slice>.jsonl`);
     /// none when built from rows — no answers file exists beside rows.
     pub files: Box<dyn IndexFiles>,
     slice_reason: String,
     /// Every owner package, sorted: an owner id is its position.
     packages: Vec<String>,
     units: UnitTable,
-    /// The terser-built slices read beside `units` (exp127,
-    /// [`super::recipe::TerserSlices`]); empty when off.
+    /// The terser-built slices read beside `units`
+    /// ([`super::recipe::TerserSlices`]); empty when off.
     terser_units: Vec<UnitTable>,
     terser_reading: super::recipe::TerserSlices,
     /// `auto`'s verdict for the bundle: (read the terser slices, share),
@@ -59,12 +59,12 @@ pub struct LibraryIndex {
     /// slice first, then the terser-built ones); None for an index built
     /// from rows without edges (a tests' constructor).
     edges: Option<Vec<EdgeTable>>,
-    /// The flat callee-print tables (exp155, `edges/2`), parallel to
+    /// The flat callee-print tables (`edges/2`), parallel to
     /// `edges`: every callee print any edge row records — INSIDE entries
     /// under the row's owner, OUT-OF under the callee's own — including
     /// prints with no unit row of their own. None when `edges` is.
     callee_prints: Option<Vec<CalleePrintTable>>,
-    /// The names tables (exp159, `names/1`), parallel to the unit tables
+    /// The names tables (`names/1`), parallel to the unit tables
     /// (chosen slice first, then the terser-built ones), each Some when
     /// the manifest lists that slice's `names.<slice>.bin`; empty for an
     /// index with no names table at all.
@@ -75,7 +75,7 @@ pub struct LibraryIndex {
     /// Every package name the index knows: its owners, and (loaded) the
     /// packages its manifest records registry metadata or builds for.
     known: BTreeSet<String>,
-    /// The helper table (exp129): a helper source's print → the helper
+    /// The helper table: a helper source's print → the helper
     /// packages holding it; empty for an index whose manifest lists none.
     helpers: BTreeMap<String, Vec<String>>,
 }
@@ -98,7 +98,7 @@ impl LibraryIndex {
     }
 
     /// [`LibraryIndex::from_rows`] with the unit rows' restored names (the
-    /// tests' constructor for exp159's lookup).
+    /// tests' constructor for the names lookup).
     pub fn from_rows_with_names(
         units: Vec<UnitRow>,
         names: Vec<NameRow>,
@@ -166,7 +166,7 @@ impl LibraryIndex {
         self
     }
 
-    /// The helper packages whose own build holds `hash` (exp129: canonical
+    /// The helper packages whose own build holds `hash` (canonical
     /// transpiler helper code); empty when none does.
     pub fn helper_owners(&self, hash: &str) -> &[String] {
         self.helpers.get(hash).map_or(&[], Vec::as_slice)
@@ -310,7 +310,7 @@ impl LibraryIndex {
             let file = table::edges_file(slice);
             EdgeTable::open(open(&file)?).map_err(IndexError::table(&file))
         };
-        // exp155: every `/4` index this binary accepts (`edges/2`) writes
+        // Every `/4` index this binary accepts (`edges/2`) writes
         // the flat callee-print table beside the edge table — a missing
         // file is a refusal, not an empty table: a rule that reads it
         // must never mistake a broken index for recorded silence
@@ -320,7 +320,7 @@ impl LibraryIndex {
         };
         let mut edges = Some(vec![open_edges(&slice)?]);
         let mut callee_prints = Some(vec![open_callee_prints(&slice)?]);
-        // exp159: the names tables, parallel to the unit tables — a slice's
+        // The names tables, parallel to the unit tables — a slice's
         // is read when the manifest lists its `names.<slice>.bin` (the
         // presence signal; the manifest's names STAMP is the format
         // version, not presence). A listed table that does not open is a
@@ -439,7 +439,7 @@ impl LibraryIndex {
         self.edges.is_some()
     }
 
-    /// Does the index hold the flat callee-print table (`edges/2`, exp155)
+    /// Does the index hold the flat callee-print table (`edges/2`)
     /// to answer [`LibraryIndex::callee_recorders`] with? False for an
     /// index without edges, whose silence is no evidence; callers that
     /// gate on this stay silent in turn.
@@ -447,7 +447,7 @@ impl LibraryIndex {
         self.callee_prints.is_some()
     }
 
-    /// The owners that RECORD `key` as a callee (exp155's flat table):
+    /// The owners that RECORD `key` as a callee (the flat table):
     /// INSIDE entries credit the recording row's owner, OUT-OF entries the
     /// callee's own. A print under the row floor — with no unit row of its
     /// own — still answers here; that is the whole point: this is the
@@ -489,7 +489,7 @@ impl LibraryIndex {
         )
     }
 
-    /// A unit hit's restored ORIGINAL names (exp159, `names/1`): what the
+    /// A unit hit's restored ORIGINAL names (`names/1`): what the
     /// package's own source declares where the minified print's
     /// declarations anchor. `RestoreAnswer::Absent` when the index holds
     /// no names table for the hit's slice, the row no names, or nothing
@@ -515,9 +515,9 @@ impl LibraryIndex {
         }
     }
 
-    /// The restoration answers (exp160) a claimed unit carries: per
+    /// The restoration answers a claimed unit carries: per
     /// contributing print hash of the structural route
-    /// ([`Self::structural_scores_relaxed`]) the row's restore answer,
+    /// (`structural_scores_relaxed`) the row's restore answer,
     /// `package`'s hits only. Absent answers are dropped — the caller
     /// keeps current behaviour for them — and `Ambiguous` is passed
     /// through for the caller's policy. Runs only for units discovery
@@ -534,7 +534,7 @@ impl LibraryIndex {
         };
         let route = self.structural_scores_relaxed(q, rules, same);
         let mut hits = route.hits.get(&(owner as u32)).cloned().unwrap_or_default();
-        // exp164: a whole-print hit short-circuits the route before the
+        // A whole-print hit short-circuits the route before the
         // nested functions are consulted — the capture needs their answers
         // too (the wrapper's slots and its functions' are different
         // questions). Merging is idempotent: the no-whole-hit route already
@@ -593,7 +593,7 @@ impl LibraryIndex {
     /// [`Self::look`] with the matched unit row kept beside each owner —
     /// one row per owner, the smallest module bytes and then the lowest
     /// row (the same determinism the store's own merge applies). The
-    /// restoration capture (exp160) reads the row the claim matched to ask
+    /// restoration capture reads the row the claim matched to ask
     /// it for the print's original names.
     pub(crate) fn look_hits(
         &self,
@@ -652,7 +652,7 @@ impl LibraryIndex {
         }
     }
 
-    /// The call-context relaxers (exp153, [`CallContextRules::relax_floor`],
+    /// The call-context relaxers ([`CallContextRules::relax_floor`],
     /// [`CallContextRules::relax_common`]): the owners of `q`'s WHOLE print
     /// its call context confirms, when the plain lookup refused the print
     /// for its size (at or over the relaxed floor) or for too many owners,
@@ -846,7 +846,7 @@ impl LibraryIndex {
         tied.sort_by(|a, b| self.packages[*a as usize].cmp(&self.packages[*b as usize]));
         if rules.call_context.tie_break && tied.len() > 1 {
             if rules.call_context.scope == super::callctx::FitScope::All {
-                // exp153: the one tied package whose own rows record every
+                // The one tied package whose own rows record every
                 // callee of the unit
                 let confirmed: Vec<u32> = tied
                     .iter()
@@ -857,7 +857,7 @@ impl LibraryIndex {
                     tied = confirmed;
                 }
             } else if let Some(family) = self.down_tie_family(q, rules, &tied, same) {
-                // exp155 (`tie-break-down`): the one tied FAMILY the
+                // `tie-break-down`: the one tied FAMILY the
                 // DOWN-scoped fit confirms — evidence only the flat
                 // `edges/2` callee-print table can tell apart
                 tied.retain(|&p| same(self.package_name(p), family));
@@ -869,9 +869,9 @@ impl LibraryIndex {
     }
 
     /// The one tied family a DOWN scope ([`CallContextRules::scope`])
-    /// confirms — the tie resolution of `tie-break-down` (exp155): each
+    /// confirms — the tie resolution of `tie-break-down`: each
     /// family is tested once, through the same-package owners
-    /// ([`crate::libindex::callctx::call_fit_scoped`]), a callee the index
+    /// (`callctx`'s `call_fit_scoped`), a callee the index
     /// knows nowhere or the family holds anywhere skipped instead of
     /// counted against (the DOWN-only deviation; `docs/responsibility.md`).
     /// None: no family confirms, or more than one does — an unresolved tie
@@ -1018,7 +1018,7 @@ impl LibraryIndex {
     /// The route's function branch: the usable function prints whose hash
     /// matches, largest first, non-overlapping by span. Callers fold the
     /// result their own way — the claim route adds the node counts to its
-    /// score, the restoration capture (exp164) takes the rows as they are.
+    /// score, the restoration capture takes the rows as they are.
     fn selected_function_hits<'q>(
         &self,
         q: &UnitQuery<'q>,
@@ -1155,19 +1155,19 @@ pub struct LookupRules {
     pub literal_cover: f64,
     pub literal_margin: f64,
     /// Read the literal margin against the best file of another package
-    /// FAMILY, not merely another package (exp106; default off).
+    /// FAMILY, not merely another package (default off).
     pub literal_margin_by_family: bool,
     /// Count a print's owners by FAMILY, not package, against
-    /// `max_packages` (exp125; default off): a scope's members, a fork and
+    /// `max_packages` (default off): a scope's members, a fork and
     /// its origin are one identity, and a bigger index adds carriers of the
     /// same code until a print every one of them holds says nothing.
     pub max_packages_by_family: bool,
-    /// The call-context rule (exp153; default off): what a unit's own
+    /// The call-context rule (default off): what a unit's own
     /// callees, read against the index's recorded ones, may decide.
     pub call_context: CallContextRules,
 }
 
-/// How call context is used ([`super::callctx`]; exp153, exp155). Every use is
+/// How call context is used ([`super::callctx`]). Every use is
 /// off by default. A unit's call context CONFIRMS a package when it has at
 /// least one counted callee ([`CallContextRules::callees`]) and every one
 /// is a callee the package's index rows holding the unit's print record.
@@ -1188,9 +1188,9 @@ pub struct CallContextRules {
     pub relax_common: bool,
     /// Which callees count.
     pub callees: super::callctx::CalleeFloor,
-    /// The tie-break's evidence scope (exp155, `tie-break-down`): `All`
-    /// keeps exp153's package-level confirm; a DOWN scope confirms a tied
-    /// FAMILY through [`super::callctx::call_fit_scoped`], an unheld
+    /// The tie-break's evidence scope (`tie-break-down`): `All`
+    /// keeps the package-level confirm; a DOWN scope confirms a tied
+    /// FAMILY through `callctx`'s `call_fit_scoped`, an unheld
     /// callee the index knows nowhere (or the family holds anywhere)
     /// skipped instead of counted against — the DOWN-only deviation,
     /// declared in `docs/responsibility.md`, read only against an `edges/2`
@@ -1338,8 +1338,7 @@ impl Default for LookupRules {
 }
 
 impl LookupRules {
-    /// The SHIPPED rules: what `[library.lookup]` defaults to (exp109, from
-    /// experiments/106-matcher-hygiene's measured recommendation) — the
+    /// The SHIPPED rules: what `[library.lookup]` defaults to — the
     /// structural rule, the literal margin read by family. `Default` stays
     /// the engine's baseline (the agreement rule, margin by package), which
     /// the unit tests compare each rule against.
@@ -1352,11 +1351,11 @@ impl LookupRules {
     }
 }
 
-/// The structural rule's route over one unit query ([`Self::structural_scores_relaxed`]):
+/// The structural rule's route over one unit query (`structural_scores_relaxed`):
 /// the per-package node scores, whether a call-context relaxer produced
 /// them, and — beside the scores — the unit row each package's score was
 /// matched through, per contributing print hash. The restoration capture
-/// (exp160) reads a claimed unit's rows to ask them for the prints'
+/// reads a claimed unit's rows to ask them for the prints'
 /// original names; the scores alone cannot say which row matched.
 #[derive(Default)]
 pub struct StructuralRoute {

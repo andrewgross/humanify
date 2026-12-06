@@ -57,7 +57,7 @@ pub fn statement_prints(node: &Value, tables: &SymbolTables) -> StatementPrints 
 
 /// A print with the canonical walk's slot mapping beside it (`$slot` ->
 /// (symbol id, the name as the walked AST spells it)): the index's names
-/// table is built from it (exp159). One entry per slot, in slot order; the
+/// table is built from it. One entry per slot, in slot order; the
 /// slot's first walk occurrence may be a reference — the DECLARATION is
 /// found through the symbol id, never this entry's position.
 pub type Mapping = Vec<(String, Option<oxc_syntax::symbol::SymbolId>, String)>;
@@ -78,7 +78,7 @@ pub struct NamedStatementPrints {
     /// [`UnitPrint::content`] counts), each tagged by kind: `S:` a string
     /// or template text, `P:` a static property name, `R:` a regex
     /// pattern, `G:` a free identifier. The index builder checks a unit's
-    /// tokens against the source file its sourcemap names (exp213).
+    /// tokens against the source file its sourcemap names.
     pub tokens: BTreeSet<String>,
 }
 
@@ -247,7 +247,7 @@ pub fn bundle_unit_prints(
 }
 
 /// [`bundle_unit_graph`] with every print's slot mapping kept (the
-/// builder's `--names` path, exp159): the graph is still built (the rows
+/// builder's `--names` path): the graph is still built (the rows
 /// carry edges) and `named` is Some wherever `prints` is.
 pub fn bundle_unit_named(
     code: &str,
@@ -262,8 +262,7 @@ pub fn bundle_unit_named(
 /// A RAW bundle's units (containers included), their prints (None for a
 /// container) and the statement reference graph over the SAME units
 /// (`graph::references`, factory bodies cut: unit `i` of the graph is unit
-/// `i` here) — what the index builder records a unit row's edges from
-/// (exp151).
+/// `i` here) — what the index builder records a unit row's edges from.
 pub struct BundleUnits {
     pub units: Vec<crate::cut::units::Unit>,
     pub prints: Vec<Option<StatementPrints>>,
@@ -353,7 +352,7 @@ pub(crate) fn plain_of(named: &NamedStatementPrints) -> StatementPrints {
 /// The prints of every unit (None for a container), parallel to `units`.
 /// The AST is serialized on this thread; the hashing runs in parallel.
 /// `blurred`: the start offsets of number literals read as `0` (the run's
-/// grammar's `blurred_literals`: webpack's module ids, exp105; empty for
+/// grammar's `blurred_literals`: webpack's module ids; empty for
 /// every other bundler, whose prints are unchanged).
 pub fn unit_prints(
     units: &crate::cut::units::ContainerUnits<'_>,

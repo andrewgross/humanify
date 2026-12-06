@@ -1,4 +1,4 @@
-//! The sweep's prompt guard (`naming::shown`, 2026-10-04): a target the
+//! The sweep's prompt guard (`naming::shown`): a target the
 //! shown code does not contain is refused — never asked, its refusal on
 //! the trail, the identifier still a target — and an answer for an
 //! identifier the ask did not show is never applied.

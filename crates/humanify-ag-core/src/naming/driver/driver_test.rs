@@ -1,5 +1,5 @@
-//! The driver's red tests: each pins a regime the four oracle pairs never
-//! fire (lesson 17) and a fixture regime of the WP4.6 gate exposed.
+//! The driver's red tests: each pins a regime no eval pair fires
+//! and a fixture exposed.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::let_underscore_must_use)]
 
@@ -149,12 +149,11 @@ fn rename_every_binding_and_render(code: &str) -> String {
     })
 }
 
-/// Finding #16, its exact sequence: rename one `export const` binding,
-/// then the other, then the first again. The TS (and the port until #55)
-/// split the declaration on the first rename and renamed in place after,
-/// printing `export { first as a, b }` over locals named `again`/`second`
-/// — dead names, a module that no longer loads. Export names are never
-/// renamed now, so the module prints as it came.
+/// Rename one `export const` binding, then the other, then the first
+/// again. Splitting the declaration on the first rename and renaming in
+/// place after would print `export { first as a, b }` over locals named
+/// `again`/`second` — dead names, a module that no longer loads. Export
+/// names are not renamed, so the module prints as it came.
 #[test]
 fn export_const_renames_never_leave_a_specifier_on_a_dead_name() {
     use crate::naming::waves::render::render_program;
@@ -185,10 +184,10 @@ fn export_const_renames_never_leave_a_specifier_on_a_dead_name() {
     assert_eq!(out, code);
 }
 
-/// Finding #55: renaming every binding of a module that uses every export
+/// Renaming every binding of a module that uses every export
 /// form leaves every export NAME as it was — declarations keep their ids,
 /// specifiers keep their external names, re-exports bind nothing — and the
-/// multi-declarator `export const` (#16's zustand shape) is never split,
+/// multi-declarator `export const` (the zustand shape) is left unsplit,
 /// so no specifier is left pointing at a dead name.
 #[test]
 fn renaming_every_binding_keeps_every_export_name() {
@@ -217,7 +216,7 @@ fn renaming_every_binding_keeps_every_export_name() {
     );
 }
 
-/// `sanitizeLibraryName` (library-prefix-resolver.test.ts cases).
+/// `sanitize_library_name`: a package name becomes an identifier prefix.
 #[test]
 fn library_names_sanitize_as_the_ts_does() {
     use super::library::sanitize_library_name;
@@ -228,7 +227,7 @@ fn library_names_sanitize_as_the_ts_does() {
     assert_eq!(sanitize_library_name("React"), "react");
 }
 
-/// The pipeline reports WHICH invariant failed (plugin.ts: a parse
+/// The pipeline reports WHICH invariant failed (a parse
 /// failure, else the structural signature, else the free-name/binding
 /// measure) — the CLI's `ERROR:` blocks and the exit code read it.
 #[test]
@@ -249,7 +248,7 @@ fn the_verdict_names_the_failed_invariant() {
         Verdict::Structural
     ));
     // A capture changes the free-name set; the structural signature is
-    // preferred when both fire (plugin.ts `structuralFailure ?? ...`).
+    // preferred when both fire.
     let captured = verdict("var x = 1;\nconsole.log(x, x);\n", &b);
     assert!(
         matches!(captured, Verdict::Structural | Verdict::Semantic { .. }),
@@ -292,17 +291,17 @@ fn ledger_config() -> super::NamingConfig {
     }
 }
 
-/// The retaining test log (finding #65): the ledger tests read the
+/// The retaining test log: the ledger tests read the
 /// outcomes; a couple read the dispatch records.
 fn retain_log() -> crate::artifact_dump::DispatchLog {
     crate::artifact_dump::DispatchLog::retain_for_tests(ledger_config().params)
 }
 
-/// `--rename-ledger` (plugin.ts `buildRenameLedgerBundle`): the base stage
+/// `--rename-ledger`: the base stage
 /// derives from the naming-era renames over the FRESH text, each
 /// post-generate pass that applied a rename (the prior-diff reconcile, the
 /// deferred sweep) adds a stage over the text IT renamed, and the whole
-/// ledger replays onto the fresh text to the SHIPPED code — the TS's own
+/// ledger replays onto the fresh text to the SHIPPED code — the ledger's
 /// self-check.
 #[test]
 fn the_rename_ledger_replays_the_fresh_text_to_the_shipped_code() {
@@ -342,7 +341,7 @@ fn the_rename_ledger_replays_the_fresh_text_to_the_shipped_code() {
             prior.is_some()
         );
     }
-    // Finding #49: a renamed shorthand property prints `key: name` — the
+    // A renamed shorthand property prints `key: name` — the
     // ledger records the printed form and pins the shipped text's hash.
     let shorthand =
         "function a(b) {\n  var c = b + 1;\n  return { c };\n}\nvar d = a(2);\nconsole.log(d);\n";
@@ -397,10 +396,10 @@ fn the_rename_ledger_replays_the_fresh_text_to_the_shipped_code() {
     assert!(out.rename_ledger.is_none());
 }
 
-/// Finding #35: an `llm` trail row's `refCount` counts each reference and
+/// An `llm` trail row's `refCount` counts each reference and
 /// write of the binding ONCE. With a prior (the two scope epochs) a
-/// function's own-scope binding referenced inside a nested block used to
-/// count those references twice (the TS's fresh-era re-registration).
+/// function's own-scope binding referenced inside a nested block is
+/// still counted once, not once per epoch.
 #[test]
 fn the_llm_ref_count_counts_each_reference_once() {
     let fresh = "function a(b) {\n  if (b) {\n    let q = b;\n    use(q, b);\n  }\n  b = 2;\n  return b;\n}\nuse(a);\n";
@@ -437,8 +436,8 @@ fn the_llm_ref_count_counts_each_reference_once() {
     }
 }
 
-/// Finding #41: a structural failure NAMES its first diverging token
-/// (`describeStructuralDivergence`) — indented lines, the TS's shape.
+/// A structural failure NAMES its first diverging token
+/// (`describe_structural_divergence`) — indented lines.
 #[test]
 fn a_structural_divergence_is_localised() {
     use crate::naming::driver::validate::describe_structural_divergence;
@@ -456,7 +455,7 @@ fn a_structural_divergence_is_localised() {
         "{detail}"
     );
     assert!(lines[0].ends_with(" tokens each"), "{detail}");
-    // The Rust serializer's literal token (its bytes are its own, 02 §4a).
+    // The Rust serializer's literal token (its bytes are its own).
     assert_eq!(lines[1], "    original: \"N=1;\"");
     assert_eq!(lines[2], "    output:   \"N=2;\"");
     assert!(
@@ -468,7 +467,7 @@ fn a_structural_divergence_is_localised() {
     assert!(longer.contains(" tokens before vs "), "{longer}");
 }
 
-/// Finding #34, fixed TS-first: an `export { x } from "m"` local names a
+/// An `export { x } from "m"` local names a
 /// binding of ANOTHER module, so a correct rename that gives a local binding
 /// the same name is still a pure rename (the nanoid fixture's first version).
 #[test]
@@ -483,7 +482,7 @@ fn a_rename_onto_a_reexport_local_name_is_valid() {
     assert!(!output_valid(changed, &baseline));
 }
 
-/// Finding #56: a first-version run (no prior) names EVERY function, and
+/// A first-version run (no prior) names EVERY function, and
 /// each function context's used-identifiers Set used to COPY the module
 /// scope's names — functions x module names strings, 62 GB peak on the
 /// smallest bundle and a crash on 2.1.182. The Sets share the scope
@@ -533,7 +532,7 @@ fn a_cold_run_holds_the_module_names_once_not_once_per_function() {
     );
 }
 
-/// Finding #66's instrumentation (docs/perf-inventory.md item 1): every
+/// The memory gauges (docs/perf-inventory.md item 1): every
 /// wave run reports what its `Run` retained at era end, per owner, in
 /// estimated deep heap bytes — the gauges that split the fresh run's
 /// ~58 GB between the candidate owners. The values are load-bearing in
@@ -780,7 +779,7 @@ fn assert_binding_split(b: &humanify_ag_model::stats::BindingProvenance) {
     assert_eq!(b.never_asked, 0);
 }
 
-/// Andrew's 2026-09-30 decision, end to end: single letters are
+/// End to end: single letters are
 /// processed like every other name, and the minted census SPLITS their
 /// provenance so the moved numbers stay interpretable. Three survivors in
 /// one run, one per class:
@@ -791,8 +790,8 @@ fn assert_binding_split(b: &humanify_ag_model::stats::BindingProvenance) {
 ///   stays `j` with a record on both sides: `asked, kept`.
 /// - `x` — lives in `keep`, the eval-tainted function (skipped by the
 ///   waves pre-emptively, excluded from the sweep targets by the taint
-///   freeze): no record anywhere: `never processed` — the real-gap class
-///   finding #64 named.
+///   freeze): no record anywhere: `unprocessed` — the real-gap
+///   class.
 #[test]
 fn the_census_splits_single_letter_survivors_by_provenance() {
     let meter = humanify_ag_testkit::fake::ShuffledFake::answering(1, |c| {
@@ -843,7 +842,7 @@ fn the_census_splits_single_letter_survivors_by_provenance() {
         .expect("a minted census");
     // The single-letter slice: i, j and x all survive as single letters.
     assert_survivor_split(census.single_letters.as_ref().expect("the slice"));
-    // The GENERAL provenance block (2026-09-30): every census survivor has
+    // The GENERAL provenance block: every census survivor has
     // a class now, not just the letters — same three survivors here (all
     // single letters in this fixture), so the slice equals the whole.
     assert_survivor_split(census.provenance.as_ref().expect("the general split"));
@@ -873,8 +872,8 @@ fn the_census_splits_single_letter_survivors_by_provenance() {
     assert!(text.contains("Never processed:"), "{text}");
 }
 
-/// The `--stats-json` `reask` block (the 2026-09-29 schema bump): the
-/// 2026-09-28 collision-retry counters must reach the record — the
+/// The `--stats-json` `reask` block: the
+/// collision-retry counters reach the record — the
 /// processor's lane half direct, the sweep's re-ask half SUMMED over the
 /// pre-generate and deferred sweeps (both are sweeps).
 #[test]
@@ -944,7 +943,7 @@ fn the_stats_reask_block_maps_the_processor_and_sweep_counters() {
     );
 }
 
-/// Finding #80 (toolchain review R2, spec I10): which code is a bundled
+/// Which code is a bundled
 /// module is the UNPACKER's decision, made once. A factory the esbuild
 /// unpack left in the app (its body writes an app binding, so a vendor
 /// file could not hold it) is APP code: its inner functions are named in
@@ -1096,7 +1095,7 @@ fn mentions(text: &str, word: &str) -> bool {
         .any(|t| t == word)
 }
 
-/// 2026-10-04 (refusal outcomes): a prompt shows the code under the names
+/// A prompt shows the code under the names
 /// CURRENT at the moment of asking. `Co9`, `W` and `PT8` are all named
 /// before `JT8` is asked; its declaration used to be the text captured at
 /// graph time — `var JT8 = W(() => { PT8 = Co9; })` — so the only words
@@ -1169,7 +1168,7 @@ fn asks_for(prompts: &[String], id: &str) -> bool {
     })
 }
 
-/// 2026-10-05 (Andrew's decision (a), the "Once" pattern): the lazy-init
+/// The "Once" pattern: the lazy-init
 /// helper is plumbing the toolchain recognises by shape, so the PIPELINE
 /// names it — Bun's and esbuild's own name for it, `__esm` — and the model
 /// is never asked. In 2.1.197/198 the model had named it `once`; every
@@ -1238,12 +1237,12 @@ fn the_plumbing_name_overrides_a_model_name_carried_from_the_prior() {
     assert!(!mentions(&code, "once"), "{code}");
 }
 
-/// The repeated library-import shape (2026-10-06: `pathModule → pathUtil →
+/// The repeated library-import shape (`pathModule → pathUtil →
 /// pathLib` ×31; 46% of the barrier's exhausted re-asks): module bindings
 /// written by exactly one `X = require("<package>")`.
 const LIBRARY_IMPORT_BUNDLE: &str = "var Ap, Bq, Cr, Dz, Ez, Fw;\nfunction In() {\n  Ap = require(\"path\");\n  Bq = require(\"path\");\n  Cr = require(\"node:fs/promises\");\n  Dz = require(\"./local.js\");\n  Ez = require(\"os\");\n  Ez = Ez.platform();\n  Fw = interop(require(\"crypto\"), 1);\n}\nfunction Lf(p) {\n  var Gk = require(\"path\");\n  return Gk.join(p);\n}\nIn();\nconsole.log(Ap.join(\"a\"), Bq.sep, Cr.readFile, Dz, Ez, Fw, Lf(\"b\"));\n";
 
-/// Item 3 (Andrew, 2026-10-06): a module binding whose ONLY write is
+/// A module binding whose ONLY write is
 /// `require("<package>")` is named from the specifier by the pipeline —
 /// `path` → `pathModule`, then `pathModule2` in source order — and never
 /// asked. Precision: an app module (`./local.js`), a binding written

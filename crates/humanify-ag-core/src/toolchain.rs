@@ -1,10 +1,9 @@
 //! The run's TOOLCHAIN: which plugin pieces this run uses, decided ONCE at
 //! the start of the run from the input's detection and the
 //! `--bundler`/`--minifier` flags, then handed down to every stage as
-//! values (docs/plugin-spec.md, Part 4 steps 1 and 3; Andrew, 2026-10-04:
-//! "building a pipeline based on the inputs and our detection, and then
-//! passing those plugin pieces for the relevant tooling to the rest of the
-//! pipeline dynamically").
+//! values (docs/plugin-spec.md, Part 4 steps 1 and 3): the pipeline is built
+//! from the inputs and the detection, and the plugin pieces for the relevant
+//! tooling are passed to the rest of the pipeline dynamically.
 //!
 //! Before this, each stage re-derived its own answer from the bundler and
 //! minifier NAMES (`== "esbuild"`, `Some("bun" | "esbuild")`), and two of
@@ -28,18 +27,22 @@
 //!   `provides_module_fossils`;
 //! - P14 per-bundler tuning — [`BundlerTuning`];
 //! - P17 what the bundler kept about each module's identity —
-//!   [`ModuleIdentitySource`] (finding #95).
+//!   [`ModuleIdentitySource`].
 //!
-//! And four SLOTS whose only implementation today is the Bun/esbuild
-//! behaviour, moved behind a named value without being redesigned (a
-//! second implementation is where a new plugin lands):
+//! And four SLOTS behind a named value (a further implementation is where
+//! a new plugin lands). Two have several implementations, two have only
+//! the Bun/esbuild behaviour:
 //!
-//! - P3 the module wrapper grammar — [`ModuleWrapperGrammar`];
-//! - P8 the interop helpers for vendored code — [`InteropHelpers`];
-//! - P9 the bundle layout — [`BundleLayout`];
-//! - P13 which unpacked file is the app — [`AppFile`].
+//! - P3 the module wrapper grammar — [`ModuleWrapperGrammar`] (Bun and
+//!   esbuild, webpack, rollup);
+//! - P8 the interop helpers for vendored code — [`InteropHelpers`] (Bun
+//!   only);
+//! - P9 the bundle layout — [`BundleLayout`] (single wrapper function,
+//!   webpack bootstrap);
+//! - P13 which unpacked file is the app — [`AppFile`] (last processed
+//!   only).
 //!
-//! SELECTION RULES (the name-profile precedent, finding #75): the flags
+//! SELECTION RULES (the name-profile precedent): the flags
 //! decide first; a DEFINITIVE bundler detection next (a `likely` verdict —
 //! a weak token alone — is never acted on, review R19); otherwise the Bun
 //! pieces / today's defaults. The bundler verdict is decided by signal
@@ -116,17 +119,17 @@ pub struct Chosen<T> {
 /// factory argument in either form (`modules::factory_arg_function`); the
 /// classification of every `var X = HELPER(factory)` in the container
 /// (`modules::classify_bun_modules`). Every pipeline caller asks the run's
-/// value (toolchain review R11/R7, 2026-10-04): the unpack's
+/// value (toolchain review R11/R7): the unpack's
 /// classification and extraction, the artifact dump's classification
 /// sites, and the fresh-grouping split's vendor bucket
 /// (`place::assign::cluster`, which used to tally its own "most-used
 /// higher-order callee"). The UNPACK is the one place that decides which
 /// code is a bundled module: the naming stage no longer re-runs the
-/// grammar per file (finding #80, review R2, spec I10) — a factory the
+/// grammar per file (review R2, spec I10) — a factory the
 /// unpack kept in the app is app code. A second grammar (webpack's module
 /// table, rollup's) is a second variant here.
 ///
-/// exp105 added two: webpack's (`Webpack`: the module table, the CommonJS
+/// Two more exist: webpack's (`Webpack`: the module table, the CommonJS
 /// wrapper `.cw(fn)`, the entry IIFEs) and rollup's (`Rollup`: the
 /// commonjs plugin's guarded require functions) — module bodies written
 /// INLINE, with no module helper (`modules::inline_modules`). Neither has
@@ -442,10 +445,10 @@ impl InteropHelpers {
 /// the run's value (the match sides, the graph's module scope, the twins'
 /// statement inventory, the naming freezes, the family permute, the
 /// unpack's classification, the split and its runnable emit, the finish's
-/// bundle carry — review R1/R9/R5, 2026-10-04); a second layout (an ES
+/// bundle carry — review R1/R9/R5); a second layout (an ES
 /// module's own top level) is a second variant here.
 ///
-/// exp105 added webpack's: [`BundleLayout::WebpackBootstrap`], the
+/// Webpack's is [`BundleLayout::WebpackBootstrap`], the
 /// bootstrap IIFE that holds the module table and the runtime, whatever
 /// its binding count (webpack's declares a handful).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -548,7 +551,7 @@ pub struct ContextName {
 /// (`modules::known_globals`, its `commonjs` environment). An ES module has
 /// none of them (it has `import.meta`); never-renaming them there is the
 /// safe direction. NOT read by the match fingerprint's vocabulary
-/// (`matching::features::KNOWN_GLOBALS`): that is a frozen hash input that
+/// (`modules::known_globals::is_fingerprint_global`): that is a frozen hash input that
 /// names `require`, `__dirname` and `__filename` among ~100 globals, and
 /// changing it changes match keys.
 pub const COMMONJS_CONTEXT: [ContextName; 5] = [
@@ -616,7 +619,7 @@ impl AppFile {
 }
 
 /// P17 — what the bundler KEPT about each vendored module that says which
-/// library it is (finding #95): its legal comments, the paths it wrote,
+/// library it is: its legal comments, the paths it wrote,
 /// bundle-level legal blocks. One implementation per bundler
 /// (`modules::identity::provenance`); the package readers that interpret
 /// what it hands over are bundler-independent (`modules::identity::

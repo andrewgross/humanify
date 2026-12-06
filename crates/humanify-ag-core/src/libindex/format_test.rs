@@ -108,13 +108,13 @@ fn the_fingerprint_stamp_names_the_pipelines_own_versions() {
 
 #[test]
 fn the_edge_stamps_split_between_the_shard_rows_and_the_readable_contract() {
-    // exp155: the ROWS' schema (in every module shard's key — unchanged, so
+    // The ROWS' schema (in every module shard's key — unchanged, so
     // an edges/2 index re-merges a reuse store without one fingerprint)
     // and the READABLE edge data (the manifest's edges stamp: rows + the
     // derived callee-print table) are two stamps with one shared history.
     assert_eq!(super::format::LIBRARY_EDGE_ROWS_VERSION, "edges/1");
     assert_eq!(super::format::LIBRARY_EDGES_VERSION, "edges/2");
-    // an edges/1 /4 manifest (exp152's index) names both spellings in its
+    // an edges/1 /4 manifest (an older index) names both spellings in its
     // refusal — it cannot answer callee-print queries this binary's rules
     // may rely on
     let mut old = manifest_for(&[BUN]);
@@ -132,7 +132,7 @@ fn the_edge_stamps_split_between_the_shard_rows_and_the_readable_contract() {
 
 #[test]
 fn the_names_stamp_is_optional_but_must_match_when_present() {
-    // exp159: an index built before the names pass (no `names` stamp) is
+    // An index built before the names pass (no `names` stamp) is
     // readable — it answers a restore lookup with absence, never names. A
     // names TABLE format this binary does not read is refused.
     let mut old = manifest_for(&[BUN]);
@@ -268,12 +268,12 @@ fn every_form_the_index_manifest_stamps_is_a_checked_field() {
 
 #[test]
 fn an_index_fingerprinted_before_the_identity_transforms_is_refused() {
-    // exp204: the full Bun index every run read until now (cb64c1f5…) is
+    // The full Bun index every run read until now (cb64c1f5…) is
     // stamped with the v4 match key's settings. A binary whose index forms
     // apply the v5 transforms must refuse it — its prints would silently
     // half-match — naming each stale stamp; and the refusal is the same
     // inequality in the other direction (an index stamped AHEAD of the
-    // binary, as an exp204 index is to an older binary, is refused too).
+    // binary, as a newer index is to an older binary, is refused too).
     let cb64 = r#"{"format":"humanify-library-index/4","fingerprints":{"module":"vendor-content-key/4","literals":"literals/1","units":"units/3","edges":"edges/2","names":"names/1"},"slices":[{"slice":"bun"}]}"#;
     let err = super::format::check_manifest_stamps(cb64).expect_err("v4-era index");
     assert!(

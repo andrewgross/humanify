@@ -1,7 +1,7 @@
-//! The rename-invariant statement hash (TS: split/statement-hash.ts) — the
+//! The rename-invariant statement hash — the
 //! content-identity key for the split's hash-keyed file inheritance.
 //!
-//! Rules carried over exactly: the hash covers node types, tree shape,
+//! The rules: the hash covers node types, tree shape,
 //! literals, operators and declaration kinds; EVERY identifier name is
 //! masked (humanify renames bindings AND export-object member names, so
 //! property identifiers are masked too — two statements hash equal iff
@@ -15,11 +15,11 @@
 //! child order of the ESTree JSON (oxc's own, alphabetical in the map) —
 //! the partition comparison makes the order's exact choice immaterial.
 //!
-//! exp094b: the wrapper-spelling rule lives HERE too. A bundler
-//! re-serializing a module wrapper arrow -> function expression used to
-//! flip the wrapper's whole STATEMENT into another class (exp092's
-//! `keepWrapper`, statement recall 2/3; the real 2.1.207->208 hop's 17
-//! wrappers). A SAFE arrow's node line now walks under the
+//! The wrapper-spelling rule lives HERE too. A bundler
+//! re-serializing a module wrapper arrow -> function expression would
+//! otherwise flip the wrapper's whole STATEMENT into another class (the
+//! real 2.1.207->208 hop's 17 wrappers). A SAFE arrow's node line walks
+//! under the
 //! FunctionExpression token — the SAME shared predicate the MatchKey
 //! serializer reads (`hash::wrapper_spelling`, one rule, both Rust arms)
 //! — and the function-head fields (`async`, `generator`) ride in the
@@ -46,7 +46,7 @@ use super::forms::{CanonicalForm, STATEMENT, Walk};
 use super::identity_transforms::Rewrite;
 use super::wrapper_spelling::function_head_fields;
 
-/// The value-bearing part of a node (statement-hash.ts's nodeContent): what
+/// The value-bearing part of a node: what
 /// distinguishes two structurally-identical trees; identifier names
 /// deliberately absent.
 fn node_content(node: &serde_json::Map<String, Value>) -> String {
@@ -54,8 +54,8 @@ fn node_content(node: &serde_json::Map<String, Value>) -> String {
     let t = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
     // oxc's ESTree emits literals as type "Literal" (ESTree standard);
     // babel names StringLiteral/NumericLiteral/BooleanLiteral/NullLiteral/
-    // RegExpLiteral separately. The TS hash distinguishes literals by TYPE
-    // NAME, so the Rust content must carry the same CLASS distinctions:
+    // RegExpLiteral separately. The hash distinguishes literals by CLASS,
+    // so the content carries the class distinctions:
     // every literal class gets an explicit marker, and within a class the
     // value distinguishes. (String "1" and number 1 must not collide.)
     match t {
@@ -123,7 +123,7 @@ fn node_content(node: &serde_json::Map<String, Value>) -> String {
             .unwrap_or("")
             .to_string(),
         "VariableDeclaration" => get("kind").as_str().unwrap_or("").to_string(),
-        // exp094b: the function-head fields the wrapper-spelling rule's
+        // The function-head fields the wrapper-spelling rule's
         // function-side conditions need. The MatchKey arm serializes every
         // scalar, so `async`/`generator` ride in ITS bytes for free; this
         // stream hashes node types + content only, so the fields are the
@@ -255,15 +255,13 @@ fn hash_into(form: &CanonicalForm, root: &Value, hasher: &mut Sha256) {
                     continue;
                 };
                 let t = map.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                // The node line carries EXACTLY the TS nodeContent's value
+                // The node line carries EXACTLY `node_content`'s value
                 // (node types, literals, operators, declaration kinds,
-                // computed-ness) — no more: the equivalence relation must
-                // match the TS side's for the partition gate. Identifiers
+                // computed-ness) — no more. Identifiers
                 // contribute their type alone (names masked); scalars not
-                // in nodeContent are dropped, exactly as the TS walk drops
-                // everything outside VISITOR_KEYS + nodeContent. The
+                // in `node_content` are dropped. The
                 // exceptions are the form's identity transforms
-                // (`hash::identity_transforms`): since exp094b a SAFE
+                // (`hash::identity_transforms`): a SAFE
                 // arrow's node line walks under the FunctionExpression
                 // token (the wrapper spelling, shared predicate) so a
                 // bundler's arrow -> function re-serialization keeps the

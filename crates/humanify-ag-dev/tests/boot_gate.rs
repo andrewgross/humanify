@@ -1,6 +1,6 @@
 //! The boot gate's launches, recorded from the real `humanify-ag-dev
-//! boot-gate` under a clean environment holding only seeded session state
-//! (the exp191 method): the `timeout` deadline, the `env -u` scrub list,
+//! boot-gate` under a clean environment holding only seeded session state:
+//! the `timeout` deadline, the `env -u` scrub list,
 //! bun's argv and cwd, and which variables reach the walked CLI must equal
 //! `launch-goldens/boot-gate.golden.txt`.
 //!

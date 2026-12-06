@@ -181,7 +181,7 @@ fn the_prior_side_is_built_once_and_the_dump_bytes_hold() {
         .join("tests/fixtures/match_prior_side_cache.golden.json");
     let actual = normalized(&multi);
     // The regeneration switch reads env through the crate's ONE reader
-    // (`humanify_ag_cli::env`, WP1.1's rule — clippy's disallowed-methods
+    // (`humanify_ag_cli::env` — clippy's disallowed-methods
     // list has no exemption for tests).
     if humanify_ag_cli::env::get("MATCH_PIN_WRITE_GOLDEN", None).is_some() {
         std::fs::write(&golden_path, &actual).expect("write the golden");

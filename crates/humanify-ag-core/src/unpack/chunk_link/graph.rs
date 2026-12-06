@@ -181,7 +181,7 @@ pub(super) struct Placement {
 }
 
 /// ESM evaluation, exactly: a lazily loaded chunk's statements all run in
-/// its init, in order, when it is first loaded (exp218). What stays at
+/// its init, in order, when it is first loaded. What stays at
 /// the top level is only what is order-free — evaluating it earlier
 /// cannot be observed:
 ///

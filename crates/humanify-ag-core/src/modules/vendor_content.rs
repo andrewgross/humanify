@@ -1,5 +1,5 @@
-//! Carry a STALE-ERA prior's vendor names by CONTENT (WP5.6e; exp046/047:
-//! match vendor by content, never by path or hash bytes).
+//! Carry a STALE-ERA prior's vendor names by CONTENT (vendor is matched
+//! by content, not by path or hash bytes).
 //!
 //! A vendor manifest's `structuralHash` is the cross-release join key of
 //! the carry-over (`name_cjs_factories`) and of the manifest order
@@ -112,16 +112,16 @@ fn keyed(
 /// (both ends: the offline builder and the run's lookup) and
 /// [`CARRY_CONTENT`] for the stale-era carry's re-key (both sides in one
 /// run) — the same walk, under the index's stamped settings or the current
-/// match key's (exp200).
+/// match key's.
 ///
 /// Under [`CARRY_CONTENT`] the text is read through the pipeline's
 /// formatter first ([`formatted_factory`]): a names-mode prior tree holds
 /// its vendor bodies formatted (`void 0` printed `undefined`, `!0` `true`,
 /// comma sequences split into statements, ...) while the fresh factory is
 /// the bundle's raw text, so keyed as written the two sides of one module
-/// almost never met (exp200: 194 of 1,594 joined across the match-key era
-/// bump on 2.1.179 -> 2.1.181). Formatting both sides is the exp173
-/// precedent (`vendor_pairing::blind_text`). The index key is never
+/// rarely met (194 of 1,594 joined across the match-key era
+/// bump on 2.1.179 -> 2.1.181). Formatting both sides is what
+/// `vendor_pairing::blind_text` does too. The index key is not
 /// formatted: the builder keys raw bundles, and so does the run's lookup.
 pub fn vendor_content_key(
     factory: &str,
@@ -382,9 +382,9 @@ pub struct StaleEraEntry {
     pub ordinal: usize,
     /// The vendor file's content key (None: unreadable / unrecognized).
     pub key: Option<String>,
-    /// The entry's file and runtime identifier (exp194's carried identity;
+    /// The entry's file and runtime identifier (the carried identity;
     /// None when the entry recorded neither) — carried with the name when
-    /// the entry's content group joins (exp200: re-deriving them cost the
+    /// the entry's content group joins (re-deriving them cost the
     /// first hop after an era bump every kept file and identifier).
     pub identity: Option<super::vendor_pairing::CarriedIdentity>,
 }
@@ -457,7 +457,7 @@ pub fn rekey_prior_by_content(
                     name: e.name.clone(),
                     origin: e.origin,
                     // The file and identifier carry as the exact carry's
-                    // do (exp194): only the hash bytes are of another era.
+                    // do: only the hash bytes are of another era.
                     identity: e.identity.clone(),
                 })
                 .collect(),
@@ -487,8 +487,8 @@ pub fn rekey_prior_by_content(
         if !exact {
             continue;
         }
-        // The ORDER join is the class correspondence alone (the TS's pass 1
-        // joined equal hashes whether or not a name carried); the NAME join
+        // The ORDER join is the class correspondence alone (equal hashes
+        // join whether or not a name carries); the NAME join
         // also needs the prior group's names in a known order.
         key_to_hash.insert(k, hash);
         if let Some(names) = prior_names.get(k) {

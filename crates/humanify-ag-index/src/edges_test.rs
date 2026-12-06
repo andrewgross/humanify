@@ -1,4 +1,4 @@
-//! INSIDE call edges in the index (exp151, format `/4`): the builder
+//! INSIDE call edges in the index (format `/4`): the builder
 //! records, per unit row, the prints of the units its statement references
 //! inside its own package (and, apart, in other packages), from the same
 //! reference graph the pipeline builds — never who references it.
@@ -332,7 +332,7 @@ fn merged_edges_stay_with_their_owner(
 }
 
 // ---------------------------------------------------------------------------
-// The call-context rule (exp153, library-names plan step 2)
+// The call-context rule (library-names plan step 2)
 // ---------------------------------------------------------------------------
 
 const CC_SPLIT: &str = "function splitter(t){return t.split(\",\").map(function(e){return e.trim().toLowerCase().replace(/\\s+/g,\"-\")}).filter(Boolean).slice(0,t.length)}";
@@ -353,7 +353,7 @@ fn package_shard(tag: &str, package: &str, lines: &[(&str, &str)]) -> (PathBuf, 
 
 /// Discovery on `code` (a Bun target-node bundle with no module helper)
 /// against `ix` under the shipped rules with `call_context`; `census`
-/// asks for the call-context rows (the exp153 instrument: decides
+/// asks for the call-context rows (an instrument: it decides
 /// nothing).
 fn discover_with(
     ix: &LibraryIndex,
@@ -424,8 +424,8 @@ fn claims_with(
         .collect()
 }
 
-/// The call-context census rows of discovery on `code` (the exp153
-/// instrument, plus exp155's scoped fits and `recorded_by`).
+/// The call-context census rows of discovery on `code`, with the scoped
+/// fits and `recorded_by`.
 fn census_with(ix: &LibraryIndex, code: &str) -> Vec<CallContextRow> {
     let (_, found) = discover_with(
         ix,
@@ -497,7 +497,7 @@ fn call_context_breaks_a_tie_between_twin_bodies_by_their_callees() {
 }
 
 // ---------------------------------------------------------------------------
-// The DOWN tree's flat callee-print table (exp155, edges/2): a callee the
+// The DOWN tree's flat callee-print table (edges/2): a callee the
 // index records without it owning a unit row — below the row floor, or in
 // another package's OUT-OF list — is key-queryable, and the census's
 // scoped fits can tell "the index knows this nowhere" (silence) apart

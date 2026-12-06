@@ -1,22 +1,21 @@
-//! The LLM namer for NEW split files/folders — TS `src/split/split-namer.ts`
-//! (`createSplitNamer`, `createTreeReviser`) plus the request types
-//! `SplitNameRequest` / `FolderSummary` from stable-split.ts — and, since
-//! 2026-10-06, for the bundle's recorded MODULES ([`NameKind::Module`],
+//! The LLM namer for NEW split files/folders (with the request types
+//! [`SplitNameRequest`] / [`FolderSummary`]) and for the bundle's recorded
+//! MODULES ([`NameKind::Module`],
 //! `docs/design/module-naming.md`): one name per original source file, from
 //! its contents, that becomes both its file name and its lazy-init
 //! wrapper's name (`naming::module_names` asks; the split reads it back).
 //! One owner of "ask the model what a file is called".
 //!
 //! Naming-only by construction: the namer sees per-entry summaries and
-//! returns basenames; it never sees or moves code. A whole sibling scope is
-//! ONE provider call. Best-effort: a decline, an echo of the stem, or a
+//! returns basenames; it neither sees nor moves code. A sibling scope is one
+//! provider call per batch: [`split_namer_batches`] cuts it by entry count
+//! and prompt size. Best-effort: a decline, an echo of the stem, or a
 //! provider failure (a replay-only cache MISS included) all resolve to
 //! `None` — keep the mechanical stem. Validation of what comes back is the
 //! caller's job ([`crate::place::stems::accept_proposed_name`]).
 //!
-//! The prompt bytes and the request (hence the cache key) are the TS's
-//! exactly: gated against the oracle dump's `prompts.jsonl` rows
-//! (`functionId: "split-namer"`) by the placement verb.
+//! The prompt bytes and the request are held by
+//! `test/parity/wp51-namer.json`.
 
 use std::collections::HashSet;
 
@@ -79,7 +78,7 @@ pub trait SplitNamer {
     fn name(&mut self, requests: &[SplitNameRequest]) -> Vec<Option<String>>;
 }
 
-/// `TreeReviser`: a partial old-name → new-name map, in the TS's
+/// The tree reviser: a partial old-name → new-name map, in the answer's
 /// enumeration order.
 pub trait TreeReviser {
     fn revise(&mut self, folders: &[FolderSummary]) -> Vec<(String, String)>;
@@ -111,8 +110,7 @@ DISTINCT, no near-synonyms, no outliers. Only propose a change when it \
 is a real improvement. Same rules as before: kebab-case nouns, never a \
 verb phrase, conjunction, or Manager/Suite/Engine decoration.";
 
-/// The module kind's system prompt — the 2026-10-05 prototype's
-/// (`/work/module-naming-2026-10-05/ask.py`), measured on 60 real modules.
+/// The module kind's system prompt, measured on 60 real modules.
 pub const MODULE_NAMER_SYSTEM_PROMPT: &str = "You name the source files of a decompiled JavaScript \
 program, the way an experienced engineer would lay out a real repository.\n\
 Each entry is ONE original source file (a module). You see what it declares \
@@ -346,7 +344,7 @@ pub fn tree_reviser_call(folders: &[FolderSummary]) -> LlmCall {
 /// split-naming batches smaller).
 pub const DEFAULT_CONTEXT_TOKENS: u64 = 32_768;
 
-/// Conservative prompt-bytes per token. Finding #39's refused prompts ran
+/// Conservative prompt-bytes per token. Refused prompts ran
 /// ~3.9 bytes/token (759K chars → 195,758 tokens); 3 over-counts tokens.
 const BYTES_PER_TOKEN: usize = 3;
 /// Share of the computed prompt room actually used (chat-template overhead,
@@ -356,7 +354,7 @@ const HEADROOM_PERCENT: usize = 75;
 /// its share of the model's reasoning).
 const COMPLETION_TOKENS_PER_ENTRY: u64 = 60;
 
-/// How big one split-namer prompt may get (finding #39): the namer used to
+/// How big one split-namer prompt may get: the namer used to
 /// send every request in ONE prompt, and a fossil hop's thousands of fresh
 /// mints made that prompt 759K-1.2M chars — refused by the model every run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -456,14 +454,14 @@ pub fn split_namer_batches(
     out
 }
 
-/// `createSplitNamer` over a [`NameProvider`]. Every dispatched call's
-/// row goes to the log at commit (the `folders` site, finding #65); the
+/// The split namer over a [`NameProvider`]. Every dispatched call's
+/// row goes to the log at commit (the `folders` site); the
 /// calls themselves are kept (`dispatched`) only by the tests' retaining
-/// log, so a gate can compare their bytes with the oracle's.
+/// log, so a test can compare their bytes with the spec's.
 pub struct ProviderSplitNamer<'p> {
     provider: &'p dyn NameProvider,
     log: &'p mut DispatchLog,
-    /// The rendered-prompt window (finding #65).
+    /// The rendered-prompt window.
     pub window: usize,
     budget: SplitNamerBudget,
     /// Every dispatched call (the count the run's report prints — the
@@ -559,7 +557,7 @@ impl SplitNamer for ProviderSplitNamer<'_> {
         if calls.is_empty() {
             return Vec::new();
         }
-        // The rendered-prompt window (finding #65): the calls stream
+        // The rendered-prompt window: the calls stream
         // through in batches, never all rendered at once.
         let window = self.window.max(1);
         let module = is_module_batch(requests);
@@ -587,10 +585,10 @@ impl SplitNamer for ProviderSplitNamer<'_> {
     }
 }
 
-/// `createTreeReviser` over a [`NameProvider`]. It makes ONE call per
+/// The tree reviser over a [`NameProvider`]. It makes ONE call per
 /// split, so it KEEPS the call (no accumulation risk) and the caller
 /// records it to the log after the split — the reviser runs last, so the
-/// row lands in dispatch order either way (finding #65).
+/// row lands in dispatch order either way.
 pub struct ProviderTreeReviser<'p> {
     provider: &'p dyn NameProvider,
     pub dispatched: Vec<LlmCall>,

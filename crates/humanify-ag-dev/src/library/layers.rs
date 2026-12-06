@@ -1,11 +1,10 @@
 //! `library layers <corpus>`: re-freeze a corpus's truth layers into a
 //! directory and compare every per-entry sha with the committed layer
-//! manifest (docs/dev-harness.md §4 proof b'). Every builder is ported:
-//! the origin layers of scorers 4, 7, 10 and 12 (corpus.py
-//! `build_origins`, origins7/10/12.py `build`), the chained layers of
+//! manifest (docs/dev-harness.md §4 proof b'). Every builder is here:
+//! the origin layers of scorers 4, 7, 10 and 12, the chained layers of
 //! scorers 5, 9 and 11, and the unit-reading layers copies2 (scorer 12),
-//! misattr13 (scorer 13) and mapdefect14 (scorer 14), in layers.sh /
-//! layers2.sh's order (`BUILT`). A layer with no committed manifest is a
+//! misattr13 (scorer 13) and mapdefect14 (scorer 14), in build order
+//! (`BUILT`). A layer with no committed manifest is a
 //! NEW layer: it is written for review and commit, not compared.
 
 use std::collections::BTreeMap;
@@ -22,8 +21,8 @@ use super::value::{dict, int, kv, s};
 use crate::committed::library::{CorpusEntry, LayerKind};
 use crate::json::frozen::compact;
 
-/// Where scorer 7's cached npm metadata lives (fetch_metadata.py and
-/// bundled.py fill it; this host's copy).
+/// Where scorer 7's cached npm metadata lives (`library npm` fills it;
+/// this host's copy).
 pub const REGISTRY: &str = "/work/exp112-data/registry";
 pub const BUNDLED: &str = "/work/exp112-data/bundled";
 
@@ -35,7 +34,7 @@ struct RawTruth {
     sources: Vec<Vec<Value>>,
 }
 
-/// origins7.py `load`: the raw truth and the source map's sources /
+/// The raw truth and the source map's sources /
 /// contents, the segments re-decoded with scorer 4's decoder and checked
 /// against the frozen truth.
 pub(crate) struct Loaded {
@@ -373,8 +372,8 @@ pub struct Options {
     pub index: Option<PathBuf>,
 }
 
-/// Every layer kind a builder re-freezes, in build order (layers.sh, then
-/// layers2.sh). The retired v1 `copies` layer has no builder.
+/// Every layer kind a builder re-freezes, in build order. The retired v1
+/// `copies` layer has no builder.
 pub const BUILT: [LayerKind; 10] = [
     LayerKind::Chained,
     LayerKind::Origins,

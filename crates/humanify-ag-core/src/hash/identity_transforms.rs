@@ -1,13 +1,13 @@
-//! The IDENTITY-TRANSFORM registry (exp200): every rewrite a hash walk may
+//! The IDENTITY-TRANSFORM registry: every rewrite a hash walk may
 //! apply to make two SPELLINGS of the same code hash equal — the plug point
-//! for "treat these ops the same" (Andrew, 2026-11-07).
+//! for "treat these ops the same".
 //!
 //! A minifier picks a spelling for code it did not write: an arrow body
 //! concise or braced, a module wrapper as an arrow or a function
 //! expression. When the packaging tool's style moves between releases,
 //! every module whose spelling moved changes its hash although its source
-//! did not (2.1.179 -> 2.1.181: about 130 vendor modules at once,
-//! experiments/200-identity-transforms). An identity transform says, for
+//! did not (2.1.179 -> 2.1.181: about 130 vendor modules at once).
+//! An identity transform says, for
 //! one such spelling pair, "these mean the same thing" — and the hash walks
 //! serialize both under ONE canonical spelling.
 //!
@@ -25,7 +25,7 @@
 //!   [`TransformSet`]; a transform reaches no form that does not list it.
 //!   Adding a transform to a form, or changing a transform's rule, is a NEW
 //!   VERSION of every form that lists it (the persisted forms' readers
-//!   refuse a mismatched stamp — exp093's lesson).
+//!   refuse a mismatched stamp).
 //!
 //! Adding a transform = one [`Transform`] variant, one [`TRANSFORMS`] entry
 //! (name, version, condition, the walks that implement it), its rule in
@@ -49,11 +49,11 @@ use super::forms::Walk;
 /// One registered identity transform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Transform {
-    /// exp094: a SAFE arrow walks under the `FunctionExpression` token.
+    /// A SAFE arrow walks under the `FunctionExpression` token.
     WrapperSpelling,
-    /// exp200: a concise arrow body `x => E` walks as `x => { return E; }`.
+    /// A concise arrow body `x => E` walks as `x => { return E; }`.
     ConciseArrowBody,
-    /// exp200: a parenthesized expression walks as the expression.
+    /// A parenthesized expression walks as the expression.
     Parentheses,
 }
 
@@ -215,7 +215,7 @@ impl TransformSet {
     }
 }
 
-/// The concise-arrow-body rule (exp200): an arrow with an EXPRESSION body
+/// The concise-arrow-body rule: an arrow with an EXPRESSION body
 /// as the same arrow with the braced body `{ return E; }` — `E` with the
 /// parentheses the concise position forced around it removed
 /// (`x => ({})`, `x => (a, b)`). None for a braced arrow.

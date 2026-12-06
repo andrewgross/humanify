@@ -1,8 +1,5 @@
-//! Emission order within each file, aligned to a prior layout — the
-//! emission-order half of TS `src/split/stable-split.ts`
-//! (`orderByHashSequence`, `alignFileStatements`, `alignmentKey`,
-//! `priorEmitSequence`, `alignEmissionOrder`; exp037 Lever B, exp038's
-//! load-order constraint, exp050's (hash, name) key).
+//! Emission order within each file, aligned to a prior layout, under the
+//! load-order constraint and keyed by (hash, name).
 //!
 //! A statement never moves between files; only which of a file's
 //! statements occupies each of its slots is aligned, and only as far as
@@ -188,7 +185,7 @@ fn hash_claims(
         .collect()
 }
 
-/// exp227's name tier: a statement whose key claimed nothing (an edited
+/// The name tier: a statement whose key claimed nothing (an edited
 /// statement: its hash changed) claims the prior rank of the one prior
 /// statement it shares a name with, when that name is bound by exactly
 /// one statement on each side and every such name points at the same
@@ -336,7 +333,7 @@ pub fn align_emission_order(
             .push(prior_layout[i].clone());
     }
     // Slots per file, in bundle order; files in first-appearance order
-    // (the TS Map's — unobservable here: each file fills only its slots).
+    // (unobservable here: each file fills only its slots).
     let mut slots_by_file: Vec<(&str, Vec<usize>)> = Vec::new();
     let mut file_index: HashMap<&str, usize> = HashMap::new();
     for (i, file) in assignment.iter().enumerate() {

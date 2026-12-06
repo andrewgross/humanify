@@ -71,7 +71,7 @@ fn a_spec_parses_into_selections_rules_and_tools() {
 
 /// The REAL `npm-high-impact@1.13.0` `lib/top.js` shape: the last entry
 /// has NO trailing comma and the array closes with a bare `]` — the
-/// parser failed on exactly this before exp184's fix ("expected a quoted
+/// parser once failed on exactly this ("expected a quoted
 /// name, got \"'babel-plugin-espower'\"").
 #[test]
 fn the_real_list_file_shape_parses() {

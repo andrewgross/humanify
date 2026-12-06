@@ -1,11 +1,10 @@
-//! `library leaderboard` (experiments/096 `leaderboard.py`): labels side
-//! by side, totals first, deltas against the FIRST label — the same text.
+//! `library leaderboard`: labels side
+//! by side, totals first, deltas against the FIRST label.
 //!
 //! Which labels may share a table is THE comparison guard's call
 //! (`identity::guard(Purpose::LibraryLeaderboard, ..)`): corpus, corpus
 //! manifest, every truth layer (families included) and scorer version must
-//! be KNOWN and equal. leaderboard.py checked the corpus manifest, the
-//! origin layer and the scorer only; the guard is stricter on purpose.
+//! be KNOWN and equal.
 
 use std::path::Path;
 
@@ -125,7 +124,7 @@ fn scopes_line(scopes: &Value) -> String {
     )
 }
 
-/// Scorer 15's columns (exp214), on a label that has them: the credited
+/// Scorer 15's columns, on a label that has them: the credited
 /// copies inside the precision, the map-defect bytes out of both sides.
 fn scorer15_line(r: &Value) -> Option<String> {
     let credit = num(Some(r.get("namedAsCopyCreditBytes")?));

@@ -1,4 +1,4 @@
-//! exp183: the bundle's own package (pure decision over module evidence).
+//! The bundle's own package (pure decision over module evidence).
 
 use std::collections::BTreeSet;
 
@@ -76,7 +76,7 @@ fn no_entry_no_own_package() {
 
 #[test]
 fn the_mutual_and_manifest_rules_still_name_the_own_package() {
-    // exp172's rules, now asked here: the entry's unattributed module 1
+    // The mutual rule: the entry's unattributed module 1
     // requires app's module 2, which requires 1 back (mutual)...
     let e = vec![module(&[], &[1]), module(&[], &[2]), module(&["app"], &[1])];
     assert_eq!(own(&e, &[0]), vec!["app".to_string()]);

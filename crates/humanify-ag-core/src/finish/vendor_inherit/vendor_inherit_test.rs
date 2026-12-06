@@ -1,4 +1,4 @@
-//! Ported from src/split/vendor-body-inherit.test.ts.
+//! The vendor body inheritor's cases.
 use super::{VendorBodyInheritor, same_program, skeleton};
 use crate::prior_tree::PriorFiles;
 
@@ -98,7 +98,7 @@ fn a_prior_that_fails_to_parse_is_never_inherited() {
 
 #[test]
 fn the_skeleton_drops_identifier_runs_only() {
-    // The TS regex: /[A-Za-z_$][A-Za-z0-9_$]*/g — a digit run that does
+    // The rule as a regex: /[A-Za-z_$][A-Za-z0-9_$]*/g — a digit run that does
     // not follow an identifier start survives.
     assert_eq!(skeleton("var a1 = 12 + b$_2.c;"), "  = 12 + .;");
     assert_eq!(skeleton("1e5 é x"), "1 é ");

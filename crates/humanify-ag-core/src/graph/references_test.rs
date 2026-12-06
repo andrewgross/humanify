@@ -392,7 +392,7 @@ fn esbuild_name_require_and_public_field_helpers_are_runtime_by_shape() {
     assert!(has(&g, setter, named, EdgeKind::InitMutation));
 }
 
-/// exp128: with `factory_bodies` a bundled CommonJS module is cut into its
+/// With `factory_bodies` a bundled CommonJS module is cut into its
 /// body statements, its wrapper points at each (as a lazy wrapper does)
 /// and is no longer external; without it the module stays one external
 /// unit (the default, unchanged).

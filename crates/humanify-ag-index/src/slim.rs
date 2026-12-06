@@ -1,4 +1,4 @@
-//! The build cache without the bytes nobody reads (exp131). A bundler's
+//! The build cache without the bytes nobody reads. A bundler's
 //! sourcemap embeds every source file (`sourcesContent`, ~3/4 of a map,
 //! ~half of a work dir's build outputs); the builder reads only `sources`
 //! and `mappings` ([`SourceMap::parse`]). A new build is slimmed before it

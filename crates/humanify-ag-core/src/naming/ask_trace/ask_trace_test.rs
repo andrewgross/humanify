@@ -60,7 +60,7 @@ fn reask_classes_map_verbatim_to_causes() {
     );
 }
 
-/// The lane round-2 site derivation (2026-09-29): a retry whose ids include
+/// The lane round-2 site derivation: a retry whose ids include
 /// a scope-check rejection records THAT reason's class + code, in
 /// preference to the writer's generic failure-list derivation; mixed
 /// windows take the first recorded rejection's class and list every

@@ -1,11 +1,10 @@
 //! The one scope question the stage-6 visitors ask:
 //! `path.scope.hasBinding("undefined", { noGlobals: true })` (the
-//! beautifier's `void` rewrites; `convertVoidToUndefined` asks nothing —
-//! finding #42).
+//! beautifier's `void` rewrites; `convertVoidToUndefined` asks nothing).
 //!
-//! The answer comes from Babel's scope model as the port already
-//! reconstructs it over oxc's semantic (`rename::validated::scopes`,
-//! pinned against Babel's own crawl — WP3.1): the Babel scopes whose OWN
+//! The answer comes from Babel's scope model as
+//! `rename::validated::scopes` reconstructs it over oxc's semantic
+//! (pinned against Babel's own crawl): the Babel scopes whose OWN
 //! bindings include `undefined`, mapped to the arena nodes that own them
 //! (same span, same Babel type). The traversal then walks a path's parent
 //! chain through those nodes ([`super::traverse::Engine::has_undefined_binding`]).

@@ -36,8 +36,8 @@ pub fn is_vendor_worthy_binding(name: &str) -> bool {
     name.len() >= 3 && crate::rename::validated::target::is_valid_identifier(name)
 }
 
-/// Drop a trailing ".js" from a package/file stem (case-insensitive — the
-/// TS is `/\.js$/i`), so appending the real extension can never yield
+/// Drop a trailing ".js" from a package/file stem (case-insensitive,
+/// `/\.js$/i`), so appending the real extension cannot yield
 /// highlight.js.js.
 pub fn strip_js_extension(name: &str) -> String {
     if name.len() >= 3 {
@@ -85,7 +85,7 @@ pub fn sanitize_fs_name(name: &str) -> String {
 /// Like sanitize_fs_name but KEEPS `/` as a path separator, sanitizing each
 /// segment — so an @scope/name package becomes a nested folder
 /// (vendor/@scope/name/…), the way node_modules lays scoped packages out.
-/// Empty segments drop (the TS `.filter(Boolean)`).
+/// Empty segments drop.
 pub fn sanitize_fs_path(name: &str) -> String {
     name.split('/')
         .map(sanitize_fs_name)
@@ -112,8 +112,7 @@ pub fn unique_case_insensitive_name(stem: &str, used: &mut HashSet<String>, ext:
 }
 
 // ---------------------------------------------------------------------------
-// Naming lookup (adapters/bun.ts chooseFileName, over the classified
-// records in bundle order)
+// Naming lookup (over the classified records in bundle order)
 // ---------------------------------------------------------------------------
 
 /// The resolved file naming for one factory (`NameLookup`).
@@ -122,7 +121,7 @@ pub struct NameLookup {
     /// asset folder ([`super::text_assets::ASSETS_DIR`]).
     pub dir: &'static str,
     /// Path of the file relative to `dir`, WITHOUT the `.js` extension
-    /// (the TS plan.naming.fileName — the caller appends `.js` and `dir`).
+    /// (the caller appends `.js` and `dir`).
     pub file_name: String,
     pub name: String,
     /// How THIS run got the name (run state).
@@ -156,15 +155,15 @@ pub fn choose_file_names(factories: &[FactoryRecord]) -> Vec<NameLookup> {
         .collect()
 }
 
-/// The adapter's per-run file-name state (`planModules`' `usedByFolder` +
-/// `nameCounts`) and `chooseFileName` over it, one module at a time.
+/// The adapter's per-run file-name state (the used stems per folder and
+/// the name counts) and the file-name choice over it, one module at a time.
 ///
 /// A package that identified >=2 modules groups into `vendor/<package>/`,
 /// each module named by its stable structural stem; a single-identifying
 /// package stays flat, named by its sanitized cascade name — in DEFAULT
 /// mode. In names mode (the record carries the placement pass's stamp,
-/// `index_path` or `index_leave`; plan step 7) every named module groups,
-/// whatever the count (D2): the vendor root holds no package-named file
+/// `index_path` or `index_leave`) every named module groups,
+/// whatever the count: the vendor root holds no package-named file
 /// beside a package folder. The grouping gate is on the NAME, not
 /// nameSource: a lib_<hash> fallback identifies no package and stays flat
 /// in both modes, and the same name carried from a prior release arrives
@@ -172,7 +171,7 @@ pub fn choose_file_names(factories: &[FactoryRecord]) -> Vec<NameLookup> {
 /// left flat on the first.
 pub struct FileNameChooser {
     /// Exact-name occurrence counts over identified (non-fallback) records
-    /// (`countIdentifiedNames`) — a name shared by >=2 is a package with
+    /// — a name shared by >=2 is a package with
     /// multiple internal modules. Exact, not case-folded: two packages
     /// differing only in case are distinct libraries, not one folder.
     name_counts: HashMap<String, usize>,
@@ -182,8 +181,8 @@ pub struct FileNameChooser {
     used_by_folder: HashMap<String, HashSet<String>>,
     /// The app text assets' lowercased used stems (their own folder).
     used_assets: HashSet<String>,
-    /// Paths carried from the prior release by a content pair (finding
-    /// #90), reserved BEFORE any name is chosen, so a fresh name can never
+    /// Paths carried from the prior release by a content pair,
+    /// reserved BEFORE any name is chosen, so a fresh name cannot
     /// take one: (folder, stem) per carried file.
     carried: HashSet<(String, String)>,
 }
@@ -200,7 +199,7 @@ pub fn index_folder_of(path: &str) -> Option<&str> {
 
 /// The package a names-mode placement path files a module under
 /// (`vendor/<package>/…`, `vendor/@scope/name/…`) — the unpack's
-/// placement counts and the prior placement carry (exp211) both read it.
+/// placement counts and the prior placement carry both read it.
 pub fn package_of_vendor_path(path: &str) -> Option<String> {
     let mut parts = path.strip_prefix(VENDOR_DIR)?.strip_prefix('/')?.split('/');
     let first = parts.next()?;
@@ -294,7 +293,7 @@ impl FileNameChooser {
             })
     }
 
-    /// `chooseFileName`: the on-disk name (without `vendor/` and `.js`) for
+    /// The on-disk name (without `vendor/` and `.js`) for
     /// one extracted module. Without a named record (the regex-path floor)
     /// the raw factory var is minified residue more often than not, so the
     /// shared filename floor hashes the body (never vendor/H.js).
@@ -323,7 +322,7 @@ impl FileNameChooser {
             if let Some(file_name) = self.carried_lookup(record) {
                 return lookup(VENDOR_DIR, file_name);
             }
-            // The names-mode placement answer (library-names plan step 4):
+            // The names-mode placement answer:
             // the file is the index's to spell — a real npm file when the
             // index holds it, a stable `module-<N>` when it does not.
             // Before the identity member: an index answer outranks what
@@ -340,7 +339,7 @@ impl FileNameChooser {
             // A module named as its declared package that declares a member
             // of it is filed as that member (`highlight.js/actionscript`,
             // `meta-cjs/lib/index`) — however it got the name, so a
-            // hash-carried name keeps the same file (finding #95).
+            // hash-carried name keeps the same file.
             if let Some((folder, stem)) =
                 record.identity.as_ref().and_then(|id| id.member_file(name))
             {
@@ -349,11 +348,11 @@ impl FileNameChooser {
                 return lookup(VENDOR_DIR, format!("{folder}/{unique}"));
             }
             let base = strip_js_extension(name);
-            // D2 (library-names plan step 7): a names-mode record — the
+            // A names-mode record — the
             // placement pass stamped it (`index_path`/`index_leave`) —
             // groups under its package's folder whatever the name count;
-            // the flat spelling at the vendor root is the split the plan
-            // ruled out. Default mode keeps the >=2 gate, byte-inert. A
+            // the flat spelling at the vendor root would split one package
+            // between a file and a folder. Default mode keeps the >=2 gate, byte-inert. A
             // hash-fallback name identifies no package and stays flat in
             // both modes — content-hash names are never package names.
             let names_mode = record.index_path.is_some() || record.index_leave.is_some();
@@ -397,12 +396,11 @@ impl FileNameChooser {
 }
 
 // ---------------------------------------------------------------------------
-// The manifest (adapters/bun.ts BunModulesManifest + manifest-order.ts)
+// The manifest
 // ---------------------------------------------------------------------------
 
-/// One written manifest entry (`BunModulesManifestEntry`). The serialized
-/// field order matches the TS object literal byte-for-byte; `None` fields
-/// are omitted (JSON.stringify drops undefined).
+/// One written manifest entry. The serialized field order is the
+/// declaration order; `None` fields are omitted.
 #[derive(Serialize, Clone, Debug)]
 pub struct ManifestEntry {
     /// Path of the extracted factory file, relative to the output root
@@ -413,7 +411,7 @@ pub struct ManifestEntry {
     pub name: String,
     /// Where `name` ORIGINALLY came from: a carried name keeps the prior
     /// manifest's label, so an unchanged library's entry is byte-identical
-    /// across hops (finding #71). How THIS run got it is `run_source`.
+    /// across hops. How THIS run got it is `run_source`.
     #[serde(rename = "nameSource")]
     pub name_source: &'static str,
     /// How THIS run got the name (a carry reads "carry-over") — run state,
@@ -422,8 +420,8 @@ pub struct ManifestEntry {
     pub run_source: NameSource,
     /// Structural hash — stable across builds. The cross-version join key.
     /// (The bundle's obfuscated factory variable is DELIBERATELY absent:
-    /// Bun rerolls the token every build — exp046 measured the persisted
-    /// field at 12,665 lines, 35% of all vendor churn, for no consumer.)
+    /// Bun rerolls the token every build — a persisted field measured
+    /// at 12,665 lines, 35% of all vendor churn, for no consumer.)
     #[serde(rename = "structuralHash")]
     pub structural_hash: String,
     /// Content-derived identifier every reference to this factory was
@@ -432,31 +430,31 @@ pub struct ManifestEntry {
     #[serde(rename = "runtimeIdentifier", skip_serializing_if = "Option::is_none")]
     pub runtime_identifier: Option<String>,
     /// The module's original source path, when the bundler kept it —
-    /// esbuild's unminified form uses it as the factory object's key
-    /// (exp075). Absent for bun and for any minified build. Read through
-    /// the declared identity only (finding #95).
+    /// esbuild's unminified form uses it as the factory object's key.
+    /// Absent for bun and for any minified build. Read through
+    /// the declared identity only.
     #[serde(rename = "sourcePath", skip_serializing_if = "Option::is_none")]
     pub source_path: Option<String>,
-    /// What the module declares about itself (finding #95): package,
+    /// What the module declares about itself: package,
     /// version, member, the reader that read it and its evidence. The next
     /// release's declared pairing reads it back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<super::identity::DeclaredIdentity>,
     /// This entry's position within its structuralHash group, in BUNDLE
-    /// order — the tie-break `priorNameFor` indexes with. Absent for a
+    /// order — the tie-break [`load_prior_vendor_names`] sorts by. Absent for a
     /// singleton group (the ordinal is always 0 there). LAST: after every
     /// other key the entry declares.
     #[serde(rename = "hashOrdinal", skip_serializing_if = "Option::is_none")]
     pub hash_ordinal: Option<usize>,
     /// This body's app-scope READS, as the finish bridges them through the
-    /// owner file's live accessor (finding #60). Absent when the body
+    /// owner file's live accessor. Absent when the body
     /// reaches nothing outside itself but factories, the CJS wrapper's
     /// names and the recognized runtime helpers.
     #[serde(rename = "captures", skip_serializing_if = "Vec::is_empty", default)]
     pub captures: Vec<ManifestCapture>,
 }
 
-/// One app-scope read a vendored body makes (finding #60): the raw
+/// One app-scope read a vendored body makes: the raw
 /// (minified) name as it appears in the body. The split locates the
 /// binding by that name in the FRESH text (the beautified pre-rename
 /// runtime — still raw-named, statement-aligned with the shipped one),
@@ -487,8 +485,8 @@ pub struct BunModulesManifest {
     #[serde(rename = "runtimeFile", skip_serializing_if = "Option::is_none")]
     pub runtime_file: Option<String>,
     /// The bundle-level legal comments the bundler kept, by the
-    /// `package/file` they are keyed with (esbuild's end-of-file block,
-    /// finding #95) — a minified build's are not attributable to a module,
+    /// `package/file` they are keyed with (esbuild's end-of-file block)
+    /// — a minified build's are not attributable to a module,
     /// so they are recorded here. Absent when none.
     #[serde(rename = "legalComments", skip_serializing_if = "Vec::is_empty")]
     pub legal_comments: Vec<String>,
@@ -651,15 +649,14 @@ fn claim_from(
 }
 
 // ---------------------------------------------------------------------------
-// Prior-manifest readers (adapters/bun.ts loadPriorVendorNames /
-// loadPriorManifestFactories). The caller (`unpack::bun::load_prior_vendor`)
+// Prior-manifest readers. The caller (`unpack::bun::load_prior_vendor`)
 // resolves the manifest file from the prior tree root and parses it once.
 // ---------------------------------------------------------------------------
 
 /// The prior release's vendor manifest as this binary reads it back. Every
 /// field the writer ([`BunModulesManifest`]) always writes is required, so a
-/// manifest from another writer — no `hashVersion` (the TypeScript
-/// pipeline's), an entry without its name or structural hash — is refused
+/// manifest from another writer — no `hashVersion`, an entry without its
+/// name or structural hash — is refused
 /// at the parse, not translated.
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct PriorManifest {
@@ -703,7 +700,7 @@ impl PriorManifest {
 /// identical but proxy different libraries, so one hash covers several
 /// distinct names. The tie-break is a factory's position within its hash
 /// group in BUNDLE order — but the manifest is written in the PRIOR
-/// release's order (exp047), so array position no longer supplies it and
+/// release's order, so array position no longer supplies it and
 /// each group is re-sorted by the `hashOrdinal` field. Entries without the
 /// field (`--disable manifest-prior-order` writes none) keep their array
 /// order and sort after those with one.
@@ -777,8 +774,8 @@ pub trait VendorNamer {
     fn name_batch(&mut self, requests: Vec<VendorNameRequest>) -> Vec<Option<String>>;
 }
 
-/// The namer's system prompt (vendor-namer.ts SYSTEM_PROMPT), byte-exact —
-/// it is part of the LLM cache key.
+/// The namer's system prompt, byte-exact — it is part of the LLM cache
+/// key.
 pub const VENDOR_NAMER_SYSTEM_PROMPT: &str = "You identify vendored third-party npm packages inside a decompiled \
 JavaScript bundle. For each entry, infer the package's npm name from its \
 code evidence (export names, URLs, distinctive string literals). When the \
@@ -804,12 +801,12 @@ fn is_js_ws(b: u8) -> bool {
 ///   the module says about itself;
 /// - `exports:` its real export names, first 10
 ///   ([`super::identity::readers::export_names`] — the renamed exports
-///   parameter's assignments; finding #95: the old literal `exports.` scan
-///   found 2% of minified modules);
+///   parameter's assignments; a literal `exports.` scan
+///   finds 2% of minified modules);
 /// - `urls:` /https?:\/\/[^\s"'`)]+/g, first 3 unique;
 /// - `strings:` the module's string literals of 4–60 characters with a
 ///   letter, first 10 unique — read from the TOKEN stream, so a closing
-///   quote is never paired with the next opening one (finding #95: the old
+///   quote is not paired with the next opening one (the old
 ///   scan sent code fragments, and the ActionScript grammar's prompt never
 ///   held "ActionScript");
 /// - `size: N bytes` (N = UTF-16 length).
@@ -836,7 +833,7 @@ pub fn build_vendor_evidence(body: &str, hints: &[String], cap_chars: usize) -> 
         let quoted: Vec<String> = strings.iter().map(|s| json_escape(s)).collect();
         lines.push(format!("strings: {}", quoted.join(", ")));
     }
-    // The TS `${body.length}` is UTF-16 code units.
+    // The size is in UTF-16 code units (JS `body.length`).
     let size = body.encode_utf16().count();
     lines.push(format!("size: {size} bytes"));
     truncate_utf16(&lines.join("\n"), cap_chars)
@@ -874,7 +871,7 @@ fn evidence_urls(body: &str) -> Vec<String> {
             p += 1;
         }
         if p > start {
-            // The TS match INCLUDES the scheme — the full match is the URL.
+            // The match INCLUDES the scheme — the full match is the URL.
             let url = body[i..p].to_string();
             if !urls.contains(&url) {
                 urls.push(url);
@@ -924,7 +921,7 @@ fn json_escape(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| format!("\"{s}\""))
 }
 
-/// Truncate to at most `cap` UTF-16 code units (the TS `.slice(0, cap)`).
+/// Truncate to at most `cap` UTF-16 code units (JS `.slice(0, cap)`).
 fn truncate_utf16(s: &str, cap: usize) -> String {
     if s.encode_utf16().count() <= cap {
         return s.to_string();
@@ -1022,14 +1019,12 @@ pub fn build_prompt(requests: &[VendorNameRequest]) -> String {
 /// `max_shared_name` distinct modules is a hallucinated default (the real
 /// run gave 100 modules "is-plain-object") — those are ALL reverted to
 /// their lib_<hash> fallback, honest over confidently-wrong. Returns how
-/// many records ended up llm-named. Mutates the records, mirroring
-/// `nameCjsFactories`.
+/// many records ended up llm-named. Mutates the records, as
+/// [`super::name_cjs_factories`] does.
 ///
-/// The TS fans the chunks out with Promise.all and collects into a shared
-/// `named` list whose ORDER depends on resolution order — but the order is
-/// provably inert (the over-application census is a count per name, and the
-/// final assignment is per-record), so this port walks the chunks
-/// sequentially and gets the same records named.
+/// The chunks are walked sequentially; their order is inert (the
+/// over-application census is a count per name, and the final assignment
+/// is per-record).
 pub fn name_fallback_factories_with_llm(
     factories: &mut [FactoryRecord],
     source: &str,
@@ -1039,7 +1034,7 @@ pub fn name_fallback_factories_with_llm(
 }
 
 /// The same pass with the chunk/over-application constants exposed (the
-/// TS's default arguments; the tests exercise them).
+/// tests exercise them).
 pub fn name_fallback_factories_with_llm_sized(
     factories: &mut [FactoryRecord],
     source: &str,
@@ -1109,7 +1104,7 @@ pub fn name_fallback_factories_with_llm_sized(
 // The provider-backed namer (the CLI's LLM boundary)
 // ---------------------------------------------------------------------------
 
-/// The batch request the TS vendor namer sends (`createVendorNamer`): the
+/// The batch request the vendor namer sends: the
 /// built prompt as BOTH `code` and `userPrompt`, the batch keys as
 /// `identifiers`, an empty used-name set, no callees or callsites, the
 /// namer's system prompt.
@@ -1137,13 +1132,6 @@ pub fn vendor_batch_call(requests: &[VendorNameRequest]) -> LlmCall {
     }
 }
 
-/// A `VendorNamer` over any `NameProvider` (the TS `createVendorNamer`
-/// over an `LLMProvider`): one call per batch, the proposal for each key
-/// read off the response's renames. A failed batch (a provider error — for
-/// a replay-only provider, a cache MISS) answers all-null and is counted:
-/// a miss means the oracle run never asked this prompt (our prompt bytes
-/// diverged — a parity break) or its response was all-null and hence never
-/// cached (the TS writes only non-empty responses).
 /// Why vendor names were or were not produced, for one run
 /// (`VendorNamingStats`): three null outcomes were indistinguishable on disk
 /// until they were counted apart.
@@ -1159,8 +1147,8 @@ pub struct VendorNamingStats {
     pub batches_failed: usize,
 }
 
-/// `classifyProposal`: the proposal for one key, counted. Nothing (absent,
-/// null or the empty string — JS `!proposed`) is a decline; the key echoed
+/// The proposal for one key, counted. Nothing (absent
+/// or the empty string) is a decline; the key echoed
 /// back is a non-answer; anything else is a name (validated later by
 /// `accept_vendor_name`).
 fn classify_proposal(
@@ -1184,10 +1172,14 @@ fn classify_proposal(
     }
 }
 
+/// A `VendorNamer` over any `NameProvider`: one call per batch, the
+/// proposal for each key read off the response's renames. A failed batch
+/// (a provider error — for a replay-only provider, a cache MISS) answers
+/// all-null and is counted.
 pub struct ProviderVendorNamer<'p> {
     provider: &'p dyn NameProvider,
     /// The run's per-dispatch recorder: the `vendor` site's row goes here
-    /// at commit (finding #65); only the tests' log retains the call.
+    /// at commit; only the tests' log retains the call.
     log: &'p mut DispatchLog,
     /// The per-outcome tally.
     pub stats: VendorNamingStats,
@@ -1213,7 +1205,7 @@ impl VendorNamer for ProviderVendorNamer<'_> {
         }
         let call = vendor_batch_call(&requests);
         // The `vendor` site's row, recorded before the provider answers
-        // (as `recordPromptDump` is) — streamed, never accumulated.
+        // — streamed, not accumulated.
         self.log.record(&Dispatch::Plain {
             function_id: "vendor-namer",
             site: "vendor",

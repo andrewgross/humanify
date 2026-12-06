@@ -1,5 +1,4 @@
-//! Globals a bundled file may legitimately reference (WP1.5) — TS original:
-//! `src/analysis/known-globals.ts`.
+//! Globals a bundled file may legitimately reference.
 //!
 //! Used to tell a real runtime name apart from a leftover the renamer never
 //! reached. Structured as a BASE plus per-environment sets, because the
@@ -14,7 +13,9 @@
 //! for a report and disqualifying for a rewrite: renaming a free reference
 //! changes a global lookup, and `typeof Bun !== "undefined"` is a feature
 //! check whose answer flips if the name is rewritten. So this drives
-//! REPORTING only. If something ever wants to rename on the strength of it,
+//! the reports and the vendor content key's choice of slots
+//! (`super::vendor_content`), and no rename. If something ever wants to
+//! rename on the strength of it,
 //! that caller needs a different and much stronger justification than "not
 //! in our list".
 //!
@@ -233,7 +234,7 @@ const ALT_RUNTIME: &[&str] = &[
 
 /// Environments this module knows about. Add a set, add a key
 /// (GLOBAL_ENVIRONMENTS — key order matters to `known_globals` with no
-/// arguments: the TS Object.keys order is declaration order).
+/// arguments, which reads the sets in declaration order).
 pub const GLOBAL_ENVIRONMENTS: [(&str, &[&str]); 6] = [
     ("ecmascript", ECMASCRIPT),
     ("web", WEB),
@@ -280,12 +281,10 @@ pub fn is_known_global(name: &str) -> bool {
 // ---------------------------------------------------------------------------
 //
 // The function fingerprint's `externalCalls` feature (`matching::features`)
-// keeps a callee's name only when it is one of THESE globals: TS
-// `KNOWN_GLOBALS`, verbatim. It is a FROZEN
-// vocabulary, not an answer to "what may a bundle reference" (the
-// environment sets above): changing it changes every function's match key
-// (toolchain review R21, declared). It lived as a local list inside
-// `matching::features` until 2026-10-13; it is owned here so the two
+// keeps a callee's name only when it is one of THESE globals. It is a
+// FROZEN vocabulary, not an answer to "what may a bundle reference" (the
+// environment sets above): changing it changes every function's match
+// key. It is owned here so the two
 // questions sit side by side with their relation declared and tested
 // (`modules_test::the_fingerprint_vocabulary_is_the_frozen_structural_hash_list`):
 //
@@ -303,7 +302,7 @@ pub fn is_known_global(name: &str) -> bool {
 // sets), never a tidy-up.
 
 /// The fingerprint's globals that are also reporting globals (see the
-/// block comment above), in the TS source's order.
+/// block comment above), in the frozen list's order.
 pub const FINGERPRINT_HOST_GLOBALS: [&str; 79] = [
     "fetch",
     "setTimeout",
@@ -388,14 +387,13 @@ pub const FINGERPRINT_HOST_GLOBALS: [&str; 79] = [
 
 /// The fingerprint's globals the reporting sets do not hold:
 /// `PerformanceObserver` (a real web global the reporting `WEB` set lacks —
-/// adding it there would move vendor content keys) and the TS list's
+/// adding it there would move vendor content keys) and the
 /// "common library patterns" (`jQuery`, `React`, `Vue`, `angular`), which
 /// are library bindings, not host globals.
 pub const FINGERPRINT_EXTRA_GLOBALS: [&str; 5] =
     ["PerformanceObserver", "jQuery", "React", "Vue", "angular"];
 
-/// Whether a free callee name is fingerprint vocabulary (TS
-/// `KNOWN_GLOBALS.has`).
+/// Whether a free callee name is fingerprint vocabulary.
 pub fn is_fingerprint_global(name: &str) -> bool {
     FINGERPRINT_HOST_GLOBALS.contains(&name) || FINGERPRINT_EXTRA_GLOBALS.contains(&name)
 }

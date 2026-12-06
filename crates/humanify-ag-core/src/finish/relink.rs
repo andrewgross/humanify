@@ -1,5 +1,4 @@
-//! Bun factory module re-linking for the runnable split — TS
-//! `src/split/bun-relink.ts`.
+//! Bun factory module re-linking for the runnable split.
 //!
 //! The Bun unpack writes each extracted `__commonJS` factory to `vendor/`
 //! as its RAW factory expression and rewrites every reference to a FREE
@@ -17,7 +16,7 @@
 //! Every edit is a byte splice of the ONE parse's reference positions —
 //! untouched code stays byte-exact. Which identifiers are references is
 //! Babel's question (`isReferencedIdentifier` + `scope.getBinding`), so it
-//! is answered by the Babel scope view (WP3.1), never oxc's resolution.
+//! is answered by the Babel scope view, not oxc's resolution.
 
 use std::collections::BTreeMap;
 
@@ -40,7 +39,7 @@ pub(crate) const BUN_RELINK_RUNTIME_FILE: &str = "__bun-runtime.js";
 
 /// The shared Bun factory helpers (the bundle's own `Q` / `__esm`), plus
 /// Bun's `__toESM` / `__toCommonJS` interop helpers, which a vendored body
-/// names when its factory called the bundle's (finding #51; the unpack
+/// names when its factory called the bundle's (the unpack
 /// rewrites those references — `unpack::bun` scope planning).
 pub const BUN_RELINK_RUNTIME: &str =
     "// Bun CJS/ESM factory helpers, extracted for the runnable split graph.
@@ -105,7 +104,7 @@ module.exports = { __commonJS, __esm, __toESM, __toCommonJS };
 /// unobservable).
 pub type FactoryLookup = BTreeMap<String, String>;
 
-/// One app-scope read the finish resolves (finding #60): the RAW name a
+/// One app-scope read the finish resolves: the RAW name a
 /// vendored body reads, and where to read it — the owner file the split
 /// placed the declaring statement in, and the LIVE accessor name (the
 /// binding's post-rename name, exported by a getter so the read sees the
@@ -124,7 +123,7 @@ pub struct VendorBridge {
 /// The property holding the memoizing thunk (`THUNK_PROP`).
 const THUNK_PROP: &str = "f";
 
-/// A Babel parse of standalone text (`parseFileAst` → `parseSync`, source
+/// A Babel parse of standalone text (`parseSync`, source
 /// type `unambiguous`), or the parse error (`parseSync` THROWS).
 pub(crate) fn parse_or_err<'a>(
     allocator: &'a Allocator,
@@ -155,7 +154,7 @@ struct FactoryRef {
     end: usize,
     /// The value of a shorthand object property (`({lib_x})`): the splice
     /// must expand it (`lib_x: lib_x.f`), since `({lib_x.f})` is a syntax
-    /// error (finding #29).
+    /// error.
     shorthand: bool,
 }
 
@@ -239,7 +238,7 @@ pub fn relink_factory_references(
     }
     let at = header_insert_offset(&ingest, code);
     // Splice right-to-left so earlier offsets stay valid (a stable sort by
-    // descending end, as the TS's `sort((a, b) => b.end - a.end)`).
+    // descending end).
     refs.sort_by_key(|r| std::cmp::Reverse(r.end));
     let mut spliced = code.to_string();
     for r in &refs {
@@ -290,7 +289,7 @@ fn free_interop_helpers(
 /// `(exports, module) => {…}` expression) as a runnable CJS module
 /// exporting the memoizing thunk, its factory references re-bound, the
 /// interop helpers it names bound from the shim, and its app-scope reads
-/// (finding #60) re-written to lazy `require(<owner>).<accessor>` reads.
+/// re-written to lazy `require(<owner>).<accessor>` reads.
 /// Returns the written text and how many bridged reads it spliced.
 pub fn wrap_extracted_factory(
     body: &str,
@@ -314,7 +313,7 @@ pub fn wrap_extracted_factory(
     apply_vendor_bridges(&relinked, from_file, bridges)
 }
 
-/// Rewrite a vendored file's app-scope reads (finding #60): every FREE
+/// Rewrite a vendored file's app-scope reads: every FREE
 /// reference the manifest recorded becomes
 /// `require(<owner file>).<accessor>` — a LIVE getter read through the
 /// owner module, lazily required at the read site like the bundle's own

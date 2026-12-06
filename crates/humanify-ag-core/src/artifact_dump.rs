@@ -1,6 +1,6 @@
 //! The artifact dump (`--dump-artifacts <dir>`): each stage's own decision
 //! records, serialized as they are, one file per section through one sink
-//! ([`DumpSink::section`]). Not a second pipeline pass: every record is
+//! ([`write_section`]). Not a second pipeline pass: every record is
 //! what the stage computed, captured while it was live (the naming era's
 //! [`crate::naming::driver::era::EraCapture`], the split's
 //! [`SplitSections`]) or read from the naming outcome at the end. The one
@@ -223,7 +223,7 @@ fn extra_rows(
     })
 }
 
-/// One LLM dispatch of the run, by site (`recordPromptDump`'s callers).
+/// One LLM dispatch of the run, by site.
 pub enum Dispatch<'a> {
     /// A naming wave's request (`site: "naming"`).
     Naming(&'a DispatchRecord),
@@ -238,7 +238,7 @@ pub enum Dispatch<'a> {
     },
 }
 
-/// What each dispatch site does with a committed dispatch (finding #65).
+/// What each dispatch site does with a committed dispatch.
 /// The modes are the CLI flags: `Off` is a run with neither dump flag —
 /// nothing per ask survives the dispatch; `Asks` is `--dump-asks` — the
 /// small ask row is retained for the end-of-run log, never the prompt
@@ -380,7 +380,7 @@ impl DispatchLog {
         }
     }
 
-    /// The TS dump's LAST-FILE rule: a run that names several files dumps
+    /// The dump's LAST-FILE rule: a run that names several files dumps
     /// only the last one's naming rows, so each file's naming section
     /// starts from the vendor rows' seq again. The vendor rows themselves
     /// (written before any file is named) are kept.
@@ -433,8 +433,7 @@ impl DispatchLog {
     }
 
     /// Drop the part files without assembling them — the failed-run rule:
-    /// a run whose dump was never written leaves no dump files behind
-    /// (exactly the TS behavior).
+    /// a run whose dump was not written leaves no dump files behind.
     pub fn discard(&mut self) {
         if let Some(rows) = self.rows.take() {
             rows.discard();

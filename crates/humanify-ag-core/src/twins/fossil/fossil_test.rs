@@ -1,8 +1,6 @@
-//! Tests for the Bun fossil-module extraction ([`super`]) — the grammar is
-//! OWNER-documented in `experiments/068-module-fossils/SPEC.md`; the
-//! fixtures mirror TS `src/prior-version/statement-twin.test.ts`'s module
-//! fixtures plus the two observed helper forms (bun's direct function,
-//! esbuild's single-key object).
+//! Tests for the Bun fossil-module extraction ([`super`]): module fixtures
+//! plus the two observed helper forms (bun's direct function, esbuild's
+//! single-key object).
 //!
 //! The statement JSON + hashes come from the REAL inventory
 //! ([`crate::twins::statement_inventory_with_values`]) — the same subtrees
@@ -429,8 +427,8 @@ fn the_guarded_esbuild_0_28_helper_is_an_init_helper() {
 
 #[test]
 fn the_beautified_guarded_helper_is_an_init_helper() {
-    // Stage 6's rendering of the 0.28 helpers (the formatter's real output,
-    // 2026-10-12): the guard and the call unrolled INSIDE the `try`.
+    // Stage 6's rendering of the 0.28 helpers (the formatter's real output):
+    // the guard and the call unrolled INSIDE the `try`.
     let code = "\
 var g = (n, e, o) => () => {
   if (o) {

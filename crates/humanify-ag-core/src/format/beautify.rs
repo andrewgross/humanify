@@ -9,17 +9,16 @@
 //! but its `Block`/`SwitchCase` exit visitors make those nodes "visited
 //! types" for `shouldVisit`.
 //!
-//! The visitors were ported line for line; since the cutover the formatter
-//! owes CORRECTNESS, not Babel's bytes, so the TS beautifier's semantic
-//! bugs are fixed here (findings #42, #44, #45; 00-control §3 "beautifier
-//! bugs"): `a ?? b;` becomes `if (a == null) b;` (was `if (!a) b;`);
+//! The visitors follow the plugins line for line, but the formatter
+//! owes CORRECTNESS, not Babel's bytes, so the plugins' semantic
+//! bugs are fixed here: `a ?? b;` becomes `if (a == null) b;` (was `if (!a) b;`);
 //! `void <number>` is kept where a scope declares `undefined`; the
 //! `.concat` fold builds a NEW template (never mutating the callee's, which
 //! folded an argument twice), escapes its raw text (a backtick, `${`, a
 //! backslash) and appends a string tail once; a labeled multi-declarator
 //! `var` is left whole (splitting it threw in a loop body and dropped the
-//! label elsewhere); a longer number keeps its parsed value (the TS's
-//! `Number(raw)` made a literal with a numeric separator NaN).
+//! label elsewhere); a longer number keeps its parsed value
+//! (`Number(raw)` makes a literal with a numeric separator NaN).
 
 use std::collections::HashSet;
 
@@ -243,8 +242,7 @@ fn block(e: &mut Engine<'_>, body: Vec<NodeId>) -> NodeId {
 // -- convertVoidToUndefined ----------------------------------------------------------
 
 /// `void <NumericLiteral>` → `undefined`, unless a scope declares
-/// `undefined` (there the identifier is that binding, not the global —
-/// finding #42).
+/// `undefined` (there the identifier is that binding, not the global).
 fn convert_void_to_undefined(e: &mut Engine<'_>, p: PathId) -> R<()> {
     let node = node_of(e, p)?;
     if let Kind::UnaryExpression {
@@ -281,8 +279,8 @@ fn flipped(op: &str) -> Option<&'static str> {
 /// A literal that runs no code (a template literal only without
 /// expressions) on the left of a comparison with a non-literal on the
 /// right swaps sides. A template with expressions stays put — swapping
-/// would run the right side's code first (the TS flipped any literal, so
-/// `` `${f()}` === g() `` ran `g` first) — and so does a regex under a
+/// would run the right side's code first (flipping any literal would
+/// make `` `${f()}` === g() `` run `g` first) — and so does a regex under a
 /// RELATIONAL operator, where both sides are converted to primitives in
 /// source order (the regex's `toString` would run after the right side's
 /// `valueOf`); under `==` only one side is ever converted.
@@ -313,8 +311,8 @@ fn flip_comparison(e: &mut Engine<'_>, p: PathId) -> R<()> {
 /// A numeric literal whose raw text contains `e` is replaced by a raw-less
 /// literal of `Number(raw)` (printed through `value + ""`): `5e3` → `5000`,
 /// and `0xe1` → `225` (the hex digit e counts). The parsed value is used,
-/// so a numeric separator keeps its number (`1_0e3` → `10000`; the TS's
-/// `Number(raw)` made it NaN).
+/// so a numeric separator keeps its number (`1_0e3` → `10000`;
+/// `Number(raw)` would make it NaN).
 fn make_number_longer(e: &mut Engine<'_>, p: PathId) -> R<()> {
     let node = node_of(e, p)?;
     let Kind::NumericLiteral {
@@ -347,7 +345,7 @@ fn variable_declaration(e: &mut Engine<'_>, p: PathId) -> R<()> {
     }
     let pp = parent_of(e, p)?;
     if e.path_is(pp, |k| matches!(k, Kind::LabeledStatement { .. })) {
-        // A labeled declaration stays whole (finding #44): splitting it
+        // A labeled declaration stays whole: splitting it
         // lifts the declarations out of the label, which dropped the label
         // and, as a loop's body, left a null body behind (a throw).
         return Ok(());
@@ -439,8 +437,8 @@ fn sequence_expression(e: &mut Engine<'_>, p: PathId) -> R<()> {
     if !e.path_is(pp, Kind::is_statement) {
         return Ok(());
     }
-    // A loop head's sequence stays (the house patch skipped a for-loop's;
-    // a while / do-while test was hoisted too, running once — the TS bug).
+    // A loop head's sequence stays: a for-loop's, and a while / do-while
+    // test too (hoisted, it would run once).
     if e.path_is(pp, is_loop_with_repeated_head) {
         return Ok(());
     }
@@ -453,7 +451,7 @@ fn sequence_expression(e: &mut Engine<'_>, p: PathId) -> R<()> {
 }
 
 /// `a && b;` → `if (a) b;`, `a || b;` → `if (!a) b;`, `a ?? b;` →
-/// `if (a == null) b;` (finding #42: the TS wrote `if (!a)`, which also
+/// `if (a == null) b;` (not `if (!a)`, which also
 /// runs `b` for `0` / `""` / `false`). `== null` is exactly the test `??`
 /// makes — true for null and undefined only (`document.all` aside, which
 /// Node does not have) — evaluates `a` once, and keeps `??` statements in
@@ -509,7 +507,7 @@ fn unary_expression(e: &mut Engine<'_>, p: PathId) -> R<()> {
     }
     let arg_path = e.get(p, Field::Argument)?;
     // A template with expressions is not inert: `void `${f()}`` runs `f`
-    // (the TS dropped it); it takes the statement path below.
+    // (dropping it would lose the call); it takes the statement path below.
     if e.path_is(arg_path, is_inert_literal) {
         if !e.has_undefined_binding(p) {
             let id = e.build(Kind::Identifier {
@@ -520,15 +518,15 @@ fn unary_expression(e: &mut Engine<'_>, p: PathId) -> R<()> {
         return Ok(());
     }
     let pp = parent_of(e, p)?;
-    // Not out of a loop head (the TS hoisted a for-update's `void a()`
-    // before the loop, running it once).
+    // Not out of a loop head (a for-update's `void a()` hoisted before
+    // the loop would run once).
     if !e.path_is(pp, Kind::is_statement) || e.path_is(pp, is_loop_with_repeated_head) {
         return Ok(());
     }
     let is_return = e.path_is(pp, |k| matches!(k, Kind::ReturnStatement { .. }));
     // Where `undefined` is a local binding the `void` cannot be replaced,
-    // so it is not split either (the TS hoisted the argument AND kept the
-    // `void`, running it twice).
+    // so it is not split either (hoisting the argument AND keeping the
+    // `void` would run it twice).
     if !is_return && e.has_undefined_binding(p) {
         return Ok(());
     }
@@ -643,15 +641,14 @@ fn if_statement(e: &mut Engine<'_>, p: PathId) -> R<()> {
 /// (exit) `"s".concat(x)` → `` `s${x}` ``; `"a".concat("b")` → `"ab"`;
 /// `` `…`.concat(x) `` → `` `…${x}` ``; `` `…`.concat("s") `` → `` `…s` ``.
 ///
-/// The fold always builds a NEW template (finding #45: the TS pushed onto
-/// the callee's template in place, so a call visited twice — a statement
-/// logical's `if` is built around the call before its children are
-/// visited — appended its argument twice and ran it twice). A string's
+/// The fold always builds a NEW template (pushing onto
+/// the callee's template in place would make a call visited twice — a
+/// statement logical's `if` is built around the call before its children
+/// are visited — append its argument twice and run it twice). A string's
 /// text enters the template's raw ESCAPED ([`raw_for_string`]: the literal's
-/// own source escapes, a backtick and `${` escaped — finding #44's throw,
-/// and the TS's cooked-as-raw that lost backslashes), and a string tail is
-/// appended once (the TS appended it twice when the quasi's cooked value
-/// was non-empty).
+/// own source escapes, a backtick and `${` escaped — unescaped they throw,
+/// and a cooked value used as raw loses backslashes), and a string tail is
+/// appended once.
 fn concat_call(e: &mut Engine<'_>, p: PathId) -> R<()> {
     let node = node_of(e, p)?;
     let Kind::CallExpression(c) = e.kind(node) else {

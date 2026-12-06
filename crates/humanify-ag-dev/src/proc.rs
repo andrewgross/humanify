@@ -3,8 +3,8 @@
 //! owner (`humanify_ag_io::subprocess::run`: every pipe drained at once,
 //! one deadline over the whole operation, the process group killed when it
 //! expires, every failure returned). docs/concurrency.md rules 3 and 4;
-//! the harness's many subprocesses are allowlisted ONCE, here (dev-harness
-//! design §8 risk 8).
+//! the harness's many subprocesses are allowlisted ONCE, here
+//! (docs/dev-harness.md §8).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -112,8 +112,7 @@ pub fn run_ok(spawn: &Spawn) -> Result<String, String> {
 /// How a [`run_to_file`] child ended.
 #[derive(Debug)]
 pub struct LoggedExit {
-    /// The exit code; -1 when killed by a signal (run-pipeline.ts's
-    /// `code ?? -1`).
+    /// The exit code; -1 when killed by a signal.
     pub code: i32,
 }
 

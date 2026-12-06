@@ -1,8 +1,7 @@
 //! `run stub <bin> <bundle> <out> [<prior.js>] [--mode names|default]`:
 //! run a pipeline binary over one bundle against the ONE stub LLM
 //! (`humanify-ag-testkit`, the `<id>Renamed` policy), so every ask is
-//! answered instantly and deterministically — the port of
-//! `experiments/166-restore-or-ask/stub-run.mts`. Every placement-precision
+//! answered instantly and deterministically. Every placement-precision
 //! input (claims, the era's placement, the freeze, the raw-to-era bridge)
 //! is LLM-independent, so the stub reproduces it. Writes the diagnostics
 //! file the vendor-precision check reads (`<out>/diag.json`), the run log
@@ -25,7 +24,7 @@ use super::{Ctx, remove, text, write};
 /// One stub run on the biggest bundle (minutes; no LLM wait).
 const STUB_RUN_DEADLINE: Duration = Duration::from_secs(4 * 3600);
 
-/// The run's `--config` file (stub-run.mts's, byte for byte: no retries,
+/// The run's `--config` file (no retries,
 /// split on, the log and diagnostics files, and in names mode the index
 /// with the structural rule).
 pub fn config_text(out: &Path, names_index: Option<&str>, own_packages: &[String]) -> String {

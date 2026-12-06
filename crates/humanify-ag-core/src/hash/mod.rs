@@ -1,12 +1,10 @@
-//! The hash forms (WP1.3; named and versioned since the matching refactor's
-//! step 2): every canonical "is this the same code?" form is a named
+//! The hash forms, named and versioned: every canonical "is this the same code?" form is a named
 //! setting in [`forms`] — the match key (blurred literals; cross-version
 //! matching), the identity key (verbatim literals; same-release identity),
 //! the statement hash (the split's rename-invariant statement identity, its
 //! own masked walk), the library units, the vendor content key and the
 //! close tier's align forms — and [`forms::FORMS`] lists them with their
-//! versions. TS originals: analysis/structural-hash.ts,
-//! split/statement-hash.ts, analysis/enclosing-statement.ts.
+//! versions.
 
 pub mod forms;
 pub mod identity_transforms;

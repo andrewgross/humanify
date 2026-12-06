@@ -1,10 +1,9 @@
 //! `library npm <corpus>`: fill the npm caches the truth layers read, for
-//! one corpus — the port of experiments/112 `origins7.py needs|owners`,
-//! experiments/104 `fetch_metadata.py` (the registry manifests:
-//! `<cache>/<name>@<version|latest>.json`, the read fields only,
-//! `{"__error": 404}` for a name npm does not have) and experiments/112
-//! `bundled.py` (the packages a published tarball's third-party license
-//! collection names: `<bundled>/<name>@<version>.json`).
+//! one corpus — which packages the layers need ([`needs`], [`owners`]),
+//! the registry manifests (`<cache>/<name>@<version|latest>.json`, the
+//! read fields only, `{"__error": 404}` for a name npm does not have) and
+//! the packages a published tarball's third-party license
+//! collection names (`<bundled>/<name>@<version>.json`).
 //!
 //! Polite and resumable: a file already in the cache is never fetched
 //! again; at most 8 registry requests (curl, its own retry on a transient
@@ -39,7 +38,7 @@ const KEEP: [&str; 11] = [
 
 type Pv = (String, Option<String>);
 
-/// (every name, every [name, version]): fetch_metadata.py's universe.
+/// (every name, every [name, version]): what `fetch_metadata` fetches.
 pub type Universe = (Vec<String>, Vec<(String, String)>);
 
 fn sources_of(corpus: &Corpus) -> Result<Vec<super::layers::Loaded>, String> {
@@ -51,7 +50,7 @@ fn sources_of(corpus: &Corpus) -> Result<Vec<super::layers::Loaded>, String> {
         .collect()
 }
 
-/// origins7.py `needs`: (names, [name, version]) of every package the
+/// (names, [name, version]) of every package the
 /// truths' sources and marker regions name.
 pub fn needs(corpus: &Corpus) -> Result<Universe, String> {
     let mut got: BTreeSet<Pv> = BTreeSet::new();
@@ -86,7 +85,7 @@ pub fn needs(corpus: &Corpus) -> Result<Universe, String> {
     Ok((names.into_iter().collect(), pv.into_iter().collect()))
 }
 
-/// origins7.py `HASHED`: `^(.+?)-[A-Za-z0-9_]{8}(?:-[A-Za-z0-9_-]{8})?$`.
+/// A hashed chunk stem: `^(.+?)-[A-Za-z0-9_]{8}(?:-[A-Za-z0-9_-]{8})?$`.
 fn hashed(stem: &str) -> bool {
     let c: Vec<char> = stem.chars().collect();
     let w = |x: char| x.is_ascii_alphanumeric() || x == '_';
@@ -100,7 +99,7 @@ fn hashed(stem: &str) -> bool {
     form1 || form2
 }
 
-/// origins7.py `CHUNK_DIR`: `(?:^|/)_?chunks/|(?:^|/)libs/`.
+/// A chunk directory: `(?:^|/)_?chunks/|(?:^|/)libs/`.
 fn chunk_dir(rest: &str) -> bool {
     rest.split('/')
         .rev()
@@ -108,7 +107,7 @@ fn chunk_dir(rest: &str) -> bool {
         .any(|d| d == "chunks" || d == "_chunks" || d == "libs")
 }
 
-/// origins7.py `owners`: (owner, version) of every file the chunk rule
+/// (owner, version) of every file the chunk rule
 /// could name after another package.
 pub fn owners(corpus: &Corpus) -> Result<Vec<Pv>, String> {
     let mut got: BTreeSet<Pv> = BTreeSet::new();
@@ -174,7 +173,7 @@ fn quote(s: &str, safe: &str) -> String {
     out
 }
 
-/// fetch_metadata.py `path`.
+/// The cache file of one registry manifest.
 pub fn metadata_path(cache: &Path, n: &str, v: &str) -> PathBuf {
     cache.join(format!(
         "{}@{}.json",
@@ -183,7 +182,8 @@ pub fn metadata_path(cache: &Path, n: &str, v: &str) -> PathBuf {
     ))
 }
 
-/// fetch_metadata.py `get`: false when the registry could not answer.
+/// Fetch one manifest into the cache: false when the registry could not
+/// answer.
 fn fetch_one(cache: &Path, n: &str, v: &str) -> bool {
     let p = metadata_path(cache, n, v);
     if p.exists() {
@@ -233,7 +233,7 @@ fn fetch_one(cache: &Path, n: &str, v: &str) -> bool {
     std::fs::write(&p, body.to_string()).is_ok()
 }
 
-/// fetch_metadata.py: every name's `latest` and every (name, version);
+/// Fetch every name's `latest` and every (name, version);
 /// (requests, failures).
 pub fn fetch_metadata(
     cache: &Path,
@@ -252,7 +252,7 @@ pub fn fetch_metadata(
 
 // ---------------------------------------------------------------- bundled
 
-/// bundled.py `path`.
+/// The cache file of one package's bundled-packages record.
 pub fn bundled_path(dir: &Path, pkg: &str, ver: Option<&str>) -> PathBuf {
     dir.join(format!(
         "{}@{}.json",
@@ -319,7 +319,7 @@ fn third_party(s: &str, tail: &str) -> bool {
         && &s[19..] == tail
 }
 
-/// bundled.py `LIC_DIR` (case-insensitive):
+/// The package a license-directory file names (case-insensitive):
 /// `^package/(?:.*/)?(?:licenses|third[_-]party[_-]licenses|LICENSES)/((?:@[^/]+/)?[^/]+)/[^/]+$`.
 fn lic_dir(name: &str) -> Option<String> {
     let c: Vec<&str> = name.split('/').collect();
@@ -345,7 +345,7 @@ fn lic_dir(name: &str) -> Option<String> {
     None
 }
 
-/// bundled.py `LIC_MD` (case-insensitive):
+/// A license collection file (case-insensitive):
 /// `^package/(?:LICENSE|THIRD[_-]PARTY[_-]LICENSES?|LICENSES)(?:\.md)?$`.
 fn lic_md(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
@@ -357,7 +357,7 @@ fn lic_md(name: &str) -> bool {
     ok(base) || base.strip_suffix(".md").is_some_and(ok)
 }
 
-/// bundled.py `HEADING` (multiline): `^#{2,3} ((?:@[\w.-]+/)?[\w.-]+)\s*$`.
+/// The package headings (multiline): `^#{2,3} ((?:@[\w.-]+/)?[\w.-]+)\s*$`.
 fn headings(text: &str) -> Vec<String> {
     let w = |c: char| super::pyre::is_word(c) || c == '.' || c == '-';
     let mut out = Vec::new();
@@ -379,7 +379,8 @@ fn headings(text: &str) -> Vec<String> {
     out
 }
 
-/// bundled.py `one`: false when the cache already had it.
+/// One package's bundled-packages record; nothing is fetched when the
+/// cache already has it.
 fn bundled_one(dir: &Path, pkg: &str, ver: Option<&str>) -> Result<(), String> {
     let p = bundled_path(dir, pkg, ver);
     if p.exists() {
@@ -454,7 +455,7 @@ fn bundled_one(dir: &Path, pkg: &str, ver: Option<&str>) -> Result<(), String> {
     result
 }
 
-/// bundled.py over `owners`, `jobs` at a time.
+/// The bundled-packages record of every one of `owners`, `jobs` at a time.
 pub fn fetch_bundled(dir: &Path, owners: &[Pv], jobs: usize) -> Result<usize, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let res = crate::runners::each(owners, jobs, |(p, v)| bundled_one(dir, p, v.as_deref()));
@@ -475,7 +476,7 @@ pub fn fill(
     let (names, pv) = needs(corpus)?;
     let all_owners = owners(corpus)?;
     if let Some(dir) = record {
-        // origins7.py's `needs` / `owners` files, for the record
+        // the `needs` / `owners` files, for the record
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let universe = serde_json::json!({ "names": names, "pv": pv });
         let ow = serde_json::json!(all_owners);

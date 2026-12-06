@@ -1,5 +1,5 @@
-//! What a top-level statement DECLARES, the way stable-split.ts asks it:
-//! `Object.keys(t.getBindingIdentifiers(stmt, false))` (`declaredNames` —
+//! What a top-level statement DECLARES, the way placement asks it:
+//! `Object.keys(t.getBindingIdentifiers(stmt, false))` ([`declared_names`] —
 //! includes FUNCTION PARAMETERS, which is load-bearing: the all-same tier
 //! exists because a parameter can outvote its function's own name) and
 //! `Object.keys(t.getOuterBindingIdentifiers(stmt, false))` (the anchor
@@ -13,7 +13,7 @@
 //! (babel `ObjectProperty`, key `value`), and a method's params live under
 //! its `value` function (babel `ObjectMethod` carries them itself).
 //!
-//! Not `twins::fossil::declared_names` — that one (fossil-map.ts) takes only
+//! Not `twins::fossil::declared_names` — that one takes only
 //! declarator/function/class ids and no parameters: a different question
 //! with a different answer, both declared here.
 
@@ -107,7 +107,7 @@ fn binding_identifiers(stmt: &Value, outer_only: bool) -> Vec<String> {
     out
 }
 
-/// `declaredNames` (stable-split.ts): `Object.keys(getBindingIdentifiers(stmt))`.
+/// `Object.keys(getBindingIdentifiers(stmt))`.
 pub fn declared_names(stmt: &Value) -> Vec<String> {
     binding_identifiers(stmt, false)
 }

@@ -1,5 +1,4 @@
-//! `applySubstitutions` semantics (src/split/substitutions.ts has no test
-//! file of its own; these pin its documented behaviour).
+//! `apply_substitutions` semantics: these pin its documented behaviour.
 
 use super::{Substitution, apply_substitutions};
 

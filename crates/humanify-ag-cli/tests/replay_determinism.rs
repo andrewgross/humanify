@@ -1,4 +1,4 @@
-//! Finding #57 end to end: a LIVE run fills a scratch cache, and a REPLAY
+//! Replay determinism end to end: a LIVE run fills a scratch cache, and a REPLAY
 //! of that cache (same binary, same input, dead endpoint) must ask exactly
 //! the questions the live run asked — zero misses, zero writes — and write
 //! a byte-identical tree. The stub model answers every request it sees
@@ -75,9 +75,9 @@ fn run(dir: &Path, input: &str, out: &Path, cache: &Path, endpoint: &str) -> Out
 }
 
 /// One launch; `settings` are extra `--config` lines (dotted TOML).
-/// Library matching off: names (the default) needs a library index since
-/// exp174, and this test is about replay. Split off: the default since
-/// exp179 is on, and this test was written for the one-file run.
+/// Library matching off: names (the default) needs a library index, and
+/// this test is about replay. Split off: the default is on, and this test
+/// was written for the one-file run.
 fn command(dir: &Path, input: &str, out: &Path, endpoint: &str, settings: &str) -> Command {
     let config = out.with_extension("toml");
     std::fs::write(

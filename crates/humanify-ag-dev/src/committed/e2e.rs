@@ -1,4 +1,4 @@
-//! The e2e fixtures' `fixture.config.json` (read by `scripts/e2e.ts`).
+//! The e2e fixtures' `fixture.config.json` (read by `cargo dev e2e`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -25,7 +25,7 @@ pub struct FixtureConfig {
     /// The input's behaviour is the compiled executable's, recorded beside
     /// each build (`build/v<ver>/compiled.stdout`): an unpacked Bun app that
     /// Node cannot run as-is (it reads embedded files through Bun's
-    /// runtime, exp217).
+    /// runtime).
     pub recorded_behavior: Option<bool>,
     pub expect: Option<Expect>,
     pub version_pairs: Vec<VersionPair>,
@@ -66,7 +66,7 @@ pub struct VersionPair {
 }
 
 /// Every fixture's config, by fixture directory name (fixtures without a
-/// config file are skipped, as e2e.ts skips them).
+/// config file are skipped).
 pub fn fixture_configs(repo: &Path) -> Result<BTreeMap<String, Loaded<FixtureConfig>>, String> {
     let dir = repo.join(E2E_FIXTURES);
     let mut out = BTreeMap::new();

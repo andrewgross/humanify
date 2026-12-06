@@ -3,13 +3,11 @@
 //! `#[cfg(test)]` items and collect the out-of-line test modules; then
 //! key every construct occurrence into a site (file, scope, construct).
 //!
-//! A faithful port of scripts/concurrency-census.ts's scanner, not a Rust
-//! parser: the allowlist's `scope` strings are what THIS scanner names,
+//! A text scanner, not a Rust parser: the allowlist's `scope` strings are what THIS scanner names,
 //! byte for byte (e.g. `Type::fn`, `static X`, `impl X`, `<module>`), so
 //! a parser that named scopes differently would re-key the allowlist.
-//! Offsets are UTF-16 units like the TS: every non-ASCII char becomes as
-//! many `_` as it has UTF-16 units, so the char-literal window and the
-//! line numbers agree with the old census exactly.
+//! Offsets are UTF-16 units: every non-ASCII char becomes as
+//! many `_` as it has UTF-16 units, which sizes the char-literal window.
 
 use super::rules::{CONSTRUCTS, boundary, is_space, is_word, matches};
 
@@ -98,7 +96,7 @@ fn is_hex(b: u8) -> bool {
     b.is_ascii_hexdigit()
 }
 
-/// End of a char literal at `i` (the `'`), or None for a lifetime: the TS
+/// End of a char literal at `i` (the `'`), or None for a lifetime: the
 /// regex `^'(\\(x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'])'` over a
 /// 12-unit window.
 fn char_end(s: &[u8], i: usize) -> Option<usize> {
@@ -182,7 +180,7 @@ fn literal_end(s: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// Blank `use` declarations: the TS regex
+/// Blank `use` declarations: the regex
 /// `/(^|[;{}]\s*)(?:pub(?:\([^)]*\))?\s+)?use\s[^;]*;/gm`, matched on
 /// `text`, blanking `out` from after group 1 to the `;`.
 fn blank_uses(text: &[u8], out: &mut [u8]) {
@@ -567,7 +565,7 @@ fn generic_end(s: &[u8], open: usize) -> Option<usize> {
     }
 }
 
-/// The impl's type name: the TS's ` for ` split, generics stripped, then
+/// The impl's type name: the last ` for ` part, generics stripped, then
 /// `(\w+)\s*(<.*)?\s*(where\b.*)?$` leftmost; `?` when nothing matches.
 fn impl_name(target: &[u8]) -> String {
     let t = String::from_utf8_lossy(target).into_owned();

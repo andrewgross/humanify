@@ -1,8 +1,8 @@
 //! The fresh graph's rows as the transfer tiers address them: the babel
 //! FUNCTION node of each function row (`fn.path.node`), its own scope
-//! (`fn.path.scope`), and the lookups the TS builds as Maps
-//! (`nodeToFunction`, `scopeToFunction`, `currentFunctionMap`, the graph's
-//! `module:<name>` keys). Built once over the crawl-time Babel scope view.
+//! (`fn.path.scope`), and the lookups by node, by scope, by session id and
+//! by the graph's `module:<name>` keys. Built once over the crawl-time Babel
+//! scope view.
 
 use std::collections::HashMap;
 
@@ -38,8 +38,7 @@ pub struct FnRow {
     pub id_symbol: Option<SymbolId>,
 }
 
-/// One module-binding row (TS `ModuleBindingNode`, the fields the
-/// transfer tiers read).
+/// One module-binding row (the fields the transfer tiers read).
 #[derive(Debug, Clone)]
 pub struct ModuleRow {
     /// The ORIGINAL (minified) name — never updated by a rename.
@@ -54,11 +53,11 @@ pub struct ModuleRow {
 pub struct Rows {
     pub fns: Vec<FnRow>,
     pub modules: Vec<ModuleRow>,
-    /// `nodeToFunction`: babel function node → fn row.
+    /// Babel function node → fn row.
     pub fn_by_node: HashMap<NodeId, usize>,
-    /// `scopeToFunction`: a function's own scope → fn row.
+    /// A function's own scope → fn row.
     pub fn_by_scope: HashMap<BScopeId, usize>,
-    /// `currentFunctionMap`: session id → fn row.
+    /// Session id → fn row.
     pub fn_by_session: HashMap<String, usize>,
     /// `graph.nodes.get("module:" + name)`: original name → module row.
     pub module_by_name: HashMap<String, usize>,
@@ -132,9 +131,9 @@ impl Rows {
         }
     }
 
-    /// TS `registerTransferredWithOwner`'s owner lookup: the scope's own
+    /// The owner lookup for a transferred binding: the scope's own
     /// function when its block is a function, else the nearest function
-    /// PARENT above the block (`getFunctionParent` excludes the path
+    /// PARENT above the block (Babel's `getFunctionParent` excludes the path
     /// itself and stops at a StaticBlock too, which is no graph row).
     pub fn owner_fn_of_scope(&self, view: &BabelScopes, scope: BScopeId) -> Option<usize> {
         let s = if view.scope(scope).ty.is_function() {

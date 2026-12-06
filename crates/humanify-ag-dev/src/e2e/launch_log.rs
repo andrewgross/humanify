@@ -1,13 +1,11 @@
-//! What the e2e stage and ask-trace hand the pipeline binary, and how a
-//! launch is logged: the `--config` TOML writer (successor of
-//! `experiments/lib/pipeline-config.ts` for these two launchers), bash's
-//! `printf %q` (scripts/lib/launch-golden.ts `shellQuote`), and the launch
+//! What the e2e stage hands the pipeline binary, and how a
+//! launch is logged: the `--config` TOML writer, bash's
+//! `printf %q` ([`shell_quote`]), and the launch
 //! log the goldens under `dev/eval/goldens/`
-//! hold, line for line in the recorder shape (test/launch-recorder.ts).
+//! hold, line for line in the recorder shape.
 //!
-//! Private to `e2e` on purpose: lane L3 owns `src/launch/` and writes its
-//! runners' config files there; when both have landed, the two writers
-//! fold into one (reported to the L4 lead).
+//! Used by `e2e` only: the runners' config files are written by
+//! `crate::launch`, a second writer.
 
 use std::path::Path;
 
@@ -102,8 +100,8 @@ pub struct LaunchLog {
 }
 
 impl LaunchLog {
-    /// Record one launch: `head` is what precedes the API key (the binary,
-    /// and for ask-trace its working directory), then argv through
+    /// Record one launch: `head` is what precedes the API key (the
+    /// binary), then argv through
     /// `printf %q`, then the `--config` file's lines, prefixed, one
     /// trailing space trimmed.
     pub fn record(&mut self, head: &str, api_key: &str, argv: &[String]) -> Result<(), String> {

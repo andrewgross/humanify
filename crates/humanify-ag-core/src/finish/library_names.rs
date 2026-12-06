@@ -1,8 +1,8 @@
-//! Library imports named per FILE, the way people write them (finding #91,
-//! Andrew 2026-10-06: "I do not like the import numbering").
+//! Library imports named per FILE, the way people write them, without
+//! bundle-wide numbering.
 //!
 //! The naming stage names a top-level `X = require("<package>")` binding by
-//! rule (`naming::plumbing::name_library_imports`, finding #89) while the
+//! rule (`naming::plumbing::name_library_imports`) while the
 //! program is still ONE scope, so every name must be unique bundle-wide:
 //! `pathModule`, `pathModule2`, … `pathModule431`. Those names survive the
 //! split, so a file whose only path import is `pathModule54` read that way.

@@ -1,16 +1,14 @@
-//! File/folder NAME shaping shared by every grouping strategy — TS
-//! `src/split/stable-split.ts` (`BAD_STEM`, `hasMintedNumber`,
-//! `LEADING_STOPWORD`, `toKebabCase`, `GENERIC_NAMES`, `toCamelCase`,
-//! `acceptProposedName`, `isRejectedStem`) and `fossil-assign.ts`'s
-//! `stemOf`. One owner of "is this a legal/meaningful file stem"
+//! File/folder NAME shaping shared by every grouping strategy. One owner
+//! of "is this a legal/meaningful file stem"
 //! (docs/responsibility.md): the mechanical stem pickers and the LLM
 //! proposal validator both route through [`is_rejected_stem`], so a bad
 //! name is blocked whichever produced it.
 //!
-//! The TS regexes are non-unicode JS `RegExp`s: `\w`/`\d` are ASCII, and
+//! The rules are held to `test/parity/wp51-stems.json`, which records
+//! non-unicode JS `RegExp` semantics: `\w`/`\d` are ASCII, and
 //! the `/i` flag folds ASCII only (a non-ASCII char never canonicalizes to
-//! ASCII — ES `Canonicalize`). They are ported as explicit primitives with
-//! those semantics (lesson 15), never as Rust `char` classes.
+//! ASCII — ES `Canonicalize`). They are written as explicit primitives with
+//! those semantics, not as Rust `char` classes.
 
 /// ASCII `\w` — `[A-Za-z0-9_]`.
 fn is_word(c: char) -> bool {
@@ -89,8 +87,8 @@ fn is_val_decorated(s: &str) -> bool {
     head.len() >= 4 && head.ends_with("val")
 }
 
-/// `BAD_STEM` (anchored, `/i`): minted/placeholder/decorated names that make
-/// bad file names — the noop/doNothing/empty-stub families the LLM gives
+/// Minted/placeholder/decorated names that make bad file names (matched
+/// anchored, ASCII case-insensitive) — the noop/doNothing/empty-stub families the LLM gives
 /// tree-shaken stub modules.
 pub fn is_bad_stem(name: &str) -> bool {
     // `/i` without `u`: ASCII case folding only.
@@ -111,7 +109,7 @@ pub fn is_bad_stem(name: &str) -> bool {
 /// disambiguator: bit widths, hash sizes, versions.
 const KNOWN_NUMBER_TOKENS: [&str; 8] = ["8", "16", "32", "64", "128", "256", "512", "1024"];
 
-/// `hasMintedNumber`: a run of 2+ ASCII digits that is NOT a known unit
+/// A minted number: a run of 2+ ASCII digits that is NOT a known unit
 /// token (appInitializer17 is minted; float64Error, sha256Hasher are real).
 pub fn has_minted_number(name: &str) -> bool {
     name.split(|c: char| !c.is_ascii_digit())
@@ -119,7 +117,7 @@ pub fn has_minted_number(name: &str) -> bool {
         .any(|run| run.len() >= 2 && !KNOWN_NUMBER_TOKENS.contains(&run))
 }
 
-/// `LEADING_STOPWORD = /^(and|or|but|nor|the|an|a)(?=[A-Z0-9]|$)/` —
+/// A leading stopword, `/^(and|or|but|nor|the|an|a)(?=[A-Z0-9]|$)/` —
 /// case-SENSITIVE; the first alternative that satisfies the lookahead wins,
 /// and the lookahead only reads the next char, so the alternatives' order
 /// is immaterial to the verdict.
@@ -134,7 +132,7 @@ pub fn has_leading_stopword(name: &str) -> bool {
         })
 }
 
-/// `isRejectedStem`: a binding that must never become a file/folder stem.
+/// A binding that is refused as a file/folder stem.
 pub fn is_rejected_stem(name: &str) -> bool {
     is_bad_stem(name) || has_minted_number(name) || has_leading_stopword(name)
 }
@@ -211,7 +209,7 @@ fn replace_runs(s: &str, is_run: impl Fn(char) -> bool, with: &str) -> String {
     out
 }
 
-/// `toKebabCase`: camelCase / PascalCase / acronym / mixed → kebab-case,
+/// camelCase / PascalCase / acronym / mixed → kebab-case,
 /// the src/ tree's file+folder convention.
 pub fn to_kebab_case(name: &str) -> String {
     let split = split_acronym(&split_lower_upper(name));
@@ -224,7 +222,7 @@ pub fn to_kebab_case(name: &str) -> String {
     dashed.trim_matches('-').to_string()
 }
 
-/// `toCamelCase`: `/[-_]+([A-Za-z0-9])/g` → the char upper-cased. A
+/// To camelCase: `/[-_]+([A-Za-z0-9])/g` → the char upper-cased. A
 /// separator run not followed by an ASCII alphanumeric is kept verbatim.
 fn to_camel_case(name: &str) -> String {
     let chars: Vec<char> = name.chars().collect();
@@ -276,8 +274,8 @@ const GENERIC_NAMES: [&str; 17] = [
 ];
 
 /// Words that say nothing about what a MODULE is for — the structure of
-/// loading code, a decoration, a counter's stand-in (2026-10-10, finding
-/// #94: the waves named barrels `setup-modules-once-var`,
+/// loading code, a decoration, a counter's stand-in (the waves
+/// named barrels `setup-modules-once-var`,
 /// `bootstrap-module-val`, `module-gamma`). A module name made of these
 /// alone is filler ([`is_filler_module_name`]).
 const FILLER_MODULE_WORDS: &[&str] = &[
@@ -354,7 +352,7 @@ pub fn is_filler_module_word(word: &str) -> bool {
 
 /// A module name (kebab) made only of filler words — `module-loader`,
 /// `setup-modules`, `bootstrap`, `init-module-val`: it names no purpose,
-/// so the module step refuses it (finding #94). A name with one real word
+/// so the module step refuses it. A name with one real word
 /// (`theme-index`, `wizard-setup`) is not filler.
 pub fn is_filler_module_name(kebab: &str) -> bool {
     kebab
@@ -378,7 +376,7 @@ fn is_identifier_ish(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '-'))
 }
 
-/// `acceptProposedName`: validate a namer proposal and normalize it to
+/// Validate a namer proposal and normalize it to
 /// camelCase, or `None` when it is not identifier-ish, is generic, or is
 /// minted/placeholder-shaped (checked on the normalized form).
 pub fn accept_proposed_name(name: &str) -> Option<String> {
@@ -392,7 +390,7 @@ pub fn accept_proposed_name(name: &str) -> Option<String> {
     Some(camel)
 }
 
-/// `stemOf` (fossil-assign.ts): kebab-case a declared identifier into a
+/// Kebab-case a declared identifier into a
 /// file stem — leading `_`/`$` dropped, `[_$]` runs → `-`, dash runs
 /// collapsed, ONE leading and ONE trailing dash trimmed; `module` when
 /// nothing is left. Unlike [`to_kebab_case`] it keeps non-ASCII letters.

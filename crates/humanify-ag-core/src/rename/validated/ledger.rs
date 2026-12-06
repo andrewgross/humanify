@@ -13,17 +13,17 @@
 //! `{ key: v = d }` collapse, an aliased specifier collapsing onto its
 //! other side, the statement twins' private names) is a stage-level text
 //! edit. So the replay reproduces the render
-//! exactly (finding #49: the old ledger spliced names only and never
-//! reproduced a shorthand collapse), and `outputSha256` pins the shipped
+//! exactly (the old ledger spliced names only and did not
+//! reproduce a shorthand collapse), and `outputSha256` pins the shipped
 //! text the whole chain must reach. Post-generate passes (reconcile, the
 //! deferred sweep) render THEIR input texts; each is a `post` stage keyed
 //! by its own snapshot hash.
 //!
-//! The replay is linear (finding #48): the edits sorted ascending, the
+//! The replay is linear: the edits sorted ascending, the
 //! output assembled from the source slices between them — never a
 //! whole-text copy per edit.
 //!
-//! Span unit: UTF-8 byte offsets (07 §1). The written JSON
+//! Span unit: UTF-8 byte offsets. The written JSON
 //! ([`RenameLedgerBundle::to_json`]) converts them to JS string indexes
 //! (UTF-16 units), the unit the standalone `apply.mjs` slices by.
 
@@ -205,14 +205,12 @@ impl RenameLedgerBundle {
 }
 
 /// `BIG_SOURCE_BYTES`: a source at least this long
-/// (JS `.length`) is a full bundle, and parsing it through the TS parse
-/// funnel clears Babel's module-level path/scope cache first.
+/// (JS `.length`) is a full bundle.
 pub const BIG_SOURCE_BYTES: usize = 5_000_000;
 
-/// Whether the TS parse funnel clears Babel's path/scope cache before
-/// parsing `text` (`maybeClearBabelCache`). A ledger walk over an AST
-/// whose scopes were cleared after its renames re-crawls them: its entries
-/// come in registration (declaration) order, not rename order.
+/// Whether `text` reaches the full-bundle threshold. A ledger walk over
+/// a state whose scopes were re-crawled after its renames lists its entries
+/// in registration (declaration) order, not rename order.
 pub fn parse_clears_scope_cache(text: &str) -> bool {
     humanify_ag_model::js::utf16_len(text) >= BIG_SOURCE_BYTES
 }

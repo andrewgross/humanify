@@ -1,20 +1,18 @@
-//! The WP2.2 gate's dump: rebuild the TS matches-close.json's rows — the
+//! The close-match dump: the rows of matches-close.json — the
 //! close-match tier's candidate sets, assignment outcomes and corroboration
-//! verdicts. The harness runs the tier with the SAME inputs the TS's
-//! `buildCloseMatchContext` gets: the function
+//! verdicts. The tier runs on the function
 //! cascade's final `matches` (post alternation + ordinal + interchangeable
 //! pools), the two graphs, and the two fingerprint indexes.
 //!
 //! Rows anchor: prior spans on `"prior"`, fresh spans on `"fresh"` — oxc
-//! spans are already UTF-8 byte offsets, the shape the TS writer converts
-//! to at write time. The per-pair corroboration reuses the ported
+//! spans are already UTF-8 byte offsets, the shape the file records.
+//! The per-pair corroboration reuses the tier's own
 //! machinery ([`super::close::corroborate`],
 //! [`super::statement_align::compute_body_local_transfers`]) — this module
 //! owns only the ROW assembly and the two derivations that need no hook
 //! inside the tier:
 //!
-//! - [`derive_close_assignment_events`] — the TS
-//!   `deriveCloseAssignmentEvents` mirrored: per-candidate
+//! - [`derive_close_assignment_events`] — per-candidate
 //!   outcomes replayed from the candidate list + the won set. The
 //!   derivation is exact because the assignment marks an endpoint used ONLY
 //!   on a win; a free-endpoint candidate outside the won set is exactly a
@@ -25,10 +23,8 @@
 //! - the candidate rows — the tier's own scored candidates
 //!   ([`super::close::CloseMatchResult::candidates`]).
 //!
-//! The TS writes the file only when its artifact dump is armed, and skips
-//! it entirely when one side has no unmatched functions (the early return
-//! precedes the record); the parity dump writes it whenever the tier runs —
-//! absent-on-both is agreement in the engine.
+//! The file content is built whenever the tier runs; when one side has no
+//! unmatched functions the tier does not run and there is no file.
 
 use crate::ingest::node_type;
 use std::collections::HashMap;
@@ -49,7 +45,7 @@ use super::close::{self, CloseCandidate, Corroboration};
 use super::statement_align::{AlignSide, TransferPair, compute_body_local_transfers, row_json_in};
 use super::{IndexNode, row_node_ids};
 
-/// The tier's inputs, all borrowed from [`super::matches_dump`]`s flow.
+/// The tier's inputs, all borrowed from the prior-version match flow.
 pub struct CloseDumpSides<'a> {
     pub prior_graph: &'a crate::graph::UnifiedGraph,
     pub fresh_graph: &'a crate::graph::UnifiedGraph,
@@ -79,9 +75,8 @@ pub enum CloseDumpError {
     RowJsonUnavailable { prior: String, fresh: String },
 }
 
-/// One won close pair as the TRANSFER stage reads it (TS `CloseMatchInfo`,
-/// the fields the mechanical tiers consume), in assignment order — the TS
-/// `closeMatchContext` Map's insertion order.
+/// One won close pair as the TRANSFER stage reads it (the fields the
+/// mechanical tiers consume), in assignment order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClosePairContext {
     pub prior_id: String,
@@ -125,8 +120,8 @@ pub fn close_dump_with_context(
     );
     let matched_prior: std::collections::HashSet<&String> = sides.fn_matches.keys().collect();
     let matched_fresh: std::collections::HashSet<&String> = sides.fn_matches.values().collect();
-    // The TS's unmatched lists: graph-row order (the Map key order the
-    // candidate scoring iterates in — load-bearing for tie order).
+    // The unmatched lists, in graph-row order (the order the candidate
+    // scoring iterates in — load-bearing for tie order).
     let unmatched_prior: Vec<String> = sides
         .prior_graph
         .functions
@@ -177,8 +172,8 @@ pub fn close_dump_with_context(
         });
     }
 
-    // Per-pair rows (assignment order — the TS's context insertion order;
-    // the writer's sort makes the file order canonical either way).
+    // Per-pair rows, in assignment order (the writer's sort makes the
+    // file order canonical either way).
     let prior_row_by_session = sides.prior_graph.function_rows_by_session();
     let fresh_row_by_session = sides.fresh_graph.function_rows_by_session();
     let prior_row_ids = row_node_ids(&sides.prior_graph.functions, sides.prior_semantic.nodes());
@@ -192,8 +187,8 @@ pub fn close_dump_with_context(
             prior_row_by_session.get(pair.prior_id.as_str()),
             fresh_row_by_session.get(pair.fresh_id.as_str()),
         ) else {
-            // The TS skips a pair whose ids are missing from the function
-            // maps — no row, no stats counter.
+            // A pair whose ids are missing from the function maps is
+            // skipped — no row, no stats counter.
             continue;
         };
         let (row, verdict, name_transfers, private_names) = pair_row(
@@ -246,7 +241,7 @@ pub fn close_dump_with_context(
 }
 
 /// The span key for a graph row's session id — the sentinel (-1/-1) when
-/// the id is absent (the TS `spanOf` fallback).
+/// the id is absent.
 fn session_span(graph: &crate::graph::UnifiedGraph, session_id: &str, label: &str) -> SpanKey {
     let span = graph
         .functions
@@ -436,11 +431,11 @@ fn stats_row_bump(stats: &mut CloseStatsRow, verdict: Corroboration) {
     }
 }
 
-/// TS `computePartialTransfer` over the two rows' ESTree JSON: the
-/// fn name (declarations/expressions only — methods carry none, matching
-/// the TS's `getFunctionNameId`) and parameter i to parameter i, keyed by
-/// the NEW name (an occupied key is OVERWRITTEN in place, insertion order
-/// kept — the TS Record semantics). Only differing names transfer.
+/// The signature-position transfers over the two rows' ESTree JSON: the
+/// fn name (declarations/expressions only — methods carry none) and
+/// parameter i to parameter i, keyed by the NEW name (an occupied key is
+/// OVERWRITTEN in place, insertion order kept). Only differing names
+/// transfer.
 fn partial_transfer(prior_row: &Value, fresh_row: &Value) -> Vec<(String, String)> {
     let row_kind = node_type;
     let mut transfers: Vec<(String, String)> = Vec::new();
@@ -593,7 +588,7 @@ fn pattern_key(property: &Value) -> Option<String> {
     }
 }
 
-/// exp225: the positional signature pairs, checked against what the
+/// The positional signature pairs, checked against what the
 /// aligned body says. Position is a guess the moment a release inserts or
 /// removes a parameter — every later one shifts and inherits its
 /// neighbour's name. A fresh parameter's unanimous body hint is stronger
@@ -657,7 +652,7 @@ pub(crate) fn vet_signature_by_body(
     kept
 }
 
-/// TS `buildPriorNameHints` + `accumulateHint`: per
+/// Folds the alignment's name hints: per
 /// minified name, a first sighting seeds it; a shadowing sibling with a
 /// DIFFERENT prior name marks it ambiguous (dropped); a repeat ANDs the
 /// snap eligibility. Transferred names are excluded (they appear as
@@ -724,10 +719,9 @@ fn fold_hints(
     (hint_rows, snap_rows)
 }
 
-/// One candidate's fate in the greedy assignment — the TS
-/// `CloseAssignmentEvent` mirrored. KEEP-IN-SYNC with the
-/// TS derivation: the two must label the same candidate lists the same
-/// way, or the drift assertion above fires.
+/// One candidate's fate in the greedy assignment. A won set that
+/// disagrees with [`super::close::find_close_matches`]'s assignment fails
+/// the drift check in [`close_dump_with_context`].
 struct CloseAssignmentEvent<'c> {
     candidate: &'c CloseCandidate,
     rank: usize,
@@ -788,15 +782,15 @@ fn derive_close_assignment_events<'c>(
     events
 }
 
-/// The f64's IEEE bits, hex — the TS `f64BitsHex` exactly:
+/// The f64's IEEE bits, hex:
 /// lowercase hex, no padding (`0x0` for zero).
 fn f64_bits_hex(score: f64) -> String {
     format!("0x{:x}", score.to_bits())
 }
 
-/// The file's canonical row order (the TS writer's): candidates and pairs
+/// The file's canonical row order: candidates and pairs
 /// by (prior, fresh) span key — `SpanKey`'s derived Ord is (text, start,
-/// end), the TS `spanKeyOrder`.
+/// end).
 fn sort_rows(candidates: &mut [CloseCandidateRow], pairs: &mut [ClosePairRow]) {
     candidates.sort_by(|a, b| (&a.prior, &a.fresh).cmp(&(&b.prior, &b.fresh)));
     pairs.sort_by(|a, b| (&a.prior, &a.fresh).cmp(&(&b.prior, &b.fresh)));

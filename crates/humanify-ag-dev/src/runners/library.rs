@@ -1,5 +1,4 @@
-//! The library score's RUNNER half (the launch part of
-//! `experiments/096-library-matching-score/run.py`): build the binary at a
+//! The library score's RUNNER half: build the binary at a
 //! commit, write the discover verb's config (the claim rule as
 //! `[library.lookup] agreement`, report mode unless the label sets
 //! matching itself, then the label's `--pipeline-set` entries), and run
@@ -8,7 +7,7 @@
 //! peak RSS recorded beside its report (`<id>.run.json`).
 //!
 //! The corpus (which bundles, verified frozen) and the scoring of the
-//! reports are the library scorer's (lane L2b, `library score`); the
+//! reports are the library scorer's (`library score`); the
 //! library launch goldens hold the build, every discover launch and its
 //! config file byte for byte.
 
@@ -49,8 +48,8 @@ pub struct DiscoverRun<'a> {
 /// The discover verb's config file for a claim rule (`agreement` or
 /// `structural`) and the label's settings. Every other library tunable
 /// stays at its compiled-in default. The score measures CLAIMS, which
-/// every mode makes alike, so it pins `report` — the mode every card
-/// before exp171 was scored in — unless the label sets matching itself.
+/// every mode makes alike, so it pins `report` unless the label sets
+/// matching itself.
 pub fn write_rule_config(
     run_dir: &Path,
     rule: &str,
@@ -188,7 +187,7 @@ pub fn run_discover(ctx: &Ctx, run: &DiscoverRun, entries: &[Entry]) -> Result<(
     Ok(())
 }
 
-/// One `library score` run's settings (run.py `parse`).
+/// One `library score` run's settings.
 pub struct LibraryScore {
     pub label: String,
     pub index: PathBuf,
@@ -249,8 +248,7 @@ fn label_config(
     cfg
 }
 
-/// The index's identity (its manifest's sha) and its bytes (run.py
-/// `index_facts`).
+/// The index's identity (its manifest's sha) and its bytes.
 fn index_facts(dir: &Path) -> Result<(String, u64), String> {
     let id = crate::library::corpus::sha256_file(&dir.join("manifest.json"))?;
     let bytes = std::fs::read_dir(dir)
@@ -291,7 +289,7 @@ fn guard(ctx: &Ctx, run_dir: &Path, cfg: &[(String, Value)], force: bool) -> Res
 
 /// `library score <label>`: verify the frozen corpus, build the binary, run
 /// discover over the corpus (or its `--sets`), record the label, then score
-/// it with the library scorer (lane L2b's `rescore`, scorer 14).
+/// it with the library scorer (`rescore`).
 pub fn score_label(ctx: &Ctx, c: &LibraryScore) -> Result<String, String> {
     use crate::library::corpus::{Corpus, Role, verify};
     let corpus = Corpus::open(&ctx.repo, &c.corpus, c.data_root.as_deref())?;

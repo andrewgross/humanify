@@ -1,4 +1,4 @@
-//! The e2e stage's pure judgements (ported from scripts/e2e.ts): the
+//! The e2e stage's pure judgements: the
 //! KNOWN-GAP contract and each fixture expectation of `fixture.config.json`
 //! (`expect`), checked after every run step passed — so a fixture with a
 //! known detection gap is still run, split and booted end to end first.
@@ -8,11 +8,11 @@
 //! - `vendor` — the fresh split tree's `vendor/` holds an extracted file;
 //! - `splitMethod` — the fresh run's stats file `splitMethod.method`;
 //! - `apart` — marker pairs that must sit in DIFFERENT files of `src/`;
-//! - `assets` — app text asset files the fresh tree must hold (#90);
+//! - `assets` — app text asset files expected in the fresh tree;
 //! - `stays` — markers whose vendor/ file keeps its path across the
-//!   release (#90);
+//!   release;
 //! - `placement` — markers that must sit in `src/` or `vendor/` and NOT on
-//!   the other side (exp172).
+//!   the other side.
 
 use std::collections::BTreeMap;
 
@@ -37,7 +37,7 @@ pub struct KnownGap {
     pub error: &'static str,
 }
 
-/// Today's known gaps: none (the last, spec I2, closed 2026-10-12).
+/// Today's known gaps: none.
 pub const KNOWN_GAPS: &[KnownGap] = &[];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

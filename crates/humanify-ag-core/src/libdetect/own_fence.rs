@@ -1,4 +1,4 @@
-//! The bundle's own package in library discovery (exp183): discovery's
+//! The bundle's own package in library discovery: discovery's
 //! view of the bundle's modules, handed to the ONE owner of the question
 //! ([`crate::modules::own_package`]), and the fence that sets the own
 //! package's claims apart.

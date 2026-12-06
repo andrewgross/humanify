@@ -1,5 +1,5 @@
-//! The WP4.1 concurrency gate: the synchronous `LlmClient` (the live stack,
-//! unified.ts `buildProvider` order) against the in-process stub server —
+//! The concurrency gate: the synchronous `LlmClient` (the live stack)
+//! against the in-process stub server —
 //! a wave of 40 calls with maxConcurrent 8 must hold EXACTLY 8 requests in
 //! flight at the server at peak, never more; plus the cache-outermost
 //! property (hits never reach the limiter or the server) and the
@@ -102,8 +102,7 @@ fn sustains_the_configured_concurrency_against_a_stub_server() {
     );
 }
 
-/// Under the cap every call runs at once (the TS "allows full concurrency
-/// when under limit", end to end).
+/// Under the cap every call runs at once, end to end.
 #[test]
 fn a_wave_under_the_cap_runs_fully_concurrent() {
     let server = StubServer::start(
@@ -158,7 +157,7 @@ fn replay_only_client_answers_hits_and_fails_misses() {
     assert_eq!((stats.hits, stats.misses, stats.writes), (1, 1, 0));
 }
 
-/// Finding #57: a wave that carries the SAME request more than once (the
+/// A wave that carries the SAME request more than once (the
 /// same tiny callback in every AWS client, `$ => $.configure(q)`) used to
 /// send every copy live. The model answers copies differently, each copy's
 /// function took its own answer, and the cache — one entry per key — kept
@@ -215,7 +214,7 @@ fn an_empty_answer_is_recorded_and_replays() {
     assert_eq!(replay.cache_stats().unwrap().misses, 0);
 }
 
-/// Finding #57 without a cache: production runs, the cold eval and the
+/// Without a cache: production runs, the cold eval and the
 /// version walks run with NO `--llm-cache`, and the copies of one request
 /// must still share one answer — the first copy asks, every later copy
 /// (in flight or in a later wave) is served that answer, and the model is

@@ -1,16 +1,16 @@
-//! `using` / `await using` desugaring for the runnable split tree — TS
-//! `src/split/using-desugar.ts`.
+//! `using` / `await using` desugaring for the runnable split tree.
 //!
 //! Bun cannot `require()` a CommonJS module containing `using`
 //! (oven-sh/bun#11100) and Node < 24 cannot parse it, so the runnable tree
-//! compiles explicit resource management away. The TS runs Babel's
-//! `@babel/plugin-transform-explicit-resource-management` and prints with
-//! `@babel/generator` under `retainLines`; only files that really DECLARE
+//! compiles explicit resource management away. The reference is Babel's
+//! `@babel/plugin-transform-explicit-resource-management` printed with
+//! `@babel/generator` under `retainLines`
+//! (`test/parity/wp54-desugar.json` records its programs); only files that really DECLARE
 //! with `using` are regenerated (a token prefilter, then a parse-level
 //! check), so every other file stays byte-identical.
 //!
-//! The port builds the plugin's PROGRAM but does not reprint the file
-//! (exp228): [`transform`] plans the plugin's edits as splices into the
+//! This module builds the plugin's PROGRAM but does not reprint the file:
+//! [`transform`] plans the plugin's edits as splices into the
 //! file's own text, so every line the desugar does not have to change
 //! keeps the writer's bytes, and a file that starts or stops declaring
 //! with `using` between two versions changes only the lines it must.
@@ -19,7 +19,7 @@
 //! (`format::printer` in `Mode::RetainLines`). What it cannot do
 //! faithfully it refuses loudly — a helper global shadowed at program
 //! scope, an input already spelling a generated uid — the way a Babel
-//! throw fails the TS stage.
+//! throw would fail the stage.
 
 pub mod helpers;
 pub mod transform;
@@ -70,7 +70,7 @@ pub enum UsingError {
     /// The formatter's converter refused the file.
     #[error(transparent)]
     Format(#[from] FormatError),
-    /// An input the port refuses rather than guess at.
+    /// An input the desugar refuses rather than guess at.
     #[error("{0}")]
     Refused(&'static str),
     /// Two splices overlap, or one falls outside the text.
@@ -121,7 +121,7 @@ const HELPER_GLOBALS: [&str; 6] = [
     "Promise",
 ];
 
-/// The inputs the port refuses rather than guess at (each fails the
+/// The inputs the desugar refuses rather than guess at (each fails the
 /// finishing stage loudly, as a Babel throw would). Comments are kept:
 /// the splices never move them.
 fn refuse(ingest: &Ingest<'_>, code: &str) -> Result<(), UsingError> {

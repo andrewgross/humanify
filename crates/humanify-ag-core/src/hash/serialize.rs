@@ -1,30 +1,27 @@
-//! The canonical serialization (02 §4a): the deterministic token stream the
+//! The canonical serialization: the deterministic token stream the
 //! hash families consume.
 //!
-//! TS original: `src/analysis/structural-hash.ts`'s rename-invariant
-//! serialization walk (binding-keyed placeholders over beautified text).
-//! The Rust serializer does NOT reproduce those bytes — it can't (oxc's AST
-//! shape and field order differ from Babel's by design); the PHASE-1 GATE is
-//! decision parity: the equivalence classes the hashes define must match
-//! (07 §4's partition comparison), not the digest strings.
+//! A rename-invariant serialization walk with symbol-keyed placeholders.
+//! Its bytes are its own (oxc's AST shape and field order differ from
+//! Babel's by design); what its consumers depend on is the equivalence
+//! classes the hashes define, not the digest strings.
 //!
 //! Substrate: oxc's own ESTree JSON (`Program::to_estree_json`) — generic
 //! over every node type (no per-type walk to fall out of date), field order
 //! = oxc's own; the walk emits keys in serde_json's BTreeMap order (a fixed
-//! total order, never insertion order — 02 §5). The masking rules:
+//! total order, not insertion order). The masking rules:
 //!
 //! - identifiers are classified by structural position (verbatim member
 //!   properties / object keys / meta / export-import specifier EXTERNAL
 //!   sides; labels in their own namespace; everything else a SLOT);
-//! - slots are keyed by the resolved SYMBOL (oxc's native identity — the
-//!   TS scheme's binding-keyed placeholder, made native);
+//! - slots are keyed by the resolved SYMBOL (oxc's native identity);
 //! - free identifiers are verbatim (version-stable content);
 //! - literals per form: numbers and bigints EXACT under every form;
 //!   strings blurred (volatile semver/ISO/hex-digest classes, length
 //!   markers) or exact as the form says (`hash::forms` names every form
 //!   and its consumers);
 //! - single-statement blocks at bare-statement positions unwrap;
-//! - class-private names stay verbatim (`P=#name`; the TS default mode)
+//! - class-private names stay verbatim (`P=#name`)
 //!   or blind to `P=#`, as the form says.
 //!
 //! One walk produces hash + placeholder mapping; slot ordinals are assigned
@@ -98,8 +95,8 @@ impl SymbolTables {
 pub struct CanonicalOutput {
     pub hash: String,
     pub mapping: Vec<(String, Option<SymbolId>, String)>,
-    /// The token stream itself — diagnostics only (the WP1.5 gate's class
-    /// divergences were bisected through it).
+    /// The token stream itself — diagnostics only (class divergences
+    /// are bisected through it).
     pub parts: String,
 }
 
@@ -130,7 +127,7 @@ pub fn canonical_serialize(
 /// [`canonical_serialize`] with the stream cut at its TOKEN boundaries
 /// (node type + `{`, a field label `k:`, `;`, `}`, `[`, `,`, `]`, each
 /// scalar, identifier, slot, label, private name and literal; a template
-/// element's `,tail=` is its own token, as the TS serializer pushed it).
+/// element's `,tail=` is its own token).
 /// The same walk: the tokens concatenate to `parts` and the hash is the
 /// canonical hash. For consumers that compare streams token by token or
 /// shingle them (the eval's vendor scorer).
@@ -220,8 +217,8 @@ impl State<'_> {
 
 // --- the walk ---------------------------------------------------------------
 
-/// Keys skipped from the stream: identity and rename artifacts (the TS
-/// side's SERIALIZE_SKIP_KEYS, plus oxc's location aliases). Shared with
+/// Keys skipped from the stream: identity and rename artifacts, plus
+/// oxc's location aliases. Shared with
 /// `matching::statement_align`'s token walk.
 pub(crate) const SKIP_KEYS: [&str; 8] = [
     "type",
@@ -310,7 +307,7 @@ fn serialize_node(node: &Value, parent: Option<&Value>, key: &str, state: &mut S
     // The form's identity transforms (`hash::identity_transforms`): a
     // replacement node walks in the original's place (and is offered to
     // every transform again); a type-token rename keeps the fields — the
-    // exp094 wrapper spelling, where a SAFE arrow walks under the
+    // wrapper spelling, where a SAFE arrow walks under the
     // FunctionExpression token.
     match state.transforms.rewrite(&node_type, map) {
         Rewrite::Node(replacement) => {
@@ -336,7 +333,7 @@ fn serialize_node(node: &Value, parent: Option<&Value>, key: &str, state: &mut S
     state.parts.push('{');
     state.cut();
     // serde_json's Map is a BTreeMap: keys iterate alphabetically — a fixed
-    // total order, never insertion order (02 §5).
+    // total order, not insertion order.
     for (k, v) in map.iter() {
         if SKIP_KEYS.contains(&k.as_str()) || k == "innerComments" || k == "shorthand" {
             continue;
@@ -412,10 +409,10 @@ pub(crate) fn identifier_role(
     // (oxc_ast js.rs renames + oxc merging object methods into
     // ObjectProperty); class methods are `MethodDefinition`, class fields
     // `PropertyDefinition`. babel's type names (ObjectProperty/ObjectMethod/
-    // ClassMethod/ClassProperty — structural-hash.ts :554-571) NEVER occur
-    // here, and a list keyed on them silently disabled the verbatim rule —
-    // a shorthand destructuring key (a binding reference) then fell through
-    // to the slot arm while TS hashes it verbatim.
+    // ClassMethod/ClassProperty) are ABSENT here, and a list keyed on
+    // them would silently disable the verbatim rule — a shorthand
+    // destructuring key (a binding reference) would then fall through to
+    // the slot arm instead of hashing verbatim.
     let object_member = match names {
         MemberNodeNames::Oxc => ptype == "Property",
         MemberNodeNames::Babel => matches!(ptype, "ObjectMethod" | "ObjectProperty"),
@@ -517,15 +514,15 @@ fn serialize_identifier(
 pub(crate) enum LiteralClass {
     /// One token: `S=`, `N=`, `B=`, `R=`.
     One(String),
-    /// A template element: the TS pushes `templateElementToken(...)` and
-    /// `,tail=${tail}` as TWO parts — the token walk keeps that boundary
+    /// A template element: the element token and `,tail=${tail}` are TWO
+    /// parts — the token walk keeps that boundary
     /// (its k-gram windows sit on it), the hash walk concatenates.
     Template { element: String, tail: bool },
 }
 
 /// The literal class of one literal node, or None when not a literal
-/// (structural-hash.ts:712-741; numbers EXACT under every form since
-/// exp093 — only the string classes follow `keep`, the form's `Strings`).
+/// (numbers EXACT under every form; only the string classes follow
+/// `keep`, the form's `Strings`).
 /// Booleans and null are None: babel's BooleanLiteral/NullLiteral are not
 /// literal-classed, and
 /// each walk spells them its own way. The ONE owner for both walks (the
@@ -542,9 +539,8 @@ pub(crate) fn literal_class(
         // RegExpLiteral separately); classify by the value's JSON type the
         // way babel's type names classify (statement_hash.rs's mapping —
         // without this arm the generic walk embeds the verbatim value and
-        // same-length-different-content strings split classes the TS
-        // blurs together: the factory-class divergences the WP1.5 gate
-        // caught on the oracle pairs).
+        // same-length-different-content strings split classes the blur
+        // holds together).
         "Literal" => {
             if let Some(pattern) = map
                 .get("regex")
@@ -564,9 +560,8 @@ pub(crate) fn literal_class(
             match map.get("value") {
                 Some(Value::String(v)) => Some(One(string_literal_token(v, keep))),
                 Some(Value::Number(n)) => Some(One(format!("N={n}"))),
-                // Booleans and null are NOT literal-classed in the TS
-                // either (babel's BooleanLiteral/NullLiteral fall through
-                // to the generic walk) — None keeps that parity.
+                // Booleans and null are NOT literal-classed: None sends
+                // them to the generic walk.
                 _ => None,
             }
         }
@@ -603,7 +598,7 @@ pub(crate) fn literal_class(
 }
 
 /// Literal tokens: the volatile class or the
-/// length marker — the STRING rules, untouched by exp093 (numbers are
+/// length marker — the STRING rules (numbers are
 /// exact under every form).
 pub(crate) fn volatile_literal_token(value: &str) -> Option<String> {
     if is_volatile_semver(value) {
@@ -639,10 +634,9 @@ pub(crate) fn template_element_token(raw: &str, keep: bool) -> String {
     )
 }
 
-// `numeric_magnitude` (structural-hash.ts:719-723) — DELETED by exp093
-// (2026-09-29): the magnitude buckets bridged 0 of 64,061 real matched
-// pairs while their edges manufactured the only known miss, so numbers
-// are exact under every form now.
+// There are no number-magnitude buckets: they bridged 0 of 64,061 real
+// matched pairs while their edges manufactured the only known miss, so
+// numbers are exact under every form.
 
 /// Bare-statement positions.
 fn is_bare_statement_position(parent: Option<&Value>, key: &str) -> bool {
@@ -692,21 +686,16 @@ pub(crate) fn unwrappable_block<'a>(
     Some(only)
 }
 
-// The wrapper-spelling rule (exp094) lives in `super::wrapper_spelling` —
-// shared with the statement hash since exp094b — and reaches this walk as
+// The wrapper-spelling rule lives in `super::wrapper_spelling` —
+// shared with the statement hash — and reaches this walk as
 // one entry of `super::identity_transforms`.
 
-/// Private-name tokens: VERBATIM — the TS
-/// default. The TS's `privateNamesAsSlots` mode (per-class order-keyed
-/// `P=$n`) has one caller, `computeRenameInvariantSignature`,
-/// which is not a hash this serializer produces;
-/// the per-class slot map this function used to consult was clobbered by
-/// every non-class child before a private token could read it (removed
-/// 2026-09-25 — it never changed a byte). Under a `Privates::Blinded` form
+/// Private-name tokens: VERBATIM (`P=#name`) under
+/// `Privates::Verbatim` and `Privates::Masked`. Under a `Privates::Blinded` form
 /// (the twin gate's masked stream, the library units, the rename
 /// signature) every private token reads `P=#` — at token emission, never
 /// as a substring pass over the stream, where a string literal could carry
-/// the same text. Under `Privates::Slots` (the match key since exp200) a
+/// the same text. Under `Privates::Slots` (the match key) a
 /// private name reads `P=#$<n>`: the slot of the innermost walked class
 /// body that declares it (an inner class's own `#x` shadows the outer's),
 /// numbered by first occurrence; a name no walked class declares is keyed
@@ -771,11 +760,9 @@ fn is_volatile_semver(value: &str) -> bool {
         return false;
     }
     // The pattern consumes the dot ITSELF (`\.`) before the next digit
-    // run — the loop must advance past it. (This used to check the dot
-    // without advancing, so the second group read the dot as a non-digit
-    // and every semver-looking string blurred as a plain length marker —
-    // caught by the WP1.5 gate's class check on the oracle pairs, where
-    // version-barrel factories split classes the TS groups.)
+    // run — the loop advances past it. (Checking the dot without
+    // advancing makes the second group read the dot as a non-digit, and
+    // every semver-looking string blurs as a plain length marker.)
     for _ in 0..2 {
         if b.get(i) != Some(&b'.') {
             return false;
@@ -851,9 +838,9 @@ fn is_volatile_hex_digest(value: &str) -> bool {
 
 #[cfg(test)]
 mod semver_probe {
-    /// The WP1.5-gate regression: `1.9.0` and `0.208.0` are BOTH semver —
-    /// the dot-advance bug used to blur them as plain length markers, so
-    /// version-barrel factories split classes the TS groups.
+    /// `1.9.0` and `0.208.0` are BOTH semver — without the dot advance
+    /// they blur as plain length markers and version-barrel factories
+    /// split classes.
     #[test]
     fn semver_detection() {
         assert!(super::is_volatile_semver("1.9.0"));

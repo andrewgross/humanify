@@ -1,8 +1,5 @@
 //! `close_dump`'s tests: the row assembly, the two derivations and the
-//! hint fold, over real graphs. The end-to-end fixtures are the TS suite's
-//! (`src/analysis/close-match.test.ts`); the fold and partial-transfer
-//! cases mirror the TS recorder's semantics (prior-version.ts
-//! `buildPriorNameHints` / `computePartialTransfer`).
+//! hint fold, over real graphs.
 
 use std::collections::HashMap;
 
@@ -90,7 +87,7 @@ fn with_close_pair<T>(
     )
 }
 
-/// The TS suite's "differ by one statement" pair — the close tier's win.
+/// The "differ by one statement" pair — the close tier's win.
 const PRIOR_ONE_STMT: &str = r#"
     function process(x) {
       if (!x) return null;
@@ -153,8 +150,8 @@ fn end_to_end_candidate_row_carries_the_won_outcome() {
 #[test]
 fn empty_unmatched_side_produces_no_file() {
     with_close_pair("", FRESH_ONE_STMT, |sides, pj, fj, _matches| {
-        // The prior side has NO functions — the TS returns before the tier
-        // and never records.
+        // The prior side has NO functions — the tier does not run and
+        // there is no file.
         assert!(
             close_dump_with_context(&sides, &pj, &fj)
                 .map(|(file, _)| file)
@@ -166,7 +163,7 @@ fn empty_unmatched_side_produces_no_file() {
 
 #[test]
 fn tie_candidates_abstain_and_no_pairs_form() {
-    // The TS tie fixture: two old and two new functions with IDENTICAL
+    // The tie fixture: two old and two new functions with IDENTICAL
     // feature vectors (different free callees so no hash matches) tie at
     // cosine 1.0 in all four pairings — every candidate abstains.
     let prior = r#"
@@ -205,7 +202,7 @@ fn tie_candidates_abstain_and_no_pairs_form() {
 // the derivation, directly
 // ---------------------------------------------------------------------------
 
-/// The TS derivation test's consistent fixture: same-score pairs sharing
+/// A consistent candidate list: same-score pairs sharing
 /// an endpoint abstain MUTUALLY (o5/o6), an endpoint-disjoint equal-score
 /// pair still wins (o7), taken endpoints label abstained:taken (o3/o4).
 #[test]
@@ -389,9 +386,8 @@ fn partial_transfer_pairs_name_and_params_positionally() {
 
 #[test]
 fn partial_transfer_reads_method_params_under_value_and_skips_the_key() {
-    // A method row: oxc nests the function under `value`; the TS's
-    // `getFunctionNameId` answers null for methods (no name transfer), and
-    // the params are the method's.
+    // A method row: oxc nests the function under `value`; a method has
+    // no name transfer, and the params are the method's.
     let prior = crate::ingest::parse_estree_json(
         r#"{"type":"MethodDefinition","start":0,"end":40,
             "key":{"type":"Identifier","name":"m1"},
@@ -414,7 +410,7 @@ fn partial_transfer_reads_method_params_under_value_and_skips_the_key() {
 
 #[test]
 fn partial_transfer_keeps_first_position_on_a_duplicate_key() {
-    // The TS Record semantics: a param named like the fn name overwrites
+    // A param named like the fn name overwrites
     // the VALUE in place, keeping the first-insert position.
     let prior = crate::ingest::parse_estree_json(
         r#"{"type":"FunctionDeclaration",
@@ -441,9 +437,9 @@ fn bits_hex_matches_the_ts_format() {
     assert_eq!(f64_bits_hex(-0.0), "0x8000000000000000");
 }
 
-/// The onSetModel pair from the real gate (oracle-b53b3a8 pair
-/// 2.1.118-2.1.119, prior[20236397..20236686) fresh[14339282..14339592)):
-/// OBJECT-METHOD rows. The TS gives aligned 3/4, four body transfers
+/// The onSetModel pair from a real version pair
+/// (2.1.118-2.1.119, prior[20236397..20236686) fresh[14339282..14339592)):
+/// OBJECT-METHOD rows. The expected result is aligned 3/4, four body transfers
 /// (including the DECLARED local mH→resolvedModelString) and two hints
 /// (mH snap-eligible, the param jH not). Outer bindings are declared at
 /// module scope so they resolve like the real bundle.
@@ -561,7 +557,7 @@ fn method_row(name: &str, graph: &UnifiedGraph, semantic: &Semantic<'_>) -> (Val
     panic!("no {name} method row in fixture");
 }
 
-/// exp225: a release that inserts a parameter in front shifts the others
+/// A release that inserts a parameter in front shifts the others
 /// one place. The positional signature pair then hands the SECOND prior
 /// parameter's name to the binding that now plays the FIRST one's role —
 /// a wrong carry (seen on the 2.1.238 -> 2.1.239 walk: a text parameter

@@ -1,15 +1,14 @@
-//! The identifier sanitizer and the conflict ladder — src/llm/validation.ts,
-//! the DECORATION_WORDS owner.
+//! The identifier sanitizer and the conflict ladder — the DECORATION_WORDS
+//! owner.
 //!
 //! Name LEGALITY (a syntactic identifier, not a reserved word, not a host
-//! global) has one owner, `rename::validated::target` — this module held a
-//! second copy of the same two tables (same members, another order) until
-//! toolchain review R25 (2026-10-04); it now reads that owner.
+//! global) has one owner, `rename::validated::target`; this module reads
+//! that owner.
 
 use crate::rename::validated::target::{is_global_builtin, is_reserved_word};
 
 /// The decoration words the conflict ladder appends, in ladder order.
-/// Single source: the prior-name snap's stem stripper (WP4.5) derives from
+/// Single source: the prior-name snap's stem stripper derives from
 /// this list, so every producible decoration is also strippable.
 pub const DECORATION_WORDS: &[&str] = &["Val", "Var", "Ref", "Item", "Data", "Result", "Value"];
 
@@ -18,8 +17,7 @@ fn is_ident_part(c: char) -> bool {
 }
 
 /// The fallback when validation fails: strip every character outside
-/// `[a-zA-Z0-9_$]` (per UTF-16 unit in the TS — an astral character's two
-/// surrogates both go, same as removing the char), `_`-prefix a leading
+/// `[a-zA-Z0-9_$]` (an astral character goes whole), `_`-prefix a leading
 /// digit, `_unnamed` for nothing left, `_`-suffix a reserved word or
 /// global builtin.
 pub fn sanitize_identifier(name: &str) -> String {

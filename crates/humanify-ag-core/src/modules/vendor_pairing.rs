@@ -1,4 +1,4 @@
-//! Pair a vendor module with its PREVIOUS VERSION by content (finding #90).
+//! Pair a vendor module with its PREVIOUS VERSION by content.
 //!
 //! A vendor module's name, file and internal identifier carry across
 //! releases only on an EXACT structural-hash match
@@ -6,12 +6,10 @@
 //! one edited string of a different length makes an unchanged library look
 //! new: it is re-asked of the model, gets a new name, a new file and a new
 //! identifier in every app file that uses it. On the eval's hops that was
-//! 167 modules per run, 141 of them with a real twin in the prior tree
-//! (/work/vendor-mapping-2026-10-06/REPORT.txt).
+//! 167 modules per run, 141 of them with a real twin in the prior tree.
 //!
-//! This is the measured matcher of that investigation (`pairsim3.py`),
-//! ported rule for rule. Two features per module, over the module's
-//! factory text:
+//! This is the matcher measured on those hops. Two features per module,
+//! over the module's factory text:
 //!
 //! - **shingle** — the Jaccard similarity of the sets of 5-token runs, over
 //!   tokens with minified-looking identifiers (`lib_<hash8>`, or at most 4
@@ -144,8 +142,8 @@ pub fn module_features(text: &str) -> ModuleFeatures {
 /// lexer masks it like a minified one.
 const BLIND_BINDING: &str = "_";
 
-/// A factory's text read BLIND to the spelling of its own bindings
-/// (exp173): formatted by the pipeline's formatter, then every identifier
+/// A factory's text read BLIND to the spelling of its own bindings:
+/// formatted by the pipeline's formatter, then every identifier
 /// that declares or reads a binding of the factory itself spelled
 /// [`BLIND_BINDING`] — a shorthand property as its expansion
 /// (`{load}` → `{load: _}`), the way a rename writes it. Free names (the
@@ -153,7 +151,7 @@ const BLIND_BINDING: &str = "_";
 /// literals are kept.
 ///
 /// A names-mode prior tree holds its vendored bodies NAMED by the pipeline
-/// (exp169, `naming::vendor_bodies`) and formatted, while the fresh factory
+/// (`naming::vendor_bodies`) and formatted, while the fresh factory
 /// is the bundle's raw text: read as written, the pipeline's own names hide
 /// a changed module's twin. Both sides read blind are the same text up to
 /// the code's real edits. The pipeline names bindings only, so nothing it
@@ -391,13 +389,13 @@ pub struct PriorModule {
     /// The prior tree's file (relative to its root).
     pub file_name: String,
     pub name: String,
-    /// The prior manifest's `nameSource` label (kept by a carry, #71).
+    /// The prior manifest's `nameSource` label (kept by a carry).
     pub origin: NameSource,
     /// The structural hash in THIS run's bytes — a stale-era entry's is the
     /// re-keyed hash, or one that can never match ([`super::vendor_content`]).
     pub structural_hash: String,
     pub runtime_identifier: Option<String>,
-    /// The prior record's declared identity (finding #95) — what the
+    /// The prior record's declared identity — what the
     /// declared pairing keys on. None for a module that declared nothing,
     /// or a record written before identities were recorded.
     pub identity: Option<super::identity::DeclaredIdentity>,
@@ -469,7 +467,7 @@ pub fn leftover_priors<'p>(
         .collect()
 }
 
-/// What an exact structural-hash carry takes beside the name (exp194): the
+/// What an exact structural-hash carry takes beside the name: the
 /// prior entry's file, when it is a reusable vendor path, and its
 /// identifier. None when neither survives.
 pub fn prior_identity(
@@ -586,7 +584,7 @@ pub struct DeclaredCarry {
     pub file_name: String,
 }
 
-/// The declared-identity pairing (finding #95), run after the exact-hash
+/// The declared-identity pairing, run after the exact-hash
 /// carry and before the content pairing: every fallback module with a
 /// declared identity against every prior module nothing carried into, paired
 /// when the key is equal and unique on both sides

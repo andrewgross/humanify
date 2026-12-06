@@ -8,12 +8,14 @@
 cargo dev check
 ```
 
-It runs thirteen stages, cheapest first — shims, no-private-addresses,
+It runs fourteen stages, cheapest first — shims, no-private-addresses,
 rust:fmt, rust:clippy, census:clones (ADVISORY), census:concurrency,
-census:effects, census:slop (ADVISORY), census:comments (ADVISORY), rust:unit, rust:build,
+census:effects, census:slop (ADVISORY), census:comments (ADVISORY), rust:unit, rust:doc, rust:build,
 format-golden, e2e — and prints a summary saying which ran, which failed and
 which it never reached (fail-fast). The three ADVISORY stages print `REVIEW`
-(never FAIL): an automated mini code-review for Claude/agents to act on —
+(never FAIL, except `census:comments`, which FAILS on its whole-tree rules: a
+cited file that was deleted, a dead docs link, a `cargo dev` verb not in the
+verb table): an automated mini code-review for Claude/agents to act on —
 `census:clones` by unifying the code or allowlisting the finding with a
 justification (`dev/census/clone-allowlist.json`), `census:slop` by reading
 why a crate's erosion or clone share rose against the merge-base,
@@ -75,6 +77,7 @@ What the stages prove:
 - `rust:unit` — `cargo test --workspace`: the pipeline's tests, the replays of
   the frozen `test/parity/` specs, and the harness's own tests (every old
   `*.test.ts` rule is ported there or recorded as moot).
+- `rust:doc` — every doc-comment link to an item resolves (`cargo doc`, broken links denied).
 - `rust:build` — the RELEASE binary, `--locked`, the build the eval runs.
 - `format-golden` — that binary's formatter against
   `test/parity/format-goldens.json` (the TS beautifier's captured bytes, now
@@ -160,7 +163,7 @@ npm registry-manifest cache, NEITHER of which is frozen: on a host without
 them scorer 15 finds no defects. On index 4736dcfa, bun-dev node reads
 0.998138 (0.997511 without copy credit), bun-held node 0.999032.
 
-The verb table in `crates/humanify-ag-dev/src/main.rs` is the only place to
+The verb table in `crates/humanify-ag-dev/src/cli.rs` is the only place to
 look — an instrument not listed there is not supported. Every setting is a
 harness key (`crates/humanify-ag-dev/src/settings/keys.rs`, one parse point):
 an unknown flag or a retired one fails upfront, naming why, and no instrument
@@ -267,7 +270,7 @@ eval) has OOM-killed a rebase before. A failed rebase (or any failed pair)
 fails the run: `eval score` never falls back, names every failed pair in a
 closing `!! eval score FAILED` verdict and exits 1; a missing input for a
 selected pair is refused before anything builds.
-`eval score` already runs its five pairs in parallel lanes
+`eval score` already runs its six pairs in five parallel lanes
 (`--parallel-pairs`, default 5) with ONE rebase at a time
 (`--parallel-rebases`, default 1): a rebase at 472 requests in flight
 saturates the 4-replica LLM server, and five at once made the run slower in
@@ -451,7 +454,7 @@ Never skip the red step. If the test passes before implementation, the test is n
 
 - Actively unify duplicated code. When two systems do similar things, extract shared functionality rather than duplicating with minor variations. Before writing new helpers, check if an existing one can be reused or generalized.
 - **[`docs/responsibility.md`](./docs/responsibility.md) says who owns which question** — name legality, applying a rename, counting changed lines, walking a tree, reading a ledger, reading a kill switch. Check it before writing a helper, and add a row when you create an owner. The dangerous duplication is not two functions that look alike; it is two that answer the same question DIFFERENTLY with nothing declaring the difference (a guard that read fields one producer never sets was dead for 11,094 accepts and reported as perfect precision).
-- **[`docs/pipeline-stages.md`](./docs/pipeline-stages.md) lists the twelve stages that actually run** (Rust modules since the cutover), in order, and which two have a real strategy registry (unpack, library detection). Read it before assuming a plug point exists: the working mental model was four stages, and the eight unwritten ones are where the noise has come from — `vendor/` went unscored for thirteen experiments at 2.4x the measured `src/` noise. Splitting has ONE path (`stableSplitFromCode`; prior → inherit layout, no prior → fresh grouping): the standalone `split` command, its adapter registry, and the legacy clustering splitter that backed them were deleted 2026-08-11/12 after an execution census measured them at zero runs.
+- **[`docs/pipeline-stages.md`](./docs/pipeline-stages.md) lists the thirteen stages that actually run** (Rust modules since the cutover), in order, and which three have a real strategy registry (input layout, unpack, library detection). Read it before assuming a plug point exists: the working mental model was four stages, and the eight unwritten ones are where the noise has come from — `vendor/` went unscored for thirteen experiments at 2.4x the measured `src/` noise. Splitting has ONE path (`emit::stable_split`; prior → inherit layout, no prior → fresh grouping): the standalone `split` command, its adapter registry, and the legacy clustering splitter that backed them were deleted 2026-08-11/12 after an execution census measured them at zero runs.
 - **Configuration: every key is a flag.** Add a setting by adding a key to the
   registry (`crates/humanify-ag-cli/src/config/keys.rs`), never a hand-written
   flag; the flag, the config-file key, the help text and
@@ -472,5 +475,5 @@ Never skip the red step. If the test passes before implementation, the test is n
   or switch to the sanctioned primitive.
 - Clippy enforces the complexity ceiling in every crate, the harness included. Extract helpers to keep functions focused.
 - Unit tests sit beside their module as `<module>_test.rs` (or a crate's `tests/`). There are no TS tests: the harness is the `humanify-ag-dev` crate, and its tests run in `rust:unit`.
-- The harness's committed data lives in `dev/` and is read only through its typed loaders (`crates/humanify-ag-dev/src/committed/`, paths in `paths.rs`): `dev/eval/` (pairs.json, noise-bands.json, self-hop-reference.json, `goldens/` — every launch golden, `results/` — the labels), `dev/library/` (bands.json, data-roots.json, `corpora/` — every corpus and truth-layer manifest, `results/`), `dev/census/` (both census allowlists). A test fails a file under `dev/` that no loader reads.
+- The harness's committed data lives in `dev/` and is read only through its typed loaders (`crates/humanify-ag-dev/src/committed/`, paths in `paths.rs`): `dev/eval/` (pairs.json, self-hop-reference.json, `goldens/` — every launch golden, `results/` — the labels), `dev/library/` (bands.json, data-roots.json, `corpora/` — every corpus and truth-layer manifest, `results/`), `dev/census/` (the four census allowlists: clone, concurrency, docs, effects). A test fails a file under `dev/` that no loader reads.
 - The e2e fixtures live in `test/e2e/fixtures/` (committed builds); `cargo dev e2e` runs the binary on them.

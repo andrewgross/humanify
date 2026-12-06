@@ -390,7 +390,7 @@ fn the_edge_table_answers_each_unit_row_and_stores_a_shared_list_once() {
 
 #[test]
 fn a_callee_print_exists_in_the_edge_data_without_owning_a_unit_row() {
-    // exp155: the flat callee-print table indexes every callee print any
+    // The flat callee-print table indexes every callee print any
     // row records — keyed, with its recorders — so one under the row floor
     // (or dropped with its row) is queryable. INSIDE entries credit the
     // row's owner; OUT-OF entries the callee's own recorded owner.

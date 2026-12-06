@@ -32,7 +32,7 @@ fn utf16_columns_become_byte_offsets() {
 fn byte_offsets_are_linear_in_a_minified_one_line_bundle() {
     // A minified bundle is ONE line with a mapping segment every few
     // characters. Scanning from the line start for every segment is
-    // quadratic: a 24 MB app bundle never finished (exp095 selection lab).
+    // quadratic: a 24 MB app bundle did not finish.
     let line: String = "aé".repeat(200_000); // 400k UTF-16 units, 600k bytes
     let text = format!("{line}\nxy");
     // out of order, every 4th unit, plus a past-the-end column and line 1
@@ -116,7 +116,7 @@ fn the_owner_is_the_nearest_package_json_under_the_last_node_modules() {
 
 #[test]
 fn a_build_moved_to_another_work_dir_still_finds_its_sources() {
-    // exp124: a finished build is reused from another work dir (seed-work:
+    // A finished build is reused from another work dir (seed-work:
     // hard-linked or copied). A bundler that wrote its sources relative to
     // the REAL path of the install (`../../../../../../selABC/work/x@1/
     // node_modules/...`) points nowhere from the new place, so every unit

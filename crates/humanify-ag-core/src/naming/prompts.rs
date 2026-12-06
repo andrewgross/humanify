@@ -1,16 +1,13 @@
-//! The prompt builders — src/llm/prompts.ts — and the provider's render
-//! selection (openai-compatible.ts `buildBatchUserPrompt`, mirrored by the
-//! dump's `renderRequestUserPrompt`).
+//! The prompt builders and the provider's render selection.
 //!
-//! The rendered prompts ARE the disk cache's key (exp233,
-//! `humanify_ag_model::llm::cache_key_of`): a byte that changes here
+//! The rendered prompts ARE the disk cache's key
+//! (`humanify_ag_model::llm::cache_key_of`): a byte that changes here
 //! re-keys the request, and a request field that never reaches the text
 //! (most of `usedNames`: the prompt shows the first 50 in SET ORDER) never
-//! moves the key. The TS-side prompt gate and probe vectors were retired
-//! with the other parity fixtures (2026-09-28): the builders are pinned by
-//! their unit tests and, end to end, by the e2e and eval runs.
+//! moves the key. The builders are pinned by their unit tests and, end
+//! to end, by the e2e and eval runs.
 //!
-//! JS semantics reproduced, each one a TS expression:
+//! JS semantics reproduced, each one a JS expression:
 //! - `used_names` is a Set in insertion order; the prompt shows
 //!   `[...usedNames].slice(0, 50)` (200, eligibility-filtered, for
 //!   module-level prompts);
@@ -19,7 +16,8 @@
 //! - `Object.entries(alreadyRenamed)` enumerates index-like keys first —
 //!   [`StrMap`] is already in JS enumeration order (built through
 //!   `JsRecord`);
-//! - `record[key]` falls through to `Object.prototype` ([`js_record`]).
+//! - `record[key]` reads the OWN entry only, not an `Object.prototype`
+//!   member ([`js_record`]).
 
 use humanify_ag_model::llm::{BatchRenameRequest, PriorRejects, RenameFailures, StrMap};
 
@@ -95,12 +93,8 @@ pub struct ArrayRecord(pub Vec<(String, Vec<String>)>);
 
 impl ArrayRecord {
     /// `record[key]` for an own key. An inherited `Object.prototype`
-    /// member reads as absent here: the TS reads its `.length` (0 for
-    /// `toString`/`valueOf`/`toLocaleString`, so skipped — the same as
-    /// absent) or CRASHES iterating a function of length ≥ 1
-    /// (`hasOwnProperty`, `constructor`, …) — a crash the port does not
-    /// reproduce (unreachable on the oracle pairs; no identifier is a
-    /// prototype name).
+    /// member (`toString`, `hasOwnProperty`, `constructor`, …) reads as
+    /// absent here.
     fn get(&self, key: &str) -> Option<&[String]> {
         self.0
             .iter()
@@ -152,7 +146,7 @@ impl AskSubject {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModuleLevelInput {
     pub subject: AskSubject,
-    /// Each asked identifier's OWN declaration (2026-10-04: a substring
+    /// Each asked identifier's OWN declaration (a substring
     /// search over the batch's declarations could show a neighbour's
     /// declaration that merely mentions the id).
     pub declarations: StrMap,
@@ -377,7 +371,7 @@ fn render_rejected_names(
 }
 
 /// The missing ids, and — when the previous answer used keys that belong
-/// to no asked identifier (`naming::answer_keys`, finding #85) — those
+/// to no asked identifier (`naming::answer_keys`) — those
 /// keys, with the instruction to key by the listed identifiers exactly.
 /// Without stray keys the line is byte-for-byte what it always was.
 fn missing_line(f: &RenameFailures) -> String {
@@ -410,8 +404,8 @@ fn failure_line(
     profile: NameProfile,
 ) -> String {
     if sug == name {
-        // An echo refusal (`rename::floor::is_minified_echo`, round 2,
-        // 2026-10-03): the "suggestion" IS the minified name.
+        // An echo refusal (`rename::floor::is_minified_echo`): the
+        // "suggestion" IS the minified name.
         echo_line(name, profile)
     } else if let Some(stem) = borrowed {
         format!(
@@ -422,7 +416,7 @@ fn failure_line(
             "- \"{name}\" was suggested as \"{sug}\" which is not allowed (reserved word, global built-in, or invalid syntax)\n"
         )
     } else if let Some(holder) = held_by {
-        // WHO holds the name, when the barrier knew (2026-10-04): a nested
+        // WHO holds the name, when the barrier knew: a nested
         // parameter tells the model the name would shadow it.
         format!(
             "- \"{name}\" was suggested as \"{sug}\" but that name is already used by {holder}\n"
@@ -435,8 +429,8 @@ fn failure_line(
 }
 
 /// How a collision re-ask names WHO holds the rejected name (the
-/// `held_by` of a disclosed [`humanify_ag_model::llm::PriorReject`],
-/// 2026-10-04): "another variable in the same scope", "a variable in an
+/// `held_by` of a disclosed [`humanify_ag_model::llm::PriorReject`]):
+/// "another variable in the same scope", "a variable in an
 /// enclosing scope", "an inner function's parameter", "a global name".
 pub fn holder_phrase(holder: NameHolder) -> String {
     let word = |k: BindingKind| match k {
@@ -458,7 +452,7 @@ pub fn holder_phrase(holder: NameHolder) -> String {
 
 /// The line for an identifier the model returned as ITSELF: a
 /// multi-letter minified name is told it IS the minified name (round 2,
-/// 2026-10-03 — the echo refusal, `rename::floor::is_minified_echo`); any
+/// The echo refusal, `rename::floor::is_minified_echo`); any
 /// other name keeps the generic wording.
 fn echo_line(name: &str, profile: NameProfile) -> String {
     if is_minified_echo(profile, name, name) {
@@ -471,7 +465,7 @@ fn echo_line(name: &str, profile: NameProfile) -> String {
 /// Failure diagnostics + rejected-name blocklist for function retries.
 /// With the accumulated [`PriorRejects`] every prior suggestion of a
 /// duplicate id gets its OWN line (the disclosure the re-ask budget
-/// carries across rounds, 2026-09-29); without them the lane round-2's
+/// carries across rounds); without them the lane round-2's
 /// single-suggestion shape renders as before.
 fn render_retry_diagnostics(
     prev: &StrMap,
@@ -605,8 +599,7 @@ pub fn module_shown_text(input: &ModuleLevelInput, id: &str) -> String {
 /// (`buildModuleLevelRenameBody`). The used-names line lists only the
 /// NON-droppable names, first 200: `is_droppable` is the caller's
 /// eligibility predicate COMBINED with the taken-name test (a name this
-/// run already applied is never droppable — the collision fix,
-/// 2026-09-28), so an ask's avoid-list carries the names actually in use.
+/// run already applied is not droppable), so an ask's avoid-list carries the names actually in use.
 pub fn build_module_level_rename_body(
     input: &ModuleLevelInput,
     is_droppable: impl Fn(&str) -> bool,
@@ -661,7 +654,7 @@ pub fn build_module_level_rename_prompt(
 /// duplicate/invalid name without a truthy suggestion gets NO line. With
 /// the accumulated [`PriorRejects`] (a barrier re-ask) every prior
 /// suggestion of a duplicate id gets its own line, oldest first — the
-/// disclosure the re-ask budget carries across rounds (2026-09-29).
+/// disclosure the re-ask budget carries across rounds.
 pub fn build_module_level_retry_prefix(
     prev: &StrMap,
     f: &RenameFailures,

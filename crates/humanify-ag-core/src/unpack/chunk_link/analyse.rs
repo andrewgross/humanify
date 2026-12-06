@@ -185,7 +185,7 @@ pub(super) struct Chunk {
     /// Every use of an embedded (non-chunk) bunfs file (`embedded`).
     pub file_refs: Vec<FileRef>,
     /// The chunk's code with every name masked ([`content_key`]): what
-    /// the linker's own names for it are derived from (exp221).
+    /// the linker's own names for it are derived from.
     pub content_key: [u8; 32],
 }
 

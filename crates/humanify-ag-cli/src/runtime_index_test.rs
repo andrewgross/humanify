@@ -1,5 +1,5 @@
-//! The run-time index machinery's tests (exp154, library-names-plan step
-//! 3): the seeds the bundle itself reveals, and the job → joint wiring.
+//! The run-time index machinery's tests: the seeds the bundle itself
+//! reveals, and the job → joint wiring.
 //!
 //! WHAT IS STUBBED here: nothing — these tests exercise the machinery's
 //! own code paths (seed scanning, the fast refusals). The full auto path
@@ -29,7 +29,7 @@ fn run_argv(argv: &[&str]) -> (String, CommandOptions) {
 /// A Config whose library block says the machinery runs (report matching,
 /// no index) with an empty store at a fresh path — this test must depend
 /// on NO store existing, wherever it happens to run. `from_bundle`: the
-/// run-time build is on (`--library-index-from-bundle`, exp174).
+/// run-time build is on (`--library-index-from-bundle`).
 fn machinery_config_with(from_bundle: bool) -> Config {
     let mut argv = vec!["in.js", "--library-matching", "report"];
     if from_bundle {
@@ -51,7 +51,7 @@ fn machinery_config_with(from_bundle: bool) -> Config {
     .expect("report with no index accepts")
 }
 
-/// The machinery with the run-time build on: exp171's path.
+/// The machinery with the run-time build on.
 fn machinery_config() -> Config {
     machinery_config_with(true)
 }
@@ -124,12 +124,12 @@ fn skipped(answer: JobAnswer, what: &str) -> (String, crate::runtime_index::Inde
     }
 }
 
-/// exp175 (Andrew 2026-11-01): by DEFAULT, a store with no index for the
+/// By DEFAULT, a store with no index for the
 /// bundle's KIND (its packing tool, read off detection) is not a failure:
 /// the run prints ONE line — what is missing, where it looked, that library
 /// name matching is skipped, and how to get an index — and goes on with it
 /// skipped. Never a build, nothing created. Every recipe kind's line
-/// offers the run-time build (exp181: it builds for all of them).
+/// offers the run-time build (it builds for all of them).
 #[test]
 fn by_default_no_index_for_the_bundles_kind_skips_with_one_line() {
     let config = machinery_config_with(false);
@@ -228,7 +228,7 @@ fn from_bundle_skips_a_bundle_that_reveals_no_package_of_every_kind() {
     assert!(!root.exists(), "nothing created: no fetch, no build");
 }
 
-/// The build line (exp175): what the run prints just before the notice
+/// The build line: what the run prints just before the notice
 /// when it builds — the kind, and the store it builds into.
 #[test]
 fn the_building_line_names_the_kind_and_the_store() {
@@ -244,7 +244,7 @@ fn the_building_line_names_the_kind_and_the_store() {
     );
 }
 
-/// Since exp171 the DEFAULT reaches the machinery (names + auto); the
+/// The DEFAULT reaches the machinery (names + auto); the
 /// opt-out (`--library-matching off`) never does, and an explicit index
 /// wins over it (the gate it must not slip through).
 #[test]
@@ -275,7 +275,7 @@ fn the_default_runs_the_machinery_and_the_opt_out_and_an_explicit_index_do_not()
     assert!(!explicit.library.runs_index_machinery());
 }
 
-/// exp171: the notice a run prints BEFORE it builds an index names what is
+/// The notice a run prints BEFORE it builds an index names what is
 /// built, the estimate (from the versions to BUILD, not the reused ones),
 /// where it is stored and how to opt out — and the names it skipped.
 #[test]

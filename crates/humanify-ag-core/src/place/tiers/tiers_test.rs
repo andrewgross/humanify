@@ -1,5 +1,5 @@
-//! The hash tier's prior-ledger version gate (WP5.6e): a ledger whose
-//! statement hashes were written by a DIFFERENT hash function (the TS era,
+//! The hash tier's prior-ledger version gate: a ledger whose
+//! statement hashes were written by a DIFFERENT hash function (a stale era,
 //! `hashVersion: 1`) must be refused — every statement reads
 //! `no-prior-hashes` — never joined, even when its bytes happen to collide
 //! with the fresh ones.
@@ -68,7 +68,7 @@ fn a_current_version_ledger_joins_by_hash() {
 
 #[test]
 fn a_ts_era_ledger_is_refused_not_joined() {
-    // hashVersion 1 = the TS statement-hash bytes (src/split/statement-hash.ts).
+    // hashVersion 1 is a stale era: another hash function wrote its bytes.
     let (via_hash, misses) = run(1);
     assert_eq!(via_hash, 0, "a v1 ledger must never feed the hash tier");
     assert_eq!(misses, vec![Some("no-prior-hashes".to_string()); 3]);

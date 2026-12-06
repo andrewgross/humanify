@@ -13,9 +13,9 @@
 //!   `match_functions` / `prior::match_prior_version` run them). The prior
 //!   is ONE program, so its rules read every edge ([`Evidence::GraphAll`]):
 //!   restricting vendor regions to INSIDE evidence is step 5, with an eval.
-//! - **library** ([`library`]): the index lookup (exp095/097) and
+//! - **library** ([`library`]): the index lookup and
 //!   discovery's fixpoint. Caller evidence crossing the app→library
-//!   boundary describes the APP (Andrew, 2026-10-13), so the library
+//!   boundary describes the APP (Andrew), so the library
 //!   profile REFUSES any rule that reads INTO edges, or every edge, as
 //!   identity evidence ([`Profile::admit`]). Only a [`Stage::Check`] — a
 //!   post-claim consistency report that cannot add or drop a claim — may
@@ -267,7 +267,7 @@ pub struct Decision {
 }
 
 // ---------------------------------------------------------------------------
-// The cross-version profile: today's cascade, in today's order (§2.3)
+// The cross-version profile: the cascade, in its order (docs/matching-architecture.md §2.3)
 // ---------------------------------------------------------------------------
 
 use Evidence::{
@@ -280,8 +280,8 @@ const INSIDE: Evidence = Evidence::Graph(Scope::Inside);
 const OUT_OF: Evidence = Evidence::Graph(Scope::OutOf);
 
 /// The cross-version resolve rungs, in the order `matching::cascade`
-/// executes them on a bucket of more than one candidate (TS
-/// `resolveMatch` + `resolveDeepStages`). THE ORDER IS LOAD-BEARING: each
+/// executes them on a bucket of more than one candidate.
+/// THE ORDER IS LOAD-BEARING: each
 /// ambiguous park uses the pool the failing rung narrowed to, and the
 /// match list's insertion order (the rename order) follows the walk.
 pub mod cross {
@@ -358,7 +358,8 @@ pub const RESOLVE: [RuleSpec; 7] = [
     cross::SHINGLE_SIMILARITY,
 ];
 
-/// The cross-version profile, in the order the stage runs (§2.3): the
+/// The cross-version profile, in the order the stage runs
+/// (docs/matching-architecture.md §2.3): the
 /// bucket, the singleton guard, the resolve rungs, the two guards, the
 /// propagation rungs, the binding alternation, the ordinal and
 /// interchangeable tails, the close tier, the same-program check.
@@ -397,7 +398,7 @@ pub fn cross_version() -> RuleList {
 // The library profile: the index lookup + discovery
 // ---------------------------------------------------------------------------
 
-/// The library profile's rules (exp095/097; docs/design/library-discovery.md
+/// The library profile's rules (docs/design/library-discovery.md
 /// §5-§7), each declaring what it reads. None reads an INTO edge as
 /// identity evidence.
 pub mod lib {
@@ -416,7 +417,7 @@ pub mod lib {
     /// Lookup: the literal rule names the same family (agreement).
     pub const AGREEMENT: RuleSpec =
         RuleSpec::new("agreement", Stage::Guard, &[Literals, Families, Text]);
-    /// The call-context rule (exp153, `library.lookup.call_context`;
+    /// The call-context rule (`library.lookup.call_context`;
     /// default off, so not in [`library`]'s list, which a run reports): a
     /// unit's OWN callees (its INSIDE and OUT-OF edges, never who calls it)
     /// held against the INSIDE and OUT-OF callees the index records for

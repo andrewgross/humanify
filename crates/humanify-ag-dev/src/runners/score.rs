@@ -1,11 +1,11 @@
 //! `eval score <label>`: score the CURRENT pipeline on the eval's version
-//! pairs (the port of `scripts/eval.ts score` + `034-eval-harness/run.sh`).
+//! pairs.
 //!
 //! Per pair: rebuild the base v-1 with the current pipeline and no prior
 //! (a scratch base), run the scored leg (`leg::run_leg`: the run
 //! manifest), record the run status (and REFUSE the card when a run lost
 //! LLM answers or skipped library matching), score the card (`scoring`),
-//! write the evidence page, boot the tree. Then the self-hop on the
+//! boot the tree. Then the self-hop on the
 //! `selfHop` pair (the last attempted one when `--pairs` left it out) — COLD into a fresh cache, then WARM replaying a copy of
 //! it, which must be byte-identical with 0 cache writes — and the summary.
 //!
@@ -55,8 +55,7 @@ pub const SCORE_HARNESS_KEYS: &[&str] = &[
 ];
 
 /// `eval score`'s default work dir (trees, logs, run configs). Not /tmp:
-/// an overlay that does not survive a container rebuild (dev-harness §8
-/// risk 6 lost the reference trees' first home that way).
+/// an overlay that does not survive a container rebuild.
 pub const DEFAULT_WORKDIR: &str = "/work/eval-work";
 
 /// One run's settings, resolved once.
@@ -76,7 +75,7 @@ pub struct ScoreConfig {
     pub naming_mode: String,
     pub library_index: Option<String>,
     pub boot_model: String,
-    /// How many pairs run at once (`--parallel-pairs`, exp207); 1 = serial.
+    /// How many pairs run at once (`--parallel-pairs`); 1 = serial.
     pub parallel_pairs: usize,
     /// How many of their rebases run at once (`--parallel-rebases`).
     pub parallel_rebases: usize,
@@ -324,7 +323,7 @@ impl<'a> Run<'a> {
     }
 
     /// Launch the binary with its output to `log` (rebase, self-hop),
-    /// sampling its peak RSS as the scored leg does (exp207: the rebase's
+    /// sampling its peak RSS as the scored leg does (the rebase's
     /// memory was never recorded); says one line with both.
     fn launch(&self, args: &[String], log: &Path) -> i32 {
         let mut s = self.ctx.spawn(&self.bin.path, args, leg::PIPELINE_DEADLINE);
@@ -454,7 +453,7 @@ fn build_bin(ctx: &Ctx, cfg: &ScoreConfig) -> Result<LabelBin, (u8, String)> {
     Ok(bin)
 }
 
-/// The label's record (`pipeline.json`, run.sh's `jq -c` line) and
+/// The label's record (`pipeline.json`, one compact line) and
 /// `commit.txt`, with what the run is about to do said out loud.
 fn record_label(run: &Run, cfg_path: &Path, cfg_sha: &str) -> Result<(), String> {
     let (ctx, cfg) = (run.ctx, run.cfg);
@@ -496,7 +495,7 @@ fn record_label(run: &Run, cfg_path: &Path, cfg_sha: &str) -> Result<(), String>
             ]),
         ),
         ("bootGateModel", JsValue::str(cfg.boot_model.as_str())),
-        // exp207: how many pairs ran at once, and the llm.concurrency
+        // How many pairs ran at once, and the llm.concurrency
         // EACH launch kept (the server saw up to their product in flight)
         ("parallelPairs", records::num(cfg.parallel_pairs as f64)),
         ("parallelRebases", records::num(cfg.parallel_rebases as f64)),
@@ -551,7 +550,7 @@ fn rebase(run: &Run, plan: &Planned) -> Result<Base, String> {
     remove(&out);
     let toml = run.work.join(format!("{from}-rebased.toml"));
     let mut own = run.cache_sets();
-    // the rebase's call ledger (exp207): most of the eval's LLM calls are
+    // the rebase's call ledger: most of the eval's LLM calls are
     // a rebase's, so its retries / timeouts / latency are recorded too
     own.push(format!(
         "diagnostics.stats_json={}",

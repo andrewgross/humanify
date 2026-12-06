@@ -1,11 +1,8 @@
-//! The naming stage's reports (WP4.6) — TS originals: the `RenameReport` /
-//! `IdentifierOutcome` records the processor and the library-prefix pass
-//! build (`src/analysis/types.ts`, `src/rename/processor.ts`),
-//! `src/rename/coverage.ts` (the coverage summary + its printed block),
-//! `src/rename/name-contention.ts` (the contention events) and
-//! `src/rename/diagnostics.ts` (the `--diagnostics` JSON). No decision
-//! reads any of it: it is what the run SAYS it did, and the gate compares
-//! it to the TS byte for byte (stats.json + diag.json + stdout).
+//! The naming stage's reports: the [`RenameReport`] /
+//! [`IdentifierOutcome`] records the processor and the library-prefix pass
+//! build, the coverage summary + its printed block, the contention events
+//! and the `--diagnostics` JSON. No decision reads any of it: it is what
+//! the run SAYS it did (stats.json + diag.json + stdout).
 
 pub mod coverage;
 pub mod diagnostics;
@@ -187,13 +184,13 @@ impl RenameReport {
         self.renamed_count = self.outcomes.iter().filter(|(_, o)| o.is_renamed()).count();
     }
 
-    /// `bumpRetryCallCount`.
+    /// Count one retry call and record its finish reason.
     pub fn bump_retry_call(&mut self, finish_reason: Option<String>) {
         self.total_llm_calls = Some(self.total_llm_calls.unwrap_or(0) + 1);
         self.finish_reasons.push(finish_reason);
     }
 
-    /// The report's estimated deep heap bytes for finding #66's gauges
+    /// The report's estimated deep heap bytes for the memory gauges
     /// (naming::waves::processor::gauges): its string buffers, the
     /// outcomes' pair slots and attempt trails, the finish reasons —
     /// every heap allocation counted once (a string's header rides the
@@ -238,7 +235,7 @@ impl RenameReport {
     }
 }
 
-/// One contention event (`NameContentionEvent`): a requested name was
+/// One contention event: a requested name was
 /// already held, and the collision ladder decorated it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContentionEvent {
@@ -249,7 +246,7 @@ pub struct ContentionEvent {
     pub site: &'static str,
 }
 
-/// `RenameProcessor`'s skip counters (`skipReasons`).
+/// The processor's skip counters (`skipReasons`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SkipReasons {
     pub zero_bindings: usize,
@@ -271,27 +268,27 @@ pub struct ProcessorReport {
     pub completed_calls: usize,
     /// Barrier rejections that did NOT seed a re-ask — the unrecoverable
     /// classes (`no-binding`, `stale-binding`, `exported-name`): the
-    /// applier's trail row stays their loud record (2026-09-28, the
+    /// applier's trail row stays their loud record (the
     /// collision-retry fix).
     pub unrecoverable_rejections: usize,
     /// Lane suggestions the scope-safety check rejected at claim time and
-    /// sent to the retry lane (the repaired `late` drop — 2026-09-28;
-    /// counted so the fix's coverage stays measurable, rule 8).
+    /// sent to the retry lane (counted so its coverage stays
+    /// measurable).
     pub late_rejections: usize,
     /// Resolution-tail finishes whose last suggestion was invalid and got
-    /// sanitized (would have been identity before 2026-09-28).
+    /// sanitized.
     pub invalid_suggestion_finishes: usize,
     /// Batch windows whose every identifier failed (the all-failed
     /// exhaustion rule) — the feedback-straggler fix's input class.
     pub all_failed_windows: usize,
     /// Answers an all-failed window cut off before their round-2 because
     /// they collided with a name in use, handed to the barrier undecorated
-    /// for the disclosed re-ask (finding #74's open item, 2026-10-04).
+    /// for the disclosed re-ask.
     pub collision_handoffs: usize,
     /// Answers whose lane round-2 collided AGAIN, handed to the barrier's
     /// disclosed re-ask instead of the lane tail's suffix ladder
-    /// (2026-10-06 — the silent `validatePathVal`).
+    /// (which would silently decorate, e.g. `validatePathVal`).
     pub lane_end_handoffs: usize,
-    /// The prompt guard's per-site tally (`naming::shown`, 2026-10-04).
+    /// The prompt guard's per-site tally (`naming::shown`).
     pub prompt_guard: crate::naming::shown::GuardTally,
 }

@@ -1,13 +1,10 @@
-//! The strategy trail's tests, ported case-for-case from
-//! `src/rename/strategy-trail.test.ts`. The TS keys entries by a Babel
-//! `Binding`'s declaration identifier NODE; the Rust key is that
+//! The strategy trail's tests. The trail's key is the declaration
 //! identifier's span in its anchored text, so the fixtures resolve bindings
 //! through the Babel scope view and key by their `id_span`.
 //!
-//! Not ported here: "captures transfer-tier attempts through the real
-//! pipeline" runs `createRenamePlugin` end to end (module-vote routing) —
-//! it needs the transfer tiers (WP3.2) and the naming processor (WP4.3),
-//! and ports with them.
+//! Not covered here: transfer-tier attempts captured through the real
+//! pipeline (module-vote routing) — that needs the transfer tiers and the
+//! naming processor.
 
 use crate::rename::validated::scopes::BabelScopes;
 use crate::rename::validated::test_support::with_semantic;
@@ -36,7 +33,7 @@ fn armed() -> StrategyTrail {
     StrategyTrail::enabled()
 }
 
-/// TS: "records attempts in order and marks the settling strategy".
+/// Records attempts in order and marks the settling strategy.
 #[test]
 fn records_attempts_in_order_and_marks_the_settling_strategy() {
     let target = target_of("function q7(v) { return v; } q7(1);", "q7", 0);
@@ -63,7 +60,7 @@ fn records_attempts_in_order_and_marks_the_settling_strategy() {
     assert_eq!(shape, ["statement-twin:abstained", "fn-name-pin:applied"]);
 }
 
-/// TS: "stops recording once settled, counting post-settle attempts".
+/// Stops recording once settled, counting post-settle attempts.
 #[test]
 fn stops_recording_once_settled_counting_post_settle_attempts() {
     let target = target_of("function q7(v) { return v; }", "q7", 0);
@@ -94,7 +91,7 @@ fn stops_recording_once_settled_counting_post_settle_attempts() {
     );
 }
 
-/// TS: "keeps shadowed same-name bindings apart".
+/// Keeps shadowed same-name bindings apart.
 #[test]
 fn keeps_shadowed_same_name_bindings_apart() {
     let code = "var e = 1; function f() { var e = 2; return e; } f();";
@@ -114,7 +111,7 @@ fn keeps_shadowed_same_name_bindings_apart() {
     assert_eq!(trail.entries().len(), 2);
 }
 
-/// TS: "is a no-op when disabled".
+/// Is a no-op when disabled.
 #[test]
 fn is_a_no_op_when_disabled() {
     let target = target_of("function q7(v) { return v; }", "q7", 0);
@@ -128,7 +125,7 @@ fn is_a_no_op_when_disabled() {
     assert!(trail.entries().is_empty());
 }
 
-/// TS: "post-pass applies append past settling and set terminalBy".
+/// Post-pass applies append past settling and set `terminal_by`.
 #[test]
 fn post_pass_applies_append_past_settling_and_set_terminal_by() {
     let target = target_of("function q7(v) { return v; }", "q7", 0);
@@ -150,7 +147,7 @@ fn post_pass_applies_append_past_settling_and_set_terminal_by() {
     assert_eq!(entry.post_settle_attempts, 0, "not a clobber");
 }
 
-/// TS: "post-pass entries for unseen bindings create their own trail".
+/// Post-pass entries for unseen bindings create their own trail.
 #[test]
 fn post_pass_entries_for_unseen_bindings_create_their_own_trail() {
     let target = target_of("var iIn = 1; console.log(iIn);", "iIn", 0);
@@ -166,7 +163,7 @@ fn post_pass_entries_for_unseen_bindings_create_their_own_trail() {
     assert_eq!(entry.terminal_by, Some(Tier::ReconcileAsymmetric));
 }
 
-/// TS: "post-pass abstains are recorded without touching terminal state".
+/// Post-pass abstains are recorded without touching terminal state.
 #[test]
 fn post_pass_abstains_are_recorded_without_touching_terminal_state() {
     let target = target_of("var q8 = 1; console.log(q8);", "q8", 0);
@@ -185,7 +182,7 @@ fn post_pass_abstains_are_recorded_without_touching_terminal_state() {
     );
 }
 
-/// TS: "record() sets terminalBy on the settling apply".
+/// `record` sets `terminal_by` on the settling apply.
 #[test]
 fn record_sets_terminal_by_on_the_settling_apply() {
     let target = target_of("function q7(v) { return v; }", "q7", 0);
@@ -198,7 +195,7 @@ fn record_sets_terminal_by_on_the_settling_apply() {
     assert_eq!(trail.entries()[0].terminal_by, Some(Tier::ExactMatch));
 }
 
-/// TS: "rolls attempts up into a per-strategy funnel".
+/// Rolls attempts up into a per-strategy funnel.
 #[test]
 fn rolls_attempts_up_into_a_per_strategy_funnel() {
     let a = target_of("function q7(v) { return v; }", "q7", 0);
@@ -231,7 +228,7 @@ fn rolls_attempts_up_into_a_per_strategy_funnel() {
     );
 }
 
-/// TS: "carries refCount through to the recorded attempt".
+/// Carries `ref_count` through to the recorded attempt.
 #[test]
 fn carries_ref_count_through_to_the_recorded_attempt() {
     let target = target_of("let outerDir = 1; outerDir = 2;", "outerDir", 0);
@@ -250,7 +247,7 @@ fn carries_ref_count_through_to_the_recorded_attempt() {
     );
 }
 
-/// TS: "distinguishes zero references from an unrecorded count".
+/// Distinguishes zero references from an unrecorded count.
 #[test]
 fn distinguishes_zero_references_from_an_unrecorded_count() {
     let target = target_of("let a = 1; a = 2;", "a", 0);
@@ -263,10 +260,10 @@ fn distinguishes_zero_references_from_an_unrecorded_count() {
     assert_eq!(trail.entries()[0].attempts[0].ref_count, None);
 }
 
-/// TS: "keeps ONE entry for one lexical binding, and still counts the
-/// clobber" (the scope-epoch test). The Rust key is the declaration span,
-/// which no epoch can split: two records for the same lexical binding —
-/// from anywhere — are one entry, and the second apply is a clobber.
+/// Keeps ONE entry for one lexical binding, and still counts the clobber.
+/// The key is the declaration span, which no scope re-crawl can split: two
+/// records for the same lexical binding — from anywhere — are one entry,
+/// and the second apply is a clobber.
 #[test]
 fn keeps_one_entry_for_one_lexical_binding_and_counts_the_clobber() {
     let era_a = target_of("var target = 1; use(target);", "target", 0);
@@ -288,7 +285,7 @@ fn keeps_one_entry_for_one_lexical_binding_and_counts_the_clobber() {
     assert_eq!(trail.entries()[0].post_settle_attempts, 1);
 }
 
-/// `writeTransfers`: rows sorted by (text, start, end), ties in first-record
+/// transfers.json rows: sorted by (text, start, end), ties in first-record
 /// order; finalName null when never applied; the attempt fields map 1:1.
 #[test]
 fn transfer_rows_have_the_dump_shape_and_order() {

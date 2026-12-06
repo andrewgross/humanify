@@ -1,6 +1,5 @@
 //! The babel-printer emulation's rules, each pinned by a real divergence
-//! the naming-graph probe found on the oracle texts (wp43-gen-probe.ts vs
-//! `humanify-ag waves --probe-graph`, all four oracle-f7a707d pairs).
+//! from babel's output found on real bundle texts.
 
 use oxc_allocator::Allocator;
 use oxc_span::Span;

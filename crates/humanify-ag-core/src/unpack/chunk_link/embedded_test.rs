@@ -1,4 +1,4 @@
-//! Bun's EMBEDDED FILES (exp217): the non-JS files a compiled app carries
+//! Bun's EMBEDDED FILES: the non-JS files a compiled app carries
 //! beside its chunks, as `bun build --compile --splitting` (Bun 1.4.1)
 //! writes their uses — a text import becomes a run-time
 //! `import.meta.require("/$bunfs/root/<name>")` (through an alias of it),

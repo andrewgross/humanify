@@ -7,7 +7,8 @@ applies first, weaker tiers fill only what remains, and every rename goes
 through `attemptValidatedRename` (collisions reject — a tier never
 overwrites another's work). `--diagnostics` records the per-identifier
 attempt trail through exactly these passes (`strategyTrails` in the
-report; `experiments/034-eval-harness/name-flow-sankey.ts` renders it).
+report; `git show experiments-code-final:experiments/034-eval-harness/name-flow-sankey.ts`
+rendered it — that script is deleted).
 
 Reporting convention: any breakdown leads with the TOTAL population and
 ends with the REMAINING count, so effectiveness reads at a glance.
@@ -55,7 +56,7 @@ ends with the REMAINING count, so effectiveness reads at a glance.
 | 3.2 | **Generate output**                                                             | Babel generate; boot/validation gates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 3.3 | **Reconcile prior-diff** (default ON with a prior, `--no-reconcile-prior-diff`) | Text-diff pass over (prior output, fresh output): asymmetric tier (minted→descriptive), descriptive tier (clean-declaration proof), consumer tier (changed-leaf heads witnessed by ≥2 unchanged callers in distinct hunks). Corpus gate abstains entirely on shuffle pairs (<50% line alignment). Pure-rename invariant enforced; discards itself on violation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 3.4 | **Deferred sweep**                                                              | The prior-aware LLM coverage sweep over the shipping output — whatever is minted AFTER reconciliation truly has no prior counterpart.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 3.5 | **Split** (out of naming scope)                                                 | Stable file assignment inherits via ledger hashes; twin/identity tiers of their own — see `src/split/`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 3.5 | **Split** (out of naming scope)                                                 | Stable file assignment inherits via ledger hashes; twin/identity tiers of their own — see `crates/humanify-ag-core/src/emit/stable_split.rs`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 3.6 | **Post-split reconcile** (`--disable post-split-reconcile` disables)            | The same tiers as 3.3, run per emitted FILE against the prior release's file at the same path: a name-masked statement is then compared against the ~20 candidates in its own file instead of ~60,000 in the bundle — the identity evidence the split computed and the pipeline used to discard. Adds `skipImportDeclarations`, refusing every tier on a `require`-declared binding, because a genuinely changed import declaration means a different MODULE (not a renamed one) and because an alias is the emit's choice (per importing file since finding #88, carried from the prior tree's require lines), never a name to reconcile. Applied to the emitted TEXT at the renamed locs, never by re-generating; `emitNames`/`nameToFiles` follow it, `emitHashes` provably cannot move because `statementHash` masks names (exp054). |
 
 ## Why this order
@@ -69,13 +70,12 @@ trail flags any violation (currently 174 on pair 216 — a known follow-up).
 ## Toward a declarative strategy registry (proposal)
 
 **Status: phase 1 is DONE** — `TRANSFER_PIPELINE` in
-`src/rename/prior-transfer.ts` is the ordered registry: each step is
-`{name, description, run(ctx)}` mutating a shared `TransferContext`
-(external-ref routing, retry queue, stats), and
-`applyPriorVersionIfPresent` is now a loop over the registry. The names
-match the strategy-trail labels, and a doc-drift test
-(`transfer-pipeline.test.ts`) fails CI if this document stops mentioning
-a registered pass.
+`crates/humanify-ag-core/src/rename/transfer.rs` is the ordered registry:
+each step is a `TransferStep` (`{name, description}`), and
+`run_transfer_pipeline` is a loop over the registry that runs each step on a
+shared `TransferRun`. The names match the strategy-trail labels, and a
+doc-drift test (`crates/humanify-ag-core/src/rename/transfer/transfer_test.rs`)
+fails the gate if this document stops mentioning a registered pass.
 
 Still open for later phases: fold the LLM/post stages (phase 2/3 above)
 behind the same interface, move the per-step trail hooks into the

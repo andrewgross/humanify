@@ -1,7 +1,6 @@
-//! Port of src/llm/openai-compatible.test.ts, fixture for fixture. The TS
-//! stubs the SDK's `chat.completions.create`; here the client talks real
-//! HTTP to the in-process stub server, so the request body is the WIRE
-//! body and the SDK retry layer is exercised too.
+//! The client's tests: the client talks real HTTP to the in-process stub
+//! server, so the request body is the WIRE body and the SDK retry layer is
+//! exercised too.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,7 +27,7 @@ fn make_request(identifiers: &[&str]) -> LlmCall {
 }
 
 /// A stub answering every request with a completion whose content is
-/// `content` (the TS `stubClient`).
+/// `content`.
 fn stub(content: Option<&str>) -> StubServer {
     let body = completion(content);
     StubServer::start(
@@ -126,7 +125,7 @@ fn passes_a_raw_reserved_word_through_regex_path() {
     assert_eq!(result.renames.get("b"), Some("delete"));
 }
 
-// ---- configuration (the TS reads private fields; here: the wire body) ----
+// ---- configuration (read off the wire body) ----
 
 /// "uses default maxTokens" + "sends max_tokens directly (no multiplier) —
 /// default 6000" + "defaults to temperature 0" + "sends temperature 0 in the
@@ -323,7 +322,7 @@ fn status_error_messages_match_the_sdk() {
     );
 }
 
-// ---- the per-attempt timeout covers the WHOLE exchange (audit W2) ----
+// ---- the per-attempt timeout covers the WHOLE exchange ----
 
 /// A server that sends a 200's headers and the first bytes of the body,
 /// then stalls with the connection open (a half-open link, a wedged

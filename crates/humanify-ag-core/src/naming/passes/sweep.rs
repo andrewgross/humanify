@@ -1,10 +1,9 @@
-//! The LLM coverage sweep — TS: `src/rename/coverage-sweep.ts` (targeting,
-//! grouping, requests, apply) and `src/rename/sweep-step.ts` (the deferred,
-//! prior-aware sweep over the reconciled — else generated — output).
+//! The LLM coverage sweep: targeting, grouping, requests, apply, and the
+//! deferred, prior-aware sweep over the reconciled — else generated —
+//! output.
 //!
-//! TARGETING IS A LEDGER LOOKUP (2026-09-30, Andrew's provenance decision:
-//! "move from finding things that look like packed names to just looking
-//! up if we already renamed that item"). A binding is a target when it is
+//! TARGETING IS A LEDGER LOOKUP (not "does this look like a packed
+//! name" but "did we already rename this item"). A binding is a target when it is
 //! eligible, not a convention carve-out (`rename::floor::
 //! is_convention_carveout`), not eval/with-frozen, NOT renamed this run
 //! (applied or carried) and has no recorded LLM-ask decision
@@ -41,9 +40,9 @@
 //! — junk shapes stay refused, but a single-letter answer may land — and,
 //! FIRST, the answer-quality question the wave barrier asks too
 //! (`naming::waves::processor::answer_refusal`): an answer that borrows a
-//! minified name as a word (`rename::floor::borrowed_minified_stem`,
-//! 2026-10-03), or hands a multi-letter minified target back as itself
-//! (`rename::floor::is_minified_echo`, round 2), gets a disclosed re-ask
+//! minified name as a word (`rename::floor::borrowed_minified_stem`),
+//! or hands a multi-letter minified target back as itself
+//! (`rename::floor::is_minified_echo`), gets a disclosed re-ask
 //! and is EXHAUSTED when the budget dies — never applied, never a keep.
 
 use std::collections::{HashMap, HashSet};
@@ -158,9 +157,8 @@ pub fn collect_sweep_targets(
         .collect()
 }
 
-/// The WHO GETS ASKED question, 2026-09-30 answer (the name is deliberate:
-/// the 2026-09-30-morning `is_sweep_target` SHAPE predicate this replaces
-/// is gone): not the name's shape — the binding's LEDGER. Never re-ask:
+/// The WHO GETS ASKED question: not the name's shape — the binding's
+/// LEDGER. Not re-asked:
 /// renamed (applied or carried), decided (an ask settled it), convention
 /// carve-outs, eval/with-frozen soundness. Always ask: never-asked and
 /// retry-exhausted-still-unrenamed bindings, whatever their names look
@@ -192,7 +190,7 @@ fn is_sweep_candidate(
     true
 }
 
-/// `groupKeyNode`'s span: the binding's own function/class, else its
+/// The group key node's span: the binding's own function/class, else its
 /// scope's function parent's block, else its declaring statement, else the
 /// program.
 fn group_key_span(semantic: &Semantic<'_>, state: &RenameState, binding: BindingId) -> Span {
@@ -424,8 +422,8 @@ fn windowed_batches(
 
 /// Build the sweep's groups. A group's code is its key node's rendered
 /// text; over the code window (`naming.code_window_lines`) it is no longer the flat HEAD of that
-/// text (`capCode`, which asked 300 of 306 real sweep targets blind,
-/// 2026-10-04) but a window around each target's declaration and uses,
+/// text (which asked 300 of 306 real sweep targets blind)
+/// but a window around each target's declaration and uses,
 /// batched to fit the budget. The guard (`naming::shown`) then refuses
 /// any target its batch's code still does not contain.
 fn build_groups(
@@ -554,7 +552,7 @@ pub struct BindingProvenance {
     pub total: usize,
     /// Renamed to a descriptive name this run.
     pub renamed: usize,
-    /// Carried: a below-floor name deliberately applied (the exp066 rule).
+    /// Carried: a below-floor name deliberately applied.
     pub model_chosen: usize,
     /// Asked, terminal keep (declined / same-name / junk).
     pub asked_kept: usize,
@@ -623,7 +621,7 @@ struct SweepReask {
     /// Every prior rejected suggestion, oldest first: (name, code).
     rejects: Vec<(String, &'static str)>,
     /// The answer keys that belonged to no asked identifier — nonempty
-    /// only for a key-mismatch re-ask (finding #85).
+    /// only for a key-mismatch re-ask.
     stray: Vec<String>,
 }
 
@@ -669,7 +667,7 @@ impl ReaskCtx<'_> {
     }
 
     /// A target the answer left unanswered while using keys that belong
-    /// to no asked identifier (finding #85): seed a re-ask that discloses
+    /// to no asked identifier: seed a re-ask that discloses
     /// those keys while the target has budget, else mark it EXHAUSTED.
     /// Nothing joins the reject history — there was no suggestion.
     fn reask_key_mismatch(
@@ -695,24 +693,21 @@ impl ReaskCtx<'_> {
     }
 }
 
-/// Apply one group's suggestions (`applyGroupResponse`). `renames[name]`
+/// Apply one group's suggestions. `renames[name]`
 /// reads the OWN entry (`Renames::get`, a plain list — no prototype
-/// chain). That matters NOW: under the ledger targeting a target can be
+/// chain). That matters: under the ledger targeting a target can be
 /// named like an Object.prototype key (`var constructor = 1` is a legal
-/// binding, and never-asked names are targets whatever they look like);
-/// the TS's `renames[name]` would have fallen through to the prototype —
-/// the old shape gate protected it only by accident.
+/// binding, and unasked names are targets whatever they look like).
 ///
 /// The third return is the re-askable set: suggestions the validated
 /// applier rejected for a reason a disclosed re-ask can fix (the
 /// collision classes — `target-in-scope`, `target-visible`,
 /// `shadows-child`, `target-free-name`) while the identifier still has
-/// re-ask budget (`naming::reask::reask_again`). Before the 2026-09-28
-/// fix these were counted `skipped` and dropped — the minted name kept
-/// forever.
+/// re-ask budget (`naming::reask::reask_again`). Counted `skipped` and
+/// dropped, they would keep the minted name forever.
 ///
 /// The answer is read through the ONE answer-key owner
-/// (`naming::answer_keys`, finding #85): a key the model mangled (`y$`
+/// (`naming::answer_keys`): a key the model mangled (`y$`
 /// for the asked `y$_`) lands on its one asked target, the match on the
 /// trail row (`answerKey`); a target left unanswered while the answer
 /// used keys that belong to no target is a disclosed RE-ASK
@@ -744,7 +739,7 @@ fn apply_group_response(
         let suggestion = keyed.renames.get(&target.name).filter(|s| !s.is_empty());
         // The ONE answer-quality question the wave barrier asks too
         // (`answer_refusal`): an answer borrowing a minified name as a
-        // word (Fix A, 2026-10-03) or handing a multi-letter minified
+        // word (Fix A) or handing a multi-letter minified
         // name back as itself (round 2) is refused like an invalid
         // answer — a disclosed re-ask, then EXHAUSTED; never applied.
         if let Some((junk, code)) = suggestion.and_then(|s| {
@@ -971,7 +966,7 @@ fn sweep_targets<P: NameProvider>(
         ..SweepResult::default()
     };
     refuse_not_shown(state, not_shown, &mut result);
-    // One bounded window of rendered prompts at a time (finding #65) —
+    // One bounded window of rendered prompts at a time —
     // the rows are recorded (and streamed) in group-build order either way.
     let mut responses = Vec::with_capacity(groups.len());
     for chunk in groups.chunks(window.max(1)) {
@@ -1051,7 +1046,7 @@ fn sweep_targets<P: NameProvider>(
 }
 
 /// One sweep dispatch: its prompts for the provider, its row to the log AT
-/// COMMIT (finding #65 — no per-ask string survives the dispatch outside
+/// COMMIT (no per-ask string survives the dispatch outside
 /// the tests' retaining log). Returns the call.
 #[allow(clippy::too_many_arguments)]
 fn sweep_call(
@@ -1102,7 +1097,7 @@ fn sweep_call(
 /// (`previous_attempt`), its failure list, and its accumulated reject
 /// history. A collision/invalid seed is a `duplicates` entry (the
 /// suggestion and every prior reject disclosed); a key-mismatch seed
-/// (finding #85) is a `missing` entry, and the answer's stray keys travel
+/// is a `missing` entry, and the answer's stray keys travel
 /// in `stray_keys` so the prompt names them.
 fn reask_disclosure(
     state: &RenameState,
@@ -1139,7 +1134,7 @@ fn reask_disclosure(
                 .iter()
                 .map(|(name, code)| {
                     // WHO holds a taken name, where the scopes know
-                    // (2026-10-06: every retry prompt says it).
+                    // (every retry prompt says it).
                     let held_by = name_taken_reason(code)
                         .and_then(|r| state.name_holder(scope, &t.name, name, Some(r)))
                         .map(crate::naming::prompts::holder_phrase);
@@ -1270,7 +1265,7 @@ fn sweep_reask<P: NameProvider>(
                 targets: g.targets.clone(),
                 profile: g.profile.clone(),
             });
-            // One bounded window of rendered prompts at a time (finding #65).
+            // One bounded window of rendered prompts at a time.
             if round_calls.len() == window.max(1) {
                 round_responses.extend(provider.run_wave(std::mem::take(&mut round_calls)));
             }

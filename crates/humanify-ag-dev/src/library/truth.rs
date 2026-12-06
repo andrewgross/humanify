@@ -1,11 +1,9 @@
 //! The truth a card is judged against, as scorer 14 builds it from the
-//! frozen layers (experiments/096 `truth_audit.py` and score.py's
-//! `label_units`): the source table's corrections (scorers 5, 9, 11), the
+//! frozen layers ([`label_units`]): the source table's corrections
+//! (scorers 5, 9, 11), the
 //! re-decoded segments (scorer 6), the origin layer (scorers 7, 10, 12),
 //! and the per-unit audit (carried, copies, misattributed, map defect).
-//! Scorer 14 only: every rule is on, as `SCORER_VERSION exp096-score/14`
-//! ran them. The switches the Python kept to re-derive older scorers are
-//! not ported.
+//! Every rule is on; there are no switches to re-derive older scorers.
 
 use std::collections::HashMap;
 
@@ -145,8 +143,7 @@ fn layer_sources(
     Ok(rows)
 }
 
-/// Load an entry's truth with scorer 5/9/11's source-table corrections
-/// (truth_audit `patch_sources`).
+/// Load an entry's truth with scorer 5/9/11's source-table corrections.
 pub fn load_truth(corpus: &Corpus, entry: &CorpusEntry) -> Result<Truth, String> {
     load_truth_through(corpus, entry, true)
 }
@@ -160,8 +157,8 @@ pub fn load_truth_raw_labels(corpus: &Corpus, entry: &CorpusEntry) -> Result<Vec
         .collect()
 }
 
-/// `patch_sources` with scorer 11's layer on or off (chained11.py builds
-/// its layer from the table without it).
+/// The source-table corrections with scorer 11's layer on or off (scorer
+/// 11's layer is built from the table without it).
 pub fn load_truth_through(
     corpus: &Corpus,
     entry: &CorpusEntry,
@@ -551,7 +548,7 @@ fn py_byte_bounds(len: usize, s: i64, e: i64) -> (usize, usize) {
     (a, b.max(a))
 }
 
-/// One scored unit's truth (score.py `label_units` row).
+/// One scored unit's truth (a [`label_units`] row).
 #[derive(Clone, Debug, Default)]
 pub struct Label {
     pub label: String,
@@ -704,7 +701,7 @@ fn audit_library(row: &mut Label, lab: &str, audit: &Audit, s: i64, e: i64) -> R
     Ok(())
 }
 
-/// score.py `label_units`: majority mapped bytes per scored unit, with
+/// Majority mapped bytes per scored unit, with
 /// the origin layer and scorer 4-14's audit.
 pub fn label_units(
     truth: &Truth,

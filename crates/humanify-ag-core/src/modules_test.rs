@@ -1,13 +1,12 @@
-//! WP1.5 parity tests — expectations generated from the TS originals by
-//! test/parity/wp1.5-probe.mjs (tsx run against src/analysis/*.ts). The
-//! comments cite the probe line each expectation came from.
+//! Tests of the module analysis against recorded expectations. The
+//! comments name the recorded case each expectation covers.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
 use crate::modules::identify_bun_cjs_factory;
 
-/// TS probe `window[marker with leading decls]`: LEFTMOST binding wins —
-/// `var a=1,b=2,x=...` identifies as "a" (the v1 port kept the LAST match).
+/// Case `window[marker with leading decls]`: LEFTMOST binding wins —
+/// `var a=1,b=2,x=...` identifies as "a" (not the LAST match).
 #[test]
 fn identify_takes_the_leftmost_binding() {
     let src = "var a=1,b=2,x=(A,q)=>()=>(A||I((A = {exports:{}}).exports, A), A.exports);";
@@ -16,7 +15,7 @@ fn identify_takes_the_leftmost_binding() {
     assert_eq!(h.start_offset, 0);
 }
 
-/// TS probe `window[two spaces after colon]`: the marker's whitespace is
+/// Case `window[two spaces after colon]`: the marker's whitespace is
 /// `\s*` — flexible. (The v1 constant `{exports: {}` demanded one space and
 /// MISSED real minified bundles, whose marker is `{exports:{}}` — no space.)
 #[test]
@@ -27,7 +26,7 @@ fn identify_marker_whitespace_is_flexible() {
     assert_eq!(h.start_offset, 8);
 }
 
-/// TS probe `window[statement before]`: the offset points at the KEYWORD
+/// Case `window[statement before]`: the offset points at the KEYWORD
 /// (or comma), not the name.
 #[test]
 fn identify_offset_points_at_the_keyword() {
@@ -37,7 +36,7 @@ fn identify_offset_points_at_the_keyword() {
     assert_eq!(h.start_offset, 4);
 }
 
-/// No marker → None (TS probe `window[no marker]`).
+/// No marker → None (case `window[no marker]`).
 #[test]
 fn identify_returns_none_without_the_marker() {
     assert!(identify_bun_cjs_factory("var a=1,b=2,c=3;").is_none());
@@ -54,8 +53,7 @@ fn identify_matches_the_real_minified_marker() {
 }
 
 // ── classification + banner semantics ────────────────────────────────
-// Expectations from the TS probe run (tsx test/parity/wp1.5-probe.mjs on
-// the synthetic sources): bannerText is the STRIPPED, TRIMMED text and is
+// Recorded expectations on the synthetic sources: bannerText is the STRIPPED, TRIMMED text and is
 // recorded even when no package parses (statement-level); the in-body
 // fallback only reports banners whose package parses; the version EXCLUDES
 // the `v` prefix.
@@ -102,7 +100,7 @@ fn classify_of(text: &str) -> Vec<FactoryRecord> {
     classification.map(|c| c.factories).unwrap_or_default()
 }
 
-/// Probe: `banner[...]` (leading-comment form) — one row per TS expectation.
+/// Cases `banner[...]` (leading-comment form) — one row per recorded expectation.
 #[test]
 fn banner_leading_comment_matches_ts() {
     let cases: &[(&str, &str, Option<&str>, Option<&str>)] = &[
@@ -174,8 +172,7 @@ fn banner_in_body_fallback_matches_ts() {
 
 /// The trailing form: a bang comment between two factory statements
 /// attaches to the PRIOR statement (Babel trailingComments) — the gap scan
-/// picks it up for the FOLLOWING statement (the TS collectBanner's
-/// priorStatementPath branch).
+/// picks it up for the FOLLOWING statement.
 #[test]
 fn banner_between_statements_attaches_to_the_next() {
     let src = format!(
@@ -220,11 +217,11 @@ fn hash_fallback_name_and_test() {
 
 /// The cascade's own rungs are the carry-over and the fallback: a module
 /// with a banner is recorded with it and left to the declared-identity step
-/// (finding #95, `identity`), which runs after the pairings.
+/// (`identity`), which runs after the pairings.
 #[test]
 fn naming_cascade_leaves_a_bannered_module_to_the_declared_step() {
     // A statement-level banner applies to ALL of the statement's
-    // declarators (the TS bannerForStatement is shared) — the banner and
+    // declarators — the banner and
     // fallback mix needs separate STATEMENTS.
     let src = format!(
         "{HELPER} /*! @azure/msal-common v15.13.1 */ var tO8=x((q,m)=>{{module.exports=1;}}); var tO9=x((q,m)=>{{module.exports=2;}});"
@@ -257,7 +254,7 @@ fn naming_cascade_leaves_a_bannered_module_to_the_declared_step() {
 }
 
 /// A statement-level banner applies to ALL the statement's declarators
-/// (the TS bannerForStatement is computed once per statement).
+/// (the banner is computed once per statement).
 #[test]
 fn banner_applies_to_every_declarator_of_its_statement() {
     let src = format!(
@@ -389,8 +386,7 @@ fn the_input_bundle_gate_reads_the_original_text() {
         55
     );
     // A plain script fails the gate loud, as does a small per-module IIFE
-    // (the WP1.5 negative) — the same ≥50 threshold, measured on the
-    // input.
+    // — the same ≥50 threshold, measured on the input.
     let err = original_bundle_binding_count("var a=1;console.log(a);").unwrap_err();
     assert!(
         err.to_string().contains("no recognizable bundle wrapper"),
@@ -510,12 +506,10 @@ fn direct_eval_taints_but_local_eval_does_not() {
 
 // ── known globals ────────────────────────────────────────────────────
 
-/// The lists are a VERBATIM port of the TS — the committed fixture
-/// (generated from src/analysis/known-globals.ts by the WP1.5 work) is the
-/// exact-equality oracle. One re-cut since (toolchain review R21,
-/// 2026-10-04): the TS `node` list's five CommonJS names moved, unchanged,
-/// to their own `commonjs` environment read from the toolchain's one list
-/// — same membership, so `is_known_global` answers exactly as before.
+/// The lists equal the committed fixture `test/parity/known-globals.json`
+/// exactly, for every environment the fixture records. The five CommonJS
+/// names are their own `commonjs` environment, read from the toolchain's
+/// one list.
 #[test]
 fn known_globals_match_the_ts_lists_exactly() {
     let path = concat!(
@@ -539,8 +533,8 @@ fn known_globals_match_the_ts_lists_exactly() {
 
 #[test]
 fn known_globals_cover_the_historical_misses() {
-    // The first version of the TS list omitted these and misreported 16
-    // unreachable free references as 2 — they must stay.
+    // A list without these misreported 16 unreachable free references as
+    // 2 — they stay.
     for name in ["Bun", "btoa", "crypto", "Blob"] {
         assert!(
             crate::modules::known_globals::is_known_global(name),
@@ -555,9 +549,8 @@ fn the_fingerprint_vocabulary_is_the_frozen_structural_hash_list() {
     use crate::modules::known_globals::{
         FINGERPRINT_EXTRA_GLOBALS, FINGERPRINT_HOST_GLOBALS, is_fingerprint_global, is_known_global,
     };
-    // structural-hash.ts :11-102, verbatim — the list `matching::features`
-    // carried locally until 2026-10-13. Changing membership changes every
-    // match key's external calls.
+    // The frozen list. Changing membership changes every match key's
+    // external calls.
     let frozen = [
         "fetch",
         "setTimeout",
@@ -677,7 +670,7 @@ fn the_fingerprint_vocabulary_is_the_frozen_structural_hash_list() {
     }
 }
 
-// ── esbuild's module form (exp075) ───────────────────────────────────
+// ── esbuild's module form ───────────────────────────────────
 
 /// Real esbuild 0.27.2 output shapes (verified against a fresh build):
 /// the CJS helper is a two-param arrow whose thunk REQUIRES `mod`, and an
@@ -741,7 +734,7 @@ fn bun_bundles_never_pick_up_the_esbuild_helper_name() {
     assert_eq!(factories[0].factory_var, "tO8");
 }
 
-// ── exp200: the factory hash ignores the packaging tool's STYLE ─────
+// ── the factory hash ignores the packaging tool's STYLE ─────
 
 /// A commander-like module as one release's minifier spelled it: braced
 /// arrow bodies that only return, class-private names lettered `#H`/`#_`.
@@ -778,7 +771,7 @@ fn a_real_change_in_a_restyled_factory_changes_its_hash() {
 
 /// The stale-era carry re-keys a prior by content under the CARRY form
 /// (the match key's transforms), so a restyled module carries across an
-/// era bump; since exp204 the library index's whole-module print
+/// era bump; the library index's whole-module print
 /// (`VENDOR_CONTENT`, `vendor-content-key/5`) applies the same transforms,
 /// so the index answers a restyled copy of a module it holds — and still
 /// refuses a real change.

@@ -1,6 +1,6 @@
 //! As-of version selection, from a RECORDED packument (no network):
-//! `testdata/ms.packument.json` is `npm view ms time versions --json` as of
-//! 2026-10-11.
+//! `testdata/ms.packument.json` is `npm view ms time versions --json`, recorded
+//! once.
 
 use super::asof::{
     Packument, VersionPolicy, grace_cutoff, normalize_time, parse_as_of, select_versions,
@@ -188,7 +188,7 @@ fn year_all_plus_minor_is_every_recent_release_and_each_older_minors_latest_patc
     assert_eq!(
         got,
         vec![
-            // published 2017-01-01 .. 2017-12-31
+            // published during 2017
             pair("recent", "2.1.1"),
             pair("recent", "2.1.0"),
             pair("recent", "2.0.0"),
@@ -378,7 +378,7 @@ fn recent_months_takes_every_release_of_the_window_and_always_the_newest() {
         .map(|s| (s.role, s.version))
         .collect::<Vec<_>>()
     };
-    // six months before 2017-12-31: the two November releases
+    // six months before the end of 2017: the two November releases
     assert_eq!(
         got("2017-12-31", 6),
         vec![pair("recent", "2.1.1"), pair("recent", "2.1.0")]
@@ -392,7 +392,7 @@ fn recent_months_takes_every_release_of_the_window_and_always_the_newest() {
             pair("recent", "2.0.0")
         ]
     );
-    // the window crosses a year boundary: 2017-09-15 .. 2018-03-15
+    // the window crosses a year boundary: mid-September 2017 to mid-March 2018
     assert_eq!(
         got("2018-03-15", 6),
         vec![pair("recent", "2.1.1"), pair("recent", "2.1.0")]

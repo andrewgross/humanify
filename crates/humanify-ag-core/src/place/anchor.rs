@@ -1,4 +1,4 @@
-//! Content-anchor file inheritance — TS `src/split/content-anchor.ts`:
+//! Content-anchor file inheritance:
 //! identify a statement across releases by what it SAYS (its rare string
 //! literals) when neither its hash nor its name can.
 //!
@@ -7,9 +7,9 @@
 //! statement; at least half the identifier tokens shared; an uncontested
 //! claim. Pure and order-independent by construction.
 //!
-//! The two TS regexes are non-unicode JS `RegExp`s, ported as explicit
-//! scanners with those semantics (lesson 15): `RARE_LITERAL`'s `{12,}`
-//! counts UTF-16 code units, and `WORD` is ASCII-only.
+//! The two patterns have non-unicode JS `RegExp` semantics, written as
+//! explicit scanners (`test/parity/wp51-anchor.json` holds them): the rare
+//! literal's `{12,}` counts UTF-16 code units, and the word is ASCII-only.
 
 use std::collections::{HashMap, HashSet};
 
@@ -93,7 +93,7 @@ pub fn tokens_of(text: &str) -> HashSet<&str> {
 }
 
 /// `tokenOverlap`: the share of the larger token set both have — neither
-/// a Jaccard nor a containment (`crate::similarity`), the TS's own ratio.
+/// a Jaccard nor a containment (`crate::similarity`).
 fn token_overlap(a: &HashSet<&str>, b: &HashSet<&str>) -> f64 {
     let inter = b.iter().filter(|w| a.contains(*w)).count();
     inter as f64 / a.len().max(b.len()).max(1) as f64

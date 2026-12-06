@@ -1,9 +1,8 @@
-//! Scorer 13's truth layer `misattr13` (experiments/132-factory-precision
-//! /scorer13/misattr13.py, schema `exp132-misattr13/4`): the bundled
+//! Scorer 13's truth layer `misattr13` (schema `exp132-misattr13/4`): the
+//! bundled
 //! CommonJS modules a source map credits to a file that does not hold
-//! them, relabelled to the file that does. Byte for byte what the Python
-//! froze: the rule, its constants and its file walk are unchanged (see the
-//! Python's docstring for the rule).
+//! them, relabelled to the file that does. Byte for byte the committed
+//! frozen layer.
 //!
 //! Inputs: the frozen bundle, map and truth (scorer 5/9/11's sources,
 //! scorer 6's segments), the installed files of the packages the map
@@ -206,7 +205,7 @@ fn long_strings(body: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// One entry's evidence (misattr13.py `entry_layer`'s locals).
+/// One entry's evidence.
 struct Evidence<'a> {
     srcs: &'a [super::truth::Src],
     tok: BTreeMap<usize, BTreeSet<String>>,
@@ -377,7 +376,7 @@ fn evidence<'a>(
     })
 }
 
-/// One entry's rows (misattr13.py `entry_layer`).
+/// One entry's rows.
 fn entry_rows(
     corpus: &Corpus,
     entry: &CorpusEntry,

@@ -1,7 +1,6 @@
-//! function-carry.test.ts's fail-loud cases and the join onto the graph.
-//! (The frozen library-carry.json probe — the TS beautify's recorded walk,
-//! regions and classification — was retired 2026-09-28; the region and
-//! classification rules themselves are covered natively by libdetect_test.)
+//! The carry's fail-loud cases and the join onto the graph.
+//! (The region and classification rules themselves are covered by
+//! libdetect_test.)
 
 use oxc_span::Span;
 use serde_json::Value;
@@ -20,7 +19,7 @@ fn json_of(text: &str) -> Value {
     assert!(ingest.errors.is_empty(), "{:?}", ingest.errors);
     program_estree_json(ingest.program)
 }
-/// function-carry.test.ts: a misaligned re-parse fails loud.
+/// A misaligned re-parse fails loud.
 #[test]
 fn a_misaligned_reparse_fails_loud() {
     let regions = [CommentRegion {
@@ -143,8 +142,7 @@ fn consumed_classification_joins_by_fresh_span() {
     );
 }
 
-/// No banner regions, no carry (the TS adds `libraryCarryPlugin` only when
-/// the file has regions).
+/// No banner regions, no carry.
 #[test]
 fn the_native_format_carries_nothing_without_regions() {
     use crate::format::{FormatOptions, format_file};

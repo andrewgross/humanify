@@ -1,24 +1,19 @@
-//! Output validation's REPORTING surface (TS: `src/output-validation.ts`).
+//! Output validation's REPORTING surface.
 //!
-//! What is ported here, byte-exact against the TS functions
-//! (test/parity/wpb4-vectors.json):
+//! What is here, held byte-exact by test/parity/wpb4-vectors.json:
 //! - the failure records (`OutputParseFailure`, `OutputSemanticFailure`);
-//! - `describeParseError`'s location extraction and `buildExcerpt`'s code
-//!   frame;
-//! - `compareSemantics`' verdict and message over two measurements;
-//! - `describeStructuralDivergence`'s text over two token streams — every
-//!   detail line INDENTED, because the harness keeps an `ERROR:` headline's
-//!   indented continuation and drops everything after an unindented line.
+//! - [`describe_parse_error`]'s location extraction and [`build_excerpt`]'s
+//!   code frame;
+//! - [`compare_semantics`]' verdict and message over two measurements.
 //!
-//! What is NOT here yet (decision-bearing, and its only input is RENAMED
-//! output, which the Rust pipeline cannot produce until WP3.x): measuring a
-//! program's free names and binding count the way Babel's scope tracker
-//! counts them, and the rename-invariant signature. Those land with the
-//! rename stage that needs them; until then the driver fails loud at
-//! stage 9 before any output exists to validate. The re-parse VALIDITY
-//! check is here (`parse_failure_of`, oxc) — its verdict is the same
-//! question, but its MESSAGE is oxc's, not Babel's (declared; the TS
-//! message text is Babel's own, e.g. "unknown: Unexpected token (1:8)").
+//! What is NOT here (decision-bearing): measuring a program's free names
+//! and binding count the way Babel's scope tracker counts them, the
+//! rename-invariant signature, and the structural divergence text. The
+//! naming driver owns those (`humanify_ag_core::naming::driver::validate`)
+//! and hands this module the measurements. The re-parse VALIDITY check is
+//! here ([`parse_failure_of`], oxc) — its verdict is the same question, but
+//! its MESSAGE is oxc's, not Babel's (Babel's own reads e.g.
+//! "unknown: Unexpected token (1:8)").
 
 /// Details of a generated-output parse failure.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -81,7 +76,7 @@ pub fn describe_parse_error(err: &ParserError, code: &str) -> OutputParseFailure
     }
 }
 
-/// `extractLocation`: the error's own `loc.line` wins; else Babel's
+/// The location: the error's own `loc.line` wins; else Babel's
 /// trailing `(line:column)` anywhere in the message.
 fn extract_location(err: &ParserError) -> (Option<u32>, Option<u32>) {
     if let Some(line) = err.loc_line {
@@ -199,7 +194,7 @@ pub fn compare_semantics(
 }
 
 /// The re-parse validity check with oxc: `None` when the code parses as a
-/// script-or-module (the TS `sourceType: "unambiguous"`), else the first
+/// script-or-module (`SourceType::unambiguous`), else the first
 /// diagnostic as a failure with its 1-based line / 0-based UTF-16 column
 /// and the code frame. The message is oxc's (see the module docs).
 pub fn parse_failure_of(code: &str) -> Option<OutputParseFailure> {

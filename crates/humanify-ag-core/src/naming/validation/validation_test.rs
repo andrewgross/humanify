@@ -1,10 +1,10 @@
-//! Ported fixture-for-fixture from src/llm/validation.test.ts (the TS
-//! probe vectors that also ran here were retired 2026-09-28).
+//! Fixtures for the identifier sanitizer, the conflict ladder and the
+//! reserved-word and global-builtin tables.
 
 use std::collections::HashSet;
 
 use super::*;
-// The legality predicates' owner (toolchain review R25): these tests pin
+// The legality predicates' owner: these tests pin
 // the sanitizer's view of the same tables.
 use crate::rename::validated::target::is_valid_identifier;
 

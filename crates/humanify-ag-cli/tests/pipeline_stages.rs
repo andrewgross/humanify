@@ -1,11 +1,9 @@
-//! The pipeline driver runs the PORTED stages in the TS order
-//! (src/commands/unified.ts → src/unminify.ts): detect, select the unpack
+//! The pipeline driver runs the stages in order: detect, select the unpack
 //! adapter, unpack (the Bun adapter names vendor files inside it, stage 5),
 //! detect libraries, then per processed file format → name (graph, match,
 //! transfer, waves, passes), then the split → emit → finish. Every stage
-//! is native since WP5.6d: stage 6 is `core::format`, run per processed
-//! file (so a run may process any number of files), and the TS-input
-//! options `--beautified-input` / `--ts-library-functions` are gone.
+//! is native: stage 6 is `core::format`, run per processed file (so a run
+//! may process any number of files).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -34,8 +32,8 @@ const PLAIN: &str =
     "function greet(name) {\n  console.log(\"Hello, \" + name + \"!\");\n}\ngreet(\"world\");\n";
 
 /// Every run points the LLM at a dead port with no retries: the Bun
-/// adapter's vendor namer is always wired (as in the TS), and a test must
-/// never reach a real endpoint.
+/// adapter's vendor namer is always wired, and no test reaches a real
+/// endpoint.
 fn run(dir: &Path, args: &[&str]) -> Output {
     run_with(dir, args, &[])
 }
@@ -45,7 +43,7 @@ fn run(dir: &Path, args: &[&str]) -> Output {
 /// choice (no `--library-*` flag, no `library.matching`/`library.index*`
 /// setting) runs with `library.matching = "off"`: these tests are about
 /// the other stages, and names mode (the default) with no index for the
-/// bundle's kind only adds its skip line (exp175) to the same off bytes.
+/// bundle's kind only adds its skip line to the same off bytes.
 /// The library tests make their choice explicitly, and [`launch`] runs the
 /// true default.
 fn run_with(dir: &Path, args: &[&str], settings: &[&str]) -> Output {
@@ -65,7 +63,7 @@ fn run_with(dir: &Path, args: &[&str], settings: &[&str]) -> Output {
 /// The binary exactly as configured: the default library decision
 /// included (names: an index of the bundle's kind, or the skip line). A
 /// launch that does not choose the split runs it OFF: the split is on by
-/// default since exp179, and these launches keep the configuration they
+/// default, and these launches keep the configuration they
 /// were written for.
 fn launch(dir: &Path, args: &[&str], settings: &[&str]) -> Output {
     let config = dir.join("humanify.toml");
@@ -139,7 +137,7 @@ fn wrapped() -> String {
 
 #[test]
 fn a_run_with_the_formatted_text_goes_end_to_end_through_the_split() {
-    // M3 + WP5.6d: format → naming → split → emit → finish in ONE
+    // format → naming → split → emit → finish in ONE
     // invocation, every stage handing its value to the next in process
     // (the LLM is a dead port: every name and file name falls back, and
     // the run still completes). The input is MINIFIED: stage 6 is native.
@@ -194,7 +192,7 @@ fn a_run_with_the_formatted_text_goes_end_to_end_through_the_split() {
 /// A mixed file (lf-gate's `library-misclass` regime): an app function
 /// BEFORE a `/*! tinylib */` banner that sits past the 1,024-char header
 /// window, a library function after it. The native stage 6 carries the
-/// classification by raw start (finding #32): only the library function's
+/// classification by raw start: only the library function's
 /// binding takes the prefix; the app function keeps its own name.
 #[test]
 fn a_mixed_file_freezes_only_its_library_functions() {
@@ -267,7 +265,7 @@ fn a_failed_vendor_batch_is_counted_not_fatal() {
 
 /// The `unpack` verb's `sources=` line counts how THIS run named each
 /// module, so a carry still reads `carry-over` there even though the
-/// manifest keeps the name's original label (finding #71).
+/// manifest keeps the name's original label.
 #[test]
 fn unpack_verb_counts_carries_from_run_state_not_the_manifest() {
     let s = Scratch::new("unpack-carry");
@@ -309,7 +307,7 @@ fn skip_libraries_off_processes_every_unpacked_file() {
     );
     let err = stderr(&o);
     // Native stage 6 runs per file: all three unpacked files are formatted
-    // and named (the single-file limit of the TS-text era is gone).
+    // and named.
     assert_eq!(o.status.code(), Some(0), "{err}");
     for i in 1..=3 {
         assert!(err.contains(&format!("Processing file {i}/3")), "{err}");
@@ -539,7 +537,7 @@ fn a_useless_prior_warns_on_stderr_and_a_bound_prior_stays_quiet() {
 /// carries a perfect prior, so the reconcile changes nothing; the apply
 /// and carry SPANS are pinned where a changing reconcile exists, in
 /// humanify-ag-core's finish/driver_test over the wp54 fixture). The run
-/// also pins the printed gauges' console lines (finding #66).
+/// also pins the printed gauges' console lines.
 #[test]
 fn the_profile_names_the_split_finish_constituents() {
     // Two same-shaped versions of the wrapper (names same-length, so the
@@ -563,10 +561,10 @@ fn the_profile_names_the_split_finish_constituents() {
     let o = run_with(s.path(), &[&v1, "-o", &out1], &[SPLIT]);
     let err = stderr(&o);
     assert_eq!(o.status.code(), Some(0), "{err}");
-    // The printed gauges (finding #66), pinned on the FRESH run (the
+    // The printed gauges, pinned on the FRESH run (the
     // with-prior run below carries everything and asks nothing, so no
-    // waves ran there): the #56 name-set count line and the owner-bytes
-    // line, per run, beside #65's window gauge.
+    // waves ran there): the name-set count line and the owner-bytes
+    // line, per run, beside the window gauge.
     assert!(
         err.contains("LLM prompt window: peak ")
             && err.contains("Context name-sets: ")
@@ -637,7 +635,7 @@ fn snapshot(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
     out
 }
 
-/// R6 (toolchain review 2026-10-04): the finish re-linked whatever vendor
+/// The regression: the finish re-linked whatever vendor
 /// record it found in the output folder, not the one THIS run wrote, and
 /// nothing clears that folder. Re-running a different, vendor-less bundle
 /// into the folder of an earlier esbuild run pulled the earlier run's
@@ -891,7 +889,7 @@ fn a_refused_configuration_creates_nothing() {
 
 #[test]
 fn an_index_with_no_slice_for_the_bundles_recipe_warns_naming_both() {
-    // exp097: slices are build recipes. BUN_BUNDLE has no `// @bun` banner
+    // Slices are build recipes. BUN_BUNDLE has no `// @bun` banner
     // (Bun --target node); an index holding only the target-bun slice has
     // nothing for it — a loud WARNING naming the detected recipe and the
     // index's, and the run goes on.
@@ -929,18 +927,17 @@ fn an_index_with_no_slice_for_the_bundles_recipe_warns_naming_both() {
     assert!(err.contains(w), "{err}");
 }
 
-// --- the library index a run with no --library-index uses (exp154/exp174) ----
+// --- the library index a run with no --library-index uses ----
 //
 // Names (the default) and report with NO index: the run looks in its store
 // (library.index_store_dir, default `.humanify/library-index` under the
-// WORKING directory since exp174 — the disk convention: one id-named
+// WORKING directory — the disk convention: one id-named
 // directory per merged index, the id the manifest's sha256) for an index of
 // the bundle's KIND (its packing tool, read off detection) and uses what it
 // finds without building anything. A store that holds nothing for the kind
-// SKIPS library name matching with one line (exp175, Andrew 2026-11-01);
-// only `--library-index-from-bundle` builds one at run time (exp171's
-// path, Bun only). An explicit index that does not fit fails loudly. The
-// opt-out never reads the store.
+// SKIPS library name matching with one line;
+// only `--library-index-from-bundle` builds one at run time. An explicit
+// index that does not fit fails loudly. The opt-out reads nothing from the store.
 
 /// Move a fresh copy of the tiny node-target index (BUN_BUNDLE has no
 /// `// @bun` banner) into the store at `root`, named by its manifest's
@@ -976,8 +973,8 @@ fn library_report(out: &Path) -> serde_json::Value {
     .unwrap()
 }
 
-/// The `libraryMatching` record the run wrote into its `--stats-json`
-/// (exp175): what the library decision came to — used / built / skipped /
+/// The `libraryMatching` record the run wrote into its `--stats-json`:
+/// what the library decision came to — used / built / skipped /
 /// off — the bundle's kind, and the index.
 fn stats_library(stats: &Path) -> serde_json::Value {
     let doc: serde_json::Value =
@@ -990,7 +987,7 @@ fn stats_setting(path: &Path) -> String {
     format!("diagnostics.stats_json = {:?}", path.display().to_string())
 }
 
-/// The skip line (exp175) for `kind` and the store at `root`.
+/// The skip line for `kind` and the store at `root`.
 fn skip_head(kind: &str, root: &Path) -> String {
     format!(
         "no library index for {kind} bundles in {} — skipping library name matching (",
@@ -998,7 +995,7 @@ fn skip_head(kind: &str, root: &Path) -> String {
     )
 }
 
-/// exp175 (Andrew 2026-11-01): names mode (the default) with no
+/// Names mode (the default) with no
 /// `--library-index` and no index in the store for the bundle's KIND does
 /// not fail: ONE line says what is missing, where it looked, that library
 /// name matching is skipped and how to get an index; the run goes on with
@@ -1144,7 +1141,7 @@ fn a_store_holding_only_another_kinds_index_is_skipped() {
 }
 
 /// An EXPLICIT `--library-index` that does not fit the bundle's kind still
-/// FAILS loudly in names mode (exp175): the user named it, so a mismatch is
+/// FAILS loudly in names mode: the user named it, so a mismatch is
 /// a mistake to surface, never a skip.
 #[test]
 fn an_explicit_index_that_does_not_fit_the_bundles_kind_fails_loudly() {
@@ -1230,7 +1227,7 @@ fn the_opt_out_and_an_explicit_index_never_touch_the_store() {
     );
 }
 
-/// An index in `<cwd>/.humanify/library-index` (the default store, exp174)
+/// An index in `<cwd>/.humanify/library-index` (the default store)
 /// is FOUND and USED: the output tree is byte-identical to the
 /// explicit-index run — only the library report differs, by gaining the
 /// usage trail (indexSource). Nothing is built (the store holds exactly
@@ -1409,7 +1406,7 @@ fn assert_found_trail(report: &serde_json::Value, root: &Path) {
     );
 }
 
-/// `--library-index-from-bundle` takes exp171's run-time build path, and
+/// `--library-index-from-bundle` takes the run-time build path, and
 /// only it: BUN_BUNDLE reveals no package and the store is empty, so the
 /// run says so in one line and goes on with library names skipped
 /// — its output tree byte-identical to the opt-out's — and creates nothing
@@ -1468,8 +1465,7 @@ fn the_from_bundle_flag_takes_the_run_time_build_path() {
     );
 }
 
-/// exp181 (Andrew 2026-11-01: "we have discovery and the ability to specify
-/// the bundler"): the bundler verdict the library index decision reads is
+/// The bundler verdict the library index decision reads is
 /// the ONE the unpacker uses — detection, or the user's forced
 /// `unpack.bundler` / `unpack.minifier` — never a second detection. Forcing
 /// the bundler changes the kind searched, the recipe offered and the skip
@@ -1568,8 +1564,7 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// exp181 (Andrew 2026-11-01: "our library interface should be usable for
-/// all of the bundlers we support"): `--library-index-from-bundle` builds
+/// `--library-index-from-bundle` builds
 /// an index for an ESBUILD bundle, with the recipe the bundle needs and the
 /// tool the store holds for it, entirely inside the store — hermetic: the
 /// committed fixture (`tests/fixtures/runtime-build-esbuild/`, README there)
@@ -1646,7 +1641,7 @@ fn from_bundle_builds_an_esbuild_index_from_the_store_s_own_tool() {
 /// production shape) that webcrack unpacks into one file per module.
 const WEBPACK4: &str = "!function(e){var t={};function n(r){if(t[r])return t[r].exports;var o=t[r]={i:r,l:!1,exports:{}};return e[r].call(o.exports,o,o.exports,n),o.l=!0,o.exports}n.m=e,n.c=t,n.d=function(e,t,r){n.o(e,t)||Object.defineProperty(e,t,{enumerable:!0,get:r})},n.r=function(e){\"undefined\"!=typeof Symbol&&Symbol.toStringTag&&Object.defineProperty(e,Symbol.toStringTag,{value:\"Module\"}),Object.defineProperty(e,\"__esModule\",{value:!0})},n.o=function(e,t){return Object.prototype.hasOwnProperty.call(e,t)},n.p=\"\",n(n.s=0)}([function(e,t,n){var r=n(1);console.log(r.add(2,3))},function(e,t){e.exports={add:function(e,t){return e+t}}}]);\n";
 
-/// exp182: a webpack run with a RELATIVE output dir (`-o out`, the shape
+/// A webpack run with a RELATIVE output dir (`-o out`, the shape
 /// every hand launch has) failed at unpack — "read out/deobfuscated.js: No
 /// such file" — because the webcrack shim runs in the repo root and
 /// resolved `out` there: the files landed in `<repo>/out/` (a stray folder

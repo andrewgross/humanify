@@ -35,12 +35,12 @@
 //! A deliberate behaviour change to a form is a NEW VERSION of it (and an
 //! eval), never an edit under the old number: a persisted form's readers
 //! refuse a mismatched stamp, and that refusal is the only thing standing
-//! between an old digest and a silent half-join (exp093's lesson).
+//! between an old digest and a silent half-join.
 //! `persisted_forms_test` holds the stored forms' keys on readable snippets.
 
 use super::identity_transforms::{Transform, TransformSet};
 
-/// exp094's set: the wrapper-spelling unification alone.
+/// The wrapper-spelling unification alone.
 const WRAPPER_SPELLING_ONLY: TransformSet = TransformSet::of(&[Transform::WrapperSpelling]);
 
 /// Which walk produces the form's stream (module doc: why three).
@@ -75,7 +75,7 @@ pub enum Strings {
 /// Number and bigint literals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Numbers {
-    /// Exact under every identity form since exp093.
+    /// Exact under every identity form.
     Exact,
     /// Reduced to the class marker (`N` / `B`).
     Masked,
@@ -95,7 +95,7 @@ pub enum Privates {
     /// Every private token reads `P=#` (blinded at token emission).
     Blinded,
     /// A numbered slot per (declaring class, name), `P=#$0, P=#$1, …` by
-    /// first occurrence (exp200): a consistent re-lettering of a class's
+    /// first occurrence: a consistent re-lettering of a class's
     /// private names — alpha-renaming, unobservable — hashes equal, while
     /// two fields collapsed into one, or an inner class's own `#x`
     /// shadowing the outer one, stays apart. A private name no class in the
@@ -148,8 +148,8 @@ pub struct CanonicalForm {
     pub privates: Privates,
     pub free_names: FreeNames,
     /// The identity transforms the walk applies (`hash::identity_transforms`:
-    /// each one a spelling pair the form hashes as one — exp094's wrapper
-    /// spelling was the first). A form's set is part of its era: adding
+    /// each one a spelling pair the form hashes as one, the wrapper
+    /// spelling for instance). A form's set is part of its era: adding
     /// or changing a transform in it is a new version.
     pub transforms: TransformSet,
     pub parent_names: ParentNames,
@@ -165,32 +165,31 @@ pub struct CanonicalForm {
 /// names verbatim ([`MATCH_KEY_PRIVATES_VERBATIM`]) — the twin gates'
 /// first comparison (`twins::gates`). Version = the factory records' era,
 /// the vendor manifest's `hashVersion` (`unpack::bun`): a manifest stamped
-/// with ANY other version — the TS (no stamp; bytes are
-/// `bun-module-classification.ts`'s) or an older Rust era — never joins
+/// with ANY other version (or none) does not join
 /// this run's hashes; the carry-over re-keys it by CONTENT
 /// (`modules::vendor_content`, [`CARRY_CONTENT`]).
 ///
-/// 2 = `factory_structural_hash` at WP5.6e (2026-09-25).
-/// 3 = exp093 (2026-09-29): numbers EXACT — old buckets' hashes are a
+/// 2 = the first stamped `factory_structural_hash` bytes.
+/// 3 = numbers EXACT — old buckets' hashes are a
 ///     different era's bytes, re-derived, never silently matched (a
 ///     number-free factory's bytes coincide across the era, so the version
 ///     gate alone stands between a stale manifest and a half-carried
 ///     prior).
-/// 4 = exp094 (2026-10-02): a SAFE arrow serializes under the
+/// 4 = a SAFE arrow serializes under the
 ///     FunctionExpression token (the wrapper-spelling unification), so
 ///     arrow-factory hashes are a new era's bytes. A factory spelled as a
 ///     function expression keeps its bytes ACROSS the era — the same
-///     half-carried-prior shape exp093's gate exists for — so the version
+///     half-carried-prior shape the version gate exists for — so the version
 ///     gate alone again stands between a stale manifest and a silent join.
-/// 5 = exp200 (2026-11-08): the packaging tool's STYLE — a concise arrow
+/// 5 = the packaging tool's STYLE — a concise arrow
 ///     body walks as its braced `return`, parentheses are transparent
 ///     (`hash::identity_transforms`), and
 ///     class-private names are slots of their class
 ///     ([`Privates::Slots`]). 2.1.179 -> 2.1.181 moved ~130 vendor
 ///     factories' hashes by exactly these two spellings. A factory with
 ///     neither keeps its bytes across the era: the version gate again.
-///     exp200 split the library index's forms from the match key; exp204
-///     re-fingerprinted the index under these settings
+///     The library index's forms are apart from the match key and are
+///     fingerprinted under these settings
 ///     ([`MATCH_KEY_V5_SETTINGS`], a frozen copy).
 pub const MATCH_KEY: CanonicalForm = CanonicalForm {
     name: "match-key",
@@ -212,8 +211,7 @@ pub const MATCH_KEY: CanonicalForm = CanonicalForm {
 };
 
 /// The match key with private names blinded: the twin gates' masked
-/// fallback (a private re-lettering reconciles; TS
-/// `privateMaskedStreamsEqual`). Moves with [`MATCH_KEY`].
+/// fallback (a private re-lettering reconciles). Moves with [`MATCH_KEY`].
 pub const MATCH_KEY_PRIVATES_BLINDED: CanonicalForm = CanonicalForm {
     name: "match-key-privates-blinded",
     stamped_in: None,
@@ -226,7 +224,7 @@ pub const MATCH_KEY_PRIVATES_BLINDED: CanonicalForm = CanonicalForm {
 /// (a prior `#registryCache` onto a fresh `#a`), so they must see a
 /// re-lettering as a difference and take the masked branch
 /// ([`MATCH_KEY_PRIVATES_BLINDED`]) that collects the private pairs; under
-/// the match key's own [`Privates::Slots`] (exp200) the re-lettered
+/// the match key's own [`Privates::Slots`] the re-lettered
 /// statements would hash equal and the transfer would never run. Moves
 /// with [`MATCH_KEY`] (its concise-arrow transform included).
 pub const MATCH_KEY_PRIVATES_VERBATIM: CanonicalForm = CanonicalForm {
@@ -237,11 +235,11 @@ pub const MATCH_KEY_PRIVATES_VERBATIM: CanonicalForm = CanonicalForm {
 };
 
 /// The match key's settings at version 5 — what the library index is
-/// fingerprinted with since exp204. A FROZEN copy, not `..MATCH_KEY`, and
+/// fingerprinted with. A FROZEN copy, not `..MATCH_KEY`, and
 /// not a form of its own (no caller hashes under it): the base the INDEX
 /// forms ([`LIBRARY_UNITS`], [`VENDOR_CONTENT`]) derive from, so a later
-/// match-key era never silently re-keys an index built offline (exp200
-/// split them; `forms_test` fails when the match key moves past this copy,
+/// match-key era cannot silently re-key an index built offline
+/// (`forms_test` fails when the match key moves past this copy,
 /// and that is the moment to decide whether the index follows).
 const MATCH_KEY_V5_SETTINGS: CanonicalForm = CanonicalForm {
     name: "match-key",
@@ -268,7 +266,7 @@ const MATCH_KEY_V5_SETTINGS: CanonicalForm = CanonicalForm {
 /// index is built offline and read by a later binary. The version also
 /// covers the UNIT MODEL (what a unit is: `graph::references::container_units`),
 /// pinned by `libindex::units_test`'s `UNIT_MODEL_PINS`: 3 = esbuild 0.28's
-/// guarded `__esm` is a lazy module (main's 68b090e3; exp097). 4 = exp204:
+/// guarded `__esm` is a lazy module. 4 =
 /// the match key's v5 identity transforms (concise arrow body,
 /// parentheses — `hash::identity_transforms`), so a unit a packaging tool
 /// re-styled prints as the index's copy does.
@@ -283,7 +281,7 @@ pub const LIBRARY_UNITS: CanonicalForm = CanonicalForm {
 /// The vendor content key (`modules::vendor_content`) — the library
 /// index's whole-module print: a factory's match key with every free
 /// name that is not a real global slotted. 4 = the v4 match key's
-/// settings (every index built before exp204). 5 = exp204: the v5 match
+/// settings. 5 = the v5 match
 /// key's (identity transforms; private names slotted per class), so a
 /// module whose release re-styled it (2.1.179 -> 2.1.181: ~130 Bun
 /// factories) gets the whole-module answer again. The stale-era carry's
@@ -296,7 +294,7 @@ pub const VENDOR_CONTENT: CanonicalForm = CanonicalForm {
     ..MATCH_KEY_V5_SETTINGS
 };
 
-/// The carry's content key (`modules::vendor_content`, exp200): the
+/// The carry's content key (`modules::vendor_content`): the
 /// vendor content key's walk under the CURRENT match key — what a
 /// stale-era prior's vendor files and this run's factories are re-keyed
 /// by when the prior manifest's `hashVersion` is not this run's. Both
@@ -344,20 +342,18 @@ pub const RENAME_SIGNATURE: CanonicalForm = CanonicalForm {
 /// literals exact. Version = the split ledger's `hashVersion` (a mismatched
 /// ledger is refused, or re-derived through the proven bijection):
 ///
-/// 1 = the TS statement-hash bytes, which
-/// every TS-era ledger carries. 2 = the Rust walk's bytes (WP5.6e,
-/// 2026-09-25: the structuralSignature exemption ended, the Rust hashes
-/// are the only hashes). The two define the same partition on every
-/// measured input (the M3 injection's bijection proof), but never the same
+/// 1 = the bytes of an earlier Babel-based walk, which the oldest
+/// ledgers carry. 2 = this walk's bytes over oxc's ESTree. The two define
+/// the same partition on every measured input, but not the same
 /// bytes, so a v1 ledger read as v2 would silently join nothing.
-/// 3 = exp094b (2026-10-02): the wrapper-spelling unification reached the
+/// 3 = the wrapper-spelling unification in the
 /// statement arm — a SAFE arrow's node line walks under the
 /// FunctionExpression token (the SAME shared rule as [`MATCH_KEY`],
 /// `hash::wrapper_spelling`), and the function-head fields (`async`,
 /// `generator`) ride in the node content. A wrapper a bundler
 /// re-serialized arrow -> function keeps its class across the era when
 /// spelled as a function; the ARROW side's bytes are new-era (the version
-/// gate, not the bytes, carries the refusal — exp093's lesson, mirrored).
+/// gate, not the bytes, carries the refusal).
 pub const STATEMENT: CanonicalForm = CanonicalForm {
     name: "statement",
     version: 3,
@@ -373,20 +369,17 @@ pub const STATEMENT: CanonicalForm = CanonicalForm {
     parent_names: ParentNames::Oxc,
 };
 
-/// The eval scorer's statement identity (`humanify-ag-dev`'s `eval`
-/// scorer: every `novel` / `realLn` / `noise` KPI keys on it): the
-/// statement walk WITHOUT the wrapper-spelling rule. The scorer reports a
-/// packaging tool's arrow -> function re-serialization apart, as the
-/// advisory `spellingIdenticalLines` (pairs equal under [`STATEMENT`] but
-/// not under this form), so this form must keep the two spellings apart.
+/// The statement-hash scorer's statement identity: the
+/// statement walk WITHOUT the wrapper-spelling rule. A
+/// packaging tool's arrow -> function re-serialization is a pair equal
+/// under [`STATEMENT`] but not under this form: this form keeps the two
+/// spellings apart.
 /// Version = the eval scorecards' `scorerVersion`:
 ///
-/// 1 = the TS harness's Babel statement hash
-///     (`experiments/lib/js/statement-hash.ts`: Babel node names in
-///     `VISITOR_KEYS` order), which every card scored before the Rust
-///     scorer carries. 2 = this walk over oxc's ESTree (harness lane L2a,
-///     2026-11-07). Never the same bytes, so cards of the two versions are
-///     never compared (the leaderboard's identity guard refuses it).
+/// 1 = an earlier Babel statement hash (Babel node names in
+///     `VISITOR_KEYS` order), which the oldest cards carry. 2 = this walk
+///     over oxc's ESTree. Not the same bytes, so cards of the two
+///     versions are not comparable.
 pub const KPI_STATEMENT: CanonicalForm = CanonicalForm {
     name: "kpi-statement",
     version: 2,
@@ -399,7 +392,7 @@ pub const KPI_STATEMENT: CanonicalForm = CanonicalForm {
 // The statement-align walk (close tier, in-run)
 // ---------------------------------------------------------------------------
 
-/// The align unit hash and placeholder table (TS `hashPathWithMapping`),
+/// The align unit hash and placeholder table,
 /// also the snap gate's definition hash. A private name is a slot of the
 /// unit, keyed by the name alone (a unit is walked without its class), so
 /// a line that only re-letters a private member aligns.
@@ -419,7 +412,7 @@ pub const ALIGN_UNIT: CanonicalForm = CanonicalForm {
 };
 
 /// The alignment GROUP key: [`ALIGN_UNIT`]'s stream with numbers masked
-/// (finding #70: a memo cache renumbered on every edit). Derived from the
+/// (a memo cache renumbered on every edit). Derived from the
 /// same walk's tokens, not a second walk.
 pub const ALIGN_GROUP: CanonicalForm = CanonicalForm {
     name: "align-group",
@@ -427,7 +420,7 @@ pub const ALIGN_GROUP: CanonicalForm = CanonicalForm {
     ..ALIGN_UNIT
 };
 
-/// The switch-case test signature (TS `computeStructuralSignature`):
+/// The switch-case test signature:
 /// strings exact, so `case "open"` and `case "data"` never cross-pair.
 pub const ALIGN_EXACT: CanonicalForm = CanonicalForm {
     name: "align-exact",
@@ -435,7 +428,7 @@ pub const ALIGN_EXACT: CanonicalForm = CanonicalForm {
     ..ALIGN_UNIT
 };
 
-/// The binding content shingles (TS `computeContentShingles`): strings
+/// The binding content shingles: strings
 /// exact, slot ordinals and private names blinded.
 pub const ALIGN_CONTENT: CanonicalForm = CanonicalForm {
     name: "align-content",

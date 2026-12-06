@@ -1,16 +1,16 @@
-//! The OpenAI-compatible chat-completions client (llm/openai-compatible.ts
-//! plus the slice of the `openai` npm SDK 4.90.0 it relies on).
+//! The OpenAI-compatible chat-completions client, with the retry and
+//! timeout behaviour of the `openai` npm SDK 4.90.0.
 //!
 //! Request: `POST {endpoint}/chat/completions`, body
 //! `{model, messages: [system, user], response_format: {type:
 //! "json_object"}, temperature, max_tokens[, reasoning_effort]}` in that key
 //! order, temperature written as a JS number (0 is `0`).
 //!
-//! The SDK layer (core.js `makeRequest`/`retryRequest`), reproduced because
-//! it is part of the retry/timeout envelope 02 §7 carries over:
+//! The SDK layer (core.js `makeRequest`/`retryRequest`) is reproduced: it
+//! is part of the retry/timeout envelope:
 //! - `maxRetries` (default 2) retries UNDER the rate limiter's own retries;
 //! - the per-attempt timeout covers the whole exchange, body included (the
-//!   SDK stopped at the response headers — audit 2026-10 W2);
+//!   SDK stopped at the response headers);
 //! - a transport failure or timeout retries while retries remain, then
 //!   fails as "Connection error." / "Request timed out." (no status);
 //! - a non-2xx response retries when `x-should-retry` says so, else on
@@ -73,7 +73,7 @@ impl OpenAiClient {
         }
     }
 
-    /// `buildRequestBody` → the wire bytes.
+    /// The request's wire bytes.
     pub fn request_body(&self, system_prompt: &str, user_prompt: &str) -> String {
         #[derive(serde::Serialize)]
         struct Format {
@@ -106,8 +106,8 @@ impl OpenAiClient {
     /// One HTTP attempt: the response's status, headers and body text, the
     /// WHOLE exchange bounded by the per-attempt timeout. (The SDK cleared
     /// its AbortController once the headers arrived, so a body that stalled
-    /// after them hung the call — and its rate-limiter slot — forever;
-    /// concurrency audit 2026-10, W2. A healthy server sends the body with
+    /// after them hung the call — and its rate-limiter slot — forever.
+    /// A healthy server sends the body with
     /// the headers, so this changes nothing a live run can observe short of
     /// a stall.)
     async fn attempt(&self, body: &str) -> Result<Exchange, LlmErrorKind> {
@@ -459,7 +459,7 @@ pub fn renames_from_content(content: &str) -> Renames {
     json_renames(content).unwrap_or_else(|| parse_renames_from_content(content))
 }
 
-/// `extractUsage` → `usageToResult`: prompt → input, completion → output.
+/// The completion's token usage: prompt → input, completion → output.
 fn usage_of(completion: &serde_json::Map<String, Value>) -> Option<Usage> {
     Usage::from_value(
         completion.get("usage")?,
@@ -476,7 +476,7 @@ pub fn response_from_completion(
     let completion = json
         .as_object()
         .ok_or_else(|| LlmError::new(LlmErrorKind::Other, "completion body is not an object"))?;
-    // `response.choices[0]?.…` — a missing `choices` throws in the TS.
+    // A missing or non-array `choices` is an error.
     let first = match completion.get("choices") {
         Some(Value::Array(choices)) => choices.first().and_then(Value::as_object),
         _ => {

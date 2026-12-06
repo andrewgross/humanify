@@ -1,4 +1,4 @@
-//! The placement regime dispatch (`stableSplitFromCode`'s branch choice):
+//! The placement regime dispatch:
 //! [`assign_regime`] runs the fossil / prior-tiers / fresh-cluster
 //! placement for the split stage ([`crate::emit::stable_split`]).
 
@@ -14,12 +14,12 @@ use super::tiers::{
 };
 use super::trail::{PlacementTrail, TrailEntry};
 
-/// Which `stableSplitFromCode` branch to run.
+/// Which placement regime to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Regime {
-    /// The bundle's module fossils (`options.fossil`).
+    /// The bundle's module fossils.
     Fossil,
-    /// The prior-carried `PLACEMENT_TIERS` (`options.prior`, no fossils).
+    /// The prior-carried `PLACEMENT_TIERS` (a prior, no fossils).
     Tiers,
     /// The fresh seam-clustered grouping (no prior, no fossils).
     Cluster,
@@ -39,14 +39,14 @@ pub struct PlacementGate<'a, 'n> {
     /// The cluster regime's holistic top-level reviser.
     pub reviser: Option<&'n mut dyn TreeReviser>,
     /// The run's module wrapper grammar (P3): the module helper the
-    /// cluster regime's vendor bucket takes (review R7).
+    /// cluster regime's vendor bucket takes.
     pub module_wrappers: crate::toolchain::ModuleWrapperGrammar,
     /// The cluster regime's forced file ends (body indexes): the module
     /// markers' boundaries when the markers do not describe the whole
     /// bundle ([`crate::place::method`]). Empty: none.
     pub module_ends: Vec<usize>,
-    /// The names mode's placed modules (library-names plan step 4,
-    /// exp156): `(module index, vendor path)` the fossil regime
+    /// The names mode's placed modules: `(module index, vendor path)` the
+    /// fossil regime
     /// pre-fills before any match or fresh name. The split refuses a
     /// non-empty layout under any other regime.
     pub library: &'a [(usize, String)],
@@ -54,7 +54,7 @@ pub struct PlacementGate<'a, 'n> {
     /// per statement that leaves a module which stays (fossil regime).
     pub library_statements: &'a [(usize, String)],
     /// The factory statements (body indexes) the unpack kept as the app's
-    /// OWN modules (exp172): the cluster regime groups them with the app
+    /// OWN modules: the cluster regime groups them with the app
     /// instead of vendoring them. Empty: none.
     pub app_factories: std::collections::HashSet<usize>,
 }
@@ -82,13 +82,12 @@ pub struct Placed {
     pub summary: String,
     /// The fossil regime's `fossilModules` (the next hop's match targets).
     pub fossil_modules: Option<Vec<FossilLedgerModule>>,
-    /// The prior-carried tiers' counters (`StableSplitStats`' transfer
-    /// half); all zero for the fossil and fresh regimes
-    /// (`zeroTransferStats`).
+    /// The prior-carried tiers' counters; all zero for the fossil and
+    /// fresh regimes.
     pub tier_stats: TierStats,
 }
 
-/// Run one `stableSplitFromCode` placement regime over the split input:
+/// Run one placement regime over the split input:
 /// the per-statement file assignment and the regime's summary line.
 pub fn assign_regime(
     input: &SplitInput,
@@ -135,8 +134,8 @@ pub fn assign_regime(
                 Some((shipped, input.spans.as_slice())),
                 module_helper.as_ref().map(|h| h.name.as_str()),
                 &gate.app_factories,
-                // Scaled to the app (finding B1): exactly the old
-                // constants at Claude Code's size.
+                // Scaled to the app: exactly the old constants at Claude
+                // Code's size.
                 ClusterSizing::ScaledToApp,
                 &gate.module_ends,
                 ClusterNamers {
@@ -144,9 +143,8 @@ pub fn assign_regime(
                     reviser: gate.reviser,
                 },
             );
-            // The fresh path records no placement trail in the TS (only
-            // the fossil and prior-carried regimes do): the gate compares
-            // the assignment itself, one row per statement.
+            // The fresh grouping has no tiers to record: its trail is the
+            // assignment itself, one row per statement.
             for (i, file) in assignment.iter().enumerate() {
                 trail.record(TrailEntry {
                     index: i,

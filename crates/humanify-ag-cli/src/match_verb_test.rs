@@ -269,7 +269,7 @@ const BUN_BUNDLE_HEAD: &str = concat!(
 /// expression — the outer shape Bun gives large factories, and the one
 /// the raw unpack tree does NOT parse standalone (a bare anonymous
 /// function expression at statement position). This is the walk-regime
-/// input the exp092 single-file scope never hit: on the real
+/// input the single-file scope did not hit: on the real
 /// claude-code bundles, hundreds of vendor files are this shape.
 const BUN_FACTORY_BUNDLE: &str = concat!(
     "import{createRequire as Glq}from\"node:module\";\n",

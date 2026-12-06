@@ -122,7 +122,7 @@ pub struct ShardUnit {
     /// (owner, hash).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub out_of: Vec<humanify_ag_core::libindex::format::Callee>,
-    /// The ORIGINAL identifier names the print's slots restore (exp159),
+    /// The ORIGINAL identifier names the print's slots restore,
     /// only when the shard was built `--names` (the `names/1` stamp).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<humanify_ag_core::libindex::names::RestoredName>,
@@ -171,7 +171,7 @@ pub struct ShardNotes {
     #[serde(default)]
     pub unbundled_files: usize,
     /// Pre-bundled ("sponge") source files whose unit rows were dropped,
-    /// by evidence (`bundler-marker`, `vendored-path`, `file-name`; exp097).
+    /// by evidence (`bundler-marker`, `vendored-path`, `file-name`).
     #[serde(default)]
     pub sponge_unit_files: std::collections::BTreeMap<String, usize>,
     /// Unit rows dropped for [`ShardNotes::sponge_unit_files`].
@@ -180,11 +180,10 @@ pub struct ShardNotes {
     /// Reference-graph edges of owned units that record no callee, by
     /// why: `container` (the callee is a wrapper or a bundled module: no
     /// print), `unowned` (the callee has no owner: runtime glue, the app
-    /// entry, a mixed span, a dropped sponge unit). exp151.
+    /// entry, a mixed span, a dropped sponge unit).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub unrecorded_edges: std::collections::BTreeMap<String, usize>,
-    /// What the source files said about the unit rows (exp213,
-    /// `crate::confirm`).
+    /// What the source files said about the unit rows (`crate::confirm`).
     #[serde(default)]
     pub source_confirm: SourceConfirmNotes,
 }
@@ -312,7 +311,7 @@ pub fn write_shard(store: &Path, shard: &Shard) -> Result<(), ShardError> {
 }
 
 /// Whether the store holds a shard for `inputs` with the SAME key — the
-/// plan's reuse check (exp204). A shard file starts with its format and its
+/// plan's reuse check. A shard file starts with its format and its
 /// key (serde writes [`Shard`]'s fields in order), so this reads the head
 /// of the file, not its rows: the full Bun store is ~285 GB of shard JSON,
 /// and every chunk of a build plans over all of it. A file whose head is

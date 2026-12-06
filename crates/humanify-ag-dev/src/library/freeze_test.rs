@@ -1,6 +1,6 @@
 use super::*;
 
-/// truth.py `package_root` and corpus.py `pnpm_version` (recorded from Python).
+/// `package_root` against recorded results.
 #[test]
 fn package_root_is_python_s() {
     let t = package_root;

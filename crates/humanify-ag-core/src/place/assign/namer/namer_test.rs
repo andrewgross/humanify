@@ -1,6 +1,5 @@
-//! The TS namer's exact requests + answer mapping
-//! (test/parity/wp51-namer.json, from test/parity/wp51-namer-probe.ts), and
-//! the split-namer.test.ts behaviors.
+//! The namer's exact requests + answer mapping
+//! (test/parity/wp51-namer.json), and the namer's behaviors.
 
 use super::{
     FolderSummary, NameKind, NameLevel, ProviderSplitNamer, ProviderTreeReviser, SplitNameRequest,
@@ -50,8 +49,8 @@ fn request_of(v: &Value) -> SplitNameRequest {
     }
 }
 
-/// The request and both prompts, byte for byte. (The TS cache key the
-/// vectors also record is retired, exp233: the key is now what the model
+/// The request and both prompts, byte for byte. (The cache key the
+/// vectors also record is not checked: the key is what the model
 /// sees — these two prompts.)
 fn check_request(call: &LlmCall, want: &Value) {
     let req = &want["request"];
@@ -62,7 +61,7 @@ fn check_request(call: &LlmCall, want: &Value) {
     assert_eq!(call.request.used_names, strs(&req["usedNames"]));
 }
 
-/// The retaining test log (finding #65): the namer tests read the calls
+/// The retaining test log: the namer tests read the calls
 /// back out of it.
 fn split_log() -> crate::artifact_dump::DispatchLog {
     crate::artifact_dump::DispatchLog::retain_for_tests(
@@ -169,7 +168,7 @@ fn a_provider_failure_is_all_none_and_an_empty_batch_calls_nothing() {
 }
 
 // ---------------------------------------------------------------------------
-// Finding #39: the namer batches by a size budget derived from the model's
+// The namer batches by a size budget derived from the model's
 // context, so a fossil hop's thousands of fresh mints never become ONE
 // prompt the model refuses (400 context length).
 // ---------------------------------------------------------------------------
@@ -197,8 +196,8 @@ fn the_budget_is_derived_from_the_model_context() {
     let small = SplitNamerBudget::for_model(32_768, 6_000);
     let large = SplitNamerBudget::for_model(131_072, 6_000);
     // Room for the completion and the system prompt, with headroom: the
-    // prompt stays under the context even at 2.5 bytes/token (#39's
-    // refused prompts measured ~3.9).
+    // prompt stays under the context even at 2.5 bytes/token (refused
+    // prompts measured ~3.9).
     assert!(small.max_prompt_chars > 20_000, "{small:?}");
     assert!(small.max_prompt_chars * 2 / 5 < 32_768 - 6_000, "{small:?}");
     assert!(

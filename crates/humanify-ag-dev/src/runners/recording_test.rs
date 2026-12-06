@@ -1,10 +1,9 @@
-//! The recorders the runners' launch tests run them against — the method
-//! of `run-launch.test.ts` and `test/launch-recorder.ts` (exp191): run the
+//! The recorders the runners' launch tests run them against: run the
 //! REAL runner end to end with a recorder in place of the binary (and of
 //! cargo, npx, taskset, bun), normalise the run-specific paths, and compare
-//! the log with the committed golden. The recorder scripts in
-//! `recorders/` are those files' recorders byte for byte (the run.sh one
-//! is held by its sha: the golden records the `--bin` file's sha256).
+//! the log with the committed golden. The recorder scripts are in
+//! `recorders/` (`run-launch.sh` is held by its sha: the golden records
+//! the `--bin` file's sha256).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -28,8 +27,8 @@ pub struct Rec {
 
 /// Write an executable script. Written by a CHILD process, never through
 /// a write fd of this one: a sibling test's fork would inherit that fd
-/// until its exec, and executing the script then fails with ETXTBSY (the
-/// flake lane L1's clean gate caught).
+/// until its exec, and executing the script then fails with ETXTBSY (a
+/// flake the gate caught).
 pub fn write_exec(path: &Path, body: &str) {
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
     let mut s = crate::proc::Spawn::new(

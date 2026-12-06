@@ -1,9 +1,7 @@
-//! `computeBodyLocalTransfers`'s tests, ported from
-//! `src/prior-version/statement-align.test.ts` fixture-for-fixture (each
-//! test's doc comment quotes the TS case). The harness resolves each
-//! fixture's single top-level function the way the TS `fnOf` helper does —
-//! the function row whose parent is the Program — and builds the pair's
-//! [`AlignSide`]s from the real graph rows.
+//! `compute_body_local_transfers`'s tests. The harness resolves each
+//! fixture's single top-level function — the function row whose parent is
+//! the Program — and builds the pair's [`AlignSide`]s from the real graph
+//! rows.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -20,7 +18,7 @@ use crate::ingest::Ingest;
 
 use super::{AlignSide, BodyAlignment, Tokenizer, compute_body_local_transfers};
 
-/// TS `transferMap`: minified name → the prior name its binding inherits.
+/// Minified name → the prior name its binding inherits.
 fn transfer_map(a: &BodyAlignment) -> HashMap<String, String> {
     a.transfers
         .iter()
@@ -28,7 +26,7 @@ fn transfer_map(a: &BodyAlignment) -> HashMap<String, String> {
         .collect()
 }
 
-/// TS `hintMap`: minified name → prior-name hint.
+/// Minified name → prior-name hint.
 fn hint_map(a: &BodyAlignment) -> HashMap<String, String> {
     a.hints
         .iter()
@@ -36,7 +34,7 @@ fn hint_map(a: &BodyAlignment) -> HashMap<String, String> {
         .collect()
 }
 
-/// TS `snapMap`: the hints whose definition still corroborates.
+/// The hints whose definition still corroborates.
 fn snap_map(a: &BodyAlignment) -> HashMap<String, String> {
     a.hints
         .iter()
@@ -45,7 +43,7 @@ fn snap_map(a: &BodyAlignment) -> HashMap<String, String> {
         .collect()
 }
 
-/// TS `fnOf`: the single top-level function of a fixture as an alignment
+/// The single top-level function of a fixture as an alignment
 /// side (the function row whose parent is the Program).
 fn with_fn_pair<T>(
     prior_code: &str,
@@ -116,9 +114,8 @@ fn with_fn_pair<T>(
     run(&prior, &next)
 }
 
-/// The graph function row whose arena node's parent is the Program (the TS
-/// `functions.find(f => f.path.parentPath?.isProgram())`), as its row JSON
-/// and row span.
+/// The graph function row whose arena node's parent is the Program, as its
+/// row JSON and row span.
 fn top_level_fn_row(ingest: &Ingest<'_>, graph: &UnifiedGraph) -> (serde_json::Value, Span) {
     let rows = crate::matching::row_node_ids(&graph.functions, ingest.semantic().nodes());
     let nodes = ingest.semantic().nodes();
@@ -167,8 +164,8 @@ const PRIOR_DEEP: &str = r#"
       }
     }"#;
 
-/// TS "transfers locals from deep else-if branches when the edit is in the
-/// deepest branch": same shape, minified names, and a REAL edit (extra
+/// Transfers locals from deep else-if branches when the edit is in the
+/// deepest branch: same shape, minified names, and a REAL edit (extra
 /// statement) in the LAST branch — every earlier branch aligns and must
 /// carry its local.
 #[test]
@@ -219,10 +216,10 @@ fn transfers_locals_from_deep_else_if_branches() {
     );
 }
 
-/// TS "transfers locals from sibling cases when the edit is inside one
-/// switch case". (The `d` case is edited too — `k.trace(d)` inserted — and
-/// the TS deliberately does NOT assert it; its read statement still aligns,
-/// so `d` transfers as well, but the assertion pins only what the TS does.)
+/// Transfers locals from sibling cases when the edit is inside one
+/// switch case. (The `d` case is edited too — `k.trace(d)` inserted — and
+/// the test deliberately does NOT assert it; its read statement still
+/// aligns, so `d` transfers as well.)
 #[test]
 fn transfers_locals_from_sibling_switch_cases() {
     with_fn_pair(
@@ -283,8 +280,8 @@ fn transfers_locals_from_sibling_switch_cases() {
     );
 }
 
-/// TS "descends multiple changed containers when their types pair
-/// unambiguously": BOTH containers edited (one line each) — the if and the
+/// Descends multiple changed containers when their types pair
+/// unambiguously: BOTH containers edited (one line each) — the if and the
 /// try both fail to align as wholes, but they pair 1:1 by node type, and
 /// their untouched inner statements still align.
 #[test]
@@ -336,10 +333,8 @@ fn descends_multiple_changed_containers() {
     );
 }
 
-/// TS "does not pair changed same-type siblings (ambiguous
-/// correspondence)": TWO changed if-statements at the same level. The TS
-/// refused both (pairing by position would be a guess). Since exp225 they
-/// pair by CONTENT, not position: `.a`/`.k1` against `.b`/`.k2` tells each
+/// TWO changed if-statements at the same level. Pairing them by position
+/// would be a guess; they pair by CONTENT: `.a`/`.k1` against `.b`/`.k2` tells each
 /// fresh sibling which prior one it is, so each declaration carries its
 /// own sibling's name and never the other's. The fully ambiguous case
 /// (identical contents) is
@@ -385,7 +380,7 @@ fn pairs_changed_same_type_siblings_by_content_never_crossed() {
     );
 }
 
-/// exp225: TWO edited if-statements at one level, each still telling
+/// TWO edited if-statements at one level, each still telling
 /// which prior one it is by its content (different calls, different
 /// properties). The type-unique rule refused to descend either, so the
 /// unchanged declaration inside each lost its carried name and went back
@@ -501,7 +496,7 @@ const NEXT_HINT: &str = r#"
       return b;
     }"#;
 
-/// TS "hints an own-scope local known only from aligned use-sites".
+/// Hints an own-scope local known only from aligned use-sites.
 #[test]
 fn hints_an_own_scope_local_known_only_from_use_sites() {
     with_fn_pair(PRIOR_HINT, NEXT_HINT, |prior, next| {
@@ -514,7 +509,7 @@ fn hints_an_own_scope_local_known_only_from_use_sites() {
     });
 }
 
-/// TS "does NOT auto-transfer a local whose declaration statement changed":
+/// Does NOT auto-transfer a local whose declaration statement changed:
 /// the hint exists but the transfer must not — the declaration
 /// `let b = compute(normalize(a))` did not align.
 #[test]
@@ -528,7 +523,7 @@ fn does_not_auto_transfer_a_changed_declaration() {
     });
 }
 
-/// TS "does not hint bindings owned by nested functions": `helper`'s own
+/// Does not hint bindings owned by nested functions: `helper`'s own
 /// param `n`/`z` must not be hinted for the OUTER function.
 #[test]
 fn does_not_hint_nested_function_bindings() {
@@ -559,8 +554,8 @@ fn does_not_hint_nested_function_bindings() {
 // snap eligibility (A2)
 // ---------------------------------------------------------------------------
 
-/// TS "marks a use-site hint snap-eligible when the definition is
-/// unchanged": caughtError's DECLARATION does not align (its
+/// Marks a use-site hint snap-eligible when the definition is
+/// unchanged: caughtError's DECLARATION does not align (its
 /// `let _ = decode(_)` group has count 2 in prior, 1 in next), so it
 /// reaches the LLM as a hint — but its init `decode(input)` is
 /// rename-identical to next's `decode(a)`, so the binding's role provably
@@ -590,7 +585,7 @@ fn marks_a_hint_snap_eligible_when_the_definition_is_unchanged() {
     );
 }
 
-/// exp225: a snap-eligible hint is carried BEFORE the model is asked.
+/// A snap-eligible hint is carried BEFORE the model is asked.
 /// The use sites (aligned, identical statements) say which prior binding
 /// this is, and its definition is rename-identical — the two pieces of
 /// evidence the snap was designed to require. On the 2.1.238 -> 2.1.239
@@ -632,7 +627,7 @@ fn does_not_carry_a_hint_whose_definition_changed() {
     });
 }
 
-/// TS "does NOT mark snap-eligible when the definition materially changed":
+/// Does NOT mark snap-eligible when the definition materially changed:
 /// b's declaration gained a `normalize(...)` wrapper — its content no
 /// longer corroborates `result`, so the name is a hint the LLM may
 /// override but NOT a forced snap (that would risk a repurposed-binding
@@ -654,14 +649,13 @@ fn does_not_mark_snap_eligible_when_the_definition_changed() {
 }
 
 // ---------------------------------------------------------------------------
-// bare-let bindings defined by a separate assignment (exp080)
+// bare-let bindings defined by a separate assignment
 // ---------------------------------------------------------------------------
 
-/// TS "auto-transfers when the DEFINING assignment is in an aligned
-/// statement": a binding declared `let X;` and assigned separately — the
+/// Auto-transfers when the DEFINING assignment is in an aligned
+/// statement: a binding declared `let X;` and assigned separately — the
 /// assignment is the definition, and when that statement aligns the
-/// definition is provably unchanged. Real case:
-/// `isDeferredMcpRequestPresent` -> `containerBox`.
+/// definition is provably unchanged.
 #[test]
 fn auto_transfers_bare_let_when_the_defining_assignment_aligned() {
     with_fn_pair(
@@ -690,13 +684,12 @@ fn auto_transfers_bare_let_when_the_defining_assignment_aligned() {
     );
 }
 
-/// TS "still transfers the untouched locals when ONE declarator is
-/// inserted" — THE REAL SHAPE: the failing file declares 24 locals in ONE
+/// Still transfers the untouched locals when ONE declarator is
+/// inserted — THE REAL SHAPE: the failing file declares 24 locals in ONE
 /// statement and the next release inserts two more; that statement's
 /// declarator count changes, it cannot align, and NONE of the bindings it
 /// declares are anchored by declaration. They all fall to local-use —
-/// except through their defining ASSIGNMENTS, which still align. (Real
-/// case: `columnCache` -> `hasAnyToolsFlag`.)
+/// except through their defining ASSIGNMENTS, which still align.
 #[test]
 fn still_transfers_untouched_locals_when_one_declarator_is_inserted() {
     with_fn_pair(
@@ -737,8 +730,8 @@ fn still_transfers_untouched_locals_when_one_declarator_is_inserted() {
 }
 
 // ---------------------------------------------------------------------------
-// PARITY against the frozen TS probe (`test/parity/wp22-probe.mjs`, frozen
-// at `test/parity/wp22-synthetic.json`): every fixture's transfers, hints
+// PARITY against the frozen spec
+// (`test/parity/wp22-synthetic.json`): every fixture's transfers, hints
 // (WITH the snap-eligibility flags) and the two counters, in ORDER — the
 // evidence vectors are insertion-ordered, so list equality is the contract,
 // not the map views the individual tests above use.
@@ -808,12 +801,13 @@ fn frozen_shape(case: &serde_json::Value) -> AlignmentShape {
     )
 }
 
-/// The frozen TS cases a later, measured change deliberately moved off the
-/// TS's output, with the shape that change produces. exp225: the two
+/// The frozen cases a later, measured change deliberately moved off the
+/// spec's output, with the shape that change produces. The two
 /// edited `if` siblings of `same_type_siblings` differ in content
 /// (`.a`/`.k1` against `.b`/`.k2`), so content similarity pairs each with
 /// its own prior sibling and the declarations inside carry their names;
-/// the TS refused every non-type-unique container. `snap_eligible`: see
+/// the spec records a refusal of every non-type-unique container.
+/// `snap_eligible`: see
 /// the arm.
 fn superseded_parity_case(label: &str) -> Option<AlignmentShape> {
     match label {
@@ -831,7 +825,7 @@ fn superseded_parity_case(label: &str) -> Option<AlignmentShape> {
             2,
             2,
         )),
-        // exp225: a snap-eligible hint with uncontested evidence is
+        // A snap-eligible hint with uncontested evidence is
         // carried mechanically (it stays in the hint list as well).
         "snap_eligible" => Some((
             vec![("x".into(), "caughtError".into())],
@@ -1058,14 +1052,13 @@ fn parity_alignments_match_the_frozen_probe_exactly() {
 }
 
 // ---------------------------------------------------------------------------
-// the rest-index shift (found by the WP2.2 close-dump gate, 2026-09-21)
+// the rest-index shift
 // ---------------------------------------------------------------------------
 
-/// TS ground truth (test/parity/wp22-align-red-probe.mjs): an
-/// identical-hash unit FIRST — paired by hash, so the unaligned remainder's
-/// positions shift — and a changed container SECOND whose inner statements
-/// cannot align. TS aligned=1 in BOTH statement orders (it descends the
-/// rest by OBJECT). The shifted-index bug descends the ALREADY-PAIRED first
+/// An identical-hash unit FIRST — paired by hash, so the unaligned
+/// remainder's positions shift — and a changed container SECOND whose inner statements
+/// cannot align. The right answer is aligned=1 in BOTH statement orders
+/// (descend the rest by OBJECT). A shifted-index bug descends the ALREADY-PAIRED first
 /// unit instead (rest index 0 → original 0), minting a phantom aligned pair
 /// (aligned=2 in order A) and the count changes with the statement order —
 /// the shift vanishes when the unpaired unit's rest position happens to
@@ -1113,8 +1106,8 @@ fn descends_the_rest_by_object_not_by_shifted_index() {
 }
 
 /// The walk order for the types both sides key-set-share must be babel's
-/// PARSED field order (`Object.keys(babelNode)` in structural-hash.ts's
-/// serializeNode), not @babel/types VISITOR_KEYS — the two differ where a
+/// PARSED field order (`Object.keys(babelNode)`), not @babel/types
+/// VISITOR_KEYS — the two differ where a
 /// non-child scalar sits between the children (`MemberExpression`:
 /// object, computed, property — VISITOR_KEYS says [object, property], so
 /// the scalar fell to the alphabetical tail AFTER the property token).
@@ -1130,8 +1123,8 @@ fn member_expression_tokens_follow_babel_field_order() {
     let tables = SymbolTables::build(ingest.semantic());
 
     // The program's ESTree JSON (oxc) — the same substrate the Tokenizer
-    // walks; the node shapes are what the TS's babel-parsed Object.keys
-    // walk must mirror.
+    // walks; the node shapes are what a babel-parsed Object.keys walk
+    // yields.
     let program = crate::ingest::parse_estree_json(&ingest.program.to_estree_json(false, true));
     let find_node = |ty: &str| {
         fn walk<'v>(v: &'v serde_json::Value, ty: &str) -> Option<&'v serde_json::Value> {
@@ -1228,15 +1221,15 @@ fn member_expression_tokens_follow_babel_field_order() {
 /// oxc's ESTree JSON carries nodes babel's parse does not produce:
 /// - `ParenthesizedExpression` (the source's explicit parens) — babel
 ///   drops parens entirely (no retainParens in the pipeline's parse), so
-///   the TS token stream never carries the header or an extra nesting
-///   level. The Rust walk must unwrap transparently — the extra
+///   a babel-shaped token stream carries no such header and no extra
+///   nesting level. The Rust walk unwraps transparently — the extra
 ///   `ParenthesizedExpression{`/`expression:` tokens shifted k-gram
 ///   windows and flipped a snap-eligibility verdict on the real
 ///   2.1.118→119 pair (0.526 → 0.476 across the 0.5 floor).
 /// - `null`/`true`/`false` literals — oxc names them all "Literal" with
 ///   raw/value keys; babel names them NullLiteral/BooleanLiteral (no raw
 ///   key, NullLiteral with NO keys). The generic walk over oxc's Literal
-///   emitted 4 tokens where TS emits 0–3, moving a jaccard the other way
+///   emitted 4 tokens where babel's shapes give 0–3, moving a jaccard the other way
 ///   across the same floor on the same pair set.
 #[test]
 fn parenthesized_and_bool_null_literals_match_babel_shapes() {
@@ -1340,16 +1333,15 @@ fn parenthesized_and_bool_null_literals_match_babel_shapes() {
     );
 }
 
-/// TS `resolveBindingContentPath` (function-graph.ts :409) REFUSES a
-/// binding whose declaration is not a ClassDeclaration or a
-/// VariableDeclarator — the `if (!bindingPath.isVariableDeclarator())
-/// return null` guard fires BEFORE the constantViolations fallback, which
-/// only serves a declared-never-initialized var. A destructured PARAM is
-/// refused even when the body reassigns it and the assignment RHS would
-/// hash identically: the snap gate has no content path. The port fell
-/// through to the write-reference path for ANY non-declarator declaration
-/// and snapped such hints — 8 of round 3's 9 parity flips (2.1.85, 197,
-/// 215; e.g. the `s|allowedTools` hint on 2.1.215's createSkillPrompt).
+/// The binding's content path REFUSES a binding whose declaration is not a
+/// ClassDeclaration or a VariableDeclarator — that refusal comes BEFORE
+/// the write-reference fallback, which only serves a
+/// declared-but-uninitialized var. A destructured PARAM is refused even
+/// when the body reassigns it and the assignment RHS would hash
+/// identically: the snap gate has no content path. Falling through to the
+/// write-reference path for ANY non-declarator declaration snapped such
+/// hints (2.1.85, 197, 215; e.g. the `s|allowedTools` hint on 2.1.215's
+/// createSkillPrompt).
 #[test]
 fn param_binding_hint_never_snaps() {
     with_fn_pair(
@@ -1387,9 +1379,8 @@ fn param_binding_hint_never_snaps() {
 /// nests in `value`. Carrying oxc's shape emitted the wrong header
 /// (`Property{`), an extra `kind: "init"` pair on every plain property and
 /// a `value: FunctionExpression{...}` nesting babel never has — shifting
-/// k-gram windows and flipping a snap verdict on 2.1.197→198 (TS 29/57 =
-/// 0.509 vs Rust 29/60 = 0.483, across the 0.5 floor). Pinned against
-/// serializePathTokens (probe-prop, 2026-09-21).
+/// k-gram windows and flipping a snap verdict on 2.1.197→198 (babel's
+/// shapes 29/57 = 0.509 vs oxc's 29/60 = 0.483, across the 0.5 floor).
 #[test]
 fn object_property_and_method_nodes_match_babel_shapes() {
     let code = r#"
@@ -1536,14 +1527,14 @@ fn object_property_and_method_nodes_match_babel_shapes() {
 
 /// oxc's ArrowFunctionExpression carries the ESTree `expression` flag
 /// (false for block bodies, true for bare ones); THIS babel version leaves
-/// the key unset on both — `Object.keys` never yields it, so the TS stream
-/// never carries an `expression:` token for an arrow/function (pinned by
-/// probe-arrow, 2026-09-21: a bare-body arrow serializes
-/// `... ; params: [ ] ; body: N=1 ; }` with NO expression pair). Carrying
+/// the key unset on both — `Object.keys` does not yield it, so the stream
+/// carries no `expression:` token for an arrow/function (a bare-body
+/// arrow serializes `... ; params: [ ] ; body: N=1 ; }` with NO expression
+/// pair). Carrying
 /// oxc's two tokens added ~5 shingles per arrow to the union but not the
 /// shared set, holding five 2.1.85→86 module-wrapper hints
-/// (initializeApp140→K$9 etc.) just above the 0.5 snap floor where the TS
-/// sits below it.
+/// (initializeApp140→K$9 etc.) just above the 0.5 snap floor where babel's
+/// shapes sit below it.
 #[test]
 fn arrow_expression_flag_is_not_emitted() {
     let code = r#"
@@ -1653,15 +1644,15 @@ fn arrow_expression_flag_is_not_emitted() {
 /// babel renders an optional chain as Optional* nodes on EVERY link —
 /// OptionalMemberExpression with its own `optional` true/false on each
 /// member, OptionalCallExpression with `optional` between callee and
-/// arguments — and has NO ChainExpression wrapper (probe-chain-keys,
-/// 2026-09-21: babel's parsed key orders are [object, computed, property,
+/// arguments — and has NO ChainExpression wrapper (Babel's parsed key
+/// orders are [object, computed, property,
 /// optional] and [callee, optional, arguments]). oxc wraps the whole chain
 /// in ChainExpression and normalizes the links to plain
 /// MemberExpression/CallExpression carrying an `optional` bool, which
 /// emitted the wrong headers, dropped the per-link `optional` scaffolding
 /// and shifted k-gram windows across the 0.5 snap floor — the last
 /// 2.1.215→216 flip (e|filteredItems, `Snt?.filter(sjc) ?? []`, Rust
-/// jaccard exactly 0.5 → snap TRUE where TS sits below).
+/// jaccard exactly 0.5 → snap TRUE where babel's shapes sit below).
 /// Chain links keep chain context only along the object/callee spine, and
 /// only where it reaches an optional link — `a.b?.c()` renders its object
 /// `a.b` as a PLAIN MemberExpression (babel x9), and a paren-terminated
@@ -1996,10 +1987,10 @@ fn optional_chain_nodes_match_babel_shapes() {
 }
 
 // ---------------------------------------------------------------------------
-// numbers are not evidence of change inside a matched function (finding #70)
+// numbers are not evidence of change inside a matched function
 // ---------------------------------------------------------------------------
 
-/// The React-compiler memo shape of the 2026-10-02 eval finding (2.1.119
+/// The React-compiler memo shape seen in a real bundle (2.1.119
 /// `renderApp`: `.c(126)` → `.c(131)`): one upstream edit renumbers the
 /// memo-cache size and EVERY slot index after it. Prior and next below
 /// differ only by names, by every slot number shifted +5, and by one NEW

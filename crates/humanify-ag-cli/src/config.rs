@@ -1,10 +1,9 @@
-//! THE configuration owner (config sweep steps 4-5, 2026-10-13;
-//! docs/config-consolidation.md §3).
+//! THE configuration owner (docs/config-consolidation.md §3).
 //!
 //! One typed, immutable [`Config`], built ONCE here from three inputs and
 //! nothing else: the parsed argv (`surface`, clap — every key's flag,
-//! generated from the ONE key registry, [`keys`], since exp179), the
-//! `--config <file>` TOML file ([`file`], checked against the same
+//! generated from the ONE key registry, [`keys`]), the
+//! `--config <file>` TOML file ([`mod@file`], checked against the same
 //! registry), and the one environment variable the binary reads
 //! (`HUMANIFY_API_KEY`, through `crate::env`; no `.env` file). Every value comes from
 //! its flag, else the file, else the registry's compiled-in default; a flag
@@ -43,9 +42,7 @@ use file::Resolved;
 /// The OpenAI-compatible endpoint when none is given.
 pub const DEFAULT_ENDPOINT: &str = "https://api.openai.com/v1";
 
-/// The model when none is given — for the pipeline AND the `unpack` verb
-/// (they had two defaults until 2026-10-13: the verb's was the local
-/// measurement model, `openai/gpt-oss-20b`).
+/// The model when none is given — for the pipeline AND the `unpack` verb.
 pub const DEFAULT_MODEL: &str = "gpt-4o-mini";
 
 /// The output directory when none is given.
@@ -54,16 +51,14 @@ pub const DEFAULT_OUTPUT_DIR: &str = "output";
 /// Function-lane LLM concurrency when `-c` is not given.
 pub const DEFAULT_CONCURRENCY: u32 = 50;
 
-/// The module-lane width when `--module-concurrency` is not given. It was
-/// the wider entry of a per-bundler lane table (esbuild 40, others 20)
-/// whose per-bundler lookup nothing called (docs/plugin-spec.md I24): the
-/// table was deleted 2026-10-04, keeping the one value anything read.
+/// The module-lane width when `--module-concurrency` is not given: one
+/// value for every bundler (docs/plugin-spec.md I24).
 pub const DEFAULT_MODULE_CONCURRENCY: u32 = 40;
 
 /// The one environment variable the binary reads: the API key. A secret
 /// never goes on the command line (it lands in launch records) nor in the
-/// run record; `--api-key` and the `OPENAI_API_KEY` fallback were retired
-/// 2026-10-13.
+/// run record: there is no `--api-key` flag and no `OPENAI_API_KEY`
+/// fallback.
 pub const API_KEY_VAR: &str = "HUMANIFY_API_KEY";
 
 /// Refused when no API key is set.
@@ -210,7 +205,7 @@ impl Llm {
 #[serde(rename_all = "camelCase")]
 pub struct Matching {
     /// The prior humanified FILE: `--prior-version` as given, or, given the
-    /// prior run's output folder, its [`PRIOR_IN_FOLDER`] (exp179).
+    /// prior run's output folder, its [`PRIOR_IN_FOLDER`].
     pub prior_version: Option<String>,
     /// The folder `--prior-version` named, when it named one (for the
     /// refusal of a folder that holds no prior; not a setting).
@@ -221,7 +216,7 @@ pub struct Matching {
 }
 
 /// Where a humanify output folder keeps the file the next release reads as
-/// its prior (`--prior-version <folder>`, exp179) — the split's ONE
+/// its prior (`--prior-version <folder>`) — the split's ONE
 /// constant: every other prior-side file (the vendor manifest,
 /// `.humanify/vendor-humanified.js`, the split ledger) is found next to it.
 pub use humanify_ag_core::place::layout::HUMANIFIED_SOURCE_PATH as PRIOR_IN_FOLDER;
@@ -291,8 +286,7 @@ pub enum LibraryMatching {
     /// output bytes are `off`'s).
     Report,
     /// Index claims place library code under `vendor/<package>/` and
-    /// restore its original names — the default since exp171 (Andrew,
-    /// 2026-10-31).
+    /// restore its original names — the default.
     Names,
 }
 
@@ -323,15 +317,15 @@ pub struct Library {
     /// indexes a run with no `--library-index` searches for its kind (and, with
     /// `index_from_bundle`, the shard store, packument snapshot and pinned
     /// bundler tools its build uses) — resolved against the WORKING
-    /// directory (exp174; exp154 resolved it against the output dir).
+    /// directory.
     pub index_store_dir: String,
-    /// `--library-index-from-bundle` (exp174): build the index at run time
+    /// `--library-index-from-bundle`: build the index at run time
     /// from the packages the bundle reveals when the store holds none
-    /// (exp154/exp171's build, now opt-in; every recipe kind, exp181). Off: a run
+    /// (opt-in; every recipe kind). Off: a run
     /// with no index and nothing in the store for the bundle's kind skips
-    /// library name matching with one line (exp175).
+    /// library name matching with one line.
     pub index_from_bundle: bool,
-    /// The safety cap on a run-time build's package list (exp154).
+    /// The safety cap on a run-time build's package list.
     pub index_build_max_packages: usize,
     pub unnamed: Unnamed,
     pub report_units: bool,
@@ -426,13 +420,13 @@ impl Library {
             // The caller that linked the input attaches it.
             input_origin: None,
             own_packages: &self.own_packages,
-            // The claimed units' restoration answers (exp160): a names run
+            // The claimed units' restoration answers: a names run
             // captures them beside the claims, the naming side applies
             // them.
             restoration: self.matching == LibraryMatching::Names,
             // A names run reads the index's whole-module answers out of the
-            // same files the index was loaded from (plan step 4,
-            // exp156): ONE builder decides this for the pipeline and the
+            // same files the index was loaded from: ONE builder decides
+            // this for the pipeline and the
             // discover verb alike, so the verb's instrument sees the same
             // placement a run performs. A rows-built index (tests) has no
             // files; the answers read then fails loud.
@@ -447,19 +441,19 @@ impl Library {
         }
     }
 
-    /// Whether the run-time index machinery runs (exp154): matching is on
-    /// (`names` — the default since exp171 — or `report`) and NO index was
+    /// Whether the run-time index machinery runs: matching is on
+    /// (`names`, the default, or `report`) and NO index was
     /// passed (an explicit index wins and the machinery stays off). The
     /// machinery SEARCHES the store and, only with `index_from_bundle`,
-    /// builds what it does not find (exp174). Everything it touches lives
+    /// builds what it does not find. Everything it touches lives
     /// under `index_store_dir`; `--library-matching off` (the opt-out)
     /// never reads the store, never spawns a build.
     pub fn runs_index_machinery(&self) -> bool {
         self.matching != LibraryMatching::Off && self.index.is_none()
     }
 
-    /// The store's root, resolved against the WORKING directory (exp174:
-    /// everything for a run sits where it is launched; an absolute
+    /// The store's root, resolved against the WORKING directory (everything
+    /// for a run sits where it is launched; an absolute
     /// `index_store_dir` replaces it outright — `Path::join` semantics).
     /// Absolute, so every message names the directory it means.
     pub fn index_store_root(&self) -> std::path::PathBuf {
@@ -513,7 +507,7 @@ pub struct LibraryLookup {
     pub literal_margin: f64,
     pub literal_margin_by_family: bool,
     pub max_packages_by_family: bool,
-    /// The call-context rule (exp153): written only when on, so a dump of
+    /// The call-context rule: written only when on, so a dump of
     /// the default settings is the one it was before the key existed.
     #[serde(
         skip_serializing_if = "call_context_off",
@@ -764,7 +758,7 @@ pub fn library_from_file(file: Option<&ConfigFile>) -> Result<Library, Vec<Strin
 /// The library decision's rules (docs/library-matching-config.md §2).
 /// With no index, names/report search the store (the default) for the
 /// bundle's kind after detection, and skip library names when it holds
-/// none (exp175, `runtime_index`). `index_from_bundle` is refused where
+/// none (`runtime_index`). `index_from_bundle` is refused where
 /// it would be silently ignored, as an index with `off` is.
 fn library_violations(r: &Resolved) -> Vec<String> {
     let mode = r.text("library.matching").unwrap_or_default();
@@ -819,7 +813,7 @@ pub fn cross_key_violations(r: &Resolved) -> Vec<String> {
 impl Config {
     /// The production build: the `--config` file read from disk, the API
     /// key from the ONE environment reader (`crate::env`; no `.env` file is
-    /// read, exp179).
+    /// read).
     pub fn from_process(input: &str, opts: &CommandOptions) -> Result<Config, Vec<String>> {
         let file = match &opts.config {
             Some(path) => Some(ConfigFile::read(path)?),
@@ -941,7 +935,7 @@ impl Config {
             return None;
         }
         // No index passed: which stored index serves the run is a question
-        // of the bundle's KIND, detection's answer (exp175) — the run-time
+        // of the bundle's KIND, detection's answer — the run-time
         // machinery searches the store after detection and skips library
         // names when it holds none for the kind. Nothing to refuse here.
         let dir = match self.library.index_dir()? {

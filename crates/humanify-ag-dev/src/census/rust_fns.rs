@@ -4,8 +4,7 @@
 //! **Which functions.** Every function with a body that is not inside
 //! another function: free fns, inherent and trait-impl methods, trait
 //! default methods, fns in inline `mod` blocks. Closures and fns nested
-//! in a body belong to the function that holds them (the clone census's
-//! TS predecessor took "module-level-ish" functions the same way).
+//! in a body belong to the function that holds them.
 //!
 //! **Test or not.** A unit is TEST code when its file is test code
 //! (`*_test.rs`, or under a crate's `tests/`), when it sits in a module

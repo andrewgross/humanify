@@ -2,7 +2,7 @@
 //! the `const <alias> = require("./m.js")` name in the runnable tree.
 //!
 //! Each IMPORTING file chooses its own alias for each module it requires
-//! (finding #88, 2026-10-06; decision A of the alias investigation). The
+//! (decision A of the alias investigation). The
 //! ladder is the one the emit always had, run per importer:
 //!
 //! 0. the alias THIS importer wrote for that module in the prior tree (read
@@ -17,7 +17,7 @@
 //! the file uses only for locals below its top level is free for a
 //! module whose reads in the file all sit outside those locals' scopes.
 //!
-//! What changed (the WIDENING class, exp057 §2): the alias used to be one
+//! What changed (the WIDENING class): the alias used to be one
 //! per module tree-wide, so a name in ANY importer — or another file
 //! anywhere with the same basename — widened the alias in EVERY importer.
 //! One shadowing local in `parse-tool-rule.js` made `validatePathVal`

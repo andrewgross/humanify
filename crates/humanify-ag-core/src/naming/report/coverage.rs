@@ -1,6 +1,6 @@
-//! `buildCoverageSummary` + `formatCoverageSummary`.
-//! The record is the stats model's [`CoverageSummary`] (its key order is
-//! the TS construction order); the printed block is what the CLI shows.
+//! The coverage summary and its printed block.
+//! The record is the stats model's [`CoverageSummary`]; the printed block
+//! is what the CLI shows.
 
 use humanify_ag_model::js::{format_duration, to_fixed};
 use humanify_ag_model::stats::{
@@ -146,15 +146,14 @@ pub fn census_record(c: &MintedCensus) -> humanify_ag_model::stats::MintedCensus
     }
 }
 
-/// The survivors' provenance split — the TREE-WALK half of the 2026-09-30
-/// provenance meter, generalized from the single-letter special case
-/// (finding #62's monitor, kept as the returned single-letter slice): of
+/// The survivors' provenance split — the TREE-WALK half of the
+/// provenance meter (the single-letter slice is returned too): of
 /// the minted leftovers the census counts, which have a RECORDED decision
 /// behind them — `model_chosen` (some tier APPLIED the surviving name:
 /// the reports' `Renamed` outcomes and the trail's `final_name`s), or
 /// `asked_kept` (asked about and kept: the ask-lane rows' names, the
 /// reports' non-`Renamed` outcomes) — and which have no record anywhere
-/// (`never_asked`, the real gap finding #64 named) or whose retry budget
+/// (`Class::NeverAsked`, the real gap) or whose retry budget
 /// died still-unrenamed (`exhausted`, supplied by the run).
 ///
 /// This joins the run's records BY NAME because binding identity (the

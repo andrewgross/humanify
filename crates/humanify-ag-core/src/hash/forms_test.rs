@@ -17,12 +17,12 @@ fn every_form_is_listed_once_under_a_unique_name() {
 fn the_persisted_stamps_keep_their_values() {
     // An index shard, a vendor manifest and a split ledger are keyed by
     // these; a change is a new era, never a refactor.
-    assert_eq!(MATCH_KEY.version, 5); // exp200: minifier style
+    assert_eq!(MATCH_KEY.version, 5); // Minifier style
 
     assert_eq!(STATEMENT.version, 3);
     assert_eq!(KPI_STATEMENT.stamp(), "kpi-statement/2"); // the eval scorerVersion
-    assert_eq!(LIBRARY_UNITS.stamp(), "units/4"); // exp204: the match key's v5 transforms
-    assert_eq!(VENDOR_CONTENT.stamp(), "vendor-content-key/5"); // exp204: likewise
+    assert_eq!(LIBRARY_UNITS.stamp(), "units/4"); // The match key's v5 transforms
+    assert_eq!(VENDOR_CONTENT.stamp(), "vendor-content-key/5"); // Likewise
     assert_eq!(LIBRARY_LITERALS_VERSION, 1);
     let stamped: Vec<&str> = FORMS
         .iter()
@@ -55,8 +55,8 @@ fn derived_forms_move_with_their_base() {
 
 #[test]
 fn the_index_forms_carry_the_match_key_v5_settings() {
-    // exp204 re-fingerprinted the library index under the match key's v5
-    // settings (exp200's identity transforms: concise arrow body,
+    // The library index is fingerprinted under the match key's v5
+    // settings (the identity transforms: concise arrow body,
     // parentheses, wrapper spelling; private names slotted): `units/4`,
     // `vendor-content-key/5`. The index forms still derive from a FROZEN
     // copy of those settings, never from MATCH_KEY itself — a later

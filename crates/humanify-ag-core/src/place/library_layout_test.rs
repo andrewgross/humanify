@@ -1,5 +1,5 @@
-//! The names-mode placement planner's fixtures (library-names plan step 4,
-//! exp156). The planner is PURE: claims in, move/leave decisions out.
+//! The names-mode placement planner's fixtures. The planner is PURE: claims
+//! in, move/leave decisions out.
 
 use std::collections::BTreeMap;
 
@@ -126,7 +126,7 @@ fn an_unclaimed_region_stays() {
     assert_eq!(out.regions[0].leave_reason(), Some("unclaimed"));
 }
 
-// exp157: the bundler scatters a package between versions, so the same
+// The bundler scatters a package between versions, so the same
 // module can carry claims in one version and none in the other. When the
 // region's whole-module key has a CLEAN index answer — one owner, one
 // file — the index alone is enough evidence: the region moves to the
@@ -234,7 +234,7 @@ fn synthetic_names_come_from_the_region_s_own_content_not_the_bundle() {
     // No index answers at all: each group of ms takes a synthetic name
     // derived from its OWN sort key — the module's head statement's
     // rename-invariant hash — so nothing about the other regions or the
-    // bundle's order can rename it (exp157: the ordinal scheme renumbered
+    // bundle's order can rename it (the ordinal scheme renumbered
     // a package's synthetic regions whenever a version's composition
     // added or dropped one, and the shared content landed at a new path).
     let answers = BTreeMap::new();
@@ -274,7 +274,7 @@ fn synthetic_names_come_from_the_region_s_own_content_not_the_bundle() {
     );
 }
 
-// exp157, the brief's composition fixture: the same library region
+// The composition fixture: the same library region
 // discovered with slightly different composition — a sibling region of
 // the same package arrives in one version and not the other — must land
 // the SAME vendor path. Under the ordinal scheme the sibling shifted
@@ -338,11 +338,11 @@ fn a_synthetic_name_tie_keeps_its_members_distinct_by_arrival_order() {
     );
 }
 
-// D1 (library-names plan step 7): a package's regions ALL coalesce under
+// A package's regions ALL coalesce under
 // its folder. A file path two regions claim moves the best claimant only;
 // the loser re-paths to its OWN synthetic in-package name instead of
 // staying put — a `vendor/ms/index.js` beside a stayed region is exactly
-// the split Andrew ruled out.
+// the split this rule exists to prevent.
 #[test]
 fn a_duplicate_file_s_loser_repaths_inside_the_package() {
     let answers = BTreeMap::from([
@@ -526,7 +526,7 @@ fn a_scoped_package_lays_out_under_its_scope() {
     );
 }
 
-// exp211 case (c): the index holds the whole-module key under the
+// A key with several owners: the index holds the whole-module key under the
 // claiming package AND another one (aws-sdk's nested-clients re-ships
 // client-sts's modules under `dist-cjs/submodules/sts/`). The index does
 // not give the key to SOMEONE ELSE — it gives it to the claim too — so
@@ -589,7 +589,7 @@ fn carried(claims: &[Option<&str>], sort: &str, prior: &str) -> RegionInput {
     }
 }
 
-// exp211 case (a): lodash and lodash-es ship the same function bodies, and
+// Family twins: lodash and lodash-es ship the same function bodies, and
 // discovery's propagation claims an ESM-inlined module for one or the other
 // depending on which neighbour reached it first. The prior release filed
 // this exact content under `lodash-es`; a claim for its family twin keeps
@@ -682,7 +682,7 @@ fn a_carried_package_must_hold_the_key_when_the_index_answers() {
     );
 }
 
-// exp211, the dependency evidence: discovery claims one ajv module for the
+// The dependency evidence: discovery claims one ajv module for the
 // fork `@redocly/ajv` (whose files hold the same key) while the bundle's
 // other ajv modules answer ONLY to `ajv`. The package the bundle evidently
 // carries — the most regions placed on a key no one else holds — is the

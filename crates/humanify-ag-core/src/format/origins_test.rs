@@ -1,4 +1,4 @@
-//! Statement provenance (exp166): every statement the formatter prints
+//! Statement provenance: every statement the formatter prints
 //! names the INPUT statement its contents came from — including the
 //! statements the beautify synthesizes by splitting one input statement
 //! into several (`var a = 1, b = 2;`, `x(), y();`). The naming era maps a

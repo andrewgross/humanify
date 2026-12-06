@@ -4,7 +4,7 @@
 //! ([`super::readers`]) read the [`ModuleProvenance`] these return.
 //!
 //! Researched against Bun 1.3.14 / 1.4.x and esbuild 0.27.2 source and
-//! real builds (/work/library-identity-2026-10-10/bun-layout.md §2, §4):
+//! real builds:
 //!
 //! - **Bun** keeps only `/*!` (and `//!`) legal comments, in place, next to
 //!   the module (`lexer.zig`: `text[2] == '!'`); the classification reads

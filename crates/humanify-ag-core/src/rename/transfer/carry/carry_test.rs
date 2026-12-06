@@ -1,5 +1,4 @@
-//! TS originals: `src/rename/prior-match-map.test.ts` (its five cases) and
-//! the carry's slice contract.
+//! The prior match map's five cases and the carry's slice contract.
 
 use super::{build_prior_match_map, empty_matcher_carry, matcher_carry};
 

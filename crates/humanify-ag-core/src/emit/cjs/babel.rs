@@ -1,9 +1,9 @@
-//! The Babel `NodePath` questions cjs-emit.ts asks, answered over oxc's
+//! The Babel `NodePath` questions the runnable emit asks, answered over oxc's
 //! node table. Babel has no `ParenthesizedExpression` (a path's parent is
 //! the first non-paren ancestor) and models an object/class METHOD as one
 //! function node whose scope includes its key; oxc hangs a `Function` off
 //! a `MethodDefinition` / method `ObjectProperty` instead. Each predicate
-//! below names the TS function it answers for.
+//! below names the Babel question it answers.
 
 use oxc_ast::AstKind;
 use oxc_ast::ast::{BindingPattern, CallExpression, Expression, PropertyKind, UnaryOperator};
@@ -33,7 +33,7 @@ fn spine_optional(e: &Expression<'_>) -> bool {
     }
 }
 
-/// Babel types this call `OptionalCallExpression` (lesson 14).
+/// Babel types this call `OptionalCallExpression`.
 pub(crate) fn is_babel_optional_call(c: &CallExpression<'_>) -> bool {
     c.optional || spine_optional(&c.callee)
 }
@@ -75,7 +75,7 @@ pub(crate) fn delete_of(nodes: &AstNodes<'_>, id: NodeId, span: Span) -> Option<
 }
 
 /// `t.isUnaryExpression(parent) && parent.operator === "delete"` (the
-/// argument check left out, as the TS's write-target test does).
+/// argument check left out: this is the write-target test).
 pub(crate) fn parent_is_delete(nodes: &AstNodes<'_>, id: NodeId) -> bool {
     matches!(
         babel_parent(nodes, id).map(|p| nodes.kind(p)),
@@ -175,8 +175,8 @@ pub(crate) fn classify_write(nodes: &AstNodes<'_>, id: NodeId, span: Span) -> Wr
         }
         _ => {}
     }
-    // `insideDeclaratorPattern`: below the nearest statement, a declarator
-    // whose id contains the identifier.
+    // Inside a declarator pattern: below the nearest statement, a
+    // declarator whose id contains the identifier.
     let mut cur = Some(p);
     while let Some(n) = cur {
         let kind = nodes.kind(n);

@@ -80,22 +80,22 @@ const ENTRIES: [(&str, &str); 2] = [("req", "entries/req.cjs"), ("dyn", "entries
 const PURITY: f64 = 0.9;
 
 /// What a module shard's unit rows are, beyond the fingerprint: 2 = rows
-/// of pre-bundled ("sponge") files are dropped ([`sponge_evidence`], exp097
-/// step 3); 3 = the same rows, and the shard's notes now record the drops
+/// of pre-bundled ("sponge") files are dropped ([`sponge_evidence`]);
+/// 3 = the same rows, and the shard's notes now record the drops
 /// (2's shards carried empty sponge notes); 4 = no file-name evidence, and
 /// only a strict module-marker comment counts (2/3 dropped right rows:
 /// esquery's own min build, glob comments that mention node_modules); 5 =
-/// region-aware (exp124): a marker drops only the units inside the region
+/// region-aware: a marker drops only the units inside the region
 /// it opens, the file's own code outside every foreign region keeps its
 /// rows ([`SpongeRegions`] says what the foreign regions become); 6 =
-/// source-confirmed (exp213): a unit whose strings and property names its
+/// source-confirmed: a unit whose strings and property names its
 /// mapped source file does not hold has no row ([`crate::confirm`]), and
 /// the notes count every row's verdict. In every module shard's key.
 pub const UNIT_ROWS_VERSION: &str = "unit-rows/6";
 
 /// What the units inside a FOREIGN region of a pre-bundled file become (a
 /// region whose bundler module marker names another package's
-/// `node_modules` path; exp124).
+/// `node_modules` path).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SpongeRegions {
     /// No rows: the copy is nobody's here.
@@ -103,8 +103,6 @@ pub enum SpongeRegions {
     Drop,
     /// Rows of the package the marker names, at the version its pnpm
     /// store path spells, as that package's file (no version: dropped).
-    /// exp124 refuted it under scorer 9 on a truth gap (a nested chunk's
-    /// publisher, exp125's scorer 10 `via`); exp130 re-judges it.
     Origin,
 }
 
@@ -133,7 +131,7 @@ use humanify_ag_core::libindex::units::UNIT_ROW_MIN_NODES;
 pub struct BuildConfig {
     /// `name` or `name@version` (a pin), one per entry.
     pub packages: Vec<String>,
-    /// A RESOLVED spec (exp184, `--spec`): the plan is the resolution's
+    /// A RESOLVED spec (`--spec`): the plan is the resolution's
     /// selections, and the file path below is unused.
     pub spec: Option<crate::planner::ResolvedSpec>,
     /// Normalised (`asof::parse_as_of`).
@@ -142,11 +140,11 @@ pub struct BuildConfig {
     pub store: PathBuf,
     pub work: PathBuf,
     pub out: Option<PathBuf>,
-    /// The recipes to build (`--recipe`, in command-line order: the first
+    /// The recipes to build (the spec's `build.recipes`, in order: the first
     /// of each bundler is its default slice).
     pub recipes: Vec<RecipeBuild>,
     pub jobs: usize,
-    /// Parallel merge workers (exp162): the merge partitions the key
+    /// Parallel merge workers: the merge partitions the key
     /// space into this many contiguous ranges, one worker each; 1 (the
     /// default) is the streaming merge's own path, byte-identical.
     pub merge_jobs: usize,
@@ -162,23 +160,23 @@ pub struct BuildConfig {
     /// What a pre-bundled file's foreign regions become.
     pub sponge_regions: SpongeRegions,
     /// Suppress the plan printout and the per-task progress lines: the
-    /// in-process run-time build (exp154, `cache::build_runtime`) runs
+    /// in-process run-time build (`cache::build_planned`) runs
     /// inside a pipeline, where stray stdout would corrupt the run's
     /// surface. The FAILED lines stay (stderr, errors only).
     pub quiet: bool,
     /// Restore the packages' ORIGINAL identifier names beside the unit
-    /// rows (exp159): every unit print also carries the names its slots
+    /// rows: every unit print also carries the names its slots
     /// stand for, recovered from the build's own sourcemap and the
     /// package's installed sources. Default off — the shard rows are
     /// byte-identical without it (a `names/1` stamp marks an index built
     /// with it).
     pub names: bool,
-    /// `name@version:reason` specs (exp161): the version leaves the plan
+    /// `name@version:reason` specs: the version leaves the plan
     /// and the refusal is recorded like the plan's own. A package whose
     /// build OOMs workers solo gets one refusal entry, never a
     /// special-case retry path.
     pub refuse: Vec<String>,
-    /// Build only chunk I of N (exp184, a spec build split across
+    /// Build only chunk I of N (a spec build split across
     /// invocations): the plan is resolved in FULL, the BUILDS limited to
     /// the chunk's packages (the planned packages sorted, split into N
     /// contiguous groups), and nothing merged or written. The chunks
@@ -188,7 +186,7 @@ pub struct BuildConfig {
 }
 
 /// What the run-time build records into the run's profiler, and the two
-/// noticeboards its caller reads (exp154, library-names-plan step 3):
+/// noticeboards its caller reads (library-names-plan step 3):
 /// the run passes the profiler it plans to write its own profile from,
 /// a stop flag it sets when its wait deadline expires (checked between
 /// tasks), the "current stage" the deadline error names, and the per-stage
@@ -274,7 +272,7 @@ pub struct Task {
     pub reused: Vec<ShardInputs>,
 }
 
-/// One version a plan indexes, with the rule that chose it (exp184: the
+/// One version a plan indexes, with the rule that chose it (the
 /// attribution goes into the build's sidecar).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlannedVersion {
@@ -422,9 +420,9 @@ pub(crate) fn shard_inputs(
             recipe: format!("{RECIPE_VERSION} {}", s.recipe),
             // The shard holds ROWS: its key spells the rows' edge stamp
             // (LIBRARY_EDGE_ROWS_VERSION), never the readable contract's
-            // (f.edges — "edges/2" since exp155's derived callee-print
+            // (f.edges — "edges/2", which adds the derived callee-print
             // table). The flat table is derived from these rows at merge
-            // time, so a store keyed edges/1 — exp152's — is re-merged
+            // time, so a store keyed edges/1 is re-merged
             // by an edges/2 index without one re-fingerprint.
             fingerprint: format!(
                 "{}+{}+{}+{}{}",
@@ -452,7 +450,7 @@ pub(crate) fn shard_inputs(
 /// run-time caller passed a [`Trace`]; the `library.index.plan` stage that
 /// wraps the whole plan belongs to [`build`].
 /// `--refuse` specs (`name@version:reason`): the version leaves the plan
-/// and the refusal is recorded like the plan's own (exp161: a package whose
+/// and the refusal is recorded like the plan's own (a package whose
 /// build OOMs workers solo gets one refusal entry, never a retry path).
 fn refusal_specs(specs: &[String]) -> Result<Vec<(String, String, String)>, BuildError> {
     specs
@@ -479,7 +477,7 @@ pub fn plan(cfg: &BuildConfig, trace: Trace<'_>) -> Result<Plan, BuildError> {
     let mut tasks = Vec::new();
     let mut refused = Vec::new();
     let refusals = refusal_specs(&cfg.refuse)?;
-    // The plan's packages: a resolved spec's selections (exp184), or the
+    // The plan's packages: a resolved spec's selections, or the
     // `--packages` file's specs resolved at plan time (`--pinned` specs
     // join a listed package's pins, or are indexed at their pins alone).
     let selections: Planned = match &cfg.spec {
@@ -824,8 +822,7 @@ fn install(work: &Path, task: &Task, trace: Trace<'_>) -> Result<(PathBuf, Strin
 }
 
 /// Whether `dir` is an earlier install whose tree was removed but whose
-/// lockfile and builds were kept (exp213: exp152's work dirs after the
-/// 2026-11-10 cleanup): it is restored EXACTLY from its lockfile
+/// lockfile and builds were kept: it is restored EXACTLY from its lockfile
 /// ([`npm_ci`], npm's cache), so the stored builds stay the builds of the
 /// tree their maps name, and a replay re-fingerprints them without one
 /// re-resolve or re-bundle. A fresh `npm install --before` could resolve
@@ -1020,7 +1017,7 @@ fn bundled_files(dir: &Path, recipes: &[Recipe]) -> BTreeSet<PathBuf> {
 }
 
 /// The literal shard: every source file of the installed packages that a
-/// build of `slices` contains (exp095 selection lab: ~70% of a whole-tree
+/// build of `slices` contains (measured: ~70% of a whole-tree
 /// literal table is files no bundle pulls in — other entry points, CLI
 /// scripts, data, shipped tests), owned by its nearest package.json. With
 /// no slices there is nothing to restrict by: every file.
@@ -1503,7 +1500,7 @@ fn unit_edges(
 }
 
 /// Whether a package's source file holds pre-bundled copies of OTHER
-/// packages ("sponge", exp095 SYNTHESIS §8, exp097 step 3), read off the
+/// packages ("sponge"), read off the
 /// file itself. A file NAME is not evidence here (unlike the literal
 /// table's [`is_sponge_file`]): a package's own minified build is its own
 /// code — esquery's main IS `dist/esquery.min.js` (measured: the name rule
@@ -1516,7 +1513,7 @@ pub enum Sponge {
     VendoredPath,
     /// A bundle that kept its bundler's MODULE MARKERS, at least one naming
     /// another package's `node_modules` path ([`module_marker`]): the
-    /// file's regions in line order (exp124: only the foreign ones are
+    /// file's regions in line order (only the foreign ones are
     /// copies).
     Regions(Vec<Region>),
 }
@@ -1618,8 +1615,7 @@ pub fn sponge_evidence(owner: &crate::sourcemap::Owner, path: &Path) -> Sponge {
     }
 }
 
-/// A bundled file's module regions, in line order (the truth's marker rule,
-/// experiments/096-library-matching-score/origins.py `marker_regions7`):
+/// A bundled file's module regions, in line order:
 /// every module marker opens a region ([`module_marker`]); rolldown's
 /// `//#endregion` returns to the file's own code, except that a lazily
 /// initialised module's body right after it (`__esm(` / `__esmMin(`) stays
@@ -1881,7 +1877,7 @@ pub(crate) fn execute(cfg: &BuildConfig, task: &Task, trace: Trace<'_>) -> Resul
     }
     // The install tree is SCRATCH: the store's shards are the durable
     // artifact, and a whole default spec's trees are millions of files —
-    // the 2026-11-03 build exhausted the filesystem's INODES (244M, 0
+    // one build exhausted the filesystem's INODES (244M, 0
     // free) long before its bytes. A later run reinstalls what a missing
     // shard needs (npm's own cache makes that cheap); a FAILED task keeps
     // its tree (usually small, and what a bundle failure is debugged in).
@@ -1949,7 +1945,7 @@ pub struct BuildOutcome {
 /// Chunk `i` of `n` over the plan's sorted package names: dealt round
 /// robin, so a family of adjacent names (`@aws-sdk/*`: hundreds of big
 /// installs) spreads over every chunk instead of loading one — chunks
-/// run concurrently (scripts/build-index.sh), so balance is wall time.
+/// run concurrently, so balance is wall time.
 pub(crate) fn chunk_of(names: &[String], i: usize, n: usize) -> BTreeSet<&String> {
     names
         .iter()
@@ -1965,7 +1961,7 @@ pub(crate) fn chunk_of(names: &[String], i: usize, n: usize) -> BTreeSet<&String
 ///
 /// The merge streams: every task's shards are read from the store one at
 /// a time, in label order — never all at once. With `cfg.merge_jobs > 1`
-/// (exp162) the workers partition the key space into contiguous ranges,
+/// the workers partition the key space into contiguous ranges,
 /// each streaming EVERY shard in label order and keeping its range's
 /// rows; the segments concatenate in range order into the same bytes.
 /// A `--chunk I/N` build: build ONLY the chunk's packages' shards, write
@@ -2022,8 +2018,7 @@ pub fn run(cfg: &BuildConfig, dry_run: bool) -> Result<BuildOutcome, BuildError>
     build(cfg, dry_run, Trace::default())
 }
 
-/// [`run`] with the run-time caller's [`Trace`] (exp154,
-/// library-names-plan step 3): every stage is a `library.index.<stage>`
+/// [`run`] with the run-time caller's [`Trace`]: every stage is a `library.index.<stage>`
 /// span when a profiler is given, a stop flag ends the package sweep at
 /// the next task boundary, and the counts come back for the caller's
 /// build sidecar.

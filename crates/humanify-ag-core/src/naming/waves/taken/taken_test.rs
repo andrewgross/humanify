@@ -1,4 +1,4 @@
-//! The shared-snapshot taken set (finding #66's fix): membership over
+//! The shared-snapshot taken set: membership over
 //! the chain's layers is membership over the union the private clone
 //! used to hold; the snapshot-at-build freeze is the Arc's immutability
 //! (a refreshed map entry REPLACES the Arc, it never mutates it); the
@@ -32,7 +32,7 @@ fn a_shared_snapshot_answers_two_viewholders_identically() {
     let a = TakenNames::new(vec![shared.clone(), set(&["qBase"])]);
     let b = TakenNames::new(vec![shared, set(&["run"])]);
     // The SAME Arc: one snapshot, however many contexts were built over
-    // the unchanged scope — the #56 sharing, observable by pointer.
+    // the unchanged scope — the sharing, observable by pointer.
     assert_eq!(Arc::as_ptr(&a.layers()[0]), Arc::as_ptr(&b.layers()[0]));
     assert!(a.contains("eventHooks") && b.contains("eventHooks"));
     assert!(a.contains("qBase") && !b.contains("qBase"));

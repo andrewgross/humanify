@@ -1,18 +1,15 @@
-//! Validated rename's tests, ported from `src/rename/validated-rename.test.ts`
-//! and `src/rename/scope-era.test.ts`.
+//! Validated rename's tests.
 //!
-//! The behavior layer is the TS probe (`test/parity/wp31-rename-probe.mjs`
-//! over `wp31-rename-scenarios.mjs`, frozen at `test/parity/wp31-rename.json`):
-//! every TS test case is a scenario there — the same program, the same
-//! calls, run on the REAL TS functions — plus probes of the subtle
+//! The behavior layer is the frozen spec (`test/parity/wp31-rename.json`):
+//! each scenario there is a program, the calls made on it and the recorded
+//! verdicts — plus probes of the subtle
 //! predicates (class-declaration aliases, catch params, `arguments`,
 //! function/class expression names, Annex-B block functions, the export
 //! restructure, pattern params, the switch discriminant, computed method
 //! keys). `rename_scenarios_match_the_ts_probe` replays each against the
 //! overlay and asserts every verdict AND the final name of every binding.
 //!
-//! What the replay cannot express is ported as unit tests below, each
-//! quoting its TS case.
+//! What the replay cannot express is held by the unit tests below.
 
 use serde_json::{Value, json};
 
@@ -161,21 +158,21 @@ fn final_names(state: &RenameState) -> Value {
     )
 }
 
-/// The probe scenarios where the Rust DELIBERATELY differs from the TS
-/// since finding #55 (post-cutover): the TS renamed a named export's own
-/// binding (`export function mitt` in place — the module's API changed;
-/// `export const a` by splitting the declaration — #16's dead-name class).
-/// The Rust refuses both (`exported-name`); the unit tests at the end of
-/// this file hold the new behavior, every other scenario still replays.
+/// The spec scenarios the applier DELIBERATELY differs from: the spec
+/// records a rename of a named export's own binding (`export function mitt`
+/// in place — the module's API changed; `export const a` by splitting the
+/// declaration, which leaves a dead name).
+/// The applier refuses both (`exported-name`); the unit tests at the end of
+/// this file hold that behavior, every other scenario still replays.
 const DIVERGES_FROM_THE_TS_55: &[&str] = &[
     "vr: preserves the external name when renaming an exported binding",
     "vr: keeps the named export declaration form when renaming its id",
     "x: export var restructure — the Babel renamer path, then the fast path",
 ];
 
-/// Every TS test case of validated-rename.test.ts and scope-era.test.ts,
-/// plus the extra predicate probes: each verdict and every binding's final
-/// name, exactly as the real TS functions produced them.
+/// Every scenario of `test/parity/wp31-rename.json`, the extra predicate
+/// probes included: each verdict and every binding's final
+/// name, exactly as the spec records them.
 #[test]
 fn rename_scenarios_match_the_ts_probe() {
     let raw = include_str!("../../../../../test/parity/wp31-rename.json");
@@ -252,9 +249,8 @@ fn attempt(state: &mut RenameState, scope: BScopeId, old: &str, new: &str) -> Re
     )
 }
 
-/// TS: "fastRenameBinding input guard — throws when handed a builtin target
-/// — callers must validate first". The mutation primitive refuses an
-/// unvalidated target loudly.
+/// The input guard: handed a builtin target, the mutation primitive refuses
+/// the unvalidated target loudly.
 #[test]
 #[should_panic(expected = "invalid rename target")]
 fn the_mutation_primitive_refuses_a_builtin_target() {
@@ -265,8 +261,7 @@ fn the_mutation_primitive_refuses_a_builtin_target() {
     });
 }
 
-/// TS: "fastRenameBinding input guard — throws when handed a reserved word
-/// target".
+/// The input guard also refuses a reserved-word target.
 #[test]
 #[should_panic(expected = "invalid rename target")]
 fn the_mutation_primitive_refuses_a_reserved_word_target() {
@@ -277,9 +272,8 @@ fn the_mutation_primitive_refuses_a_reserved_word_target() {
     });
 }
 
-/// TS: scope-era "stays at zero for ordinary renames — no eras, nothing to
-/// flip": one applied rename records one claim; the ledger-only counter is
-/// zero (in the Rust, structurally — one scope table).
+/// One applied rename records one claim; the ledger-only counter is
+/// zero (structurally — one scope table).
 #[test]
 fn claims_count_applied_renames_and_the_ledger_counter_stays_zero() {
     program_state("function f() { let aa = 1; use(aa); }", |state| {
@@ -297,12 +291,10 @@ fn claims_count_applied_renames_and_the_ledger_counter_stays_zero() {
     });
 }
 
-/// TS: scope-era "attributes the flip to the guard that made it". The TS
-/// needs the claim ledger because TWO scope trees coexist; the headline
-/// capture's verdict (the outer rename rejected as shadows-child — asserted
-/// by the replay's era scenario) is what the ledger restores. In the Rust
-/// there is one table, so the verdict comes from the maps themselves and
-/// no guard is ever attributed to a ledger: every by-guard counter is zero.
+/// The headline capture's verdict (the outer rename rejected as
+/// shadows-child — asserted by the replay's era scenario) comes from the
+/// maps themselves: there is one scope table, so
+/// no guard is attributed to a ledger and every by-guard counter is zero.
 #[test]
 fn the_era_capture_is_rejected_without_any_ledger_attribution() {
     let code = "\nfunction getFileWriter() {\n  let outerDir = null;\n  register({ writeFn: (task) => {\n    let innerDir = dirname(getPath());\n    let changed = outerDir !== innerDir;\n    outerDir = innerDir;\n    return changed;\n  }});\n}";
@@ -333,9 +325,9 @@ fn the_era_capture_is_rejected_without_any_ledger_attribution() {
     });
 }
 
-/// The applier records the TS's standard row (`transferOwnedPair`): the
+/// The applier records the standard row: the
 /// binding under the old name, `{tier, applied|rejected, reason, newName}`;
-/// a missing binding (no-binding) records nothing, as `if (trailBinding)`.
+/// a missing binding (no-binding) records nothing.
 #[test]
 fn the_applier_records_the_standard_trail_row() {
     program_state("var a = 1; var b = 2;", |state| {
@@ -357,7 +349,7 @@ fn the_applier_records_the_standard_trail_row() {
     });
 }
 
-/// Opting out of the standard row is counted (02 §5: a tier cannot run
+/// Opting out of the standard row is counted (a tier cannot run
 /// untrailed unseen).
 #[test]
 fn trail_opt_outs_are_counted() {
@@ -394,8 +386,8 @@ fn trail_opt_outs_are_counted() {
     });
 }
 
-/// exp066 provenance rule (`carriedNames.record` in attemptValidatedRename):
-/// a below-floor name APPLIED is carried; a descriptive one is not.
+/// Provenance rule: a below-floor name APPLIED is carried; a descriptive
+/// one is not.
 #[test]
 fn below_floor_applied_names_are_carried() {
     program_state("var a = 1, b = 2, c = 3;", |state| {
@@ -485,13 +477,14 @@ fn finish_hands_the_render_every_renamed_symbol() {
     );
 }
 
-/// The rename freeze's consumer (`isBindingEvalTaintFrozen`, soundness.ts)
-/// against the TS probe (`test/parity/wp31-soundness-probe.mjs`, frozen at
-/// `test/parity/wp31-soundness.json`): every binding of every snippet —
+/// The rename freeze's consumer (`is_binding_eval_taint_frozen`) against
+/// the frozen spec (`test/parity/wp31-soundness.json`): every binding of
+/// every snippet —
 /// with / direct eval / locally bound eval / class methods / static blocks
-/// (the TS taints FUNCTIONS via the path's getFunctionParent but asks the
-/// binding's SCOPE getFunctionParent, which stops at a static block — so a
-/// static-block binding is never frozen) / object methods / arrows.
+/// (FUNCTIONS are tainted via the path's getFunctionParent, but the binding
+/// is asked through its SCOPE's getFunctionParent, which stops at a static
+/// block — so the spec records a static-block binding as not frozen) /
+/// object methods / arrows.
 #[test]
 fn eval_taint_freeze_matches_the_ts_probe() {
     let raw = include_str!("../../../../../test/parity/wp31-soundness.json");
@@ -532,14 +525,13 @@ fn eval_taint_freeze_matches_the_ts_probe() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// 16-findings-queue #15, FIXED TS-first (2026-09-25): renaming a catch
-/// parameter to the name of an initialized `var` declared in its own body
-/// was APPLIED — Annex B hoists the declaration, but its initializer runs in
-/// the catch against the renamed param, so the outer `x` was never assigned
-/// (`test/parity/wp31-catch-var-capture-repro.mjs`: 5 before, undefined
-/// after). The guard now treats the outer binding's own initialized
-/// declarator inside the block as a write; an UNinitialized `var` writes
-/// nothing and stays allowed (the TS negative control).
+/// Renaming a catch parameter to the name of an initialized `var` declared
+/// in its own body is refused — Annex B hoists the declaration, but its
+/// initializer runs in the catch against the renamed param, so the outer `x`
+/// would stay unassigned (the function returns 5 before, undefined after).
+/// The guard treats the outer binding's own initialized declarator inside
+/// the block as a write; an UNinitialized `var` writes nothing and stays
+/// allowed (the negative control).
 #[test]
 fn the_catch_var_capture_is_rejected() {
     let cases = [
@@ -579,16 +571,16 @@ fn the_catch_var_capture_is_rejected() {
     }
 }
 
-/// exp212 (2.1.89 cold walk, 2026-11-10): the OTHER direction of #15.
+/// The OTHER direction of the catch-parameter capture above.
 /// The disposal lowering emits `catch (e) { var err = e; } finally {
 /// dispose(err); }`. With the catch param already renamed to `x`, renaming
-/// the function-scoped `var err` to `x` too was APPLIED: none of its reads
+/// the function-scoped `var err` to `x` too is refused: none of its reads
 /// sits under the catch, but its own initialized declarator does, and
-/// there `var x = x` assigns the param to itself — the hoisted `x` the
-/// finally reads stays undefined. The rename invariant rejected the whole
-/// file. The declarator is a write of the binding inside the catch scope,
-/// so `shadows-child` must see it; an uninitialized `var` writes nothing
-/// and stays allowed (as in #15).
+/// there `var x = x` would assign the param to itself — the hoisted `x` the
+/// finally reads would stay undefined. The declarator is a write of the
+/// binding inside the catch scope, so `shadows-child` sees it; an
+/// uninitialized `var` writes nothing and stays allowed (as in the test
+/// above).
 #[test]
 fn renaming_a_catch_body_var_to_the_catch_param_name_is_rejected() {
     let cases = [
@@ -621,7 +613,7 @@ fn renaming_a_catch_body_var_to_the_catch_param_name_is_rejected() {
     }
 }
 
-/// exp212, the up walk's exact sequence on its rejected method (shape
+/// The exact sequence a version walk hit on its rejected method (shape
 /// only: an object method whose disposal lowering keeps the caught error
 /// in a function-scoped `var` for the `finally`). The run applied the
 /// catch param `O` → `readError`, then a re-ask named the var `T` →
@@ -655,9 +647,9 @@ fn the_2_1_89_disposal_catch_sequence_is_refused() {
     });
 }
 
-/// The waves' fresh-era re-crawl (WP4.3): a rename moves the name to the
-/// END of Babel's map; a re-crawl (a fresh Scope object after the
-/// prior-match cache clear) lists registration order under current names.
+/// The waves' fresh-era re-crawl: a rename moves the name to the
+/// END of Babel's map; a re-crawl (a fresh Scope object) lists
+/// registration order under current names.
 #[test]
 fn a_recrawl_restores_registration_order_under_current_names() {
     program_state("{ let a = 1; let b = 2; let c = 3; }", |state| {
@@ -699,7 +691,7 @@ fn program_globals_keep_babels_insertion_order() {
 }
 
 // ---------------------------------------------------------------------------
-// Finding #55: an export name is the module's API — it never changes
+// An export name is the module's API — it stays unchanged
 // ---------------------------------------------------------------------------
 
 /// Attempt `old -> new` in the program scope.
@@ -733,7 +725,7 @@ fn an_exported_function_or_class_declaration_keeps_its_name() {
     assert_exported_name_refused("export async function* gen() {}", "gen");
 }
 
-/// `export var/let/const`, single, multi-declarator (#16's zustand shape)
+/// `export var/let/const`, single, multi-declarator (the zustand shape)
 /// and destructured: every declared binding IS an export name.
 #[test]
 fn an_exported_variable_keeps_its_name() {
@@ -817,7 +809,7 @@ fn a_reexport_binds_no_local() {
 }
 
 // ---------------------------------------------------------------------------
-// The decision ledger (2026-09-30, Andrew's provenance targeting)
+// The decision ledger (Andrew's provenance targeting)
 // ---------------------------------------------------------------------------
 
 /// The sweep targets bindings by LEDGER, not by name shape: an LLM-ask row

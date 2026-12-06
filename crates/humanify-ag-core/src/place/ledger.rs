@@ -1,5 +1,4 @@
-//! The persisted split ledger — TS `StableSplitLedger` / `FossilLedgerModule`
-//! (src/split/stable-split.ts) — the cross-release memory the placement
+//! The persisted split ledger — the cross-release memory the placement
 //! strategies READ. A field this binary always writes is required: a ledger
 //! without one was written by another pipeline and is refused at the read.
 //! The optional fields are the ones a run legitimately leaves out (a regime
@@ -23,7 +22,7 @@ pub struct FossilLedgerModule {
     pub declared: Vec<String>,
     pub tokens: Vec<String>,
     /// The module's original source path, when the bundler kept it
-    /// (esbuild's unminified form — exp075). Recorded metadata ONLY:
+    /// (esbuild's unminified form). Recorded metadata ONLY:
     /// no placement or matching tier reads it.
     #[serde(
         rename = "sourcePath",
@@ -97,9 +96,9 @@ impl StableSplitLedger {
     /// `fossilModules[].hashes`) written by THIS hash function? The ONE
     /// owner of the version question: the hash tier, the emission
     /// alignment and the fossil matcher all refuse a ledger for which this
-    /// is false — a stale-era ledger (the TS's `hashVersion: 1`, or an
-    /// older Rust hash era) is never joined against this run's own hashes
-    /// (WP5.6e; every era since, re-keyed via
+    /// is false — a stale-era ledger (an older `hashVersion`) is not
+    /// joined against this run's own hashes
+    /// (every era since, re-keyed via
     /// [`rederive_stale_era_hashes`] or refused loudly).
     pub fn hashes_current(&self) -> bool {
         self.hash_version == STATEMENT.version
@@ -109,8 +108,7 @@ impl StableSplitLedger {
 /// What [`rederive_stale_era_hashes`] proved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rederived {
-    /// The era the ledger carried before the re-derivation (`1` = the TS
-    /// bytes; `2` = the pre-exp094b Rust era).
+    /// The era (`hashVersion`) the ledger carried before the re-derivation.
     pub recorded_version: u64,
     pub statements: usize,
     /// Distinct hash classes — the same count on both sides (a bijection).
@@ -185,9 +183,8 @@ alignment and fossil matching run WITHOUT prior hashes this hop"
 }
 
 /// Settle which hashes a freshly-read prior ledger offers this run: its own
-/// when current, re-derived from `prior_text` when a STALE era's (the TS's
-/// `hashVersion: 1`, or an older Rust hash era — exp094b bumped the Rust
-/// to 3), else refused.
+/// when current, re-derived from `prior_text` when a STALE era's (an older
+/// `hashVersion`), else refused.
 pub fn settle_prior_hashes(
     ledger: &mut StableSplitLedger,
     prior_text: Option<&str>,
@@ -208,11 +205,9 @@ pub fn settle_prior_hashes(
     }
 }
 
-/// Bring a STALE-era ledger onto THIS hash function (WP5.6e brought the
-/// TS's `hashVersion: 1` across; exp094b widened the same machinery to
-/// every older era, because a version bump makes the previous Rust era a
-/// stale one too) by re-deriving its statement hashes from the prior
-/// release's own text — R6's promise.
+/// Bring a STALE-era ledger onto THIS hash function (every older era: a
+/// version bump makes the previous era a stale one too) by re-deriving its
+/// statement hashes from the prior release's own text.
 ///
 /// `prior_text` is the prior's `humanified.js` (the shipped text the ledger
 /// was written from: one wrapper statement per `order` entry). Its

@@ -1,8 +1,6 @@
-//! Library functions in a mixed file — TS plugin.ts `detectAndMarkLibraries`
-//! / `markLibraryFunctionsPreDone` (the freeze, before any transfer) and
-//! `runLibraryPrefixPass` (after the waves), with
-//! `src/rename/library-prefix-resolver.ts`: every eligible binding of a
-//! library function is renamed `<sanitized library>_<name>` through
+//! Library functions in a mixed file — the freeze (before any transfer)
+//! and the library-prefix pass (after the waves): every eligible binding
+//! of a library function is renamed `<sanitized library>_<name>` through
 //! validated rename — deterministic, no LLM.
 //!
 //! The classification itself (which functions are library code) is owned
@@ -22,7 +20,7 @@ use crate::rename::transfer::rows::Rows;
 use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
 
 /// One `artifactDump.recordName` row from a path the strategy trail does
-/// not see. `span` None = the TS's no-position sentinel (-1/-1).
+/// not see. `span` None = no position (-1/-1 in the dump).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordedName {
@@ -59,10 +57,10 @@ pub fn sanitize_library_name(name: &str) -> String {
     out
 }
 
-/// `runLibraryPrefixPass` over the classified functions. A function on a
+/// The library-prefix pass over the classified functions. A function on a
 /// with/direct-eval scope chain (`eval_tainted`, by span) is skipped: eval
 /// resolves its bindings by their ORIGINAL names at runtime, so a prefix
-/// breaks the shipped code (finding #43, fixed TS-first 2026-09-25).
+/// breaks the shipped code.
 pub fn run_library_prefix_pass(
     state: &mut RenameState,
     rows: &Rows,

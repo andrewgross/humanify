@@ -188,7 +188,11 @@ All paths relative to the repo root; every citation is the current code.
 - **Default (relaxed):** `FastTier::Relaxed(Levers::all())` — both
   decision-changing levers on. Selected by `CommandOptions::fast_tier`
   (`unified.rs:107-119`, default at `:118`); the levers are
-  `window-lanes` and `defer-shadowed` (`crates/humanify-ag-core/src/fast.rs:20-32`).
+  `window-lanes` and `defer-shadowed` (`fast.rs:20-32`; that file was deleted
+  with `--sequential`, its last text is
+  `git show experiments-code-final:crates/humanify-ag-core/src/fast.rs`).
+  Today this is the only schedule: both levers are always on, in
+  `crates/humanify-ag-core/src/naming/waves/processor.rs`.
 - **--sequential:** `FastTier::Exact` (`unified.rs:114`) — both levers off,
   byte-identical to the pre-2026-09-28 default at the same `--batch-size`
   (`fast.rs:5-9`). Round B costs its own round inside the wave. The legacy

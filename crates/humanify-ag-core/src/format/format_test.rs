@@ -1,10 +1,9 @@
-//! `core::format` against the TS beautify's own bytes: the committed
-//! goldens (test/parity/format-goldens.json — each case's
-//! `transformWithPlugins(code, [])` and `createBabelPlugin()(code)` output,
-//! or the error Babel threw, captured by test/parity/format-probe.ts from a
-//! frozen tree of the rust-port commit). The goldens are the formatter's
-//! frozen spec: the beautifier's own __tests__ inputs, babel.test.ts,
-//! finding #42's bugs, the traversal engine's queue/requeue/insert/remove
+//! `core::format` against the committed goldens
+//! (test/parity/format-goldens.json — each case's output with no plugins
+//! (`none`) and with the beautify plugins (`full`), or the error Babel
+//! threw). The goldens are the formatter's
+//! frozen spec: the beautifier's own test inputs, the fixed semantic
+//! bugs, the traversal engine's queue/requeue/insert/remove
 //! paths, the printer's ESM/class/paren paths, attached comments, and the
 //! inputs Babel's module-mode parse rejects.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline

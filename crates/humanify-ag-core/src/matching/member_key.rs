@@ -1,15 +1,12 @@
-//! The member-key extraction (WP2.1) — TS original:
-//! `extractMemberKey` with
-//! `keyName` :79, `memberKeyThroughVariable` :141 and
-//! `variableHoldingFunction` :167.
+//! The member-key extraction.
 //!
-//! The TS compares PARENT IDENTITY (`parent.value === node`,
-//! `parent.init === node`, `parent.right === node`) over babel paths, whose
+//! The rule compares PARENT IDENTITY (the function is the parent's `value`,
+//! `init` or `right`) as babel sees it; babel's
 //! parser never emits ParenthesizedExpression. oxc keeps the parens, so
 //! every comparison unwraps them (`babel_view::unparen`) and every parent
 //! lookup is the first non-paren ancestor — the babel-equivalent parent.
 //! Binding identity is resolved through the symbol tables (the span-keyed
-//! owner, 07 §1) in place of the TS's `scope.getBinding(name)`: the holder
+//! owner): the holder
 //! position's own declaration or reference names the same binding the
 //! function's scope chain resolves to, by construction of the two holder
 //! forms (the declarator declares it; the assignment target is a resolved
@@ -44,7 +41,7 @@ pub(crate) fn extract_member_key(
     }
 
     // (b) the function IS the method — babel's ObjectMethod /
-    // ClassMethod checks. ClassProperty (:105) can never be a function row
+    // ClassMethod checks. ClassProperty cannot be a function row
     // (a class field's arrow is the field's VALUE, a different node), so
     // that arm is dead there and omitted here.
     match row_kind {
@@ -66,7 +63,7 @@ pub(crate) fn extract_member_key(
         return Some(member.property.name.to_string());
     }
 
-    // (d) one hop of indirection (:123 → :141)
+    // (d) one hop of indirection
     member_key_through_variable(row_span, parent_kind, semantic, tables)
 }
 
@@ -75,9 +72,8 @@ fn key_name(key: &PropertyKey<'_>, computed: bool) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(id) if !computed => Some(id.name.to_string()),
         PropertyKey::StringLiteral(s) => Some(s.value.to_string()),
-        // A computed identifier key reads a binding's CURRENT name — the TS
-        // returns undefined for it (isIdentifier is true but the
-        // !computed guard fails), so a computed key never contributes.
+        // A computed identifier key reads a binding's CURRENT name,
+        // so a computed key contributes nothing.
         PropertyKey::StaticIdentifier(_) => None,
         _ => None,
     }
@@ -87,7 +83,7 @@ fn key_name(key: &PropertyKey<'_>, computed: bool) -> Option<String> {
 /// reaches through ONE hop of indirection —
 /// `const getState = () => state; … { getState: getState }`.
 ///
-/// zustand's known shortfall is exactly this shape (the TS doc :127-139):
+/// zustand's known shortfall is exactly this shape:
 /// the evidence that separates `getState` from `getInitialState` is the
 /// property key, and it is read only when the key is ONE reference away.
 /// Requires a UNIQUE key across all references — a variable used under two
@@ -112,7 +108,7 @@ fn member_key_through_variable(
     let nodes = semantic.nodes();
     let mut keys: std::collections::HashSet<String> = std::collections::HashSet::new();
     for node_id in crate::graph::babel_reference_node_ids(semantic, symbol) {
-        // `holder.value === ref.node` (:149) — the reference must BE the
+        // Only a reference that IS the
         // property's value (unwrapped through the parens oxc keeps).
         let ref_parent = parent_skipping_parens(nodes, node_id);
         if let AstKind::ObjectProperty(prop) = nodes.get_node(ref_parent).kind()
@@ -132,9 +128,9 @@ fn member_key_through_variable(
 /// The variable a function is held
 /// in — DECLARED with it or ASSIGNED to it, `const f = () => 1` and
 /// `let f; f = () => 1` alike (the assignment form is the shape the
-/// bundle's own lazy-init emits, TS doc :157-166). Answers the holder's
+/// bundle's own lazy-init emits). Answers the holder's
 /// identifier (span + name): the span resolves the binding through the
-/// symbol tables, the name is what the TS passes to getBinding.
+/// symbol tables.
 fn variable_holding_function(row_span: Span, parent_kind: AstKind<'_>) -> Option<(Span, String)> {
     match parent_kind {
         AstKind::VariableDeclarator(declarator) => {

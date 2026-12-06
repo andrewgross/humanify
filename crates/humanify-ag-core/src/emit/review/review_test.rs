@@ -1,6 +1,5 @@
-//! `assertConcatEquivalence` (stable-split.ts) — the review tree must
-//! re-slice, file by file and in ledger order, into exactly the bundle's
-//! statements (finding #41: the Rust ran the split without it).
+//! `assert_concat_equivalence` — the review tree re-slices, file by file
+//! and in ledger order, into exactly the bundle's statements.
 
 use super::assert_concat_equivalence;
 

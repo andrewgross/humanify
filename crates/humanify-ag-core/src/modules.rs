@@ -1,8 +1,5 @@
-//! CJS module classification — the Bun original (WP1.5, TS:
-//! `src/analysis/bun-module-classification.ts`, plus the one function WP1.5
-//! needs from `src/shared/bun-helpers.ts` — identifyBunCjsFactory; that
-//! file's ledger row is WP5.3 → core::emit; the rest of it stays there),
-//! extended to esbuild's module form (exp075): the SECOND bundler, whose
+//! CJS module classification — Bun's module form,
+//! extended to esbuild's: the SECOND bundler, whose
 //! factories differ in exactly two wrapper shapes — the factory argument
 //! arrives as an OBJECT with one keyed method (whose key is the module's
 //! original source path) and the unminified helper writes its
@@ -14,20 +11,17 @@
 //! that survives minification; factories are essentially guaranteed
 //! third-party, so the rename pipeline skips their bindings/functions and
 //! the split extracts them to vendor/ — except an app written in CommonJS,
-//! whose own modules are factories too: [`app_factories`] (exp172) is the
-//! one owner of which factories stay in the app. Classifying them is what makes the
-//! function graph's member set match the TS oracle's (the factory-body
-//! functions are skipped there).
+//! whose own modules are factories too: [`app_factories`] is the
+//! one owner of which factories stay in the app. Classifying them is what keeps
+//! the factory-body functions out of the function graph's member set.
 //!
 //! Scope containment by SPAN, not by scope object: a factory body's span
 //! contains exactly the nodes in its scope (well-nested code), and spans
-//! are the dump's identity — no scope-map plumbing. The TS's scope-walk
-//! (isInsideFactoryBody's 64-deep parent chain) and a span containment
-//! test agree on well-nested code; the four-pair gate is the judge.
+//! are the dump's identity — no scope-map plumbing. A walk up the scope
+//! chain and a span containment test agree on well-nested code.
 //!
-//! Every regex from the TS is emulated byte-for-byte WITHOUT a regex
-//! crate — each emulation documents the exact pattern it mirrors, and the
-//! probe (test/parity/wp1.5-probe.mjs) holds the TS-derived expectations.
+//! Every pattern is matched byte-for-byte WITHOUT a regex crate — each
+//! matcher documents the exact regex it stands for.
 
 use std::collections::HashMap;
 
@@ -57,7 +51,7 @@ pub mod vendor_names;
 pub mod vendor_pairing;
 pub mod wrapper;
 
-/// The identified CJS factory helper (bun-helpers.ts's IdentifiedHelper).
+/// The identified CJS factory helper.
 pub struct IdentifiedHelper {
     pub name: String,
     pub start_offset: u32,
@@ -68,10 +62,9 @@ pub struct IdentifiedHelper {
 /// helper's shape, [`helper_shape::find_module_helper`], survives).
 pub const ESBUILD_CJS_HELPER: &str = "__commonJS";
 
-/// JS `\s` — the ASCII subset a minified bundle's markers use. (The TS
-/// regex `\s` also takes Unicode spaces; a non-ASCII whitespace byte inside
-/// `{exports: … {}}` or around an `=` would be a parity miss — the gate is
-/// the judge on the real bundles.)
+/// JS `\s` — the ASCII subset a minified bundle's markers use. (A JS
+/// regex's `\s` also takes Unicode spaces; a non-ASCII whitespace byte
+/// inside `{exports: … {}}` or around an `=` is not matched here.)
 fn is_js_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
 }
@@ -80,7 +73,7 @@ fn starts_with_at(bytes: &[u8], at: usize, pat: &[u8]) -> bool {
     bytes.len() >= at + pat.len() && &bytes[at..at + pat.len()] == pat
 }
 
-/// The marker Bun emits inside its CJS factory helper's body — the TS
+/// The marker Bun emits inside its CJS factory helper's body — the
 /// pattern is `/\{exports:\s*\{\}\}/g`: the whitespace after the colon is
 /// OPTIONAL (the real minified bundles carry `{exports:{}}`, no space).
 const MARKER_HEAD: &[u8] = b"{exports:";
@@ -99,7 +92,7 @@ pub fn identify_bun_cjs_factory(source: &str) -> Option<IdentifiedHelper> {
     loop {
         let head = find_sub(bytes, search_from, MARKER_HEAD)?;
         // `\s*` between the head and `{}}`; a miss continues the scan one
-        // byte past the head (the TS regex engine advances char-wise on a
+        // byte past the head (as a regex engine advances char-wise on a
         // failed attempt), a hit past the whole match.
         let mut p = head + MARKER_HEAD.len();
         while p < bytes.len() && is_js_ws(bytes[p]) {
@@ -122,7 +115,7 @@ pub fn identify_bun_cjs_factory(source: &str) -> Option<IdentifiedHelper> {
 }
 
 /// The declared binding site of `__commonJS` — the ESBUILD CJS helper
-/// (exp075, verified against real esbuild 0.27.2 output). An unminified
+/// (verified against real esbuild 0.27.2 output). An unminified
 /// esbuild build writes `{ exports: {} }` (SPACED — bun's tight
 /// `{exports:{}}` marker does not match) but keeps the helper's NAME, the
 /// same name the detection stage keys its definitive esbuild verdict on —
@@ -187,7 +180,7 @@ pub fn identify_esbuild_cjs_factory(source: &str) -> Option<IdentifiedHelper> {
 /// ([`helper_shape::find_module_helper`]: the declarator holding the
 /// `(B = {exports: {}}).exports, B)` core, in every form both bundlers
 /// write, minified or not), then bun's tight `{exports:{}}` marker with
-/// its leftmost-binding rule (the frozen WP1.5 surface), then esbuild's
+/// its leftmost-binding rule, then esbuild's
 /// named `__commonJS` declaration. On every real bundle where the old
 /// scans were right the shape names the same binding; it is first
 /// because the marker scan names the FIRST declarator of a joined
@@ -265,7 +258,7 @@ pub(crate) fn leftmost_binding_match(before: &str) -> Option<(usize, String)> {
 }
 
 /// `([$\w]+)\s*=\s*[^;]*$` from `j`: an identifier-ish name (`\w` plus `$`,
-/// ASCII — the TS class), optional whitespace, `=`, optional whitespace,
+/// ASCII), optional whitespace, `=`, optional whitespace,
 /// then a tail to the end of the window with NO semicolon.
 fn name_assign_tail(bytes: &[u8], mut j: usize) -> Option<String> {
     let name_start = j;
@@ -294,23 +287,23 @@ fn name_assign_tail(bytes: &[u8], mut j: usize) -> Option<String> {
     Some(name)
 }
 
-/// Where a factory's name came from (the TS nameSource union). "llm" is set
+/// Where a factory's name came from. "llm" is set
 /// post-cascade by the adapter's LLM pass (`vendor_names::
 /// name_fallback_factories_with_llm`) over fallback records only.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NameSource {
-    /// Named from the module's DECLARED identity (finding #95,
-    /// [`identity`]): what its bundler kept or its package wrote — the
+    /// Named from the module's DECLARED identity
+    /// ([`identity`]): what its bundler kept or its package wrote — the
     /// record's `identity` says which reader and on what evidence.
     Declared,
     CarryOver,
     /// Carried from the prior module whose declared identity is the same
-    /// and unique on both sides (finding #95,
-    /// [`identity::pair_by_declared_identity`]) — run state only: the
+    /// and unique on both sides
+    /// ([`identity::pair_by_declared_identity`]) — run state only: the
     /// manifest label stays the prior's.
     DeclaredPair,
     /// Carried from the prior module this one was paired with BY CONTENT
-    /// (finding #90, [`vendor_pairing`]) — run state only: the manifest
+    /// ([`vendor_pairing`]) — run state only: the manifest
     /// label stays the prior's.
     ContentPair,
     Llm,
@@ -319,7 +312,7 @@ pub enum NameSource {
     /// a package name.
     Asset,
     /// Named for the package the library index's placement answer gave the
-    /// module (`index_path`, library-names plan step 4): the file
+    /// module (`index_path`): the file
     /// `vendor/<package>/<file>` is the index's real npm spelling, and the
     /// model is never asked for it. Run-only provenance: the manifest
     /// label is written the same way, so a later carry keeps it.
@@ -360,13 +353,13 @@ impl NameSource {
 
 /// A name the prior release's manifest offers for carrying, with the label
 /// that manifest wrote for it — where the name ORIGINALLY came from, which
-/// a carry keeps (finding #71: relabelling every carried library
+/// a carry keeps (relabelling every carried library
 /// "carry-over" churned ~3,000 manifest lines per hop for nothing).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CarriedName {
     pub name: String,
     pub origin: NameSource,
-    /// The prior entry's file and identifier (exp194): an exact carry
+    /// The prior entry's file and identifier: an exact carry
     /// takes them with the name. They are usually the hash's own spelling,
     /// but not after an earlier content pair kept an older release's —
     /// re-deriving them from the hash then renamed a byte-identical file
@@ -402,21 +395,20 @@ pub struct FactoryRecord {
     pub span: Span,
     /// The factory BODY function's span (the scope-containment region).
     pub body_span: Span,
-    /// 1-indexed start/end line of the declarator (the TS lineRange).
+    /// 1-indexed start/end line of the declarator.
     pub line_range: (u32, u32),
-    /// First 16 hex of sha256 of the DECLARATOR's source slice (the TS
-    /// contentHash — in-bundle dedup; NOT cross-version-stable, Bun re-rolls
+    /// First 16 hex of sha256 of the DECLARATOR's source slice
+    /// (in-bundle dedup; NOT cross-version-stable, Bun re-rolls
     /// the minified identifiers).
     pub content_hash: String,
     /// The body's structural hash (blurred) — the cross-version join key.
     pub structural_hash: String,
     /// The banner's stripped, trimmed text — a bang-block's value minus the
-    /// leading `!` (the TS parseBanner stores text = raw.replace(/^!/,'').trim(),
-    /// so the `!` never reaches the record).
+    /// leading `!` (the `!` does not reach the record).
     pub banner_text: Option<String>,
     pub banner_package: Option<String>,
     pub banner_version: Option<String>,
-    /// Final assigned name — set by the naming cascade (`nameCjsFactories`).
+    /// Final assigned name — set by the naming cascade ([`name_cjs_factories`]).
     pub name: Option<String>,
     /// How THIS run got the name — set by the naming cascade (run state:
     /// the LLM pass reads it, the per-source counts report it).
@@ -425,13 +417,13 @@ pub struct FactoryRecord {
     /// Where the NAME originally came from — the manifest's `nameSource`
     /// label. Equal to `name_source`, except a carry, which keeps the
     /// prior manifest's label so an unchanged library's entry is
-    /// byte-identical across hops (finding #71).
+    /// byte-identical across hops.
     #[serde(skip)]
     pub name_origin: Option<NameSource>,
     /// The module's ORIGINAL source path, when the bundler kept it —
-    /// esbuild's unminified form uses it as the factory object's key
-    /// (exp075). Absent for bun and for ANY minified build. Since finding
-    /// #95 it is one input of the declared identity (the esbuild
+    /// esbuild's unminified form uses it as the factory object's key.
+    /// Absent for bun and for ANY minified build. It is
+    /// one input of the declared identity (the esbuild
     /// `ModuleIdentitySource` hands it to the readers); nothing else reads
     /// it.
     pub source_path: Option<String>,
@@ -443,19 +435,19 @@ pub struct FactoryRecord {
     /// text asset rule ([`text_assets`]); None for anything else.
     pub exported_text: Option<String>,
     /// What a carry took from the prior release — a content or declared
-    /// pair (finding #90/#95) or the exact structural-hash carry (exp194):
+    /// pair or the exact structural-hash carry:
     /// the prior file and identifier the unpack reuses. None otherwise.
     #[serde(skip)]
     pub carried: Option<vendor_pairing::CarriedIdentity>,
-    /// What the module declares about itself (finding #95,
-    /// [`identity::declare`]) — set by the unpack before any name is
+    /// What the module declares about itself
+    /// ([`identity::declare`]) — set by the unpack before any name is
     /// chosen; None for an app text asset or when no reader named it.
     #[serde(skip)]
     pub identity: Option<identity::DeclaredIdentity>,
     /// Declared facts too weak to name the module (a version constant, a
     /// repository URL) — shown to the model, never a name.
     pub hints: Vec<String>,
-    /// The names-mode placement answer (library-names plan step 4): the
+    /// The names-mode placement answer: the
     /// full vendor path the library index gives this wholly claimed module
     /// (`vendor/<package>/<file>.js`). Set by the unpack before any name
     /// is chosen; the naming ladder's Index rung and the file-name chooser
@@ -466,12 +458,12 @@ pub struct FactoryRecord {
     /// Why the names-mode planner left the module in place, when it did
     /// (`unclaimed`, `partial`, `contested`, `index-disagrees`): the
     /// diagnostic side of [`Self::index_path`], read by the `discover`
-    /// verb's dump (exp157). None on a move — a file race's loser re-paths
-    /// inside its package (D1, plan step 7), it does not stay.
+    /// verb's dump. None on a move — a file race's loser re-paths
+    /// inside its package, it does not stay.
     pub index_leave: Option<&'static str>,
     /// The whole-module vendor content key (`modules::vendor_content`) the
     /// names-mode planner read the index by — the diagnostic side of the
-    /// placement decision (exp157). None when the body does not key.
+    /// placement decision. None when the body does not key.
     pub module_key: Option<String>,
 }
 
@@ -485,7 +477,7 @@ pub struct BunModuleClassification {
     /// or the program's) — the scope planner's container view.
     pub container: Vec<Span>,
     /// WHERE each vendor name came from, once `name_cjs_factories` has run.
-    /// Undefined until then — absent is not "all zero" (the TS note).
+    /// Undefined until then — absent is not "all zero".
     #[serde(skip)]
     pub name_counts: Option<FactoryNameCounts>,
 }
@@ -493,13 +485,13 @@ pub struct BunModuleClassification {
 /// Counts of factories named by each source (FactoryNameCounts).
 #[derive(Default)]
 pub struct FactoryNameCounts {
-    /// Named from a declared identity (finding #95) — counted after the
+    /// Named from a declared identity — counted after the
     /// pairings.
     pub declared: usize,
     pub carry_over: usize,
-    /// Carried by an equal, unique declared identity (finding #95).
+    /// Carried by an equal, unique declared identity.
     pub declared_pair: usize,
-    /// Carried by content (finding #90) — counted after the cascade.
+    /// Carried by content — counted after the cascade.
     pub content_pair: usize,
     pub llm: usize,
     pub fallback: usize,
@@ -552,7 +544,7 @@ pub struct FactoryArg<'a> {
 }
 
 /// The factory function inside a `HELPER(…)` call's first argument, in
-/// either bundler's observed form (exp075, verified against real esbuild
+/// either bundler's observed form (verified against real esbuild
 /// 0.27.2 output): bun passes the function DIRECTLY (arrow or function
 /// expression); esbuild's unminified form passes an OBJECT with a single
 /// keyed method (or property) whose KEY IS the module's original source
@@ -688,7 +680,7 @@ fn prior_entry_for(
 /// exact structural-hash match), then the structural-hash fallback. The
 /// rest of the ladder runs in the unpack adapter over the fallbacks, in
 /// order: the declared-identity pair, the content pair, the declared
-/// identity's own name (finding #95, [`identity`]), the LLM pass —
+/// identity's own name ([`identity`]), the LLM pass —
 /// deterministic sources always win and this step stays sync/pure. A
 /// carried name wins over a declared one, so a module's name and file are
 /// stable once given.
@@ -709,7 +701,7 @@ pub fn name_cjs_factories(
         let prior = prior_entry_for(idx, &factory.structural_hash, prior_names, &index);
         if factory.name_source == Some(NameSource::Asset) {
             // An unchanged asset keeps the prior asset's identifier (its
-            // file is its text's): exp194, the content pair's
+            // file is its text's): the content pair's
             // identifier-only carry made durable.
             if let Some(carried) = prior.filter(|c| c.origin == NameSource::Asset) {
                 factory.carried =
@@ -729,12 +721,12 @@ pub fn name_cjs_factories(
             factory.name_source = Some(NameSource::CarryOver);
             factory.name_origin = Some(carried.origin);
             // The module's identity is the prior's whole: its file and
-            // identifier carry with the name (exp194).
+            // identifier carry with the name.
             factory.carried = carried.identity;
             counts.carry_over += 1;
             continue;
         }
-        // The names-mode placement answer (library-names plan step 4):
+        // The names-mode placement answer:
         // AFTER the carry — a prior release's path is reused before the
         // index is asked, so an unchanged library's entry is
         // byte-identical across hops — and BEFORE the model: a placed
@@ -850,8 +842,7 @@ pub fn classify_bun_modules<'a>(
             let body_span = factory_fn.span();
             // The banner: statement-level first (even WITHOUT a package —
             // bannerText is recorded either way), the in-body fallback only
-            // when statement level found nothing (the TS
-            // `banner ?? findBannerInsideBody(arg0)`).
+            // when statement level found nothing.
             let banner = stmt_banner
                 .clone()
                 .or_else(|| find_banner_inside_body(source, comments, body_span));
@@ -860,8 +851,8 @@ pub fn classify_bun_modules<'a>(
             // function graph uses.
             let structural_hash = factory_structural_hash(factory_fn, tables, &MATCH_KEY)
                 .expect("shape-checked above");
-            // The content hash covers the DECLARATOR's slice (the TS
-            // contentHash), not the body's.
+            // The content hash covers the DECLARATOR's slice, not the
+            // body's.
             let content_hash = sha256_hex_prefix(
                 &source[declarator_span.start as usize..declarator_span.end as usize],
                 8,
@@ -905,13 +896,13 @@ pub fn classify_bun_modules<'a>(
         factories,
         // The container's statement spans, in order — the scope planner
         // locates a captured binding's declaring statement in this list
-        // (finding #60's bridge records).
+        // (for the bridge records).
         container: container_stmts.clone(),
         name_counts: None,
     })
 }
 
-/// The statement-level banner (the TS collectBanner): the LAST bang-block
+/// The statement-level banner: the LAST bang-block
 /// comment in the gap between the prior statement's end and this
 /// statement's start. Babel attaches a comment sitting between two
 /// statements to the prior one's trailingComments or the next one's
@@ -944,12 +935,8 @@ fn collect_banner(
     Some(parse_banner(&raw))
 }
 
-/// The bang-block banner inside a factory body (the TS
-/// findBannerInsideBody): the FIRST bang-block whose package parses. The TS
-/// walks the body DFS-with-a-stack (children in reverse push order); here
-/// the scan is source order — the two agree unless one body carries MORE
-/// THAN ONE bang-block where a later-in-source one parses first, which the
-/// four-pair gate measures (deviation noted in the ledger claim).
+/// The bang-block banner inside a factory body: the FIRST bang-block, in
+/// source order, whose package parses.
 fn find_banner_inside_body(
     source: &str,
     comments: &[oxc_ast::ast::Comment],
@@ -975,7 +962,7 @@ fn find_banner_inside_body(
 }
 
 /// A block comment's value (between the delimiters) when it is a
-/// bang-block: `isBangBlock` = CommentBlock whose value starts with `!`.
+/// bang-block: a block comment whose value starts with `!`.
 pub(crate) fn bang_block_value(source: &str, span: Span) -> Option<String> {
     let raw = &source[span.start as usize..span.end as usize];
     let value = raw.strip_prefix("/*")?.strip_suffix("*/")?;

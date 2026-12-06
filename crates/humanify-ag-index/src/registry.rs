@@ -118,7 +118,7 @@ pub(crate) fn with_retry<T>(
 /// document, not `npm view`: npm view's multi-version output omits
 /// `dist.unpackedSize` and `os`/`cpu` and drops versions that define
 /// none of the fields asked for, which left the spec's platform and
-/// size rules dead on the first default-spec fetch (exp184). A 404 or
+/// size rules dead on the first default-spec fetch. A 404 or
 /// an unpublished tombstone reads as an ABSENT packument (recorded in
 /// the snapshot; the planner skips it); a transport failure or another
 /// HTTP error is retried once and then fails loud.

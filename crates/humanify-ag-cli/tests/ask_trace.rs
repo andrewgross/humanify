@@ -1,7 +1,7 @@
 //! The ask trace (`--dump-asks`) end to end: the stub-named collision
-//! fixture of the 2026-09-28 fix, read through the INSTRUMENT instead of
+//! fixture, read through the INSTRUMENT instead of
 //! the model — the re-asks appear with their recorded cause, are bounded
-//! at `reask::REASK_LIMIT` (2 since 2026-09-29), and the whole log is
+//! at `reask::REASK_LIMIT`, and the whole log is
 //! deterministic run to run (the pipeline is completion-order-independent
 //! by design and the stub answers deterministically).
 
@@ -84,8 +84,8 @@ fn start_stub() -> String {
 
 /// One run; `extra` are `--config` settings (dotted TOML lines) beside
 /// no retries, the ask log and library matching off (names, the default,
-/// needs a library index since exp174; these tests are about the asks),
-/// and the split off (on by default since exp179; these tests read the
+/// needs a library index; these tests are about the asks),
+/// and the split off (on by default; these tests read the
 /// one-file run's `<out>/index.js`).
 fn run(
     dir: &Path,
@@ -311,7 +311,7 @@ fn the_second_reask_prompt_carries_the_accumulated_blocklist() {
     let second = &retry_prompts[1];
     let user = second["userPrompt"].as_str().unwrap();
     let id = second["identifiers"][0].as_str().unwrap();
-    // Each with WHO holds it (2026-10-04).
+    // Each with WHO holds it.
     for (failed, holder) in [
         ("eventHooks", "another function in the same scope"),
         ("q2Named", "another variable in the same scope"),

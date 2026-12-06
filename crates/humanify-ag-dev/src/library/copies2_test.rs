@@ -1,6 +1,6 @@
 use super::*;
 
-/// copies2.py `named` on these inputs (recorded from Python 3.11).
+/// `named` on these inputs, against recorded verdicts.
 #[test]
 fn named_is_python_s() {
     let cases: &[(&str, &str, bool)] = &[

@@ -1,5 +1,4 @@
-//! Cross-release reuse of vendored library bodies — TS
-//! `src/split/vendor-body-inherit.ts` (exp046 Task C).
+//! Cross-release reuse of vendored library bodies.
 //!
 //! humanify does not name vendored library files, so Bun's minifier reroll
 //! of every local reaches the emitted tree unchanged. When the prior
@@ -7,9 +6,8 @@
 //! written instead, and the file leaves the diff.
 //!
 //! The key is the whole safety argument: the literal-PRESERVING,
-//! rename-invariant structural signature of the whole file (TS
-//! `computeStructuralSignature` on the Program — here the canonical
-//! serializer under `hash::forms::IDENTITY_KEY`, the same family), never
+//! rename-invariant structural signature of the whole file (the canonical
+//! serializer under `hash::forms::IDENTITY_KEY`), not
 //! the manifest's blurred `structuralHash`. Require paths stay IN the key,
 //! so a match is drop-in bytes. A file that does not parse is never
 //! inherited.

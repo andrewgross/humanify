@@ -1,15 +1,14 @@
 //! The stub-run BATCHES over the bun-dev corpus (`dev/library/bun-dev-list.tsv`,
 //! loaded by `committed::library::bundev_list`), on `run stub` and the library instruments:
 //!
-//! - `eval vendor-precision bun-dev <bin> <label>` — the port of
-//!   experiments/166 `bundev-precision.sh`: per bundle a names-mode stub
-//!   run, the vendor-placement precision check against its source-map
+//! - `eval vendor-precision bun-dev <bin> <label>`: per bundle a names-mode
+//!   stub run, the vendor-placement precision check against its source-map
 //!   truth (`<id>.precision.json`), the tree deleted; then the aggregate.
 //!
-//! No host-wide lock (exp205): a batch runs `jobs` bundles at a time and
+//! No host-wide lock: a batch runs `jobs` bundles at a time and
 //! CLAIMS its out dir (`super::claim`), so a second batch into the same dir
 //! is refused at once. A bundle whose output is already there is skipped
-//! (the scripts' resume).
+//! (the resume).
 
 use std::path::{Path, PathBuf};
 
@@ -38,7 +37,7 @@ fn stub_once(
     r
 }
 
-/// `bundev-precision.sh <bin> <label> [jobs]`; the batch's report lines.
+/// `eval vendor-precision bun-dev <bin> <label>`; the batch's report lines.
 pub fn vendor_precision_bundev(
     ctx: &Ctx,
     bin: &Path,

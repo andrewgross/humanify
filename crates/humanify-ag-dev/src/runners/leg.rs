@@ -1,5 +1,5 @@
-//! Run the pipeline for one scored leg and record a full manifest of it
-//! (the port of `experiments/lib/run-pipeline.ts`): exit code, wall time,
+//! Run the pipeline for one scored leg and record a full manifest of it:
+//! exit code, wall time,
 //! the peak RSS of the whole process tree (sampled from /proc while the
 //! child lives — after it exits the number is unrecoverable), the LLM
 //! cache entries written (counted ONCE, immediately before and after:
@@ -7,9 +7,9 @@
 //! the binary's own configuration record and library outcome from its
 //! stats file, where the split put things, and the promised artifacts.
 //!
-//! The leg's launch spec is written first as `<v>.runcfg.json` (the JSON
-//! run.sh handed run-pipeline.ts, byte for byte: the launch goldens hold
-//! it), and the leg launches exactly its `command` + `args`.
+//! The leg's launch spec is written first as `<v>.runcfg.json` (the
+//! launch goldens hold it byte for byte), and the leg launches exactly
+//! its `command` + `args`.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -27,8 +27,7 @@ const MAX_ERRORS: usize = 10;
 /// A whole pipeline run on the biggest pair, cold, on a loaded box.
 pub const PIPELINE_DEADLINE: Duration = Duration::from_secs(12 * 3600);
 
-/// What a label records about the binary that scores it
-/// (pipeline-bin.ts `BinRecord`).
+/// What a label records about the binary that scores it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LabelBin {
     pub path: String,
@@ -52,7 +51,7 @@ impl LabelBin {
     }
 }
 
-/// One leg's launch spec (run-pipeline.ts `RunConfig`).
+/// One leg's launch spec.
 #[derive(Clone, Debug)]
 pub struct LegSpec {
     pub pair: String,
@@ -79,7 +78,8 @@ pub struct LegSpec {
 }
 
 impl LegSpec {
-    /// The `<v>.runcfg.json` record, in run.sh's key order.
+    /// The `<v>.runcfg.json` record, in the key order the launch goldens
+    /// hold.
     pub fn to_js(&self) -> JsValue {
         let mut o = JsObject::new();
         o.insert("pair", JsValue::str(self.pair.as_str()));

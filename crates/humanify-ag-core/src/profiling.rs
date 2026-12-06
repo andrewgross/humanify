@@ -1,13 +1,13 @@
-//! Performance profiling for the humanify pipeline itself (TS:
-//! src/profiling/, WPB.5) — how long each stage takes, as spans, emitted as
+//! Performance profiling for the humanify pipeline itself — how long each
+//! stage takes, as spans, emitted as
 //! Chrome trace-event JSON (`chrome://tracing`, ui.perfetto.dev,
-//! speedscope) in the SAME shapes the TS writes (02 §3; the types live in
+//! speedscope; the types live in
 //! `humanify_ag_model::profiling`).
 //!
 //! A disabled `Profiler` records nothing and every call is a cheap early
-//! return (TS `NULL_PROFILER`). An enabled one is `Sync`: spans may end on
+//! return. An enabled one is `Sync`: spans may end on
 //! any thread (the pipeline's parallel stages), and they are recorded in
-//! END order, exactly like the TS's `push` in `end()`.
+//! END order.
 
 pub mod summary;
 pub mod trace_events;
@@ -38,7 +38,7 @@ struct Sampler {
     thread: JoinHandle<()>,
 }
 
-/// Span-based profiler (TS `Profiler`).
+/// Span-based profiler.
 pub struct Profiler {
     enabled: bool,
     start: Instant,
@@ -59,8 +59,8 @@ fn elapsed_ms(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1000.0
 }
 
-/// An open span (TS `SpanHandle`). Call `end` to record it; a handle
-/// dropped without `end` records nothing, as in the TS.
+/// An open span. Call `end` to record it; a handle
+/// dropped without `end` records nothing.
 #[must_use = "a span is recorded only when end() is called"]
 pub struct SpanHandle<'p> {
     profiler: Option<&'p Profiler>,
@@ -73,8 +73,8 @@ pub struct SpanHandle<'p> {
 
 impl SpanHandle<'_> {
     /// End the span. `end_metadata` is spread over the start metadata
-    /// (`{ ...metadata, ...endMetadata }`); with neither, the span carries
-    /// no metadata at all (the TS's `undefined`).
+    /// (an end key replaces a start key); with neither, the span carries
+    /// no metadata at all.
     pub fn end(self, end_metadata: Option<Fields>) {
         let Some(p) = self.profiler else { return };
         let end_ms = elapsed_ms(p.start);
@@ -193,7 +193,7 @@ impl Profiler {
     }
 
     /// Stop sampling, summarize, and return the
-    /// report (the recorded spans stay recorded, as in the TS).
+    /// report (the recorded spans stay recorded).
     pub fn finalize(&self, input_file: Option<&str>) -> ProfileReport {
         self.stop_concurrency_sampling();
         if !self.enabled {
@@ -349,8 +349,7 @@ fn push_snapshot(recorded: &Mutex<Recorded>, start: Instant, c: ConcurrencyCount
     });
 }
 
-/// Per-name totals over the tid-1 spans, in first-seen order (the TS
-/// `Map`'s insertion order).
+/// Per-name totals over the tid-1 spans, in first-seen order.
 fn stage_summaries(spans: &[ProfileSpan]) -> Vec<StageSummary> {
     let mut out: Vec<StageSummary> = Vec::new();
     for span in spans.iter().filter(|s| s.tid == trace_tid::PIPELINE) {

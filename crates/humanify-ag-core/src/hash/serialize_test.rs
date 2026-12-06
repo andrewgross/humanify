@@ -1,10 +1,9 @@
 //! Canonical-serialization unit tests: the two literal policies' classes.
 //!
-//! The number tests are exp093's red tests: the number-magnitude buckets
-//! (`numeric_magnitude`, the pre-exp093 `Blurred` policy) bridged 0 of
+//! The number tests hold numbers exact: number-magnitude buckets bridged 0 of
 //! 64,061 real matched pairs while their bucket edge manufactured the only
 //! known miss (`n * 2 + 50` vs `n * 3 + 100`: 2 and 3 share a bucket, 50
-//! and 100 do not) — so MatchKey now keeps numbers EXACT and only the
+//! and 100 fall in two) — so MatchKey keeps numbers EXACT and only the
 //! string rules (volatile classes + length markers) stay blurred.
 
 use oxc_allocator::Allocator;
@@ -51,7 +50,7 @@ fn matchkey_numbers_are_exact() {
         "0 vs 0.5: same blur bucket, must differ (exp093)"
     );
     // DISTINCT buckets under the blur too — the manufactured-miss classes
-    // from the exp092 fixture (`n * 2 + 50` vs `n * 3 + 100`). Still
+    // (`n * 2 + 50` vs `n * 3 + 100`). Still
     // distinct under exact numbers (the values differ); nothing regains
     // this pair except a looser tier.
     assert_ne!(
@@ -86,8 +85,7 @@ fn matchkey_bigints_are_exact() {
 
 #[test]
 fn matchkey_strings_stay_blurred() {
-    // The string rules are UNTOUCHED by exp093: same length, different
-    // content — one class.
+    // The string rules: same length, different content — one class.
     assert_eq!(
         matchkey("function f(){ return g(\"ab\"); }"),
         matchkey("function f(){ return g(\"cd\"); }"),
@@ -160,8 +158,8 @@ fn verbatim_is_unchanged_by_the_policy_split() {
     );
 }
 
-/// exp094 — the wrapper-spelling unification. The walk trees' flip population
-/// (census, experiments/094-wrapper-spelling): 29 walked hops, wrapper flips
+/// The wrapper-spelling unification. The walk trees' flip population
+/// (census): 29 walked hops, wrapper flips
 /// at exactly one (2.1.207→2.1.208) — 17 module wrappers, all call-arguments
 /// to ONE receiver (`createModule`) that only CALLS the wrapper, every body
 /// clean of own-scope `this`/`arguments`/`new.target`/`generator`/`id`, and
@@ -252,7 +250,7 @@ mod wrapper_spelling {
             matchkey("var b = () => { return b; };"),
             "named id must never unify"
         );
-        // exp200 superseded exp094's refusal here: a concise body IS its
+        // No refusal here: a concise body IS its
         // braced return (the concise-arrow-body transform, match-key/5), so
         // a safe concise arrow reaches the function spelling through it.
         assert_eq!(
@@ -302,8 +300,8 @@ mod wrapper_spelling {
             "this in a static block does not refuse"
         );
         // The extends clause evaluates in the OUTER scope: a flipped wrapper
-        // changes what `this.Base` resolves to. (The one DELIBERATE widening
-        // over exp037's detector, which treats whole classes as barriers.)
+        // changes what `this.Base` resolves to. (A DELIBERATE choice:
+        // a class as a whole is not a barrier.)
         assert_ne!(
             matchkey("var a = function () { class C extends this.Base {} return C; };"),
             matchkey("var b = () => { class C extends this.Base {} return C; };"),
@@ -349,7 +347,7 @@ mod wrapper_spelling {
             parts_of("var b = () => { return this; };").contains("ArrowFunctionExpression{"),
             "a this-loaded arrow keeps its own token"
         );
-        // exp200: a concise body walks as its braced return, so a safe
+        // A concise body walks as its braced return, so a safe
         // concise arrow takes the unified token too; a loaded one does not.
         assert!(
             parts_of("var b = x => x;").contains("FunctionExpression{"),
@@ -362,7 +360,7 @@ mod wrapper_spelling {
     }
 }
 
-// ── the shared walk helpers (matching unification step 1, 2026-10-13) ──
+// ── the shared walk helpers (matching unification step 1) ──
 //
 // `matching::statement_align`'s token walk used to carry KEEP-IN-SYNC
 // copies of these; both walks now call the one owner, with their ONE real
@@ -489,11 +487,11 @@ fn canonical_tokens_cut_the_same_stream_at_token_boundaries() {
     }
 }
 
-/// exp200 — the minifier-STYLE transforms of the match key. On 2.1.179 ->
+/// The minifier-STYLE transforms of the match key. On 2.1.179 ->
 /// 2.1.181 about 130 vendor modules changed their factory hash although
 /// their source did not: the packaging tool spelled `x => { return y; }`
 /// as `x => y` and re-lettered class-private names
-/// (experiments/200-identity-transforms, census). The match key — the
+/// (census). The match key — the
 /// cross-version join of functions, statements and factories — hashes
 /// both spellings as one; a real change still differs.
 mod minifier_style {

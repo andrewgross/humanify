@@ -1,13 +1,12 @@
 //! The run's LLM calls that failed after every retry, per namer
-//! (concurrency audit 2026-10, R2 + recommendation 1c).
+//! (docs/concurrency.md pattern 7: a failed call is always reported).
 //!
 //! A failed call is a hole in the names: the run is fail-soft and still
-//! exits 0 (the exit code is an undecided policy, audit recommendation
-//! 1a). So the hole must be loud — ONE WARNING line for every namer — and
+//! exits 0 (the exit code is an undecided policy). So the hole is made
+//! loud — ONE WARNING line for every namer — and
 //! machine-readable: the `--stats-json` `providerErrors` block, which the
-//! eval reads to refuse a card from a run that lost answers
-//! (experiments/lib/invariants.ts). Print-only and record-only: no
-//! decision reads it.
+//! eval reads to refuse a card from a run that lost answers. Print-only
+//! and record-only: no decision reads it.
 //!
 //! The namers, and where each counts its failures:
 //! - `naming`: the function/identifier waves and sweeps (`outcome.errors`);

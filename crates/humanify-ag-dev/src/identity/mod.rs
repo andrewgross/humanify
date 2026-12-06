@@ -3,9 +3,9 @@
 //!
 //! Every card — eval pair, library entry, neutrality leg, walk hop, e2e
 //! run — has one [`Identity`] in one schema. A LABEL's identity is derived
-//! from its cards ([`label_cards`]), never written over: today run.sh
-//! rewrites `pipeline.json` on every run, so a forced partial re-run
-//! silently replaced the record of the earlier cards.
+//! from its cards ([`label_cards`]), not written over: a `pipeline.json`
+//! rewritten on every run would let a forced partial re-run silently
+//! replace the record of the earlier cards.
 //!
 //! [`comparable`] is the one guard: one function and one table
 //! ([`Purpose::fields`]) of the fields each purpose requires to be equal.
@@ -14,8 +14,7 @@
 //! the only override, and it prints every mismatch by field name.
 //!
 //! An eval label's identities are the `<v>.identity.json` records beside
-//! its cards ([`read_eval_label`]): `eval score` writes them, and `eval
-//! rescore` writes them for the label it re-scores ([`derive`]).
+//! its cards: `eval score` writes them ([`mod@derive`]).
 
 pub mod derive;
 
@@ -91,7 +90,7 @@ pub struct Binary {
     pub sha256: F<String>,
     pub build_commit: F<String>,
     pub dirty: F<bool>,
-    /// `humanify` (before exp186) or `humanify-ag`.
+    /// `humanify-ag`, or `humanify` for a binary built from an older commit.
     pub name: F<String>,
 }
 

@@ -66,7 +66,7 @@ fn a_verbs_help_is_its_usage() {
     );
 }
 
-/// No host-wide lock (exp205): the coordinating agent decides what runs
+/// No host-wide lock: the coordinating agent decides what runs
 /// together, from each verb's declared footprint. Every verb that runs the
 /// pipeline, an LLM, a build or an index/corpus build declares one in full
 /// (memory, LLM, time, what it writes), and `cargo dev` prints it.

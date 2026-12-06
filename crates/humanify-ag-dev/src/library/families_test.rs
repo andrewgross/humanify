@@ -1,4 +1,4 @@
-//! Verdicts recorded from families_lib.py (the exp095 venv), the oracle.
+//! Recorded family verdicts, the oracle.
 
 use super::*;
 

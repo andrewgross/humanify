@@ -15,7 +15,7 @@ fn a_shim_that_does_not_parse_or_is_missing_fails() {
     std::fs::write(dir.join("bad.ts"), "const x: number = ;\n").unwrap();
     std::fs::write(dir.join("good.mjs"), "export const x = 1;\n").unwrap();
     // An ES-module TypeScript file: `node --check` alone passes it green
-    // whatever it holds (found by the planted red, 2026-11-07).
+    // whatever it holds (found by the planted red).
     std::fs::write(
         dir.join("esm.ts"),
         "import fs from \"node:fs\";\nconst x: number = ;\n",

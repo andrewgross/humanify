@@ -1,4 +1,4 @@
-//! npm version ranges over STABLE versions (exp184): the one reader of a
+//! npm version ranges over STABLE versions: the one reader of a
 //! `package.json` dependency spec for the index spec's planner, which
 //! resolves a dependency the way `npm install --before=<date>` does — the
 //! highest stable version the range admits among those published by the

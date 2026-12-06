@@ -1,12 +1,10 @@
 //! The ONE owner of "build the pipeline binary for a commit and say what
-//! was built" (docs/dev-harness.md §5, "build-bin across the rename"):
-//! replaces `experiments/lib/build-bin.sh`, `pipeline-bin.ts`, run.py's
-//! build and walk.sh's build.
+//! was built" (docs/dev-harness.md §5, "build-bin across the rename").
 //!
 //! - The package and binary name come from the CHECKOUT being built, never
 //!   from HEAD: a neutrality baseline or a walk hop builds an older commit.
-//!   The pipeline crate is `crates/humanify-ag-cli` (since exp186) or
-//!   `crates/humanify-cli` (before), and its binary is the `[[bin]]` whose
+//!   The pipeline crate is `crates/humanify-ag-cli`, or `crates/humanify-cli`
+//!   in an older checkout, and its binary is the `[[bin]]` whose
 //!   path is `src/main.rs` in that crate's Cargo.toml (`humanify-ag` /
 //!   `humanify`). A checkout with neither is from before the cutover: it
 //!   has no pipeline binary, and it is refused.
