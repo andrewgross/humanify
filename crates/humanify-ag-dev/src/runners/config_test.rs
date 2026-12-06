@@ -43,13 +43,13 @@ const NEUT: &[&str] = &[
 #[test]
 fn names_mode_reads_the_eval_index_unless_library_index_names_another() {
     let p = pairs();
-    let (mode, ix) = naming_mode_of(&[], None, &p.library_index).unwrap();
+    let n = naming_mode_of(&[], None, &p).unwrap();
     assert_eq!(
-        (mode.as_str(), ix.as_deref()),
+        (n.mode.as_str(), n.index.as_deref()),
         ("names", Some(p.library_index.as_str()))
     );
-    let (_, ix) = naming_mode_of(&[], Some(Path::new("/ix")), &p.library_index).unwrap();
-    assert_eq!(ix.as_deref(), Some("/ix"));
+    let n = naming_mode_of(&[], Some(Path::new("/ix")), &p).unwrap();
+    assert_eq!(n.index.as_deref(), Some("/ix"));
     // a relative --library-index is read against the working directory
     let parsed = parse(
         "eval score",
@@ -71,21 +71,66 @@ fn names_mode_reads_the_eval_index_unless_library_index_names_another() {
 fn off_mode_hands_no_index_and_report_mode_is_the_off_regime_with_an_index() {
     let p = pairs();
     let off = a(&["library.matching=off"]);
-    assert_eq!(
-        naming_mode_of(&off, None, &p.library_index).unwrap(),
-        ("off".into(), None)
-    );
+    let n = naming_mode_of(&off, None, &p).unwrap();
+    assert_eq!((n.mode.as_str(), n.index), ("off", None));
     assert!(
-        naming_mode_of(&off, Some(Path::new("/ix")), &p.library_index)
+        naming_mode_of(&off, Some(Path::new("/ix")), &p)
             .unwrap_err()
             .contains("silently ignored")
     );
     let report = a(&["library.matching=report"]);
-    let (mode, ix) = naming_mode_of(&report, None, &p.library_index).unwrap();
-    assert_eq!(mode, "off");
-    assert!(ix.is_some());
-    let e = naming_mode_of(&a(&["library.index=/x"]), None, &p.library_index).unwrap_err();
+    let n = naming_mode_of(&report, None, &p).unwrap();
+    assert_eq!(n.mode, "off");
+    assert!(n.index.is_some());
+    let e = naming_mode_of(&a(&["library.index=/x"]), None, &p).unwrap_err();
     assert!(e.contains("--library-index"), "{e}");
+}
+
+#[test]
+fn a_launch_that_reads_the_index_is_handed_the_pairs_file_s_own_packages() {
+    let p = pairs();
+    assert_eq!(
+        p.own_packages,
+        a(&[
+            "@anthropic-ai/claude-agent-sdk",
+            "@anthropic-ai/claude-code"
+        ])
+    );
+    let names = naming_mode_of(&[], None, &p).unwrap();
+    assert_eq!(names.own_packages, p.own_packages);
+    let other_index = naming_mode_of(&[], Some(Path::new("/ix")), &p).unwrap();
+    assert_eq!(other_index.own_packages, p.own_packages);
+    let report = naming_mode_of(&a(&["library.matching=report"]), None, &p).unwrap();
+    assert_eq!(report.own_packages, p.own_packages);
+    let off = naming_mode_of(&a(&["library.matching=off"]), None, &p).unwrap();
+    assert!(off.own_packages.is_empty(), "no index, no own packages");
+}
+
+#[test]
+fn own_packages_given_on_the_command_line_replace_the_pairs_file_s() {
+    let p = pairs();
+    for given in [
+        "library.own_packages=@acme/cli, @acme/sdk",
+        "library.own_packages=[\"@acme/cli\",\"@acme/sdk\"]",
+    ] {
+        let n = naming_mode_of(&a(&[given]), None, &p).unwrap();
+        assert_eq!(n.own_packages, a(&["@acme/cli", "@acme/sdk"]), "{given}");
+    }
+    let none = naming_mode_of(&a(&["library.own_packages="]), None, &p).unwrap();
+    assert!(none.own_packages.is_empty(), "an empty value hands none");
+    let off = a(&["library.matching=off", "library.own_packages=@acme/cli"]);
+    let n = naming_mode_of(&off, None, &p).unwrap();
+    assert_eq!(
+        n.own_packages,
+        a(&["@acme/cli"]),
+        "the user's list is kept in off mode"
+    );
+    // every verb's config carries the resolved list
+    let parsed = parse("eval score", SCORE, &[], &a(&["l"])).unwrap();
+    assert_eq!(
+        score_config(&parsed, &p, &ctx()).unwrap().own_packages,
+        p.own_packages
+    );
 }
 
 #[test]

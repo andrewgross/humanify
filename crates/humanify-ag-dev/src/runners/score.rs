@@ -37,7 +37,9 @@ use super::records::{
 use super::scoring::{self, PairInputs};
 use super::{Ctx, count_files, input_of, remove, text, write};
 use crate::committed::eval::{Pairs, pairs as load_pairs};
-use crate::launch::{HumanifyArgs, base_settings, write_config};
+use crate::launch::{
+    HumanifyArgs, base_settings, library_settings, own_packages_entry, write_config,
+};
 use crate::paths::EVAL_RESULTS;
 use crate::settings::Parsed;
 
@@ -74,6 +76,8 @@ pub struct ScoreConfig {
     pub pipeline_sets: Vec<String>,
     pub naming_mode: String,
     pub library_index: Option<String>,
+    /// The app's own packages every launch is handed.
+    pub own_packages: Vec<String>,
     pub boot_model: String,
     /// How many pairs run at once (`--parallel-pairs`); 1 = serial.
     pub parallel_pairs: usize,
@@ -81,15 +85,60 @@ pub struct ScoreConfig {
     pub parallel_rebases: usize,
 }
 
-/// The naming mode `sets` select, and the index a names launch is handed:
-/// a names-mode run NEVER lets the binary find or build an index at run
-/// time (its as-of would be the day it ran). `library.index` is the
-/// harness's own key (`--library-index`), refused in the sets.
+/// What a run's launches are handed for library naming.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Naming {
+    /// `names` or `off`.
+    pub mode: String,
+    /// The index every launch reads; none in off mode.
+    pub index: Option<String>,
+    /// The app's own packages every launch is handed.
+    pub own_packages: Vec<String>,
+}
+
+/// The app's own packages a launch is handed: the last
+/// `library.own_packages` entry of `sets` when there is one (a JSON list
+/// or `a,b`; empty hands none), else pairs.json's `ownPackages` for a
+/// launch that reads an index.
+fn own_packages_of(sets: &[String], reads_index: bool, pairs: &Pairs) -> Vec<String> {
+    let Some(raw) = sets
+        .iter()
+        .filter_map(|e| own_packages_entry(e))
+        .next_back()
+    else {
+        return if reads_index {
+            pairs.own_packages.clone()
+        } else {
+            Vec::new()
+        };
+    };
+    if let Ok(JsValue::Array(items)) = JsValue::parse(raw) {
+        return items
+            .iter()
+            .filter_map(|x| match x {
+                JsValue::String(s) => Some(s.to_string()),
+                _ => None,
+            })
+            .collect();
+    }
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The naming mode `sets` select, and the index and own packages its
+/// launches are handed: a names-mode run reads the index named here and
+/// the binary neither finds nor builds one at run time (its as-of would
+/// be the day it ran). `library.index` is the harness's own key
+/// (`--library-index`), refused in the sets.
 pub fn naming_mode_of(
     sets: &[String],
     index_flag: Option<&Path>,
-    pairs_index: &str,
-) -> Result<(String, Option<String>), String> {
+    pairs: &Pairs,
+) -> Result<Naming, String> {
+    let pairs_index = pairs.library_index.as_str();
     let default = crate::settings::pipeline_default("library.matching")
         .and_then(|v| match v {
             humanify_ag_cli::registry::Val::Text(s) => Some(s),
@@ -109,7 +158,11 @@ pub fn naming_mode_of(
         if index_flag.is_some() {
             return Err("--library-index given with library.matching=off: the index would be silently ignored".into());
         }
-        return Ok(("off".into(), None));
+        return Ok(Naming {
+            mode: "off".into(),
+            index: None,
+            own_packages: own_packages_of(sets, false, pairs),
+        });
     }
     let index = match index_flag {
         Some(f) => super::text(f),
@@ -121,7 +174,11 @@ pub fn naming_mode_of(
         ));
     }
     let mode = if matching == "names" { "names" } else { "off" };
-    Ok((mode.into(), Some(index)))
+    Ok(Naming {
+        mode: mode.into(),
+        index: Some(index),
+        own_packages: own_packages_of(sets, true, pairs),
+    })
 }
 
 /// The run's settings from its parsed command line and pairs.json.
@@ -134,12 +191,12 @@ pub fn config_from(parsed: &Parsed, pairs: &Pairs, ctx: &Ctx) -> Result<ScoreCon
     };
     let sets = s.list("run.pipeline_set").unwrap_or_default();
     crate::settings::check_pipeline_sets(&sets, SCORE_HARNESS_KEYS).map_err(|e| e.join("\n"))?;
-    let (naming_mode, library_index) = naming_mode_of(
+    let naming = naming_mode_of(
         &sets,
         s.text("eval.library_index")
             .map(|p| absolute(&p))
             .as_deref(),
-        &pairs.library_index,
+        pairs,
     )?;
     Ok(ScoreConfig {
         label: label.clone(),
@@ -161,8 +218,9 @@ pub fn config_from(parsed: &Parsed, pairs: &Pairs, ctx: &Ctx) -> Result<ScoreCon
         ),
         force_mixed: s.flag_on("run.force_mixed"),
         pipeline_sets: sets,
-        naming_mode,
-        library_index,
+        naming_mode: naming.mode,
+        library_index: naming.index,
+        own_packages: naming.own_packages,
         boot_model: s
             .text("boot.model")
             .unwrap_or_else(|| "claude-opus-4-1".into()),
@@ -303,14 +361,15 @@ impl<'a> Run<'a> {
     }
 
     /// One launch's config entries: the base keys, the call's own, the
-    /// library key, then the run's `--pipeline-set` entries.
+    /// library keys, then the run's `--pipeline-set` entries.
     fn settings(&self, own: &[String]) -> Vec<String> {
         let mut all = base_settings(&self.pairs.llm.reasoning_effort, self.pairs.llm.concurrency);
         all.extend(own.iter().cloned());
-        if let Some(i) = &self.cfg.library_index {
-            all.push(format!("library.index={i}"));
-        }
-        all.extend(self.cfg.pipeline_sets.iter().cloned());
+        all.extend(library_settings(
+            self.cfg.library_index.as_deref(),
+            &self.cfg.own_packages,
+            &self.cfg.pipeline_sets,
+        ));
         all
     }
 

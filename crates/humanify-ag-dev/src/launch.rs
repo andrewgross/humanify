@@ -147,6 +147,37 @@ pub fn base_settings(effort: &str, concurrency: u32) -> Vec<String> {
     ]
 }
 
+/// The pipeline key naming the index packages that ship the app's own
+/// code.
+pub const OWN_PACKAGES: &str = "library.own_packages";
+
+/// The value of `entry` when it sets the own packages.
+pub fn own_packages_entry(entry: &str) -> Option<&str> {
+    entry.strip_prefix(OWN_PACKAGES)?.strip_prefix('=')
+}
+
+/// The settings a launch's file carries for the library and from the
+/// command line: the index it reads, the app's own packages, then the
+/// run's `--pipeline-set` entries. The own packages are written once, as
+/// a list, so an entry for them in `sets` is left out.
+pub fn library_settings(
+    index: Option<&str>,
+    own_packages: &[String],
+    sets: &[String],
+) -> Vec<String> {
+    let mut all: Vec<String> = index.iter().map(|i| format!("library.index={i}")).collect();
+    if !own_packages.is_empty() {
+        let list = stringify(&JsValue::str_array(own_packages));
+        all.push(format!("{OWN_PACKAGES}={list}"));
+    }
+    all.extend(
+        sets.iter()
+            .filter(|e| own_packages_entry(e).is_none())
+            .cloned(),
+    );
+    all
+}
+
 #[cfg(test)]
 #[path = "launch_test.rs"]
 mod launch_test;

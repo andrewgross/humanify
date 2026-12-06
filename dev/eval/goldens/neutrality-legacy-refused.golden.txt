@@ -9,6 +9,7 @@ humanify-config| [split]
 humanify-config| enabled = true
 humanify-config| [library]
 humanify-config| index = "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84"
+humanify-config| own_packages = ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"]
 cargo :: build --release --locked -p humanify-cli (in <TMP>/work/neutrality-baseline-src)
 <TMP>/work/neutrality-baseline-src/target/release/humanify (in <REPO>) :: --help
 run-config| {
