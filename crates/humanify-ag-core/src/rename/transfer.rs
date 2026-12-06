@@ -43,6 +43,7 @@ pub mod tiers;
 #[cfg(test)]
 mod transfer_test;
 
+use humanify_ag_model::ordered::bump;
 use std::collections::HashSet;
 
 use oxc_semantic::Semantic;
@@ -74,10 +75,7 @@ impl TransferStats {
     pub fn record_rejection(&mut self, reason: RejectionReason) {
         self.skipped += 1;
         let key = reason.as_str();
-        match self.rejected.iter_mut().find(|(k, _)| k == key) {
-            Some((_, n)) => *n += 1,
-            None => self.rejected.push((key.to_string(), 1)),
-        }
+        bump(&mut self.rejected, key);
     }
 }
 

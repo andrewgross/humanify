@@ -20,17 +20,10 @@ pub(super) struct Plan<'a> {
     pub embedded: &'a [Vec<Edit>],
 }
 
-fn is_ident(s: &str) -> bool {
-    let mut ch = s.chars();
-    ch.next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
-        && ch.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
-}
-
 // default: legacy, untriaged: a Result error becomes a value here
 #[allow(clippy::disallowed_methods)]
 fn key(name: &str) -> String {
-    if is_ident(name) {
+    if humanify_ag_model::js::is_loose_identifier(name) {
         name.to_string()
     } else {
         serde_json::to_string(name).unwrap_or_default()

@@ -21,11 +21,7 @@ pub fn parent(nodes: &AstNodes<'_>, id: NodeId) -> Option<NodeId> {
 /// The expression with every paren wrapper skipped — what Babel's AST
 /// holds at this position.
 pub fn unparen<'a>(expr: &'a Expression<'a>) -> &'a Expression<'a> {
-    let mut e = expr;
-    while let Expression::ParenthesizedExpression(p) = e {
-        e = &p.expression;
-    }
-    e
+    expr.without_parentheses()
 }
 
 /// Babel's `Statement` alias over oxc node kinds: the plain statements,

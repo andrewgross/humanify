@@ -228,7 +228,7 @@ fn a_large_mint_set_is_many_bounded_requests_with_deterministic_boundaries() {
             .iter()
             .map(|c| c.user_prompt.clone())
             .collect();
-        (names, prompts, namer.dispatched.len())
+        (names, prompts, namer.dispatch.dispatched.len())
     };
     let (names, prompts, dispatched) = run();
     assert!(prompts.len() > 10, "{} prompts", prompts.len());

@@ -65,10 +65,10 @@ use std::collections::{HashMap, HashSet};
 
 use humanify_ag_model::llm::NameProvider;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::artifact_dump::DispatchLog;
 use crate::graph::UnifiedGraph;
+use crate::ingest::node_span;
 use crate::naming::waves::generate::TextView;
 use crate::naming::waves::processor::{answer_refusal, build_retry_used_names};
 use crate::naming::waves::render::Occurrences;
@@ -420,7 +420,10 @@ pub fn plan_library_modules(
         return layout;
     }
     let body = source.body;
-    let spans: Vec<(u32, u32)> = body.iter().map(|s| span_of(s).unwrap_or((0, 0))).collect();
+    let spans: Vec<(u32, u32)> = body
+        .iter()
+        .map(|s| node_span(s).unwrap_or((0, 0)))
+        .collect();
     let factory = source.grammar.identify_factory_helper(source.text);
     let coverage = marker_coverage(body, &spans, factory.as_ref().map(|h| h.name.as_str()));
     if !crate::place::method::markers_describe_bundle(&coverage) {
@@ -646,12 +649,8 @@ fn module_content_key(module: &FossilModule, body: &[Value]) -> String {
 pub fn content_key_of_hashes(hashes: &[String]) -> String {
     let mut sorted: Vec<&str> = hashes.iter().map(String::as_str).collect();
     sorted.sort_unstable();
-    let mut hasher = Sha256::default();
-    for hash in sorted {
-        hasher.update(hash.as_bytes());
-        hasher.update(b"|");
-    }
-    format!("{:x}", hasher.finalize())
+    let joined: String = sorted.iter().flat_map(|hash| [*hash, "|"]).collect();
+    humanify_ag_model::hash_keys::sha256_hex(joined)
 }
 
 /// The prior release's library placement by module content key:
@@ -781,15 +780,6 @@ pub struct ModuleSource<'j> {
     pub grammar: crate::toolchain::ModuleWrapperGrammar,
 }
 
-// default: legacy, untriaged: a Result error becomes a value here
-#[allow(clippy::disallowed_methods)]
-pub(crate) fn span_of(v: &Value) -> Option<(u32, u32)> {
-    Some((
-        u32::try_from(v.get("start")?.as_u64()?).ok()?,
-        u32::try_from(v.get("end")?.as_u64()?).ok()?,
-    ))
-}
-
 /// The init statement's wrapper identifier node (the declarator whose
 /// name is the module's `init_name`).
 fn wrapper_ident<'v>(stmt: &'v Value, name: &str) -> Option<&'v Value> {
@@ -823,7 +813,10 @@ pub fn plan_module_naming(
     prior_inits: &[init_identity::PriorModuleInit],
 ) -> ModulePlan {
     let body = source.body;
-    let spans: Vec<(u32, u32)> = body.iter().map(|s| span_of(s).unwrap_or((0, 0))).collect();
+    let spans: Vec<(u32, u32)> = body
+        .iter()
+        .map(|s| node_span(s).unwrap_or((0, 0)))
+        .collect();
     let factory = source.grammar.identify_factory_helper(source.text);
     let coverage = marker_coverage(body, &spans, factory.as_ref().map(|h| h.name.as_str()));
     if !crate::place::method::markers_describe_bundle(&coverage) {
@@ -859,7 +852,7 @@ pub fn plan_module_naming(
         .iter()
         .map(|module| {
             wrapper_ident(&body[module.init_index], &module.init_name)
-                .and_then(span_of)
+                .and_then(node_span)
                 .and_then(|(start, _)| occ.binding_at(start))
         })
         .collect();
@@ -1382,7 +1375,7 @@ pub fn run_module_naming<P: NameProvider>(
     step.settle(&plan.asked, state, &mut namer);
     step.name_barrels(state, &mut namer);
     let mut report = step.report;
-    report.calls = namer.calls;
+    report.calls = namer.dispatch.calls;
     report.failed_calls = namer.failed_batches;
     report
 }

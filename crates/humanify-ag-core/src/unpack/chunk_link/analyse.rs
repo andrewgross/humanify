@@ -380,40 +380,9 @@ fn export_name(n: &ModuleExportName<'_>) -> String {
     }
 }
 
-fn unparen<'b, 'a>(e: &'b Expression<'a>) -> &'b Expression<'a> {
-    match e {
-        Expression::ParenthesizedExpression(p) => unparen(&p.expression),
-        _ => e,
-    }
-}
-
-fn binding_names(p: &BindingPattern<'_>, out: &mut Vec<SymbolId>) {
-    match p {
-        BindingPattern::BindingIdentifier(b) => out.push(b.symbol_id()),
-        BindingPattern::ObjectPattern(o) => {
-            o.properties
-                .iter()
-                .for_each(|pr| binding_names(&pr.value, out));
-            if let Some(r) = &o.rest {
-                binding_names(&r.argument, out);
-            }
-        }
-        BindingPattern::ArrayPattern(a) => {
-            a.elements
-                .iter()
-                .flatten()
-                .for_each(|el| binding_names(el, out));
-            if let Some(r) = &a.rest {
-                binding_names(&r.argument, out);
-            }
-        }
-        BindingPattern::AssignmentPattern(a) => binding_names(&a.left, out),
-    }
-}
-
 /// `import.meta.require`.
 fn is_import_meta_require(e: &Expression<'_>) -> bool {
-    match unparen(e) {
+    match e.without_parentheses() {
         Expression::StaticMemberExpression(m) => {
             m.property.name == "require" && matches!(m.object, Expression::ImportMeta(_))
         }
@@ -423,7 +392,7 @@ fn is_import_meta_require(e: &Expression<'_>) -> bool {
 
 fn is_function_value(e: &Expression<'_>) -> bool {
     matches!(
-        unparen(e),
+        e.without_parentheses(),
         Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_)
     )
 }
@@ -431,7 +400,7 @@ fn is_function_value(e: &Expression<'_>) -> bool {
 /// `(…) => () => …` / `(…) => function …`: Bun's `__esm` and
 /// `__commonJS` helper shapes, whose call only builds a thunk.
 fn is_thunk_factory(e: &Expression<'_>) -> bool {
-    match unparen(e) {
+    match e.without_parentheses() {
         Expression::ArrowFunctionExpression(a) => {
             a.body.as_expression().is_some_and(is_function_value)
         }
@@ -494,10 +463,10 @@ impl Ctx<'_, '_> {
     /// `h(fn, …)` with `h` a top-level binding and every argument a
     /// function: the callee.
     fn factory_call(&self, e: &Expression<'_>) -> Option<SymbolId> {
-        let Expression::CallExpression(c) = unparen(e) else {
+        let Expression::CallExpression(c) = e.without_parentheses() else {
             return None;
         };
-        let Expression::Identifier(callee) = unparen(&c.callee) else {
+        let Expression::Identifier(callee) = c.callee.without_parentheses() else {
             return None;
         };
         let sym = self.symbol_of_ref(callee)?;
@@ -621,7 +590,7 @@ impl Ctx<'_, '_> {
             Declaration::VariableDeclaration(v) => {
                 v.declarations
                     .iter()
-                    .for_each(|dc| binding_names(&dc.id, &mut names));
+                    .for_each(|dc| names.extend(dc.id.get_symbol_ids()));
             }
             Declaration::FunctionDeclaration(f) => {
                 names.extend(f.id.as_ref().map(|i| i.symbol_id()))
@@ -642,7 +611,7 @@ impl Ctx<'_, '_> {
             .iter()
             .map(|dc| {
                 let mut names = Vec::new();
-                binding_names(&dc.id, &mut names);
+                names.extend(dc.id.get_symbol_ids());
                 let plain = match (&dc.id, &dc.init) {
                     (BindingPattern::BindingIdentifier(b), Some(init)) => {
                         Some((!self.scoping.symbol_is_mutated(b.symbol_id()), init))
@@ -825,7 +794,7 @@ impl Ctx<'_, '_> {
                         return; // a synchronous chunk load (`lazy`)
                     }
                     call = Some((c.span, Callee::MetaRequire));
-                } else if let Expression::Identifier(r) = unparen(&c.callee)
+                } else if let Expression::Identifier(r) = c.callee.without_parentheses()
                     && let Some(sym) = self.symbol_of_ref(r)
                     && self.scoping.symbol_scope_id(sym) == self.root
                 {

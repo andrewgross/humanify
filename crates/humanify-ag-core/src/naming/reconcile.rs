@@ -24,6 +24,7 @@
 //! (the system diff and hunk analysis), [`resolve`] (positions → bindings),
 //! [`step`] (the pipeline step: parse, reconcile, render).
 
+use humanify_ag_model::ordered::bump;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use oxc_ast::AstKind;
@@ -241,10 +242,7 @@ fn group_by_binding(
             groups.len() - 1
         });
         let g = &mut groups[gi];
-        match g.votes_by_name.iter_mut().find(|(n, _)| *n == c.to_name) {
-            Some((_, v)) => *v += 1,
-            None => g.votes_by_name.push((c.to_name.clone(), 1)),
-        }
+        bump(&mut g.votes_by_name, &c.to_name);
         let witness = match &c.skeleton {
             Some(sk) => Witness::Skeleton(sk.clone()),
             None => Witness::Hunk(c.hunk_index),

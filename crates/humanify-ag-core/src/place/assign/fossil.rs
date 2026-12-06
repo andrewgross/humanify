@@ -20,7 +20,8 @@
 //! consensus, then small-folder collapse — each pass sequential in module
 //! order, mutating the one placement array.
 
-use crate::ingest::node_type;
+use crate::ingest::{node_type, unparen_json};
+use humanify_ag_model::ordered::bump;
 use std::collections::{HashMap, HashSet};
 
 use humanify_ag_model::js::{cmp_utf16, utf16_len};
@@ -114,18 +115,6 @@ impl OrderedSet {
     }
 }
 
-/// oxc keeps `ParenthesizedExpression` nodes Babel drops.
-fn unparen(v: &Value) -> &Value {
-    let mut cur = v;
-    while node_type(cur) == "ParenthesizedExpression" {
-        match cur.get("expression") {
-            Some(next) => cur = next,
-            None => break,
-        }
-    }
-    cur
-}
-
 /// `moduleStem`: the first hoisted declaration's stem (function/class lead
 /// the segment by construction), else the first declared var that is not
 /// the init itself (the init def is always the LAST declaration).
@@ -194,10 +183,10 @@ fn collect_library_imports(v: &Value, out: &mut HashSet<String>) {
 
 /// `require("<package>")` in the ESTree JSON.
 fn is_library_require(v: &Value) -> bool {
-    let v = unparen(v);
+    let v = unparen_json(v);
     let callee_is_require = v
         .get("callee")
-        .map(unparen)
+        .map(unparen_json)
         .is_some_and(|c| node_type(c) == "Identifier" && c.get("name") == Some(&"require".into()));
     let spec = match v
         .get("arguments")
@@ -227,7 +216,7 @@ fn is_init_call_statement(s: &Value) -> bool {
     if node_type(s) != "ExpressionStatement" {
         return false;
     }
-    let Some(e) = s.get("expression").map(unparen) else {
+    let Some(e) = s.get("expression").map(unparen_json) else {
         return false;
     };
     node_type(e) == "CallExpression"
@@ -235,7 +224,7 @@ fn is_init_call_statement(s: &Value) -> bool {
             .and_then(Value::as_array)
             .is_some_and(Vec::is_empty)
         && e.get("callee")
-            .map(unparen)
+            .map(unparen_json)
             .is_some_and(|c| node_type(c) == "Identifier")
 }
 
@@ -252,7 +241,7 @@ pub fn init_body_is_only_init_calls(stmt: &Value) -> bool {
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     for d in declarations {
-        let Some(init) = d.get("init").filter(|v| !v.is_null()).map(unparen) else {
+        let Some(init) = d.get("init").filter(|v| !v.is_null()).map(unparen_json) else {
             continue;
         };
         if node_type(init) != "CallExpression" {
@@ -262,7 +251,7 @@ pub fn init_body_is_only_init_calls(stmt: &Value) -> bool {
             .get("arguments")
             .and_then(Value::as_array)
             .and_then(|a| a.first())
-            .map(unparen)
+            .map(unparen_json)
         else {
             continue;
         };
@@ -507,10 +496,7 @@ fn consensus_folder(
         if f == "src" {
             continue;
         }
-        match votes.iter_mut().find(|(k, _)| *k == f) {
-            Some((_, n)) => *n += 1,
-            None => votes.push((f, 1)),
-        }
+        bump(&mut votes, &f);
     }
     // `b[1] - a[1] || (a[0] < b[0] ? -1 : 1)`: the keys are distinct, so
     // the name order is total.
@@ -1199,10 +1185,7 @@ fn kept_prior_file<'p>(
         let Some(f) = evidence.prior_file(s, false) else {
             continue;
         };
-        match votes.iter_mut().find(|(g, _)| *g == f) {
-            Some((_, n)) => *n += 1,
-            None => votes.push((f, 1)),
-        }
+        bump(&mut votes, &f);
     }
     let carried: usize = votes.iter().map(|&(_, n)| n).sum();
     if carried * 2 <= module.statements.len() {
@@ -1358,10 +1341,7 @@ fn carried_run_name<'p>(
         let Some(f) = evidence.prior_file(s, true) else {
             continue;
         };
-        match votes.iter_mut().find(|(g, _)| *g == f) {
-            Some((_, n)) => *n += 1,
-            None => votes.push((f, 1)),
-        }
+        bump(&mut votes, &f);
     }
     let &(prior, n) = votes.iter().max_by_key(|&&(_, n)| n)?;
     (n * 2 > members.len()

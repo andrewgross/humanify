@@ -462,12 +462,12 @@ fn report_cycle_moves(moves: &[(usize, String, String)], renderer: &mut dyn Prog
 /// The split namer's batch outcome (its failures used to be
 /// debug-log only, which hid that it had never named a fossil mint).
 fn report_namer(namer: &ProviderSplitNamer<'_>, renderer: &mut dyn ProgressRenderer) {
-    if namer.calls == 0 {
+    if namer.dispatch.calls == 0 {
         return;
     }
     renderer.message(&format!(
         "Split naming: {} prompts, {} failed, {} names proposed",
-        namer.calls, namer.failed_batches, namer.proposals
+        namer.dispatch.calls, namer.failed_batches, namer.proposals
     ));
 }
 

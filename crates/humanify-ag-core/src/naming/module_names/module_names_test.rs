@@ -136,7 +136,6 @@ fn config() -> NamingConfig {
         reconcile_prior_diff: true,
         naming_floor: true,
         naming_floor_sweep: true,
-        source_map: false,
         emit_rename_ledger: false,
         family_permute_disabled: false,
         params: humanify_ag_model::llm::CacheKeyParams {

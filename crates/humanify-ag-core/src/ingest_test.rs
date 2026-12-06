@@ -148,3 +148,12 @@ fn the_program_json_has_one_position_per_node_and_no_range_copy() {
     assert_eq!(declaration["end"], 10);
     assert!(declaration.get("range").is_none(), "{declaration}");
 }
+
+#[test]
+fn node_span_reads_start_and_end_and_is_none_without_both() {
+    use crate::ingest::node_span;
+    use serde_json::json;
+    assert_eq!(node_span(&json!({"start": 3, "end": 9})), Some((3, 9)));
+    assert_eq!(node_span(&json!({"start": 3})), None);
+    assert_eq!(node_span(&json!({"start": 3, "end": null})), None);
+}

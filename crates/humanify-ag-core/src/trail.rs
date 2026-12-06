@@ -17,6 +17,7 @@
 //! records the attempt it decided (a tier cannot run untrailed; the
 //! applier counts the calls that opted out).
 
+use humanify_ag_model::ordered::bump;
 use std::collections::BTreeMap;
 
 use humanify_ag_model::dump::{SpanKey, TransferAttempt, TransferRow};
@@ -371,10 +372,7 @@ impl StrategyTrail {
                     &mut funnel.last_mut().expect("just pushed").1
                 }
             };
-            match row.iter_mut().find(|(o, _)| *o == attempt.outcome) {
-                Some((_, n)) => *n += 1,
-                None => row.push((attempt.outcome, 1)),
-            }
+            bump(row, &attempt.outcome);
         }
         funnel
     }

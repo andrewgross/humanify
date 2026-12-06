@@ -21,7 +21,7 @@ use std::collections::HashSet;
 
 use humanify_ag_model::llm::{BatchRenameRequest, CallSite, LlmCall, NameProvider};
 
-use crate::artifact_dump::{Dispatch, DispatchLog};
+use crate::artifact_dump::{DispatchLog, PlainDispatcher};
 use crate::modules::vendor_names::unique_case_insensitive_name;
 
 /// `SplitNameRequest.kind`.
@@ -459,15 +459,11 @@ pub fn split_namer_batches(
 /// calls themselves are kept (`dispatched`) only by the tests' retaining
 /// log, so a test can compare their bytes with the spec's.
 pub struct ProviderSplitNamer<'p> {
-    provider: &'p dyn NameProvider,
-    log: &'p mut DispatchLog,
+    /// Sends the calls; its `calls` is the count the run's report prints.
+    pub dispatch: PlainDispatcher<'p>,
     /// The rendered-prompt window.
     pub window: usize,
     budget: SplitNamerBudget,
-    /// Every dispatched call (the count the run's report prints — the
-    /// calls themselves only live in the tests' retaining log).
-    pub calls: usize,
-    pub dispatched: Vec<LlmCall>,
     /// Batches whose provider call failed (all their entries fell back).
     pub failed_batches: usize,
     /// Entries the provider answered with a usable proposal.
@@ -485,33 +481,11 @@ impl<'p> ProviderSplitNamer<'p> {
         budget: SplitNamerBudget,
     ) -> Self {
         ProviderSplitNamer {
-            provider,
-            log,
+            dispatch: PlainDispatcher::new(provider, Some(log)),
             window: usize::MAX,
             budget,
-            calls: 0,
-            dispatched: Vec::new(),
             failed_batches: 0,
             proposals: 0,
-        }
-    }
-
-    /// The call's row, recorded at commit: the `folders` site for files
-    /// and folders, the `modules` site for a module batch.
-    fn record(&mut self, call: &LlmCall, module: bool) {
-        self.calls += 1;
-        let (function_id, site) = if module {
-            (MODULE_NAMER_FUNCTION_ID, MODULE_NAMER_SITE)
-        } else {
-            ("split-namer", "folders")
-        };
-        self.log.record(&Dispatch::Plain {
-            function_id,
-            site,
-            call,
-        });
-        if self.log.retains() {
-            self.dispatched.push(call.clone());
         }
     }
 }
@@ -560,13 +534,16 @@ impl SplitNamer for ProviderSplitNamer<'_> {
         // The rendered-prompt window: the calls stream
         // through in batches, never all rendered at once.
         let window = self.window.max(1);
-        let module = is_module_batch(requests);
+        // A module batch goes to the `modules` site, files and folders to
+        // the `folders` site.
+        let (function_id, site) = if is_module_batch(requests) {
+            (MODULE_NAMER_FUNCTION_ID, MODULE_NAMER_SITE)
+        } else {
+            ("split-namer", "folders")
+        };
         let mut results = Vec::with_capacity(calls.len());
         for chunk in calls.chunks(window) {
-            for call in chunk {
-                self.record(call, module);
-            }
-            results.extend(self.provider.run_wave(chunk.to_vec()));
+            results.extend(self.dispatch.run(function_id, site, chunk.to_vec()));
         }
         let mut results = results.into_iter();
         let mut out = Vec::with_capacity(requests.len());
@@ -590,8 +567,7 @@ impl SplitNamer for ProviderSplitNamer<'_> {
 /// records it to the log after the split — the reviser runs last, so the
 /// row lands in dispatch order either way.
 pub struct ProviderTreeReviser<'p> {
-    provider: &'p dyn NameProvider,
-    pub dispatched: Vec<LlmCall>,
+    dispatch: PlainDispatcher<'p>,
     /// Calls that failed after every retry (the folders kept their
     /// names) — the run's `providerErrors.treeReviser`.
     pub failed_calls: usize,
@@ -601,15 +577,14 @@ impl<'p> ProviderTreeReviser<'p> {
     /// The reviser that records to the run's log through its caller.
     pub fn retaining(provider: &'p dyn NameProvider) -> Self {
         ProviderTreeReviser {
-            provider,
-            dispatched: Vec::new(),
+            dispatch: PlainDispatcher::new(provider, None),
             failed_calls: 0,
         }
     }
 
     /// The calls waiting to be recorded, taken.
     pub fn take_recorded(&mut self) -> Vec<LlmCall> {
-        std::mem::take(&mut self.dispatched)
+        std::mem::take(&mut self.dispatch.dispatched)
     }
 }
 
@@ -618,9 +593,8 @@ impl TreeReviser for ProviderTreeReviser<'_> {
         if folders.is_empty() {
             return Vec::new();
         }
-        let call = tree_reviser_call(folders);
-        self.dispatched.push(call.clone());
-        match self.provider.run_wave(vec![call]).pop() {
+        let calls = vec![tree_reviser_call(folders)];
+        match self.dispatch.run("tree-reviser", "folders", calls).pop() {
             Some(Ok(response)) => folders
                 .iter()
                 .filter_map(|f| {

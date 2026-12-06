@@ -77,6 +77,20 @@ impl<V: Serialize> Serialize for OrderedMap<V> {
     }
 }
 
+/// One more for `key` in a count list kept in first-seen order (a JS
+/// `Map<K, number>`): a new key is appended with a count of one.
+pub fn bump<K, Q, N>(counts: &mut Vec<(K, N)>, key: &Q)
+where
+    K: std::borrow::Borrow<Q>,
+    Q: ToOwned<Owned = K> + PartialEq + ?Sized,
+    N: std::ops::AddAssign + From<u8>,
+{
+    match counts.iter_mut().find(|(k, _)| (*k).borrow() == key) {
+        Some((_, n)) => *n += N::from(1),
+        None => counts.push((key.to_owned(), N::from(1))),
+    }
+}
+
 /// `record[key] = value` on a JS object: an existing key keeps its slot
 /// and takes the new value; a new array-index key slots in ascending
 /// ahead of every ordinary key; a new ordinary key appends.

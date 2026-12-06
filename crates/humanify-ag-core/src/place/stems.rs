@@ -137,9 +137,9 @@ pub fn is_rejected_stem(name: &str) -> bool {
     is_bad_stem(name) || has_minted_number(name) || has_leading_stopword(name)
 }
 
-/// `.replace(/([a-z0-9])([A-Z])/g, "$1-$2")` — a left-to-right,
+/// `.replace(/([a-z0-9])([A-Z])/g, "$1<separator>$2")` — a left-to-right,
 /// non-overlapping scan (a matched pair consumes both chars).
-pub fn split_lower_upper(s: &str) -> String {
+pub fn split_lower_upper(s: &str, separator: char) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len() + 8);
     let mut i = 0;
@@ -149,7 +149,7 @@ pub fn split_lower_upper(s: &str) -> String {
             && chars.get(i + 1).is_some_and(char::is_ascii_uppercase);
         out.push(c);
         if pair {
-            out.push('-');
+            out.push(separator);
             out.push(chars[i + 1]);
             i += 2;
         } else {
@@ -212,7 +212,7 @@ fn replace_runs(s: &str, is_run: impl Fn(char) -> bool, with: &str) -> String {
 /// camelCase / PascalCase / acronym / mixed → kebab-case,
 /// the src/ tree's file+folder convention.
 pub fn to_kebab_case(name: &str) -> String {
-    let split = split_acronym(&split_lower_upper(name));
+    let split = split_acronym(&split_lower_upper(name, '-'));
     let lower = split.to_lowercase();
     let dashed = replace_runs(
         &lower,
@@ -396,7 +396,7 @@ pub fn accept_proposed_name(name: &str) -> Option<String> {
 /// nothing is left. Unlike [`to_kebab_case`] it keeps non-ASCII letters.
 pub fn stem_of(name: &str) -> String {
     let trimmed = name.trim_start_matches(['_', '$']);
-    let split = split_lower_upper(trimmed);
+    let split = split_lower_upper(trimmed, '-');
     let dashed = replace_runs(&split, |c| c == '_' || c == '$', "-").to_lowercase();
     let collapsed = replace_runs(&dashed, |c| c == '-', "-");
     let head = collapsed.strip_prefix('-').unwrap_or(&collapsed);

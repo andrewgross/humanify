@@ -167,7 +167,7 @@
 //! remnant only — a few pairs per version hop — so the clone cost is
 //! noise.
 
-use crate::ingest::{node_type, unparen_json};
+use crate::ingest::{node_span, node_type, unparen_json};
 use std::collections::{BTreeSet, HashMap};
 
 use oxc_ast::AstKind;
@@ -312,9 +312,7 @@ struct AlignedUnitPair<'v> {
 }
 
 fn json_span_opt(value: Option<&Value>) -> Option<Span> {
-    let value = value?;
-    let start = value.get("start").and_then(Value::as_u64)? as u32;
-    let end = value.get("end").and_then(Value::as_u64)? as u32;
+    let (start, end) = node_span(value?)?;
     Some(Span::new(start, end))
 }
 

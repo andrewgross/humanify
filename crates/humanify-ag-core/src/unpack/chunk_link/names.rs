@@ -317,14 +317,7 @@ fn default_of(
 // default: legacy, untriaged: a Result error becomes a value here
 #[allow(clippy::disallowed_methods)]
 fn member(name: &str) -> String {
-    let ident = name
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
-        && name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '$');
-    if ident {
+    if humanify_ag_model::js::is_loose_identifier(name) {
         format!(".{name}")
     } else {
         format!("[{}]", serde_json::to_string(name).unwrap_or_default())

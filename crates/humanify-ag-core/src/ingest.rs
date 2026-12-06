@@ -60,6 +60,15 @@ pub fn node_type(node: &serde_json::Value) -> &str {
         .unwrap_or("")
 }
 
+/// An ESTree JSON node's `start`/`end` byte span (None when either is
+/// absent): the one reader of a node's position.
+// default: legacy, untriaged: a Result error becomes a value here
+#[allow(clippy::disallowed_methods)]
+pub fn node_span(node: &serde_json::Value) -> Option<(u32, u32)> {
+    let at = |k: &str| u32::try_from(node.get(k)?.as_u64()?).ok();
+    Some((at("start")?, at("end")?))
+}
+
 /// An ESTree JSON expression with every paren wrapper skipped: oxc keeps
 /// `ParenthesizedExpression` nodes, Babel's tree has none. The JSON twin
 /// of [`crate::babel_view::unparen`].

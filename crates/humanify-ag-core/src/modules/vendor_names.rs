@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use humanify_ag_model::llm::{BatchRenameRequest, LlmCall, NameProvider};
 
-use crate::artifact_dump::{Dispatch, DispatchLog};
+use crate::artifact_dump::{DispatchLog, PlainDispatcher};
 use crate::place::layout::VENDOR_DIR;
 
 use super::{CarriedName, FactoryRecord, NameSource, hash_fallback_name, is_hash_fallback_name};
@@ -1177,23 +1177,17 @@ fn classify_proposal(
 /// (a provider error — for a replay-only provider, a cache MISS) answers
 /// all-null and is counted.
 pub struct ProviderVendorNamer<'p> {
-    provider: &'p dyn NameProvider,
-    /// The run's per-dispatch recorder: the `vendor` site's row goes here
-    /// at commit; only the tests' log retains the call.
-    log: &'p mut DispatchLog,
+    /// Sends each batch and writes its `vendor` row to the run's log.
+    dispatch: PlainDispatcher<'p>,
     /// The per-outcome tally.
     pub stats: VendorNamingStats,
-    /// Every call, in dispatch order — the tests' retaining log only.
-    pub dispatched: Vec<LlmCall>,
 }
 
 impl<'p> ProviderVendorNamer<'p> {
     pub fn new(provider: &'p dyn NameProvider, log: &'p mut DispatchLog) -> Self {
         ProviderVendorNamer {
-            provider,
-            log,
+            dispatch: PlainDispatcher::new(provider, Some(log)),
             stats: VendorNamingStats::default(),
-            dispatched: Vec::new(),
         }
     }
 }
@@ -1203,18 +1197,8 @@ impl VendorNamer for ProviderVendorNamer<'_> {
         if requests.is_empty() {
             return Vec::new();
         }
-        let call = vendor_batch_call(&requests);
-        // The `vendor` site's row, recorded before the provider answers
-        // — streamed, not accumulated.
-        self.log.record(&Dispatch::Plain {
-            function_id: "vendor-namer",
-            site: "vendor",
-            call: &call,
-        });
-        if self.log.retains() {
-            self.dispatched.push(call.clone());
-        }
-        match self.provider.run_wave(vec![call]).pop() {
+        let calls = vec![vendor_batch_call(&requests)];
+        match self.dispatch.run("vendor-namer", "vendor", calls).pop() {
             Some(Ok(response)) => requests
                 .iter()
                 .map(|r| classify_proposal(response.renames.get(&r.key), &r.key, &mut self.stats))

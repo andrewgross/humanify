@@ -115,9 +115,7 @@ pub enum Match {
 
 /// The checksum a layout names its previous layout's text by.
 pub fn checksum(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(text.as_bytes());
-    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+    humanify_ag_model::hash_keys::sha256_hex_prefix(text, 8)
 }
 
 /// A row as the file spells it: a short list.

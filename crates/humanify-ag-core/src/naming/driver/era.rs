@@ -623,7 +623,7 @@ fn run_era<P: NameProvider>(
     let body_spans: Vec<(u32, u32)> = modules.map_or(Vec::new(), |m| {
         m.body
             .iter()
-            .map(|s| crate::naming::module_names::span_of(s).unwrap_or((0, 0)))
+            .map(|s| crate::ingest::node_span(s).unwrap_or((0, 0)))
             .collect()
     });
     let mut frozen: Vec<(usize, u32, String)> = Vec::new();
@@ -1098,7 +1098,7 @@ fn plan_layout(
             let body_spans: Vec<(u32, u32)> = source
                 .body
                 .iter()
-                .map(|s| crate::naming::module_names::span_of(s).unwrap_or((0, 0)))
+                .map(|s| crate::ingest::node_span(s).unwrap_or((0, 0)))
                 .collect();
             layout.spans = held_binding_spans(
                 semantic,
@@ -1116,7 +1116,7 @@ fn plan_layout(
     let body_spans: Vec<(u32, u32)> = source
         .body
         .iter()
-        .map(|s| crate::naming::module_names::span_of(s).unwrap_or((0, 0)))
+        .map(|s| crate::ingest::node_span(s).unwrap_or((0, 0)))
         .collect();
     let era_raw = bridge.bridge.era_raw_spans(&body_spans, bridge.origins);
     let (regions, conversion) =

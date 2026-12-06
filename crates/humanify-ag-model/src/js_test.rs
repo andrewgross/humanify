@@ -238,3 +238,14 @@ fn array_index_keys_are_canonical_decimals_below_u32_max() {
         assert_eq!(array_index(key), None, "{key:?}");
     }
 }
+
+#[test]
+fn a_loose_identifier_is_letters_digits_underscore_and_dollar_not_starting_with_a_digit() {
+    use crate::js::is_loose_identifier;
+    for yes in ["a", "_x", "$", "a1", "été", "x_$9"] {
+        assert!(is_loose_identifier(yes), "{yes}");
+    }
+    for no in ["", "1a", "a-b", "a b", "a.b"] {
+        assert!(!is_loose_identifier(no), "{no}");
+    }
+}

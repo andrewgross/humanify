@@ -131,7 +131,7 @@ fn one_unbounded_prompt_is_refused_and_every_mint_falls_back() {
     let mut log = split_log();
     let mut namer = ProviderSplitNamer::with_budget(&provider, &mut log, unbounded);
     let names = namer.name(&mints(200));
-    assert_eq!(namer.dispatched.len(), 1);
+    assert_eq!(namer.dispatch.dispatched.len(), 1);
     assert_eq!(namer.failed_batches, 1);
     assert!(names.iter().all(Option::is_none));
     assert_eq!(seen.lock().unwrap().iter().filter(|s| s.1).count(), 1);
@@ -149,7 +149,7 @@ fn context_sized_batches_all_fit_and_every_answer_is_applied() {
     let names = namer.name(&requests);
     let seen = seen.lock().unwrap();
     assert!(seen.len() > 1, "{} requests", seen.len());
-    assert_eq!(seen.len(), namer.dispatched.len());
+    assert_eq!(seen.len(), namer.dispatch.dispatched.len());
     assert!(seen.iter().all(|s| !s.1), "a batch was refused: {seen:?}");
     assert_eq!(namer.failed_batches, 0);
     assert_eq!(namer.proposals, requests.len());

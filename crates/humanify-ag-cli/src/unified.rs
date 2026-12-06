@@ -1888,7 +1888,6 @@ fn naming_config(config: &Config, toolchain: &Toolchain) -> NamingConfig {
         reconcile_prior_diff: config.matching.reconcile_prior_diff,
         naming_floor: config.naming.naming_floor,
         naming_floor_sweep: config.naming.naming_floor_sweep,
-        source_map: false,
         emit_rename_ledger: config.diagnostics.rename_ledger.is_some(),
         family_permute_disabled: config.switches.switch_on(Switch::FamilyPermute),
         params: cache_key_params(&config.llm),
