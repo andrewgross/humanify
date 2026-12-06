@@ -1,23 +1,21 @@
-//! The run's `ERROR:` blocks and closing reports (TS: unified.ts
-//! reportParseFailures / reportSemanticFailures / reportInternalErrors /
-//! reportVendorNaming).
+//! The run's `ERROR:` blocks and closing reports (parse failures, semantic
+//! failures, internal errors, a declined runnable emit, vendor naming).
 //!
-//! The `ERROR:` blocks are harness contract (14 §2): `run.sh` records each
-//! headline plus its indented continuation lines into `-run-status.json`
-//! (experiments/lib/invariants.ts extractErrorBlocks). Each function
+//! The `ERROR:` blocks are harness contract: the harness records each
+//! headline plus its indented continuation lines (`extract_error_blocks`
+//! in `crates/humanify-ag-dev/src/runners/records.rs`). Each function
 //! returns the renderer messages in order and whether the run is marked
-//! failed (the TS `process.exitCode = 1`); the byte text is gated against
-//! the TS functions (test/parity/wpb4-vectors.json `errorBlocks`).
+//! failed; the byte text is held by test/parity/wpb4-vectors.json
+//! `errorBlocks`.
 //!
 //! A parse failure's code frame marks the failing line with a leading `>`,
-//! which is not indentation; the harness's extractor used to drop that line
-//! and end the block there. Fixed in the harness (16-findings-queue #20,
-//! 2026-09-25) — the block text emitted here is unchanged.
+//! which is not indentation; the harness's extractor keeps that line in the
+//! block.
 
 use crate::output_validation::{OutputParseFailure, OutputSemanticFailure};
 use humanify_ag_model::stats::VendorNamingStats;
 
-/// `FAILED_OUTPUT_DIR` (failed-output.ts).
+/// Where rejected files are preserved, relative to the output tree.
 pub const FAILED_OUTPUT_DIR: &str = ".humanify/failed";
 
 /// What a report adds to the run: messages (in order) and whether it marks

@@ -1,15 +1,15 @@
-//! Fingerprint-index tests (WP2.1). Two layers:
+//! Fingerprint-index tests. Two layers:
 //!
-//! 1. PARITY against the frozen TS probe (`test/parity/wp21-probe.mjs`,
-//!    frozen at `test/parity/wp21-synthetic-index.json`): the synthetic
+//! 1. PARITY against the frozen spec
+//!    (`test/parity/wp21-synthetic-index.json`): the synthetic
 //!    bundle's full fingerprints and hash buckets. The structuralHash BYTES
-//!    are oxc-vs-babel serializer artifacts (WP1.4's gate established they
-//!    differ by design), so every comparison is either a byte-exact
+//!    are oxc-vs-babel serializer artifacts (they differ by design), so
+//!    every comparison is either a byte-exact
 //!    RELATIONAL field (memberKey, features, shapes, two-hop shapes,
 //!    shingle counts, external callees) or an equivalence-CLASS check (the
 //!    bucket partition, hash presence, callee-hash lengths).
-//! 2. UNIT tests for the shared helpers, with the TS behaviors probed
-//!    directly (each expectation's probe noted in the test).
+//! 2. UNIT tests for the shared helpers (each expectation's recorded
+//!    value noted in the test).
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -232,7 +232,7 @@ fn rust_partition(index: &FingerprintIndex<'_>) -> Vec<BTreeSet<String>> {
     groups
 }
 
-/// Row-order entry list (the TS Map order) as session ids.
+/// Row-order entry list as session ids.
 fn rust_row_order<'a>(index: &'a FingerprintIndex<'a>) -> Vec<&'a str> {
     index
         .entries
@@ -253,8 +253,8 @@ fn function_index_matches_the_ts_probe() {
     with_harness(&code, |ingest, unified, tables| {
         let index = build_fingerprint_index(unified, ingest.semantic(), tables);
 
-        // ROW ORDER: the TS iterates its functions Map in build order; the
-        // Rust entries are in graph.functions order. If oxc's pre-order walk
+        // ROW ORDER: the spec lists its functions in build order; the
+        // entries here are in graph.functions order. If oxc's pre-order walk
         // ever diverges from babel's traverse order, this is the test that
         // catches it.
         let ts_order: Vec<&str> = probe["functions"]
@@ -324,8 +324,8 @@ fn function_index_matches_the_ts_probe() {
                 ts["shingleCount"].as_u64().expect("shingleCount") as usize,
                 "{what}: shingleCount"
             );
-            // graph fields, as sorted sets (the TS prints its Set order; the
-            // Rust sorts spans by design — graph.rs's row doc).
+            // graph fields, as sorted sets (the spec holds insertion order;
+            // the graph sorts spans by design — graph.rs's row doc).
             let internal: BTreeSet<String> = ts["internalCallees"]
                 .as_array()
                 .expect("internalCallees")
@@ -360,10 +360,10 @@ fn function_index_matches_the_ts_probe() {
         }
 
         // BUCKETS: the partition must match — up to ONE declared
-        // departure: since match-key/5 (exp200) a concise arrow body is its
+        // departure: since match-key/5 a concise arrow body is its
         // braced return, so `getCount: function () { return leaf(); }`
         // (78:12) and `assigned = () => other()` (89:11) — the same code
-        // modulo local names — share a bucket the frozen TS probe kept
+        // modulo local names — share a bucket the frozen spec keeps
         // apart.
         let mut expected = ts_partition(&probe["functionBuckets"]);
         let merged: BTreeSet<String> = expected
@@ -579,7 +579,7 @@ fn callee_shape_serialization_and_classification() {
     );
     assert_eq!(classify_cfg_type(&branching), CfgType::Branching);
 
-    // calleeShapesEqual: order-insensitive equality (TS sorts both sides).
+    // callee shapes: order-insensitive equality.
     let a = [
         CalleeShape {
             arity: 1,
@@ -629,8 +629,7 @@ fn callee_shape_serialization_and_classification() {
 }
 
 // ---------------------------------------------------------------------------
-// Unit: features (TS probe: test/parity/wp21-features-scratch.mts runs,
-// captured 2026-09-20 — each assertion's TS value in the comment)
+// Unit: features (each assertion's expected value in the comment)
 // ---------------------------------------------------------------------------
 
 fn features_of(code: &str) -> StructuralFeatures {
@@ -643,7 +642,7 @@ fn features_of(code: &str) -> StructuralFeatures {
 /// `function f() { ... }` — the only function row.
 #[test]
 fn features_directives_are_not_string_literals() {
-    // TS probe "directive:": sl [] nl [1] rc 1 cfg "ret"
+    // Expected for "directive:": sl [] nl [1] rc 1 cfg "ret"
     let f = features_of("function f() { 'use strict'; return 1; }");
     assert!(
         f.string_literals.is_empty(),
@@ -652,14 +651,14 @@ fn features_directives_are_not_string_literals() {
     assert_eq!(f.numeric_literals, vec![1.0]);
     assert_eq!(f.return_count, 1);
     assert_eq!(f.cfg_shape, "ret");
-    // TS probe "midstring:": a mid-body string statement IS counted
+    // Expected for "midstring:": a mid-body string statement IS counted
     let f = features_of("function f() { x(); 'str'; return 1; }");
     assert_eq!(f.string_literals, vec!["str"]);
 }
 
 #[test]
 fn features_optional_chain_hops_are_excluded() {
-    // TS probe "optional:": sl ["b"] (the computed `a['b']` key) pa [".b"]
+    // Expected for "optional:": sl ["b"] (the computed `a['b']` key) pa [".b"]
     let f = features_of("function f() { a?.b; a?.b(); a.b; a['b']; a[b]; (a?.b)(); x?.f().g; }");
     assert_eq!(f.property_accesses, vec![".b"]);
     assert_eq!(f.string_literals, vec!["b"]);
@@ -668,7 +667,7 @@ fn features_optional_chain_hops_are_excluded() {
 
 #[test]
 fn features_optional_chain_spine_rule() {
-    // TS probe "spine:": pa [".c",".h"] — the arg `g().h` and the
+    // Expected for "spine:": pa [".c",".h"] — the arg `g().h` and the
     // paren-broken `(a?.b).c` COUNT; the chain hops `y?.z.w` and
     // `a?.b?.c` do not.
     let f = features_of("function f() { x?.f(g().h); y?.z.w; (a?.b).c; a?.b?.c; }");
@@ -677,7 +676,7 @@ fn features_optional_chain_spine_rule() {
 
 #[test]
 fn features_if_switch_complexity() {
-    // TS probe "control:": cc 5 bc 2 nl [1] cfg "if-switch-case-break-default"
+    // Expected for "control:": cc 5 bc 2 nl [1] cfg "if-switch-case-break-default"
     let f = features_of(
         "function f() { if (a ?? b) { c && d; } switch (x) { case 1: y(); break; default: z(); } }",
     );
@@ -689,7 +688,7 @@ fn features_if_switch_complexity() {
 
 #[test]
 fn features_loops_and_rest() {
-    // TS probe "rest:": cc 3 lc 2 hasRest cfg "loop-do"
+    // Expected for "rest:": cc 3 lc 2 hasRest cfg "loop-do"
     let f = features_of("function f(a, ...rest) { for (const x of y) {} do { x(); } while (c); }");
     assert_eq!(f.complexity, 3);
     assert_eq!(f.loop_count, 2);
@@ -700,7 +699,7 @@ fn features_loops_and_rest() {
 
 #[test]
 fn features_try_finally_throw() {
-    // TS probe "try:": tc 1 sl ["x"] cfg "try-catch-finally-throw"
+    // Expected for "try:": tc 1 sl ["x"] cfg "try-catch-finally-throw"
     // (`new Error` is a NewExpression — never an external call).
     let f = features_of(
         "function f() { try { a(); } catch (e) { b(); } finally { c(); } throw new Error('x'); }",
@@ -713,7 +712,7 @@ fn features_try_finally_throw() {
 
 #[test]
 fn features_if_else_returns() {
-    // TS probe "ifelse:": cc 3 bc 1 rc 2 cfg "loop-if-ret-else-ret"
+    // Expected for "ifelse:": cc 3 bc 1 rc 2 cfg "loop-if-ret-else-ret"
     let f = features_of("function f() { while (x) { if (y) return; else return; } }");
     assert_eq!(f.complexity, 3);
     assert_eq!(f.branch_count, 1);
@@ -723,12 +722,12 @@ fn features_if_else_returns() {
 
 #[test]
 fn features_parens_and_member_callees() {
-    // TS probe "parens:": ec ["*.b"] pa [".b"]
+    // Expected for "parens:": ec ["*.b"] pa [".b"]
     let f = features_of("function f() { ((g))(); ((a)).b(); }");
     assert_eq!(f.external_calls, vec!["*.b"]);
     assert_eq!(f.property_accesses, vec![".b"]);
 
-    // TS probe "globals:": ec ["*.map","*.method","*.write","fetch"]
+    // Expected for "globals:": ec ["*.map","*.method","*.write","fetch"]
     // (fetch free, Bun NOT a known global on the features set)
     let f = features_of(
         "function f() { fetch('a'); Bun.write('b'); localFetch('c'); obj.method(); arr.map(fn); }",
@@ -740,8 +739,7 @@ fn features_parens_and_member_callees() {
     assert_eq!(f.string_literals, vec!["a", "b", "c"]);
 
     // The bound-aware walk (the graph path): a BOUND object named like a
-    // known global must not leak its name (TS doc :233-236; the TS
-    // node-only default keeps it — the Rust index path is always
+    // known global does not leak its name (the index path is always
     // bound-aware).
     let f = features_of("var fetch = 1; function f() { fetch('a'); obj.fetch(); }");
     assert_eq!(
@@ -753,24 +751,24 @@ fn features_parens_and_member_callees() {
 
 #[test]
 fn features_bodies_and_labels() {
-    // TS probe "arrowexpr:": nl [2,3] cfg "expr"
+    // Expected for "arrowexpr:": nl [2,3] cfg "expr"
     let f = features_of("const f = () => 2 + 3;");
     assert_eq!(f.numeric_literals, vec![2.0, 3.0]);
     assert_eq!(f.cfg_shape, "expr");
     assert_eq!(f.arity, 0);
 
-    // TS probe "arrowblock:": cfg "empty" (a block body, not "expr")
+    // Expected for "arrowblock:": cfg "empty" (a block body, not "expr")
     let f = features_of("const f = () => {};");
     assert_eq!(f.cfg_shape, "empty");
 
-    // TS probe "label:": lc 1 cc 2 cfg "empty" (the labeled for is not a
+    // Expected for "label:": lc 1 cc 2 cfg "empty" (the labeled for is not a
     // direct statement of the body)
     let f = features_of("function f() { label: for (;;) { break label; } }");
     assert_eq!(f.loop_count, 1);
     assert_eq!(f.complexity, 2);
     assert_eq!(f.cfg_shape, "empty");
 
-    // TS probe "nestedloop:": nl [0,3] lc 2 cfg "loop-loop-cont"
+    // Expected for "nestedloop:": nl [0,3] lc 2 cfg "loop-loop-cont"
     let f = features_of(
         "function f() { for (var i = 0; i < 3; i++) { for (const k in o) { continue; } } }",
     );
@@ -778,14 +776,14 @@ fn features_bodies_and_labels() {
     assert_eq!(f.loop_count, 2);
     assert_eq!(f.cfg_shape, "loop-loop-cont");
 
-    // TS probe "dedupe:": Set semantics — sl ["dup"], ec ["console.log"]
+    // Expected for "dedupe:": Set semantics — sl ["dup"], ec ["console.log"]
     let f = features_of("function f() { console.log('dup', 'dup'); }");
     assert_eq!(f.string_literals, vec!["dup"]);
     assert_eq!(f.external_calls, vec!["console.log"]);
 }
 
 // ---------------------------------------------------------------------------
-// Unit: member keys (TS probe: wp21 memberKey probe, 2026-09-20)
+// Unit: member keys
 // ---------------------------------------------------------------------------
 
 fn member_key_of(code: &str) -> Option<String> {
@@ -849,10 +847,10 @@ fn member_key_matches_the_ts_probes() {
 
 #[test]
 fn shingles_and_edge_ngrams() {
-    // jaccardSimilarity (TS :384-394) is `crate::similarity::jaccard` —
+    // jaccardSimilarity is `crate::similarity::jaccard` —
     // pinned by its own tests.
     // Edge n-grams: exact mode embeds the callee hash, blurred the shape;
-    // one per internal callee (TS :319-333).
+    // one per internal callee.
     let code = "function callee() { return 1; }\nfunction callerFn() { callee(); }\ncallerFn();\n";
     with_harness(code, |ingest, unified, tables| {
         let index = build_fingerprint_index(unified, ingest.semantic(), tables);

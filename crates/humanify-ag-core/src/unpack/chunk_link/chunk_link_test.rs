@@ -582,7 +582,7 @@ fn init_after<'t>(text: &'t str, marker: &str) -> &'t str {
 
 #[test]
 fn a_default_import_of_a_built_in_runs_after_the_interop_helpers_init() {
-    // exp218, failure 1 (Claude Code 2.1.248+): Bun's runtime chunk, with
+    // Claude Code 2.1.248+: Bun's runtime chunk, with
     // its `__toESM`, is itself reached only lazily. A chunk that
     // default-imports a built-in reads it through that helper, whose
     // values (`Object.create`, …) its chunk's init sets: the helper's
@@ -628,7 +628,7 @@ fn an_eager_default_import_runs_the_lazy_helpers_init_first() {
 
 #[test]
 fn a_factory_call_waits_for_a_helper_declared_beside_moved_values() {
-    // exp218, failure 2 (Claude Code 2.1.269+): a pre-bundled dependency
+    // Claude Code 2.1.269+: a pre-bundled dependency
     // declares its own `__commonJS` helper in ONE `var` with values that
     // read `Object`, and its wrapped modules in a later statement. The
     // helper must exist before any factory call runs.
@@ -842,7 +842,7 @@ const OTHER: (&str, &str) = ("other", "console.log(\"other ran\");var v=2;export
 
 #[test]
 fn a_chunks_init_and_namespace_keep_their_names_when_a_chunk_is_added_before_it() {
-    // exp221: the init and namespace names were the chunk's position in
+    // The init and namespace names were the chunk's position in
     // the written order (`__chunkInit<k>`), so one chunk added earlier
     // renamed every later one, in every file that calls it.
     let alone = x_after(&[]);
@@ -859,7 +859,7 @@ fn a_chunks_init_and_namespace_keep_their_names_when_a_chunk_is_added_before_it(
 
 #[test]
 fn the_linkers_init_and_namespace_names_are_left_to_the_naming_stage() {
-    // exp221: a name the naming stage treats as a bundler helper
+    // A name the naming stage treats as a bundler helper
     // (`__word…`) is never renamed nor carried from the prior version;
     // the linker's names must be ordinary (eligible) bindings, as Bun's
     // own per-module inits were before the split.

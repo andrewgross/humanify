@@ -1,9 +1,8 @@
-//! The post-split reconcile + bundle carry against the real TS on one
-//! constructed tree (test/parity/wp54-postsplit.json, written by
-//! test/parity/wp54-postsplit-probe.ts): the shipped file text, the rename
-//! trail with top-level flags and locators, the patched ledger's exact
-//! bytes, and the carried bundle. The real-scale regimes are the gate
-//! (/work/wp54/regimes.sh); this pins the mechanics at unit scale.
+//! The post-split reconcile + bundle carry against the frozen spec of one
+//! constructed tree (test/parity/wp54-postsplit.json): the shipped file
+//! text, the rename trail with top-level flags and locators, the patched
+//! ledger's exact bytes, and the carried bundle. This pins the mechanics
+//! at unit scale.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -45,7 +44,7 @@ fn bare_ledger(files: &[&str]) -> SplitLedger {
     ))
 }
 
-/// The probe file's `ledgerIn`: the ledger the TS wrote, which carries no
+/// The spec file's `ledgerIn`: a recorded ledger that carries no
 /// `hashVersion` (this binary always writes one).
 fn probe_ledger_in(raw: &str) -> SplitLedger {
     #[derive(serde::Deserialize)]
@@ -80,7 +79,7 @@ fn probe_ledger_in(raw: &str) -> SplitLedger {
     }
 }
 
-/// The TS probe's ledgers carry no `hashVersion`; this binary always
+/// The spec's ledgers carry no `hashVersion`; this binary always
 /// writes one, after `emitNames`.
 fn with_hash_version(ts_ledger: &str) -> String {
     ts_ledger.replacen(
@@ -185,10 +184,9 @@ fn the_kill_switch_does_nothing() {
     assert!(result.changed.is_empty());
 }
 
-/// Finding #28, fixed TS-first 2026-09-25: the old-token read at each
-/// identifier's loc was ASCII-only, so in a file with ANY reconcile rename
-/// `café` read as `caf` and was "substituted" to `caféé`. The read is now
-/// the ECMAScript IdentifierName grammar (`identifierTokenAt`).
+/// An ASCII-only read of the old token at each identifier's loc would, in
+/// a file with ANY reconcile rename, read `café` as `caf` and "substitute"
+/// it to `caféé`. The read is the ECMAScript IdentifierName grammar.
 #[test]
 fn a_non_ascii_identifier_is_left_intact() {
     let fresh =
@@ -242,7 +240,8 @@ fn a_non_ascii_identifier_is_left_intact() {
 /// The scenario for the determinism pin below: six files rename
 /// `Rb`→`value` (top-level: patches emitNames AND nameToFiles), three
 /// rename `Xq`→`total` inside a function (locator paths, no patch), one
-/// is a finding-#31 chain, one is identical to its prior (empty diff),
+/// is a rename chain (`Rb`→`value`, `value`→`total`), one is identical
+/// to its prior (empty diff),
 /// one is missing its prior (skipped) and one is missing its fresh text
 /// (skipped). Returns (fresh, prior, the ledger's JSON text).
 fn scramble_scenario() -> (HashMap<String, String>, HashMap<String, String>, String) {
@@ -453,7 +452,7 @@ fn results_are_byte_identical_under_scrambled_completion_order() {
     assert!(rb_homes.is_empty(), "every Rb home moved: {rb_homes:?}");
 }
 
-/// Finding #31: a rename CHAIN inside one statement — X `a`→`b`, then
+/// A rename CHAIN inside one statement — X `a`→`b`, then
 /// Y `b`→`c`, with a third binding W still named `b` after Y. The locator's
 /// nameOrdinal was counted in the REWRITTEN file, where X already holds
 /// `b`: Y read as the 2nd `b` there, but in the bundle (which still has the

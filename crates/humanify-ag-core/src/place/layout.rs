@@ -1,4 +1,4 @@
-//! The output tree's layout — TS `src/split/layout.ts`: where humanified
+//! The output tree's layout: where humanified
 //! code, vendored libraries and generated metadata live in a --split
 //! output directory, and where a prior release's split ledger is found.
 //! These constants are the ONLY place the folder names are defined.
@@ -10,7 +10,7 @@ pub const CODE_DIR: &str = "src";
 /// Folder holding vendored libraries (Bun CJS factories), one file each.
 pub const VENDOR_DIR: &str = "vendor";
 /// Folder holding the app's own TEXT assets — bundled modules that are
-/// nothing but a piece of app text (`modules::text_assets`, finding #90).
+/// nothing but a piece of app text (`modules::text_assets`).
 /// Inside the app tree, so the app's text is reviewed and scored as app
 /// code; in a folder the split's own names can never produce (every split
 /// folder and file name is kebab-case, `[a-z0-9-]`; this one starts with

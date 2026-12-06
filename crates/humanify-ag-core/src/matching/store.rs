@@ -104,7 +104,7 @@ pub trait ReferenceStore {
         read: EdgeRead,
     ) -> Result<StoreEdges<Self::Callee>, Refused>;
 
-    /// The piece's restored ORIGINAL identifier names (exp159, `names/1`):
+    /// The piece's restored ORIGINAL identifier names (`names/1`):
     /// what the package's own source declares where the print's
     /// declarations anchor. The index store answers from its names table
     /// (absence, one list, or several — an ambiguous answer, the caller's

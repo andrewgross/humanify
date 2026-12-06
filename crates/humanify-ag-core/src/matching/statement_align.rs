@@ -1,7 +1,5 @@
-//! Statement-level content alignment for close-matched function pairs
-//! (WP2.2 part 2) — TS original: `src/prior-version/statement-align.ts`
-//! (539 LOC), ported whole. TS `computeBodyLocalTransfers` is the
-//! single entry point, here [`compute_body_local_transfers`].
+//! Statement-level content alignment for close-matched function pairs.
+//! [`compute_body_local_transfers`] is the single entry point.
 //!
 //! Close matches transfer only function name + params through signature
 //! position; their body locals were the largest remaining rename-noise
@@ -19,13 +17,13 @@
 //!   a pair the numbers fixed is refused.
 //! - Edited containers (if/try/loop/switch/block whose hash changed) are
 //!   descended in pairs: a node type present once on each side pairs as
-//!   is; several same-type siblings pair only by content (exp225: each
+//!   is; several same-type siblings pair only by content (each
 //!   the other's strict best above the shingle floor, source order kept),
 //!   so indistinguishable siblings never pair.
 //! - Declaration anchor: a function-owned binding transfers only when its
 //!   declaration lives inside an aligned statement — its defining content
 //!   is provably unchanged. Use-sites alone never carry a name, with one
-//!   exception (exp225): a use-site hint whose DEFINITION is also
+//!   exception: a use-site hint whose DEFINITION is also
 //!   unchanged (snap-eligible) and whose prior name no other binding's
 //!   evidence names.
 //! - Unanimity: conflicting prior names for one identifier drop it.
@@ -36,24 +34,22 @@
 //!
 //! # SUBSTRATE — the hash owner, and why
 //!
-//! The TS hashes every alignment unit with `hashPathWithMapping`
-//! (structural-hash.ts :977 = `hashAndMapPath(path, false)`): binding
+//! Every alignment unit is hashed with binding
 //! identifiers slotted, literals BLURRED, property names and free
 //! identifiers verbatim. NOT the split's `hash::statement_hash` (that walk
 //! masks property names and keeps literals verbatim — a different
-//! equivalence relation for a different consumer; the task brief named it,
-//! and this module doc is the correction).
+//! equivalence relation for a different consumer).
 //!
 //! This module owns its own token walk ([`Tokenizer`], used by
 //! [`walk_unit`]) rather than calling `hash::serialize`'s
 //! `canonical_serialize`, for two reasons parity testing pinned:
-//! - CHILD ORDER is load-bearing. The TS walks `Object.keys(babelNode)` —
+//! - CHILD ORDER is load-bearing. The spec's streams follow
 //!   babel's field order (`callee` before `arguments`); a serde BTreeMap
 //!   walks keys alphabetically. Hash EQUALITY classes survive any fixed
 //!   order (a relabeling, applied to both sides), but the slot ORDINALS
 //!   are assigned by first occurrence in the walk — they decide the
-//!   evidence map's insertion order (the transfer/hint output order the
-//!   frozen probe pins) — and the content SHINGLES are k-grams over the
+//!   evidence map's insertion order (the transfer/hint output order
+//!   `test/parity/wp22-synthetic.json` pins) — and the content SHINGLES are k-grams over the
 //!   token stream, so the overlap between a changed initializer and its
 //!   prior version depends on WHERE the change lands in the stream. Both
 //!   observables moved in parity testing (hint order o,m,k vs o,k,m; a
@@ -63,7 +59,7 @@
 //!   the children, e.g. MemberExpression's `computed`).
 //! - oxc's ESTree JSON carries fields babel omits (`optional: false` on
 //!   every call/member) and vice versa; the walk skips what babel's nodes
-//!   do not carry (pinned by test/parity/wp22-tok-debug.mjs). Node SHAPES
+//!   lack. Node SHAPES
 //!   diverge too, and each gets a translation in [`Tokenizer::serialize_node`]:
 //!   oxc's "Property" is babel's ObjectProperty/ObjectMethod; an empty
 //!   BlockStatement omits `directives`; ArrowFunctionExpression carries an
@@ -73,33 +69,31 @@
 //!   flags (no wrapper).
 //!
 //! The walk's shared rules come from `hash::serialize`, the one owner —
-//! no copies (2026-10-13; they were KEEP-IN-SYNC copies before): the
+//! no copies: the
 //! literal classes (`literal_class`, spelled here as tokens), the
 //! identifier roles (`identifier_role` with `MemberNodeNames::Babel` —
 //! this walk's parents carry babel's object-member names), the bare-position
 //! block unwrap, the skip keys and the string escaping. Numbers and
-//! bigints are EXACT under every mode (exp093: same as the canonical
+//! bigints are EXACT under every mode (same as the canonical
 //! serializer — the magnitude buckets bridged 0 real pairs); only the
 //! string classes follow the mode.
 //!
 //! Digests are compared ACROSS sides here (prior hash == fresh hash is
 //! the alignment test), so this module leans on the same-walk-same-order
 //! property: structurally identical subtrees of the two sides hash equal.
-//! Only equality classes matter, not bytes — though with the shared walk
-//! the unit hashes actually match the TS's own sha256-16 digests when the
-//! streams do.
+//! Only equality classes matter, not bytes.
 //!
 //! # THE NUMBER POLICY — function identity vs local-name alignment
 //!
 //! Function identity (which prior function a new one IS — MatchKey
-//! fingerprints, statement twins) keeps numbers EXACT (exp093). This
+//! fingerprints, statement twins) keeps numbers EXACT. This
 //! module answers a different question: the function is ALREADY matched,
 //! and the question is which of its statements are the same statement.
 //! Here a number is not evidence of change: a React-compiler component
 //! renumbers its memo cache on every upstream edit (`X.c(126)` →
 //! `X.c(131)`, `cache[58]` → `cache[63]`), and with exact numbers none of
 //! those statements aligned — their locals lost their carried names and
-//! went to the model (finding #70: 2.1.119 `renderApp`, +332 real lines
+//! went to the model (2.1.119 `renderApp`, +332 real lines
 //! across the eval). So:
 //! - statements GROUP by the numbers-masked unit hash
 //!   (`HashedUnit::masked_hash`; every number/bigint token reduced to its
@@ -122,18 +116,16 @@
 //!
 //! Forms, all through the one walk (named in `hash::forms`):
 //! - [`ALIGN_UNIT`] — unit hashes, placeholder tables and the snap gate's
-//!   definition hash: strings blurred (`preserveLiterals: false`), numbers
-//!   and bigints EXACT (exp093); [`ALIGN_GROUP`] — the unit's alignment
+//!   definition hash: strings blurred, numbers
+//!   and bigints EXACT; [`ALIGN_GROUP`] — the unit's alignment
 //!   GROUP key, the same stream with the numbers masked (the number
 //!   policy above);
-//! - [`ALIGN_EXACT`] — switch-case pairing's test signature (TS
-//!   `computeStructuralSignature` :1013 = `hashAndMapPath(path, true)`) —
+//! - [`ALIGN_EXACT`] — switch-case pairing's test signature, strings
+//!   kept exact —
 //!   `case "open"` and `case "data"` blur to the same statement hash, so a
 //!   reordered case would cross-pair bodies without a literal-preserving
 //!   gate;
-//! - [`ALIGN_CONTENT`] — the content shingles (`computeContentShingles`
-//!   binding-role.ts :44 =
-//!   `serializePathTokens(path, {preserveLiterals: true})`), with slot
+//! - [`ALIGN_CONTENT`] — the content shingles (strings kept exact), with slot
 //!   ordinals BLINDED after the walk (`$3`→`$`, `L1`→`L`): ordinals are
 //!   assigned in walk order, so one inserted declaration inside a large
 //!   initializer would renumber every later slot and crater the
@@ -141,27 +133,28 @@
 //!
 //! # SUBSTRATE — babel paths vs oxc
 //!
-//! The TS walks NodePaths and resolves Babel `Binding`s. The Rust side
+//! The spec was recorded from a walk over babel paths that resolves Babel
+//! `Binding`s. This module
 //! walks the row's oxc ESTree JSON structurally (no span lookups on the
 //! alignment path — the units are reached by field navigation from the
 //! row JSON, so an ExpressionStatement and its sole expression, which
 //! share a span when no semicolon follows, can never be confused) and
 //! resolves oxc `SymbolId`s through `hash::serialize::SymbolTables`
-//! (07 §1's span-keyed identity).
+//! (the span-keyed identity).
 //!
 //! Positional questions (decl-inside-statement, decl-inside-function,
 //! write-inside-statement) are span containment on:
 //! - `scoping.symbol_span(symbol)` — the BindingIdentifier span — for
 //!   PARAMS (see `decl_span_of`);
 //! - `nodes.get_node(scoping.symbol_declaration(symbol)).span()` — the
-//!   declaration node's span — otherwise. This mirrors the TS
+//!   declaration node's span — otherwise. This mirrors babel's
 //!   `binding.path` per kind: the VariableDeclarator for vars, the
 //!   FunctionDeclaration/ClassDeclaration for decl-form bindings, the
 //!   param identifier for params. The one oxc wrinkle is params:
 //!   `symbol_declaration` can answer the FUNCTION node for a param, so
 //!   the param case is detected off the declaration identifier's parent
 //!   chain (`FormalParameter`) and falls back to the identifier span.
-//! - the owning-scope test (TS `binding.scope.getFunctionParent() !==
+//! - the owning-scope test (babel's `binding.scope.getFunctionParent() !==
 //!   fn.path.scope`) walks `scope_ancestors` to the first
 //!   Function/Arrow/StaticBlock scope and compares that scope's owner
 //!   node span with the ROW's function span (the row JSON's `value`
@@ -207,10 +200,9 @@ use crate::similarity::{jaccard, shingle_windows};
 /// ambiguity, and each level hashes a strictly smaller subtree.
 pub const MAX_ALIGN_DEPTH: usize = 16;
 
-/// Shingle k-gram size (binding-role.ts `SHINGLE_K`).
+/// Shingle k-gram size.
 const SHINGLE_K: usize = 4;
-/// Deterministic cap on shingles kept per binding (binding-role.ts
-/// `SHINGLE_CAP`, walk order).
+/// Deterministic cap on shingles kept per binding (walk order).
 const SHINGLE_CAP: usize = 2048;
 
 /// One side's context for a close pair's alignment: the side's semantic
@@ -261,7 +253,7 @@ impl<'a, 'j> AlignSide<'a, 'j> {
     }
 }
 
-/// TS `alignmentUnits`' body indirection for method rows: the row node is
+/// The body indirection for method rows: the row node is
 /// a MethodDefinition/ObjectProperty whose function lives under `value`;
 /// a plain function row IS the function. Matches
 /// `matching::features`' body lookup. oxc's ESTree serializer names the
@@ -285,17 +277,17 @@ fn row_function_span(row_json: &Value, row_span: Span) -> Span {
 // The alignment walk
 // ---------------------------------------------------------------------------
 
-/// One hashed alignment unit — TS `HashedStatement`. The unit is a
+/// One hashed alignment unit. The unit is a
 /// statement JSON node (or an arrow's returned expression); `mapping` is
-/// the canonical walk's placeholder table in FIRST-OCCURRENCE order (the
-/// TS's `mapping` Map insertion order) with the slot's resolved symbol.
+/// the canonical walk's placeholder table in FIRST-OCCURRENCE order
+/// with the slot's resolved symbol.
 #[derive(Debug, Clone)]
 struct HashedUnit<'v> {
     /// Borrowed from the side's program JSON (units are never copied).
     value: &'v Value,
     /// The unit's span — the statement path for the containment tests.
     span: Span,
-    /// The unit's node type (`path.node.type` for the type-unique
+    /// The unit's node type (for the type-unique
     /// remainders).
     type_name: String,
     /// The unit hash with numbers and bigints EXACT — the tie-break
@@ -312,7 +304,7 @@ struct HashedUnit<'v> {
     slot_index: HashMap<String, usize>,
 }
 
-/// One aligned (prior, fresh) unit pair — TS `AlignedPair`.
+/// One aligned (prior, fresh) unit pair.
 #[derive(Debug, Clone)]
 struct AlignedUnitPair<'v> {
     prior: HashedUnit<'v>,
@@ -326,7 +318,7 @@ fn json_span_opt(value: Option<&Value>) -> Option<Span> {
     Some(Span::new(start, end))
 }
 
-/// The paths a body aligns on (TS `alignmentUnits` :55). An arrow
+/// The units a body aligns on. An arrow
 /// expression body and a block that is exactly `return <expr>;` are the
 /// same function written two ways — both normalize to the returned
 /// expression, so a style change between versions doesn't zero out the
@@ -358,20 +350,18 @@ fn alignment_units(row_json: &Value) -> Vec<&Value> {
     statements.iter().collect()
 }
 
-/// Hash every alignment unit of a function body (TS `hashBodyStatements`
-/// :70 / `hashUnits` :200).
+/// Hash every alignment unit of a function body.
 fn hash_units<'v>(units: Vec<&'v Value>, tables: &SymbolTables) -> Vec<HashedUnit<'v>> {
     // Each unit is a pure function of its JSON: the units build on the
     // pool and come back in unit order (a close pair's body can be a
     // bundle-sized function — thousands of statements).
     crate::par::map_ordered(&units, |&value| {
-        // The unit hash is THIS module's own walk (below) — TS
-        // `hashPathWithMapping` = the same token walk the content
-        // shingles use, under `preserveLiterals: false`. It used to go
-        // through `hash::serialize::canonical_serialize`, whose walk
+        // The unit hash is THIS module's own walk (below) — the same
+        // token walk the content shingles use, with strings blurred —
+        // not `hash::serialize::canonical_serialize`, whose walk
         // order (serde BTreeMap: `arguments` before `callee`) and
-        // null-field skipping diverge from the TS — the order decides
-        // slot ordinals, and the ordinals decide both the evidence
+        // null-field skipping diverge from the frozen spec's — the order
+        // decides slot ordinals, and the ordinals decide both the evidence
         // output order and (cross-side) which k-grams two different
         // contents share.
         let walk = walk_unit(value, tables, &ALIGN_UNIT);
@@ -393,7 +383,7 @@ fn hash_units<'v>(units: Vec<&'v Value>, tables: &SymbolTables) -> Vec<HashedUni
     })
 }
 
-/// One walk's outputs — the TS `SerializeState` (`parts` + `mapping`).
+/// One walk's outputs (`parts` + `mapping`).
 struct UnitWalk {
     parts: Vec<String>,
     mapping: Vec<(String, Option<SymbolId>, String)>,
@@ -420,9 +410,7 @@ impl UnitWalk {
     }
 }
 
-/// The token walk over one node ([`Tokenizer`]) — TS
-/// `serializePathTokens`/`hashAndMapPath`'s `serializeValue(node, null,
-/// "root", state)`.
+/// The token walk over one node ([`Tokenizer`]).
 fn walk_unit(value: &Value, tables: &SymbolTables, form: &CanonicalForm) -> UnitWalk {
     let mut tokenizer = Tokenizer::new(tables, form);
     tokenizer.serialize_value(value, None, "");
@@ -433,10 +421,8 @@ fn walk_unit(value: &Value, tables: &SymbolTables, form: &CanonicalForm) -> Unit
     }
 }
 
-/// TS `buildPlaceholderTable(fnPath)` = `hashAndMapPath(path, false)`'s
-/// mapping + bindings views over ONE node: (slot, resolved symbol, source
-/// name) in FIRST-OCCURRENCE order of babel's walk — the order
-/// `translatePriorNames` iterates the prior table in (WP3.2). Binding slots
+/// The placeholder table of ONE node: (slot, resolved symbol, source
+/// name) in FIRST-OCCURRENCE order of babel's walk. Binding slots
 /// only.
 pub(crate) fn placeholder_table(
     value: &Value,
@@ -458,9 +444,8 @@ fn unit_hash(value: &Value, tables: &SymbolTables, form: &CanonicalForm) -> Stri
     sha256_16(walk.stream(form))
 }
 
-/// Insertion-ordered groups of the given unit indices by a hash key (TS
-/// `groupByHash` :79 — a Map keyed by hash, so iteration order is
-/// first-seen order).
+/// Insertion-ordered groups of the given unit indices by a hash key
+/// (iteration order is first-seen order).
 fn group_indices<'a>(
     units: &'a [HashedUnit<'_>],
     members: impl IntoIterator<Item = usize>,
@@ -491,8 +476,8 @@ fn exact_key<'a>(unit: &'a HashedUnit<'_>) -> &'a str {
     unit.hash.as_str()
 }
 
-/// Content-aligns statements (TS `alignStatements` :97, with the number
-/// policy of finding #70). Statements GROUP by their numbers-masked hash
+/// Content-aligns statements under the module doc's number policy.
+/// Statements GROUP by their numbers-masked hash
 /// and [`pair_masked_group`] pairs each group present on both sides. When
 /// the group's counts are equal, its renumbered statements may pair by
 /// position; when they differ, an insertion or removal landed inside the
@@ -579,8 +564,7 @@ fn pair_masked_group(
     pairs
 }
 
-/// Insertion-ordered groups of unit indices by TYPE (the `byType` helper
-/// inside TS `typeUniquePairs` :133).
+/// Insertion-ordered groups of unit indices by TYPE.
 fn indices_by_type<'u>(units: &[&'u HashedUnit]) -> Vec<(&'u str, Vec<usize>)> {
     let mut order: Vec<(&'u str, Vec<usize>)> = Vec::new();
     let mut index: HashMap<&'u str, usize> = HashMap::new();
@@ -598,7 +582,7 @@ fn indices_by_type<'u>(units: &[&'u HashedUnit]) -> Vec<(&'u str, Vec<usize>)> {
 }
 
 /// Unaligned-remainder pairs whose statement node type appears exactly
-/// once on each side (TS `typeUniquePairs` :133) — the only pairing that
+/// once on each side — the only pairing that
 /// is unambiguous without content evidence. Two changed same-type
 /// siblings (e.g. two edited if statements) stay unpaired: positional
 /// pairing there would be a guess, and a wrong container pair could
@@ -619,15 +603,12 @@ fn type_unique_pairs<'u, 'v>(
         if prior_list.len() == 1
             && let Some(&next_index) = next_single.get(ty)
         {
-            // The UNITS, not their rest positions: TS `typeUniquePairs`
-            // returns the filtered statement OBJECTS, and the caller
+            // The UNITS, not their rest positions: the caller
             // descends them directly. Indexing the ORIGINAL vectors with
-            // rest positions shifted every descent whose unpaired unit
-            // sits after a hash-paired one — the descent entered the
+            // rest positions shifts every descent whose unpaired unit
+            // sits after a hash-paired one — the descent enters the
             // already-paired unit, minting phantom aligned pairs and
-            // dropping the true pair's evidence (found by the WP2.2
-            // close-dump gate, 2026-09-21; probe
-            // test/parity/wp22-align-red-probe.mjs).
+            // dropping the true pair's evidence.
             pairs.push((rest_prior[prior_list[0]], rest_next[next_index]));
         }
     }
@@ -653,7 +634,7 @@ const CONTAINER_TYPES: [&str; 10] = [
 /// edited same-type containers is a rewrite, not an edit).
 const MAX_SIMILAR_GROUP: usize = 64;
 
-/// exp225: unaligned container remainders of one node type that are NOT
+/// Unaligned container remainders of one node type that are NOT
 /// type-unique (two edited `if`s, say), paired by CONTENT. Each candidate
 /// pair's similarity is the Jaccard overlap of the two containers'
 /// slot-blind, literal-preserving shingles ([`content_shingles`]'s form,
@@ -755,8 +736,7 @@ fn mutual_best_in_order(sims: &[Vec<f64>]) -> Vec<(usize, usize)> {
 }
 
 /// Aligns two unit lists, then descends into unaligned container
-/// statements that pair unambiguously by node type (TS
-/// `collectAlignedPairs` :165) — an edit nested inside an if/try/loop/
+/// statements that pair unambiguously by node type — an edit nested inside an if/try/loop/
 /// switch leaves the container's hash changed while its untouched inner
 /// statements still align. A tentative pair that is actually unrelated
 /// aligns nothing inside and contributes nothing.
@@ -871,7 +851,7 @@ fn head_pairs<'v>(
 }
 
 /// Child statement lists of a block value, or the single statement
-/// itself (TS `unitsOf` :194).
+/// itself.
 fn units_of(value: Option<&Value>) -> Vec<&Value> {
     let Some(value) = value else {
         return vec![];
@@ -889,8 +869,8 @@ fn units_of(value: Option<&Value>) -> Vec<&Value> {
     vec![value]
 }
 
-/// Walks dotted keys one segment at a time (TS `child` :222):
-/// `get("handler.body")` must not throw when `handler` is null (a
+/// Walks dotted keys one segment at a time:
+/// `handler.body` answers None when `handler` is null (a
 /// try/finally with no catch); an array or null hit answers None.
 fn child<'j>(value: &'j Value, key: &str) -> Option<&'j Value> {
     let mut current = Some(value);
@@ -903,11 +883,7 @@ fn child<'j>(value: &'j Value, key: &str) -> Option<&'j Value> {
 }
 
 /// The corresponding child-block unit lists of two same-typed container
-/// statements (TS `correspondingBlocks` :212): if/else branches,
-/// loop bodies, try/catch/finally blocks. Non-container statements yield
-/// nothing.
-/// The corresponding child-block unit lists of two same-typed container
-/// statements (TS `correspondingBlocks` :212): if/else branches,
+/// statements: if/else branches,
 /// loop bodies, try/catch/finally blocks. Non-container statements yield
 /// nothing.
 fn corresponding_blocks<'v>(
@@ -949,8 +925,7 @@ fn corresponding_blocks<'v>(
                 | "LabeledStatement"
         )
     {
-        // TS :258 — `key = prior.isBlockStatement() ? null : "body"`; the
-        // block case zips the blocks themselves (their `body` ARRAYS are
+        // The block case zips the blocks themselves (their `body` ARRAYS are
         // the unit lists — `child(block, "body")` would hit an array and
         // answer null).
         if ptype == "BlockStatement" {
@@ -961,8 +936,8 @@ fn corresponding_blocks<'v>(
     vec![]
 }
 
-/// Case-body unit lists of two switch statements (TS `switchCasePairs`
-/// :272). Cases pair positionally, gated on an exact-literal test match
+/// Case-body unit lists of two switch statements. Cases pair
+/// positionally, gated on an exact-literal test match
 /// (or both default) — the length-normalized statement hash would treat
 /// `case "open"` and `case "data"` as equal, so a reordered case could
 /// cross-pair bodies without the literal-preserving signature. A
@@ -987,8 +962,7 @@ fn switch_case_pairs<'v>(
         if test.is_null() {
             return None; // default:
         }
-        // TS `computeStructuralSignature` = `hashAndMapPath(path, true)` —
-        // the verbatim-literal walk, this module's own.
+        // The verbatim-literal walk, this module's own.
         Some(unit_hash(test, tables, &ALIGN_EXACT))
     };
     let mut pairs = Vec::new();
@@ -1075,11 +1049,11 @@ fn is_param_symbol(side: &AlignSide<'_, '_>, symbol: SymbolId) -> bool {
     }
 }
 
-/// TS `binding.scope.getFunctionParent()`'s span: walk the scope chain to
+/// Babel's `binding.scope.getFunctionParent()`'s span: walk the scope chain to
 /// the first Function/Arrow/StaticBlock scope and take its owner node's
 /// span (babel's `isFunctionParent` alias covers functions, arrows,
 /// methods and class static blocks). None at the program root — which the
-/// TS reads as `null !== fn.path.scope` → nested.
+/// caller reads as nested.
 fn owning_function_span(side: &AlignSide<'_, '_>, symbol: SymbolId) -> Option<Span> {
     let scoping = side.semantic.scoping();
     let mut scope = scoping.symbol_scope_id(symbol);
@@ -1119,8 +1093,7 @@ fn write_spans(side: &AlignSide<'_, '_>, symbol: SymbolId) -> Vec<Span> {
         .collect()
 }
 
-/// Is this binding DEFINED by a write inside the aligned statement? (TS
-/// `definedByAlignedWrite` :354.)
+/// Is this binding DEFINED by a write inside the aligned statement?
 ///
 /// `let x;` declares nothing about content — the assignment that follows
 /// is the definition. Anchoring only on the declaration means a statement
@@ -1176,7 +1149,7 @@ fn classify_occurrence(
     if !inside_row {
         return OccurrenceKind::Outer;
     }
-    // TS `binding.scope.getFunctionParent() !== fn.path.scope` → nested.
+    // Babel's `binding.scope.getFunctionParent() !== fn.path.scope` → nested.
     match owning_function_span(side, symbol) {
         None => return OccurrenceKind::Nested,
         Some(owner) if owner == side.fn_span => {}
@@ -1201,14 +1174,14 @@ fn classify_occurrence(
 /// names then failed unanimity and ALL of them were dropped. The slot
 /// walk already resolved the exact binding, which also covers
 /// block-scoped declarations inside aligned container statements that a
-/// scope lookup from the statement path cannot see. The Vec keeps the
-/// TS Map's insertion order (first occurrence across the pair walk).
+/// scope lookup from the statement path cannot see. The Vec keeps
+/// insertion order (first occurrence across the pair walk).
 struct BindingEvidence {
-    /// The new binding this entry is about (the TS Map key).
+    /// The new binding this entry is about (the key).
     binding: SymbolId,
     new_name: String,
     /// Prior names from anchored/outer occurrences — the auto-transfer
-    /// set. Insertion-ordered (the TS's Set).
+    /// set. Insertion-ordered.
     transfer_prior_names: Vec<String>,
     /// Prior names from anchored/local-use occurrences — the LLM-hint
     /// set.
@@ -1217,7 +1190,7 @@ struct BindingEvidence {
     prior_symbol: Option<SymbolId>,
 }
 
-/// Record one slot pair's evidence (TS `recordSlotEvidence` :389). The
+/// Record one slot pair's evidence. The
 /// transfer and hint prior-name sets are kept separate so a use-site
 /// (hint-only) occurrence never pollutes the auto-transfer unanimity
 /// check — transfers stay exactly as strict as before this hint channel
@@ -1278,8 +1251,7 @@ fn record_slot_evidence(
     }
 }
 
-/// A per-identifier prior-name hint that failed the auto-transfer gate
-/// (TS `NameHint` :425).
+/// A per-identifier prior-name hint that failed the auto-transfer gate.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NameHint {
     /// Minified name in the NEW version.
@@ -1295,9 +1267,9 @@ pub struct NameHint {
     pub snap_eligible: bool,
 }
 
-/// TS `TransferPair` as this module emits it:
+/// One name transfer as this module emits it:
 /// `old_name` is the minified name in the NEW version and `new_name` the
-/// PRIOR name it inherits — the TS field names, kept verbatim.
+/// PRIOR name it inherits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransferPair {
     pub old_name: String,
@@ -1327,8 +1299,7 @@ pub struct BodyAlignment {
 
 /// Computes body-local name transfers for a close-matched pair by
 /// aligning statements on rename-invariant content and bridging
-/// placeholder slots within each aligned pair (TS
-/// `computeBodyLocalTransfers` :493). Transfers cover names that are
+/// placeholder slots within each aligned pair. Transfers cover names that are
 /// declaration-anchored (or outer-binding candidates) and unanimous
 /// across all aligned statements. The aligned-statement count doubles as
 /// the pair's content corroboration — a close pair sharing ZERO identical
@@ -1391,7 +1362,7 @@ pub fn compute_body_local_transfers(
         contents_agree(prior_content, prior.tables, fresh_content, fresh.tables)
     });
     for (entry, snap_eligible) in hint_entries.into_iter().zip(snaps) {
-        // exp225: a snap-eligible hint with no conflicting anchored
+        // A snap-eligible hint with no conflicting anchored
         // evidence is carried mechanically — its use sites say which
         // prior binding it is and its definition is unchanged, the two
         // proofs the snap gate requires. Carried before any model answer,
@@ -1437,7 +1408,7 @@ fn aligned_private_names(pairs: &[AlignedUnitPair<'_>]) -> Vec<(Span, String)> {
 }
 
 // ---------------------------------------------------------------------------
-// The snap gate's content comparison (binding-role.ts + function-graph.ts)
+// The snap gate's content comparison
 // ---------------------------------------------------------------------------
 
 /// The node
@@ -1458,30 +1429,26 @@ fn resolve_binding_content<'j>(side: &AlignSide<'_, 'j>, symbol: SymbolId) -> Op
             // Navigate the DECLARATOR's JSON structurally, not the init's
             // span: a parenthesized init (`x = (y)`) carries oxc-only
             // ParenthesizedExpression nodes babel does not have, so a
-            // span lookup of the unparen'd AST node would miss (babel has
-            // no such node; the TS resolves the init PATH directly).
+            // span lookup of the unparen'd AST node would miss.
             find_json_by_span_index(side, decl.span(), Some("VariableDeclarator"))
                 .and_then(|json| json.get("init"))
                 .filter(|v| !v.is_null())
                 .map(unparen_json)
         }
-        // TS REFUSES every other declaration KIND here — the
-        // `if (!bindingPath.isVariableDeclarator()) return null` guard in
-        // `resolveBindingContentPath` fires BEFORE the constantViolations
-        // fallback, so the write path below only serves a
+        // Every other declaration KIND is REFUSED here, before the
+        // write fallback, so the write path below only serves a
         // declared-never-initialized var. A destructured PARAM (an
-        // ObjectPattern), a function declaration, an import — the TS
-        // returns null and never looks at writes; falling through here
-        // snapped hints on body-reassigned params whose assignment RHS
-        // hashed identically (8 of round 3's 9 parity flips: 2.1.85,
-        // 2.1.197, 2.1.215).
+        // ObjectPattern), a function declaration, an import has no
+        // content and its writes are not read; falling through here
+        // would snap hints on body-reassigned params whose assignment
+        // RHS hashes identically.
         _ => return None,
     };
     if let Some(init) = declarator_init {
         return Some(init);
     }
-    // Not a declarator, or a declarator with a NULL init: the TS falls
-    // through to the FIRST constant violation, when it is an assignment —
+    // A declarator with a NULL init: fall
+    // through to the FIRST write, when it is an assignment —
     // its right side is the content.
     let writes = write_spans(side, symbol);
     let first = writes.first().copied()?;
@@ -1490,10 +1457,9 @@ fn resolve_binding_content<'j>(side: &AlignSide<'_, 'j>, symbol: SymbolId) -> Op
     assignment.get("right").filter(|v| !v.is_null())
 }
 
-/// The enclosing AssignmentExpression of a write reference's identifier —
-/// the TS violation PATH is the assignment expression itself. Stops
-/// (refuses) at an UpdateExpression (`x++` is a violation but not an
-/// assignment — TS `t.isAssignmentExpression(first.node)` fails), at any
+/// The enclosing AssignmentExpression of a write reference's identifier.
+/// Stops (refuses) at an UpdateExpression (`x++` is a write but not an
+/// assignment), at any
 /// statement boundary and at the program root.
 fn enclosing_assignment_span(side: &AlignSide<'_, '_>, write_span: Span) -> Option<Span> {
     let nodes = side.semantic.nodes();
@@ -1531,10 +1497,10 @@ type JsonSpanIndex<'j> = HashMap<(u32, u32), Vec<&'j Value>>;
 /// close dump's remaining ~5 min/pair; the alignment itself is
 /// sub-millisecond).
 pub struct SideIndex<'j> {
-    /// (start, end) → the side's JSON nodes at that span, in the same
-    /// pre-order the old full-DFS lookup walked (object keys in serde's
+    /// (start, end) → the side's JSON nodes at that span, in
+    /// pre-order (object keys in serde's
     /// BTreeMap order, arrays in order); the type filter picks the first
-    /// matching entry, which reproduces `find_json_by_span` exactly.
+    /// matching entry.
     json_by_span: JsonSpanIndex<'j>,
     /// Arena node id by span (keep-first: parents precede children in the
     /// arena walk, so a parent that shares a span with a child — an
@@ -1590,11 +1556,11 @@ fn node_span_index(semantic: &Semantic<'_>) -> HashMap<(u32, u32), oxc_semantic:
     node_by_span
 }
 
-/// Index every JSON object node by its (start, end) span, in the same
-/// deterministic pre-order the old full-DFS lookup walked (object keys in
-/// serde's BTreeMap order — a fixed total order, never insertion order —
+/// Index every JSON object node by its (start, end) span, in a
+/// deterministic pre-order (object keys in
+/// serde's BTreeMap order — a fixed total order, not insertion order —
 /// arrays in order). The per-span Vec keeps walk order so a type-filtered
-/// lookup reproduces the DFS's "first match" exactly.
+/// lookup answers the pre-order's first match.
 fn index_json_nodes<'j>(root: &'j Value, map: &mut HashMap<(u32, u32), Vec<&'j Value>>) {
     match root {
         Value::Object(map_fields) => {
@@ -1652,8 +1618,8 @@ fn find_json_by_span_index<'j>(
         .find(|v| want_type.is_none_or(|w| node_type(v) == w))
 }
 
-/// Whether a hint's new binding still plays its prior role (TS
-/// `bindingContentAgrees` :446): identical definition modulo names
+/// Whether a hint's new binding still plays its prior role: identical
+/// definition modulo names
 /// (strongest), or literal-preserving shingle overlap at the same floor
 /// the single-vote pin uses. Missing content is a refusal — no snap
 /// without positive corroboration.
@@ -1689,8 +1655,7 @@ fn contents_agree(
         return false;
     };
     // The strongest signal: the definitions are IDENTICAL modulo names —
-    // the same walk the unit hashes use (blurred literals; TS
-    // `hashPathWithMapping` on the content paths).
+    // the same walk the unit hashes use (blurred literals).
     if unit_hash(prior_content, prior_tables, &ALIGN_UNIT)
         == unit_hash(fresh_content, fresh_tables, &ALIGN_UNIT)
     {
@@ -1704,8 +1669,8 @@ fn contents_agree(
     jaccard(&prior_shingles, &fresh_shingles) >= SHINGLE_SIMILARITY_FLOOR
 }
 
-/// Slot-blind k-gram shingles over a value's serialized token stream (TS
-/// `computeContentShingles`, binding-role.ts :44). Streams shorter than k
+/// Slot-blind k-gram shingles over a value's serialized token stream.
+/// Streams shorter than k
 /// yield one shingle of the whole stream, so tiny contents (`null`, a
 /// single literal) still compare.
 pub(crate) fn content_shingles(tables: &SymbolTables, content: &Value) -> BTreeSet<String> {
@@ -1738,8 +1703,7 @@ fn content_shingles_capped(tables: &SymbolTables, content: &Value, cap: usize) -
     shingles
 }
 
-/// Binding-slot (`$3`) and label-slot (`L1`) tokens, ordinal-blinded
-/// (binding-role.ts `blindSlotOrdinal` :37).
+/// Binding-slot (`$3`) and label-slot (`L1`) tokens, ordinal-blinded.
 fn blind_slot_ordinal(token: String) -> String {
     if token.len() >= 2 && token.starts_with('$') && token[1..].bytes().all(|b| b.is_ascii_digit())
     {
@@ -1753,10 +1717,10 @@ fn blind_slot_ordinal(token: String) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// The content token walk — serializePathTokens(preserveLiterals: true)
+// The content token walk
 // ---------------------------------------------------------------------------
 //
-// The same walk as `hash::serialize` (structural-hash.ts's), kept as a
+// The same walk as `hash::serialize`, kept as a
 // token STREAM (serialize.rs's `parts` string has no token delimiters) in
 // babel's field order; the identifier roles, literal classes, block
 // unwrap, skip keys and escaping are serialize.rs's own helpers.
@@ -1767,17 +1731,18 @@ struct Tokenizer<'a> {
     /// carries is arbitrary, because `blind_slot_ordinal` erases it —
     /// only the slot IDENTITY per symbol matters).
     slot_by_symbol: HashMap<SymbolId, String>,
-    /// (slot, symbol, source name) in FIRST-OCCURRENCE order — the TS
-    /// `mapping` Map. Binding slots only (labels and free identifiers
+    /// (slot, symbol, source name) in FIRST-OCCURRENCE order.
+    /// Binding slots only (labels and free identifiers
     /// never occupy slots). The order is load-bearing twice: the aligned
     /// pair's `next.mapping` iteration order is the evidence map's
-    /// insertion order, so it decides the transfer/hint output order the
-    /// frozen probe pins; and equal-hash units on both sides must have
+    /// insertion order, so it decides the transfer/hint output order
+    /// `test/parity/wp22-synthetic.json` pins; and equal-hash units on
+    /// both sides are given
     /// aligned ordinals.
     mapping: Vec<(String, Option<SymbolId>, String)>,
     label_slots: HashMap<String, String>,
     counter: u32,
-    /// `preserveLiterals` = the form's `Strings::Exact`: unit hashes and
+    /// True for the form's `Strings::Exact`: unit hashes and
     /// the snap gate hash BLURRED literals ([`ALIGN_UNIT`]); content
     /// shingles and the switch-case test signature keep them verbatim
     /// ([`ALIGN_CONTENT`], [`ALIGN_EXACT`]).
@@ -1786,7 +1751,7 @@ struct Tokenizer<'a> {
     privates: Privates,
     private_slots: HashMap<String, usize>,
     /// Indices into `parts` of every number/bigint literal token — what
-    /// [`UnitWalk::numbers_masked`] masks for the alignment group key.
+    /// [`UnitWalk::stream`] masks for the alignment group key.
     number_tokens: Vec<usize>,
     tables: &'a SymbolTables,
     /// Inside an oxc ChainExpression subtree: babel delimits the same nodes
@@ -1897,7 +1862,7 @@ impl<'a> Tokenizer<'a> {
 
         // Parens unwrap transparently: babel's parse produces NO
         // ParenthesizedExpression nodes (the pipeline parses without
-        // retainParens), so the TS stream never carries the header or the
+        // retainParens), so babel's stream carries neither the header nor the
         // extra nesting level. oxc's ESTree JSON keeps the source's
         // explicit parens (`_ ?? (await fD())`), and carrying them moved
         // k-gram windows across the snap floor in parity testing. The
@@ -1912,7 +1877,7 @@ impl<'a> Tokenizer<'a> {
 
         // oxc omits `directives` when a block has none; babel's parsed
         // Object.keys ALWAYS carries `directives: []` on a BlockStatement
-        // (it follows `body` in the parsed order), so every TS block stream
+        // (it follows `body` in the parsed order), so every babel block stream
         // closes with that pair. Inject the empty array before the walk.
         if node_type == "BlockStatement" && !map.contains_key("directives") {
             let mut enriched = map.clone();
@@ -1930,7 +1895,7 @@ impl<'a> Tokenizer<'a> {
         // `kind: "init"` pair on every plain property and a
         // `value: FunctionExpression{...}` nesting babel never has —
         // shifting k-gram windows and flipping a snap verdict on
-        // 2.1.197→198 (TS 29/57 = 0.509 vs Rust 29/60 = 0.483). The
+        // 2.1.197→198 (29/57 = 0.509 in babel's shape vs 29/60 = 0.483). The
         // method/getter/setter test follows the KIND, not oxc's `method`
         // flag: babel's ObjectMethod carries method:false for getters and
         // setters, and oxc's setter carries method:true.
@@ -1942,14 +1907,13 @@ impl<'a> Tokenizer<'a> {
 
         // Optional chains: babel has NO ChainExpression wrapper — it types
         // each link OptionalMemberExpression/OptionalCallExpression and
-        // carries a per-link `optional` bool (probe-chain-keys,
-        // 2026-09-21). oxc wraps the whole chain in ChainExpression and
+        // carries a per-link `optional` bool. oxc wraps the whole chain in ChainExpression and
         // normalizes the links to plain MemberExpression/CallExpression,
         // which emitted the wrong headers and dropped the per-link
         // scaffolding — shifting k-gram windows across the 0.5 snap floor
         // on the last 2.1.215→216 flip (e|filteredItems,
         // `Snt?.filter(sjc) ?? []`, Rust jaccard exactly 0.5 → snap TRUE
-        // where the TS sits below). The wrapper is transparent: the chain
+        // where babel's shape sits below). The wrapper is transparent: the chain
         // context passes through and the links translate (below).
         if node_type == "ChainExpression"
             && let Some(inner) = map.get("expression")
@@ -1997,10 +1961,10 @@ impl<'a> Tokenizer<'a> {
         // shingles are k-grams over the token STREAM — the overlap a
         // changed initializer shares with its prior version depends on
         // WHERE in the stream the change lands, which the key order
-        // decides. The TS walks `Object.keys(babelNode)` — babel's field
+        // decides. The frozen spec's streams follow babel's field
         // order (callee before arguments); an alphabetical walk reorders
         // the stream and FLIPPED a snap-eligibility verdict in parity
-        // testing (14/24 = 0.583 instead of the TS's ~0.36). So the walk
+        // testing (14/24 = 0.583 instead of ~0.36). So the walk
         // follows babel's PARSED field order for every known type
         // ([`BABEL_CHILD_KEYS`] — NOT VISITOR_KEYS, which disagrees
         // wherever the parser slots a non-child scalar between the
@@ -2012,17 +1976,17 @@ impl<'a> Tokenizer<'a> {
                 continue;
             }
             // oxc emits `optional: false` on EVERY call/member expression;
-            // babel omits the field entirely for non-optional nodes (pinned
-            // by test/parity/wp22-tok-debug.mjs: babel's CallExpression keys
+            // babel omits the field entirely for non-optional nodes (babel's
+            // CallExpression keys
             // are [type, start, end, loc, callee, arguments]). Carrying it
-            // inflates both streams' scaffolding and inflated the shared
-            // shingle count — an 8/17 TS jaccard read 14/24 here, flipping a
+            // inflates both streams' scaffolding and the shared
+            // shingle count — an 8/17 jaccard read 14/24, flipping a
             // snap-eligibility verdict. `optional: true` stays (babel emits
             // it on the Optional* nodes). On a TRANSLATED chain link
             // (OptionalMemberExpression/OptionalCallExpression) babel DOES
             // emit the bool even when false — every babel link in a chain
             // carries its own `optional` — so the skip must not fire there
-            // (x4's outer member is optional: false in the TS stream).
+            // (x4's outer member is optional: false in babel's stream).
             if k == "optional"
                 && map[k] == Value::Bool(false)
                 && node_type != "OptionalMemberExpression"
@@ -2032,18 +1996,18 @@ impl<'a> Tokenizer<'a> {
             }
             // oxc's ArrowFunctionExpression carries the ESTree `expression`
             // flag (bool); THIS babel version leaves the key unset on both
-            // bare and block bodies (probe-arrow, 2026-09-21), so the TS
-            // stream never carries an `expression:` token for one. Carrying
+            // bare and block bodies, so babel's
+            // stream carries no `expression:` token for one. Carrying
             // it added ~5 shingles per arrow to the union but not the
             // shared set, holding five 2.1.85→86 module-wrapper hints just
-            // above the 0.5 snap floor where the TS sits below. Skip the
+            // above the 0.5 snap floor where babel's shape sits below. Skip the
             // BOOL only — `expression:` as a child-node key
             // (ExpressionStatement) must stay.
             if k == "expression" && map[k].is_boolean() {
                 continue;
             }
-            // ONE token, `${k}:` — TS pushes the key and its colon as a
-            // single part (`state.parts.push(`${k}:`)`), and the k-gram
+            // ONE token, `${k}:` — the key and its colon are a
+            // single part, and the k-gram
             // windows sit on token boundaries: two tokens instead of one
             // shifts every later window and moved a 8/17 jaccard to 10/20,
             // across the 0.5 floor.
@@ -2093,7 +2057,7 @@ impl<'a> Tokenizer<'a> {
                         if slot == format!("${counter}") {
                             self.counter += 1;
                             // First occurrence: the slot is born here, so
-                            // this is where the TS `mapping` records
+                            // this is where `mapping` records
                             // `slot → node.name` — in walk order.
                             self.mapping
                                 .push((slot.clone(), Some(symbol_id), name.to_string()));
@@ -2110,9 +2074,8 @@ impl<'a> Tokenizer<'a> {
     }
 }
 
-/// Babel's PARSED field order — the order `Object.keys(babelNode)` yields
-/// in structural-hash.ts's serializeNode, which is what the TS walk
-/// follows. This is NOT @babel/types `VISITOR_KEYS`: the parser assigns
+/// Babel's PARSED field order — the order `Object.keys(babelNode)` yields,
+/// which is what the walk follows. This is NOT @babel/types `VISITOR_KEYS`: the parser assigns
 /// non-child scalars between the children (`MemberExpression` parses as
 /// object, computed, property; `AssignmentExpression` as operator, left,
 /// right; `YieldExpression` as delegate, argument), and for several types
@@ -2120,7 +2083,7 @@ impl<'a> Tokenizer<'a> {
 /// body before directives, `SwitchCase` consequent before test,
 /// `TemplateLiteral` expressions before quasis, `LabeledStatement` body
 /// before label, `ExportNamedDeclaration` declaration last). Pinned
-/// empirically against @babel/parser (keys-probe, 2026-09-21); entries
+/// empirically against @babel/parser; entries
 /// oxc emits under a different ESTree name (Property, PropertyDefinition,
 /// MethodDefinition) carry the matching babel type's parsed order. Keys
 /// oxc carries that babel does not emit (`expression` on functions, TS
@@ -2446,9 +2409,9 @@ pub(crate) fn ordered_child_keys<'m>(
 }
 
 /// oxc's ESTree "Property" translated into the babel node it represents —
-/// [`ObjectMethod`] when the property IS a function (oxc's `method: true`,
+/// `ObjectMethod` when the property IS a function (oxc's `method: true`,
 /// or a getter/setter whose `kind` is get/set — oxc nests the function
-/// under `value`, babel lays its fields flat), [`ObjectProperty`] otherwise
+/// under `value`, babel lays its fields flat), `ObjectProperty` otherwise
 /// (no `kind` — babel's parser leaves the field unset on ObjectProperty).
 /// The method flag is derived from the KIND: babel's ObjectMethod carries
 /// `method: false` for getters and setters, while oxc's setter carries
@@ -2513,10 +2476,10 @@ fn babel_property_shape(map: &serde_json::Map<String, Value>) -> Option<Value> {
 }
 
 /// The literal tokens: the shared [`literal_class`] (the canonical
-/// serializer's owner — numbers and bigints exact under every mode since
-/// exp093, only the STRING classes follow `keep`) spelled as this walk's
-/// token stream: a TemplateElement keeps the TS's TWO parts
-/// (`templateElementToken(...)` then `,tail=${node.tail}`) — the k-gram
+/// serializer's owner — numbers and bigints exact under every mode,
+/// only the STRING classes follow `keep`) spelled as this walk's
+/// token stream: a TemplateElement is TWO parts
+/// (the element token, then `,tail=<tail>`) — the k-gram
 /// windows sit on that boundary, where the hash walk concatenates — and
 /// the boolean / null literals the class leaves out are emitted in
 /// BABEL's node shapes (below).
@@ -2535,12 +2498,12 @@ fn literal_tokens(
         return None;
     }
     // oxc's ESTree emits "Literal" for booleans and null too. They are NOT
-    // literal-classed in the TS either — babel's BooleanLiteral/NullLiteral
+    // literal-classed either — babel's BooleanLiteral/NullLiteral
     // fall through to the generic walk. But the generic walk must run over
     // BABEL's node, not oxc's "Literal": NullLiteral has no keys at all and
     // BooleanLiteral carries only `value` (no raw), while oxc emits
     // raw+value on every Literal. The generic walk over oxc's shape emitted
-    // 4 scaffolding tokens where TS emits 0-3, shifting every k-gram window
+    // 4 scaffolding tokens where babel's shape has 0-3, shifting every k-gram window
     // after the literal (a snap verdict flipped on the real 2.1.118→119
     // pair). So emit the babel shapes directly.
     match map.get("value") {

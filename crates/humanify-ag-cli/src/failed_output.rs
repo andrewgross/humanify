@@ -1,5 +1,4 @@
-//! Keep the evidence when the rename invariant rejects a file (TS:
-//! `src/failed-output.ts`).
+//! Keep the evidence when the rename invariant rejects a file.
 //!
 //! The split consumes and deletes the processed source, so the run copies
 //! each rejected file and BOTH sides of the check — the pre-rename source

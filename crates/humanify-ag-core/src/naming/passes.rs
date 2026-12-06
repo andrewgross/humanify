@@ -1,22 +1,21 @@
-//! The naming stage's post-wave passes (WP4.5), in plugin order (TS
-//! `src/rename/plugin.ts` after the waves; WP4.6's driver wires them):
+//! The naming stage's post-wave passes, in the order the driver
+//! (`naming::driver`) runs them:
 //!
 //! 1. the naming FLOOR over the naming-era state — [`floor_passes`]:
 //!    class/function-expression inner-id derivation, then decoration retry
 //!    (the LLM sweep defers when a prior version is present);
 //! 2. `generate` — [`crate::naming::waves::render::render_program`];
-//! 3. the prior-diff reconcile — [`crate::naming::reconcile`] (WP4.4);
+//! 3. the prior-diff reconcile — [`crate::naming::reconcile`];
 //! 4. the deferred, prior-aware coverage sweep — [`sweep`] (targeting is
-//!    the decision LEDGER since 2026-09-30, per binding in-era, joined by
+//!    the decision LEDGER, per binding in-era, joined by
 //!    name across the text boundary in the deferred half — see that
 //!    module's doc);
 //! 5. the family permutation over the final text — [`family_permute`];
 //! 6. the minted census of the shipped text — [`census`].
 //!
 //! Each post-generate pass parses ITS input text afresh (a new Babel scope
-//! epoch in the TS — every `parseSourceAst` of a bundle clears the traverse
-//! cache) and hands on a re-rendered text plus the continued strategy
-//! trail.
+//! epoch — every parse of a bundle clears the traverse cache) and hands
+//! on a re-rendered text plus the continued strategy trail.
 //!
 //! ## What the driver (`naming::driver`) runs, and when
 //!
@@ -25,7 +24,7 @@
 //!   [`floor_passes::retry_decorated_names`] on the naming-era state (one
 //!   `collect_eval_with_taint` for both), then — only when the sweep is NOT
 //!   deferred — [`sweep::sweep_minted_names`] (anchor `fresh`). The sweep
-//!   DEFERS (`isSweepDeferred`) when `namingFloor && namingFloorSweep &&
+//!   DEFERS (`NamingConfig::sweep_deferred`) when `namingFloor && namingFloorSweep &&
 //!   reconcilePriorDiff && priorVersionCode && !sourceMap`;
 //! - before the first wave: the private members that need no model
 //!   ([`crate::naming::private_members::name_known_private_members`]:
@@ -70,9 +69,9 @@ use census::{MintedCensus, collect_free_references, collect_minted_bindings, sum
 #[error("shipped text does not parse: {0}")]
 pub struct ShippedParseError(pub String);
 
-/// The end-of-run census of the shipped text (plugin.ts: after the
-/// permute's traverse-cache clear, so the walk sees a FRESH crawl — scope
-/// maps in registration order under the final names, as a new parse).
+/// The end-of-run census of the shipped text (the walk sees a FRESH
+/// crawl — scope maps in registration order under the final names, as a
+/// new parse).
 pub fn census_of_text(
     text: &str,
     eligible: &Eligibility,

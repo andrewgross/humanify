@@ -1,10 +1,5 @@
-//! Native tests for the naming passes' re-ask policy. The WP4.4/4.5
-//! TS-harvested corpus (test/parity/wp445-fixtures.json — every top-level
-//! call the passes' own TS unit tests make, replayed against the Rust
-//! port) was retired 2026-09-28 with the other TS-capture replays; the
-//! re-ask policy it exercised end to end through the sweep is pinned here
-//! natively, and the reconcile/permutation units keep their own module
-//! tests.
+//! Tests for the naming passes' re-ask policy, end to end through the
+//! sweep. The reconcile/permutation units keep their own module tests.
 
 use humanify_ag_testkit::fake::{ShuffledFake, names, reply};
 use oxc_allocator::Allocator;
@@ -26,13 +21,12 @@ fn scope_holding(state: &RenameState, name: &str) -> BScopeId {
         .unwrap_or_else(|| panic!("no scope holds {name:?}"))
 }
 
-/// The coverage-sweep collision retry (2026-09-28 fix): a sweep suggestion
+/// The coverage-sweep collision retry: a sweep suggestion
 /// rejected for a name-collision class (`target-in-scope` here — the
 /// sibling `used` holds the name) gets ONE re-ask that DISCLOSES the
 /// previous suggestion, and the re-asked suggestion applies through the
-/// same validation. Before the fix this exact shape of sweep recorded
-/// the drop — the case the retired wp445 corpus (kind "sweep") carried:
-/// `Kq_` kept its minted name forever.
+/// same validation. Without the re-ask this shape of sweep records the
+/// drop and `Kq_` keeps its minted name forever.
 #[test]
 fn a_sweep_collision_gets_one_disclosed_reask() {
     let text = "function f() {\n  var used = one();\n  var Kq_ = two();\n  return used + Kq_;\n}";
@@ -99,8 +93,8 @@ fn a_sweep_collision_gets_one_disclosed_reask() {
     assert_eq!(asks.get(), 2, "exactly one re-ask (it applied)");
     assert_eq!(r.reasked, 1, "the retry is recorded");
     assert_eq!(r.named, 1, "the re-asked suggestion applied");
-    // 2026-09-30 provenance targeting: the never-asked descriptive `used`
-    // is a target too (the sweep no longer gates on the name's shape), and
+    // Provenance targeting: the unasked descriptive `used`
+    // is a target too (the sweep does not gate on the name's shape), and
     // the provider declines it — so `f` and `used` both stay skipped.
     assert_eq!(r.skipped, 2);
     // The ask trace (`--dump-asks`): the first round carries no cause; the
@@ -262,12 +256,10 @@ fn the_second_sweep_reask_discloses_every_prior_suggestion_and_is_bounded() {
     assert_eq!(render_program(semantic, &state), text, "nothing applied");
 }
 
-/// Andrew's 2026-09-30 decision: the single-letter exemption is GONE. A
-/// never-asked `i` is a sweep TARGET (before, `SHORT_WORDS` made it
-/// invisible to the minted-shape walk — exactly the pass whose job is
-/// never-asked names, finding #62), so it gets asked and can be named.
-/// Under the same day's provenance targeting the letter needs no shape
-/// argument at all: no record, no rename — target.
+/// There is no single-letter exemption. An unasked `i` is a sweep
+/// TARGET, so it gets asked and can be named. Under provenance targeting
+/// the letter needs no shape argument at all: no record, no rename —
+/// target.
 #[test]
 fn a_never_asked_single_letter_is_a_sweep_target_and_gets_asked() {
     let text = "function f() {\n  var i = 0;\n  return i + 1;\n}";
@@ -331,9 +323,9 @@ fn a_never_asked_single_letter_is_a_sweep_target_and_gets_asked() {
 
 /// The other half of the decision: a single letter is an acceptable
 /// ANSWER. The model answering `i` for a mint target lands (a loop
-/// counter may keep its letter), and the exp066 carried rule now covers
-/// the APPLIED letter — `is_below_floor_name("i")` is true after the
-/// `SHORT_WORDS` change — so `validated` marks it carried and the sweep
+/// counter may keep its letter), and the carried rule covers
+/// the APPLIED letter — `is_below_floor_name("i")` is true — so
+/// `validated` marks it carried and the sweep
 /// cannot re-roll it later in the run.
 #[test]
 fn a_single_letter_answer_lands_and_is_marked_carried() {
@@ -488,7 +480,7 @@ fn sweep_junk_answers_are_still_refused() {
     );
 }
 
-/// Fix A (2026-10-03) in the sweep: the sweep asks the SAME answer-quality
+/// Fix A in the sweep: the sweep asks the SAME answer-quality
 /// question as the main pass. `setMethodH6t` wears the program's minified
 /// `H6t` as a word — its shape alone passes the sweep's junk filter (the
 /// stem is at the END), so before the fix it applied. Refused, it gets a
@@ -624,8 +616,8 @@ fn a_sweep_echo_of_a_minified_name_is_refused_and_reasked() {
     }
 }
 
-/// Finding #64's never-asked class, generalized by Andrew's 2026-09-30
-/// provenance decision: the sweep targets bindings that were never asked
+/// The unasked class under provenance targeting: the sweep targets
+/// bindings that were not asked
 /// ANYWHERE, whatever their name looks like. The real-tree exemplar is
 /// `Ye` in `[Ye, setSelectedIndex]` (is-item-or-disabled-header.js, 2.1.213
 /// walk trees) — a MULTI-LETTER destructure value slot no ask window ever
@@ -679,7 +671,7 @@ fn a_never_asked_destructure_value_slot_is_a_sweep_target_even_when_descriptive(
     );
 }
 
-/// Andrew's 2026-09-30 provenance targeting, the churn half: a binding the
+/// Provenance targeting, the churn half: a binding the
 /// model was already asked about is NOT re-targeted (the p2sBytes-class
 /// re-roll ends), and neither is one renamed this run — while an identifier
 /// whose retry budget EXHAUSTED still-unrenamed remains a target (it is
@@ -854,7 +846,7 @@ fn the_deferred_sweep_skips_decided_names_and_keeps_exhausted_ones() {
     );
 }
 
-/// `--rename-retries 1` restores the pre-2026-09-29 single-reask bound
+/// `--rename-retries 1` gives the single-reask bound
 /// for the sweep too; `--rename-retries 0` never re-asks.
 #[test]
 fn the_sweep_reask_budget_is_configurable() {
@@ -957,7 +949,7 @@ fn big_wrapper(filler: usize, tail: &str) -> String {
     text
 }
 
-/// The bug (2026-10-04, /work/refusal-outcomes-2026-10-04/): the sweep
+/// The bug this pins: the sweep
 /// showed the FIRST 500 lines of the group's code, so a target declared
 /// past line 500 of a big wrapper was asked BLIND — 300 of 306 sweep asks
 /// on the real builds. Now every asked identifier is in the code shown:

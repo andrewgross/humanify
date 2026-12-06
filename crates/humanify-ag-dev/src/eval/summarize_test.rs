@@ -23,7 +23,7 @@ fn the_cold_self_hop_is_judged_only_against_its_own_version() {
     assert!(cold_range_verdict(&s2, r()).contains("not judged"));
 }
 
-/// exp206: a pair whose scored run left a call ledger gets a digest in
+/// A pair whose scored run left a call ledger gets a digest in
 /// `llmDiagnostics` and a row in the printed diagnostics; a pair without
 /// one prints `-` and gets no digest (never a zero).
 #[test]
@@ -48,7 +48,7 @@ fn the_llm_diagnostics_come_from_each_pairs_stats_file() {
     assert!(bc.split_whitespace().skip(1).all(|c| c == "-"), "{bc}");
 }
 
-/// exp208: the matching counts come from the same stats file; a pair
+/// The matching counts come from the same stats file; a pair
 /// whose stats carry no coverage prints `-` and gets no digest.
 #[test]
 fn the_matching_counts_come_from_each_pairs_stats_file() {

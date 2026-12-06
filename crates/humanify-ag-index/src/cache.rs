@@ -1,7 +1,6 @@
-//! The run's library-index cache (docs/design/library-names-plan.md
-//! step 3, exp154): ONE root directory a run finds by itself —
+//! The run's library-index cache: ONE root directory a run finds by itself —
 //! `library.index_store_dir`, default `.humanify/library-index` under the
-//! WORKING directory (exp174) — holding the merged indexes a run with no
+//! WORKING directory — holding the merged indexes a run with no
 //! `--library-index` searches, and everything a run-time build
 //! (`--library-index-from-bundle`) reads or writes, so the second run
 //! reuses the first one's work:
@@ -18,7 +17,7 @@
 //! - `work/` — the build's install directories.
 //! - `tools/<bundler>-<version>/` — the pinned bundler tools the build
 //!   runs, one per recipe bundler (Bun, esbuild, webpack, rollup; owned by
-//!   [`crate::tools`], exp181). A build that finds none for its recipe
+//!   [`crate::tools`]). A build that finds none for its recipe
 //!   FETCHES the pinned one — announced in the run's notice, once per
 //!   store.
 //!
@@ -85,7 +84,7 @@ pub const WORK_DIR: &str = "work";
 pub const TOOLS_DIR: &str = "tools";
 /// The sidecar's name, inside each merged index's directory.
 pub const BUILD_SIDECAR: &str = "build.json";
-/// The sidecar's schema (the same family exp152's full indexes write).
+/// The sidecar's schema.
 pub const BUILD_SIDECAR_SCHEMA: &str = "library-index-build/1";
 
 /// One package the bundle itself reveals. The run-time build's package
@@ -116,7 +115,7 @@ pub struct PlannedSeed {
 /// not an npm package name at all (a banner's URL or prose — the seed
 /// scan is a heuristic), or a package the registry does not know. Recorded
 /// in `build.json` and printed in the run's notice — never silent, never
-/// fatal (exp171: one wrong guess of the scanner must not fail a default
+/// fatal (one wrong guess of the scanner is no reason to fail a default
 /// run).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -137,7 +136,7 @@ pub struct SidecarSlice {
 }
 
 /// One version an index spec's resolved plan indexes, with the rule that
-/// chose it (exp184).
+/// chose it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SpecPlannedVersion {
@@ -160,7 +159,7 @@ pub struct SpecSelection {
     pub refused: Vec<(String, String)>,
 }
 
-/// The spec block of a spec-built index's `build.json` (exp184): the spec
+/// The spec block of a spec-built index's `build.json`: the spec
 /// file's sha256 and schema, and the RESOLVED PLAN — every package@version
 /// and the rule that chose it, the versions refused with their reasons,
 /// the packages a names-refusal skipped, and the tool pins. Same spec +
@@ -189,23 +188,23 @@ pub struct SpecSidecar {
 pub struct BuildSidecar {
     pub schema: String,
     pub index_id: String,
-    /// What built it ("run-time build (exp154)" or the offline lane's
+    /// What built it (the run-time build's label or the offline lane's
     /// name).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub built_from: String,
     pub as_of: String,
     pub format: String,
     pub slices: Vec<SidecarSlice>,
-    /// The spec the build came from, and its resolved plan (exp184; a
+    /// The spec the build came from, and its resolved plan (a
     /// `--spec` build only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<SpecSidecar>,
     pub seeds: Vec<PlannedSeed>,
-    /// The seeds the plan dropped, and why (exp171).
+    /// The seeds the plan dropped, and why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dropped: Vec<DroppedSeed>,
     /// The versions the build could not index (an install or bundle that
-    /// failed, a pin the plan refused), and why (exp171) — the index holds
+    /// failed, a pin the plan refused), and why — the index holds
     /// the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed: Vec<DroppedSeed>,
@@ -264,7 +263,7 @@ pub fn looks_like_id(name: &str) -> bool {
 /// The merged indexes `root` holds: every id-named directory with a
 /// `manifest.json`, sorted (stale or foreign ones included — the store
 /// search judges each). Empty when `root` does not exist. The question a
-/// run with no `--library-index` asks before any work (exp174): an empty
+/// run with no `--library-index` asks before any work: an empty
 /// store is a loud refusal, never a silent fallback.
 pub fn stored_index_ids(root: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(root) else {
@@ -310,7 +309,7 @@ pub struct StoreSearch {
     pub candidates: Vec<Candidate>,
     pub found: Option<FoundIndex>,
     /// Every usable index, newest first (`found` is the first): the run
-    /// takes the newest that COVERS its bundle ([`uncovered`], exp171).
+    /// takes the newest that COVERS its bundle ([`uncovered`]).
     pub usable: Vec<FoundIndex>,
 }
 
@@ -469,7 +468,7 @@ pub fn valid_package_name(name: &str) -> bool {
 }
 
 /// The package names `seeds` reveal that the index built with `sidecar`
-/// does not cover (exp171): a run-time index covers what its build planned
+/// does not cover: a run-time index covers what its build planned
 /// or dropped; an index with no sidecar, or no seed record (an offline full
 /// build), covers everything. Names that cannot be packages never count.
 pub fn uncovered(sidecar: Option<&BuildSidecar>, seeds: &[Seed]) -> Vec<String> {
@@ -494,11 +493,11 @@ pub fn uncovered(sidecar: Option<&BuildSidecar>, seeds: &[Seed]) -> Vec<String> 
 /// newest version at `as_of` (the registry snapshot answers; the plan
 /// refuses anything published after). A seed that is not an npm package
 /// name, or that the registry does not know (npm's E404), is DROPPED with
-/// its reason (exp171); any other registry failure — npm missing, the
+/// its reason; any other registry failure — npm missing, the
 /// registry unreachable, a missing snapshot `offline` — is loud. `offline`
 /// keeps the whole thing on the recorded snapshot (the test path). Over
 /// `max_packages` seeds is a loud refusal BEFORE anything is fetched. The
-/// build records each unit's original names (`names`, exp159): names mode
+/// build records each unit's original names (`names`): names mode
 /// restores them.
 pub fn plan_runtime(
     root: &Path,
@@ -593,7 +592,7 @@ pub fn plan_runtime(
 }
 
 /// A run-time build, planned and not yet run: what the run's notice
-/// prints BEFORE anything is installed (exp171) — how many versions the
+/// prints BEFORE anything is installed — how many versions the
 /// store already holds, how many must be built, and what was dropped.
 pub struct RuntimePlan {
     pub cfg: BuildConfig,
@@ -629,9 +628,9 @@ pub fn plan_build(
 }
 
 /// The disk and time a run-time build of `to_build` versions is expected
-/// to cost — what the run's notice prints before it starts (exp171).
-/// Per-version figures CALIBRATED on measured builds (exp171's README,
-/// "What the index costs"), at the builder's 4 jobs. A fetch of the
+/// to cost — what the run's notice prints before it starts.
+/// Per-version figures CALIBRATED on measured builds, at the builder's 4
+/// jobs. A fetch of the
 /// recipe's tool adds its [`crate::tools::ToolPin::fetch_bytes`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BuildEstimate {
@@ -644,10 +643,10 @@ pub struct BuildEstimate {
 /// What one built version costs for a recipe bundler: disk (store shards,
 /// merged index, install work directory) and wall time at the
 /// builder's 4 jobs, each (low, high) — the per-app means of measured
-/// run-time builds. Bun: three Bun-built apps (exp171: 1.5, 12.5 and 39 MB
+/// run-time builds. Bun: three Bun-built apps (1.5, 12.5 and 39 MB
 /// and 0.5, 2 and 14 s per built version; 17 versions built). esbuild,
 /// webpack, rollup: Bun's range scaled by each kind's measured ratio to
-/// Bun on the same 30 versions built once per kind (exp181 calib.sh: disk
+/// Bun on the same 30 versions built once per kind (disk
 /// 0.62 / 0.95 / 0.58 of Bun's, wall time 0.56 / 2.3 / 2.1 of Bun's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VersionCost {
@@ -706,7 +705,7 @@ pub struct RuntimeBuild {
 /// Run a planned build into the run's cache: build what the store does not
 /// hold, merge into `<root>/<index id>/` and write the `build.json`
 /// sidecar. A version that cannot be indexed is recorded (`failed`) and the
-/// index holds the rest (exp171); an index with NOTHING in it fails loudly.
+/// index holds the rest; an index with NOTHING in it fails loudly.
 pub fn build_planned(
     root: &Path,
     runtime: RuntimePlan,
@@ -732,7 +731,7 @@ pub fn build_planned(
         ..cfg
     };
     let outcome = build::build(&cfg, false, trace).map_err(CacheError::Build)?;
-    // exp171: a version that fails to install or bundle, or that the plan
+    // A version that fails to install or bundle, or that the plan
     // refuses (unpublished, a pin past as-of), leaves the index without its
     // rows — recorded in the sidecar and the run's closing line — never a
     // failed DEFAULT run: one odd package (a peer-dependency conflict) must

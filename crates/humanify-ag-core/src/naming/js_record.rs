@@ -3,20 +3,18 @@
 //! of the question for the naming stage: the OWN value, never an inherited
 //! one.
 //!
-//! The TS used to read these with a bare `record[key]`, which falls through
-//! to `Object.prototype`: a binding named `toString` with no hint of its own
-//! was told its prior name was `function toString() { [native code] }`, and
-//! a module identifier named `hasOwnProperty` crashed the prompt build.
-//! Fixed TS-first (`ownEntry`, src/shared/own-entry.ts; 16-findings-queue
-//! #12, 2026-09-25); this module used to reproduce the fall-through.
+//! A bare JS `record[key]` falls through to `Object.prototype`: a binding
+//! named `toString` with no hint of its own would be told its prior name was
+//! `function toString() { [native code] }`, and a module identifier named
+//! `hasOwnProperty` would crash the prompt build. This module reads the own
+//! entry only.
 
 use std::borrow::Cow;
 
 use humanify_ag_model::llm::StrMap;
 
-/// `ownEntry(record, key)`: the own value, else None (`undefined`). A
-/// present-but-empty own value is `Some("")` — callers that test
-/// truthiness check emptiness themselves, as the TS does.
+/// The own value, else None. A present-but-empty own value is
+/// `Some("")` — callers that test truthiness check emptiness themselves.
 pub fn get<'a>(record: &'a StrMap, key: &str) -> Option<Cow<'a, str>> {
     record
         .0
@@ -25,7 +23,7 @@ pub fn get<'a>(record: &'a StrMap, key: &str) -> Option<Cow<'a, str>> {
         .map(|(_, v)| Cow::Borrowed(v.as_str()))
 }
 
-/// `ownEntry(record, key)` is truthy: a non-empty own string.
+/// The own value when it is truthy: a non-empty own string.
 pub fn get_truthy<'a>(record: &'a StrMap, key: &str) -> Option<Cow<'a, str>> {
     get(record, key).filter(|v| !v.is_empty())
 }

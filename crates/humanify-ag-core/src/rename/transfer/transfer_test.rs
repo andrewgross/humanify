@@ -1,10 +1,7 @@
-//! The transfer stage's fixture tests. TS originals:
-//! `src/rename/transfer-pipeline.test.ts` (the registry, the stranded-temp
-//! retry case) and the probe-frozen synthetic pairs
-//! (test/parity/wp32-transfer-probe.ts → wp32-transfers.json — the REAL TS
-//! `applyPriorVersionIfPresent` trail on seven small pairs, one tier each).
-//! The four-pair bundle-scale gate is `humanify-ag transfers` +
-//! `humanify-parity compare --sections transfers.mechanical,votes`.
+//! The transfer stage's fixture tests: the registry, the stranded-temp
+//! retry case and the frozen synthetic pairs
+//! (`test/parity/wp32-transfers.json` — the recorded transfer trail on
+//! seven small pairs, one tier each).
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 

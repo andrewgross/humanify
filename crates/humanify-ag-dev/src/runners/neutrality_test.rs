@@ -1,9 +1,10 @@
 //! `eval neutrality` run for real from a sandbox repo whose HEAD is the
 //! candidate and whose `baseline` branch is the baseline, both legs
 //! "built" by the cargo recorder: every launch must be byte-identical to
-//! the exp191 neutrality goldens (proof (c)). The goldens' `run-config|`
-//! lines are eval.ts's run config; the Rust run writes the harness's one
-//! run config (`settings::run_config`) instead, so those lines are checked
+//! the neutrality goldens (proof (c)). The goldens' `run-config|`
+//! lines hold another spelling of the run config; the run writes the
+//! harness's one
+//! run config (`settings::run_config`), so those lines are checked
 //! by value (`resolved`), not by bytes.
 
 use std::path::PathBuf;
@@ -141,7 +142,7 @@ fn check(
         );
     }
     assert_eq!(status, exit, "{name}: {said}");
-    // the run config's values (the golden's are eval.ts's spelling)
+    // the run config's values (the golden's are in another spelling)
     let ours = super::records::obj(resolved_record(cfg));
     for key in [
         "baseline",
@@ -207,7 +208,7 @@ fn a_legacy_baseline_cannot_take_the_names_index_and_is_refused() {
 
 /// The legacy leg's own argv: reachable only with no setting at all (no
 /// verb flag gets there — off mode is itself a setting), so the config is
-/// built directly, as the golden was recorded (neutrality.sh fed a run
+/// built directly, as the golden was recorded (from a run
 /// config with no setting).
 #[test]
 fn the_legacy_leg_takes_its_settings_as_the_flags_it_had() {

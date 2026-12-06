@@ -1,8 +1,7 @@
-//! Position → binding resolution — diff-reconcile.ts `resolveCandidates`,
-//! `resolveOccurrence` and `collectIdentifierNames`, over Babel's
-//! `Identifier` nodes as oxc spells them.
+//! Position → binding resolution, over Babel's `Identifier` nodes as oxc
+//! spells them.
 //!
-//! Babel has ONE node type for every identifier the TS visitor sees; oxc
+//! Babel has ONE node type for every identifier a visitor sees; oxc
 //! splits them (`IdentifierReference`, `BindingIdentifier`,
 //! `IdentifierName`, `LabelIdentifier`, `PrivateIdentifier`). Two shapes
 //! differ in more than the name:
@@ -47,7 +46,7 @@ pub enum SiteKind {
 }
 
 /// One Babel `Identifier` node — the ONE view of "which Identifier nodes
-/// would a TS `traverse(ast, { Identifier })` visit, and where"
+/// would a Babel `traverse(ast, { Identifier })` visit, and where"
 /// (docs/responsibility.md); the diff reconcile, the post-split text
 /// rewrite and the bundle carry all read it.
 #[derive(Clone, Copy, Debug)]
@@ -139,9 +138,9 @@ fn key_name(key: &PropertyKey<'_>) -> Option<String> {
     }
 }
 
-/// `shorthandKeyName(path)`: the shorthand property's key name when the
-/// site is the VALUE of a shorthand property (directly, or as a defaulted
-/// pattern's left) — `renameSubstitutionText`'s `key: newName` expansion.
+/// The shorthand property's key name when the site is the VALUE of a
+/// shorthand property (directly, or as a defaulted pattern's left) — the
+/// rename then prints the `key: newName` expansion.
 pub fn shorthand_key(semantic: &Semantic<'_>, site: &IdentSite<'_>) -> Option<String> {
     if !site.resolvable() {
         return None;

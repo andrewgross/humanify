@@ -1,16 +1,17 @@
 //! The verdict files a scored run writes beside its cards, in the shapes
 //! (and the JS spelling) every reader on record parses: the run manifest
-//! `<v>-run.json` (run-manifest.ts: what actually happened), the run
-//! status `<v>-run-status.json` (invariants.ts: did the pipeline itself
+//! `<v>-run.json` (what actually happened; built in `leg`, its warnings
+//! here), the run status `<v>-run-status.json` (did the pipeline itself
 //! say the run was valid, and is the card refused), the boot verdict
-//! `<v>-boot.json` and the self-hop verdict `<v>-self-hop.json` (run.sh).
+//! `<v>-boot.json` and the self-hop verdict `<v>-self-hop.json` (built in
+//! `score` from the helpers here).
 //!
 //! The rules these records exist for are kept with them:
 //! - a recorded failure must be impossible to read as a clean run, and an
-//!   absent recording is never a pass (invariants.ts);
+//!   absent recording is not a pass;
 //! - `manifest_warnings` turns the dangerous COMBINATIONS into sentences
 //!   the runner prints — a fact nobody reads is worth what a fact nobody
-//!   recorded is worth (run-manifest.ts).
+//!   recorded is worth.
 
 use std::path::Path;
 
@@ -25,7 +26,7 @@ pub fn js_pretty(v: &JsValue) -> String {
     crate::json::js_text(v, false)
 }
 
-/// `JSON.stringify(x)` + newline (run.sh's `jq -c` records).
+/// `JSON.stringify(x)` + newline (the compact one-line records).
 pub fn js_compact_line(v: &JsValue) -> String {
     format!("{}\n", crate::json::js::stringify(v))
 }
@@ -50,7 +51,7 @@ fn field<'a>(v: &'a JsValue, key: &str) -> Option<&'a JsValue> {
     v.as_object()?.get(key)
 }
 
-// ─── run status (invariants.ts) ──────────────────────────────────────────
+// ─── run status ──────────────────────────────────────────────────────────
 
 /// Cap on recorded ERROR lines (with their detail beneath).
 const MAX_RECORDED_LINES: usize = 60;
@@ -333,7 +334,7 @@ pub fn library_refusal(status: &JsValue, label: &str) -> Vec<String> {
     lines
 }
 
-// ─── run manifest (run-manifest.ts) ──────────────────────────────────────
+// ─── run manifest ────────────────────────────────────────────────────────
 
 fn str_at<'a>(v: &'a JsValue, path: &[&str]) -> Option<&'a str> {
     let mut cur = v;
@@ -380,8 +381,7 @@ fn is_true(v: Option<&JsValue>) -> bool {
 }
 
 /// The sentences a reader must see: empty for a clean, cold, default run.
-/// One entry per way a run can be quietly untrustworthy (run-manifest.ts
-/// `WARNING_CHECKS`, each with the incident that earned it).
+/// One entry per way a run can be quietly untrustworthy.
 pub fn manifest_warnings(m: &JsValue) -> Vec<String> {
     let pair = str_at(m, &["pair"]).unwrap_or("?");
     let mut out = Vec::new();
@@ -448,9 +448,9 @@ fn bin_warnings(m: &JsValue, commit: &str) -> Vec<String> {
     out
 }
 
-// ─── boot and self-hop verdicts (run.sh) ─────────────────────────────────
+// ─── boot and self-hop verdicts ──────────────────────────────────────────
 
-/// `<v>-boot.json` (run.sh's printf record).
+/// `<v>-boot.json`.
 pub fn boot_verdict_line(version: &str, prompt: &str, model: &str, ok: bool) -> String {
     js_compact_line(&obj(vec![(
         "boot",

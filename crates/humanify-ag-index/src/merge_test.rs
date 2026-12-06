@@ -386,7 +386,7 @@ fn a_unit_group_keeps_the_first_shards_nodes_whatever_order_the_list_had() {
     assert_eq!(rows[0].nodes, 40, "label order: 1.0.0 first");
 }
 
-/// exp129: the stop-listed helper packages leave the unit tables, but the
+/// The stop-listed helper packages leave the unit tables, but the
 /// HELPER SOURCES among them (tslib, @babel/runtime, @swc/helpers ... —
 /// packages whose own code is the transpiler helpers every compiled
 /// package inlines) leave their prints behind in `helpers.jsonl`: hash ->
@@ -449,7 +449,7 @@ fn helper_sources_leave_their_prints_in_the_helper_table() {
     assert!(!plain.contains_key("helpers.jsonl"));
 }
 
-// ------------------------------------------------------------------ exp162
+// --------------------------------------------------------- parallel merge
 
 use super::merge::{key_ranges, merge_parallel};
 use humanify_ag_core::libindex::table::{EdgeTable, Source};
@@ -543,7 +543,7 @@ fn a_callee_list_shared_by_rows_in_different_ranges_is_stored_once() {
     assert_eq!(table.callees(0)[0].key, 0xcc);
 }
 
-/// The streamed finish (exp162): with `staging` set, EVERY table is
+/// The streamed finish: with `staging` set, EVERY table is
 /// written into the staging dir as the finish produces it and recorded by
 /// sha — the buffered finish's `files` map (the tests' path) is what a
 /// caller would have held. The contract: the same bytes either way, the
@@ -678,7 +678,7 @@ fn the_key_ranges_partition_the_whole_key_space() {
     }
 }
 
-/// The giant-shard gate (exp162): every worker streams every shard, so on
+/// The giant-shard gate: every worker streams every shard, so on
 /// a store with a giant shard all N workers would parse the same giant
 /// together — N × ~25GB is an OOM at any real job count. The gate holds
 /// ONE worker's read+parse+add of a giant at a time. The contract: the

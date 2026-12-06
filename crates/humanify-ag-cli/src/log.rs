@@ -1,12 +1,11 @@
-//! The two output loggers (TS: `src/verbose.ts` + `src/debug.ts`) — the
-//! process-wide `-v`/`-vv` surfaces.
+//! The two output loggers — the process-wide `-v`/`-vv` surfaces.
 //!
 //! Verbose is level-gated prose (0..2, clamped). Debug is enabled at level
 //! 2 and carries the structured LLM-roundtrip/rename/validation formatters
 //! the `-vv` log and every census downstream of it consume. Output goes to
 //! stdout by default and can be redirected (the `--log-file` stream); the
 //! log PROSE is never a gate — what matters is that level gating and
-//! redirection behave identically (07 §11: stdout prose is not compared,
+//! redirection behave identically (stdout prose is not compared,
 //! except `ERROR:` lines, which the CLI-level reporting owns).
 
 use std::io::Write;
@@ -21,7 +20,7 @@ fn stdout_writer() -> Writer {
     })
 }
 
-/// The verbose logger (verbose.ts:10-58): level 0..2, output redirect.
+/// The verbose logger: level 0..2, output redirect.
 pub struct VerboseLogger {
     level: RwLock<u8>,
     output: Mutex<Option<Writer>>,
@@ -41,7 +40,7 @@ impl VerboseLogger {
         *self.level.read().unwrap()
     }
 
-    /// Set the level, clamped to 0..2 (verbose.ts:59-64).
+    /// Set the level, clamped to 0..2.
     pub fn set_level(&self, v: u8) {
         *self.level.write().unwrap() = v.clamp(0, 2);
     }
@@ -65,14 +64,14 @@ impl VerboseLogger {
     }
 
     /// Level >= 1 prose with a timestamp. TWO spaces after the bracket:
-    /// verbose.ts writes `[${timestamp}]  ${args}` (a WP1.1 port had one).
+    /// `[<timestamp>]  <message>`.
     pub fn log(&self, msg: &str) {
         if self.level() >= 1 {
             self.emit(&verbose_line(&timestamp(), msg));
         }
     }
 
-    /// Level >= 2 (`-vv`) prose, same shape (verbose.ts `debug`).
+    /// Level >= 2 (`-vv`) prose, same shape.
     pub fn debug(&self, msg: &str) {
         if self.level() >= 2 {
             self.emit(&verbose_line(&timestamp(), msg));
@@ -85,14 +84,14 @@ pub fn verbose_line(timestamp: &str, msg: &str) -> String {
     format!("[{timestamp}]  {msg}")
 }
 
-/// The debug logger's enabled gate: level 2 (debug.ts:298-300).
+/// The debug logger's enabled gate: level 2.
 pub fn debug_enabled() -> bool {
     verbose().level() >= 2
 }
 
 static DEBUG_OUTPUT: Mutex<Option<Writer>> = Mutex::new(None);
 
-/// Redirect all debug output to a custom writer (debug.ts:302-308).
+/// Redirect all debug output to a custom writer.
 pub fn debug_set_output(writer: Writer) {
     *DEBUG_OUTPUT.lock().unwrap() = Some(writer);
 }
@@ -125,10 +124,10 @@ fn truncate(text: &str, max_len: usize) -> String {
     format!("{}...", &text[..max_len - 3])
 }
 
-/// `[YYYY-MM-DD HH:MM:SS]` in UTC — the TS formatter's shape
-/// (`toISOString().replace("T", " ").replace(/\..+/, "")`).
+/// `[YYYY-MM-DD HH:MM:SS]` in UTC: the ISO timestamp with its `T` replaced
+/// by a space and the fraction dropped.
 fn timestamp() -> String {
-    // Wall clock: log prose only — never a decision input (07 §11).
+    // Wall clock: log prose only — not a decision input.
     let iso = humanify_ag_model::time::iso_from_system_time(std::time::SystemTime::now());
     format!("{} {}", &iso[..10], &iso[11..19])
 }
@@ -197,8 +196,7 @@ pub fn debug_rename_fallback(parts: &[(&str, String)], context: Option<&str>) {
     }
 }
 
-/// A QUEUE-STATE line's fields (the TS call's eight arguments, structured —
-/// the function had too many arguments).
+/// A QUEUE-STATE line's fields.
 pub struct QueueState<'a> {
     pub event: &'a str,
     pub ready: usize,
@@ -210,8 +208,8 @@ pub struct QueueState<'a> {
     pub detail: Option<&'a str>,
 }
 
-/// A QUEUE-STATE line. The formatter is defined here and, as in TS, the
-/// emitter is dormant until a scheduler emits it (08's open question).
+/// A QUEUE-STATE line. The formatter is defined here; no scheduler emits
+/// it yet.
 pub fn debug_queue_state(q: &QueueState<'_>) {
     if !debug_enabled() {
         return;
@@ -280,8 +278,7 @@ pub fn debug_llm_roundtrip(rt: &LlmRoundtrip<'_>) {
 }
 
 /// The humanify-ag-llm log seam, wired to the `-vv` debug logger: the LLM
-/// layers emit events, this formats them exactly as the TS layers' direct
-/// `debug.log` / `debug.llmRoundtrip` calls do.
+/// layers emit events, this formats them.
 pub fn llm_log_sink() -> humanify_ag_llm::debug::LogSink {
     std::sync::Arc::new(|event| match event {
         humanify_ag_llm::debug::LlmLogEvent::Message { category, message } => {

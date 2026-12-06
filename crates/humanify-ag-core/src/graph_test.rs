@@ -1,4 +1,4 @@
-//! Graph unit tests (WP1.4): the three passes over small programs.
+//! Graph unit tests: the three passes over small programs.
 
 use oxc_allocator::Allocator;
 
@@ -76,7 +76,7 @@ fn graph_hashes_are_rename_invariant() {
 }
 
 /// Every function in the text is a graph row, factory bodies included:
-/// which code is a bundled module is the UNPACKER's decision (finding #80).
+/// which code is a bundled module is the UNPACKER's decision.
 /// A factory still in the text is one the unpack kept in the app — app
 /// code, named with its call graph — so the graph no longer re-detects
 /// factories and skips their bodies (the old naming-time scan, spec I10).
@@ -98,7 +98,7 @@ fn graph_rows_every_function_including_a_factory_left_in_the_app() {
 
 /// The module-binding half: rows, the three skips, and both edge kinds
 /// (a function-holding module binding earns BOTH the mb→mb and the
-/// mb→function edge — the TS runs edge builders 4a and 4b over the same
+/// mb→function edge — edge builders 4a and 4b both run over the same
 /// initializer subtree).
 #[test]
 fn module_bindings_rows_and_edges() {
@@ -187,7 +187,7 @@ fn mb_edge_from_object_key_position() {
     assert_eq!(pp.internal_callees[0], all_row.span);
 }
 
-/// Finding #1: optional calls are call edges. `x?.()` (an optional call)
+/// Optional calls are call edges. `x?.()` (an optional call)
 /// and `a?.b()` (a call inside an optional chain) are calls like any
 /// other — dropping them left internalCallees (processing order AND the
 /// fingerprint's callee inputs) blind to every `?.` call.
@@ -218,7 +218,7 @@ fn optional_calls_are_call_edges() {
     );
 }
 
-/// Finding #17: which identifiers Babel counts as assignment TARGETS
+/// Which identifiers Babel counts as assignment TARGETS
 /// (constant violations) vs references. Only the target slots of an
 /// assignment's left are targets — a default value, a computed key, or a
 /// member expression's object inside the left are ordinary expressions.
@@ -236,7 +236,7 @@ fn babel_assignment_target_is_only_the_target_slot() {
         ("var a, b, c; ({ b = 1 } = c);", true),
         ("var a, b, c; ({ x: b = 1 } = c);", true),
         ("var a, b, c; (b) = c;", true),
-        // the default value is evaluated, never assigned (#17's probe)
+        // the default value is evaluated, not assigned
         ("var a, b, c; [a = b++] = c;", false),
         ("var a, b, c; [a = b] = c;", false),
         ("var a, b, c; ({ a = b } = c);", false),

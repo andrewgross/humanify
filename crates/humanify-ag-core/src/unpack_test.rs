@@ -1,7 +1,6 @@
-//! Unpack tests (WPB.2), ported fixture-for-fixture from
-//! `src/unpack/adapters/bun.test.ts` and `src/unpack/select-adapter.test.ts`,
-//! plus the regex-floor and require-tracing cases the TS gets from V8 (the
-//! patterns are emulated by hand here — `unpack::bun`'s docs say which).
+//! Unpack tests: adapter selection and the Bun adapter, plus the
+//! regex-floor and require-tracing cases (the patterns are emulated by hand
+//! — `unpack::bun`'s docs say which).
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -125,7 +124,7 @@ impl<F: FnMut(&VendorNameRequest) -> Option<String>> VendorNamer for FnNamer<F> 
     }
 }
 
-// ---- select-adapter.test.ts -----------------------------------------------
+// ---- adapter selection ------------------------------------------------------
 
 const WEBPACK: &str = "\n/******/ (function(modules) { // webpackBootstrap\n/******/   var installedModules = {};\n/******/   function __webpack_require__(moduleId) {\n/******/     if(installedModules[moduleId]) return installedModules[moduleId].exports;\n";
 const BROWSERIFY: &str = "\n(function(){function r(e,n,t){function o(i,f){if(!n[i]){if(!e[i]){var c=\"function\"==typeof require&&require;if(!f&&c)return c(i,!0);if(u)return u(i,!0);var a=new Error(\"Cannot find module '\"+i+\"'\");throw a.code=\"MODULE_NOT_FOUND\",a}var p=n[i]={exports:{}};e[i][0].call(p.exports,function(r){var n=e[i][1][r];return o(n||r)},p,p.exports,r,e,n,t)}return n[i].exports}for(var u=\"function\"==typeof require&&require,i=0;i<t.length;i++)o(t[i]);return o})()({1:[function(require,module,exports){\nvar installedModules = {};\n";
@@ -162,8 +161,7 @@ fn selects_bun_for_bun_cjs() {
 
 #[test]
 fn selects_esbuild_for_esbuild() {
-    // The pre-exp075-port behavior was passthrough (no esbuild reader);
-    // the TS-era reference (ac56eac0) established the module form.
+    // An esbuild bundle has its own reader; it does not fall to passthrough.
     assert_eq!(
         choose_adapter(&detect_bundle(ESBUILD), None).piece.name(),
         "esbuild"
@@ -245,7 +243,7 @@ fn vendor_record_stamps_round_trip_through_the_registry() {
     assert_eq!(UnpackAdapter::of_vendor_record_stamp("webcrack"), None);
 }
 
-// ---- adapters/bun.test.ts --------------------------------------------------
+// ---- the Bun adapter --------------------------------------------------------
 
 #[test]
 fn supports_bun_and_not_webpack() {
@@ -620,7 +618,7 @@ fn disambiguates_names_differing_only_in_case() {
     assert_eq!(names, vec!["vendor/Ab.js", "vendor/aB-2.js"]);
 }
 
-// ---- the esbuild adapter (exp075 — real esbuild 0.27.2 wrapper shapes) ------
+// ---- the esbuild adapter (real esbuild 0.27.2 wrapper shapes) ---------------
 
 /// An unminified esbuild 0.27.2 bundle, byte-shaped as a fresh build emits
 /// it: the `__commonJS` helper's `{ exports: {} }` marker is SPACED (bun's
@@ -806,7 +804,7 @@ fn reuses_the_prior_name_ahead_of_the_llm() {
 
 /// The manifest records where the NAME came from, not how THIS run got it:
 /// a library named "llm" on a fresh run and carried on the next hop keeps a
-/// byte-identical manifest entry (finding #71 — the per-hop "llm" ->
+/// byte-identical manifest entry (the per-hop "llm" ->
 /// "carry-over" flip was ~3,000 manifest lines per version with no change
 /// behind them). How this run got the name stays in run state: the
 /// cascade's carry-over count still reports the carry.
@@ -952,7 +950,7 @@ fn loads_prior_vendor_names_from_a_prior_tree() {
         .unwrap()
         .and_then(|p| p.names)
         .expect("discovered");
-    // The entry's file and identifier ride with the name (exp194).
+    // The entry's file and identifier ride with the name.
     let identity = crate::modules::vendor_pairing::CarriedIdentity {
         file_name: Some(s(&entry, "fileName").to_string()),
         runtime_identifier: Some(s(&entry, "runtimeIdentifier").to_string()),
@@ -1056,8 +1054,8 @@ fn require_rewrite_respects_the_ascii_word_boundary() {
 
 // ---- identifyBunCjsFactory's lookback window (UTF-16 units) ----------------
 
-/// The TS looks back `LOOKBACK_CHARS = 2000` UTF-16 code units from the
-/// marker (`source.slice(match.index - 2000, match.index)`). Counted in
+/// The lookback window is 2000 UTF-16 code units before the marker.
+/// Counted in
 /// BYTES the window is shorter on non-ASCII text — and slicing at a byte
 /// offset inside a multi-byte char panicked.
 #[test]
@@ -1167,7 +1165,7 @@ fn a_prior_manifest_entry_missing_its_name_is_refused() {
     assert!(err.contains("`name`"), "{err}");
 }
 
-/// The vendor-manifest `hashVersion` the release BEFORE exp093 stamped (the
+/// A vendor-manifest `hashVersion` an older release stamped (the
 /// number-magnitude-blur era). A manifest stamped with ANY version other
 /// than this run's joins nothing by hash bytes — carried by CONTENT, or
 /// not at all. The version gate is the only protection for the worst case:
@@ -1297,8 +1295,8 @@ fn webcrack_shim_output_parses_files_and_metadata() {
     assert!(out.files[1].metadata.is_none());
 }
 
-/// `--disable manifest-prior-order` reverts the WHOLE of exp047
-/// (manifest-order.ts): no `hashOrdinal` stamps, no prior-order reorder.
+/// `--disable manifest-prior-order` turns the WHOLE feature off: no
+/// `hashOrdinal` stamps, no prior-order reorder.
 #[test]
 fn the_manifest_prior_order_switch_reverts_exp047() {
     let twins = concat!(
@@ -1328,7 +1326,7 @@ fn the_manifest_prior_order_switch_reverts_exp047() {
     assert!(without.iter().all(|f| f.get("hashOrdinal").is_none()));
 }
 
-// ---- finding #51: vendor bodies that reference bundle-scope bindings -------
+// ---- vendor bodies that reference bundle-scope bindings ---------------------
 
 /// A Bun bundle whose factory bodies reach OUTSIDE themselves for
 /// something other than another factory: `mod_a` calls the bundle's
@@ -1358,7 +1356,7 @@ const BUN_BUNDLE_SCOPE_REFS: &str = concat!(
 /// relinked (`relink_factory_references`) and the factory-helper shim
 /// written — then RUN by Node. Node's stdout, or its stderr as the error.
 ///
-/// Finding #60's unit-scale bridge: no naming stage ran, so each capture's
+/// A unit-scale bridge: no naming stage ran, so each capture's
 /// accessor keeps its raw name and the owner is the runtime itself; the
 /// harness gives the runtime the accessor exports the split's emit writes
 /// for the owner file in the pipeline.
@@ -1436,10 +1434,10 @@ fn the_scope_refs_bundle_itself_runs() {
 
 #[test]
 fn a_vendor_body_never_references_a_bundle_scope_binding() {
-    // Finding #51: only FACTORY references were rewritten and relinked, so
+    // Only FACTORY references were rewritten and relinked, so
     // `u` (the bundle's __toESM) and `initM` / `Rq` / `ns` stayed free in
     // the vendor files — a ReferenceError the moment the factory ran.
-    // Finding #60: the `initM`/`ns` READS are now bridged through the
+    // The `initM`/`ns` READS are now bridged through the
     // owner file's live accessor, so the whole graph runs from vendor.
     let t = TempDir::new("scope-refs");
     unpack(BUN_BUNDLE_SCOPE_REFS, &t.0);
@@ -1448,7 +1446,7 @@ fn a_vendor_body_never_references_a_bundle_scope_binding() {
 
 #[test]
 fn app_scope_reads_are_vendored_with_capture_records() {
-    // Finding #60: a factory body's READ of a wrapper-scope binding (the
+    // A factory body's READ of a wrapper-scope binding (the
     // ESM init + namespace pair is the shape real bundles hit — Bun's
     // `require()` of an in-bundle ESM module, e.g. @aws-sdk/client-sts'
     // machinery at 2.1.182) no longer keeps the factory in the app. The
@@ -1501,7 +1499,7 @@ fn app_scope_reads_are_vendored_with_capture_records() {
 fn a_written_app_scope_binding_still_keeps_the_factory_in_the_app() {
     // The bridge is READ-only: a body that WRITES a wrapper-scope binding
     // cannot reach it through a get accessor, so the factory stays in the
-    // app (finding #51's sound floor) — and so does everything that
+    // app (the sound floor) — and so does everything that
     // references it.
     const BUN_WRITE_CAPTURE: &str = concat!(
         "var x=(I,A)=>()=>(A||I((A={exports:{}}).exports,A),A.exports);\n",
@@ -1523,7 +1521,7 @@ fn a_written_app_scope_binding_still_keeps_the_factory_in_the_app() {
     assert!(index.contains("var mod_r=x("), "{index}");
 }
 
-// ---- finding #90: carry by content, app text assets -------------------------
+// ---- carry by content, app text assets --------------------------------------
 
 /// A vendor module whose one string changes LENGTH between releases: its
 /// structural hash changes, so the exact-hash carry misses it.
@@ -1633,7 +1631,7 @@ fn a_module_whose_string_changed_length_keeps_its_name_file_and_identifier() {
 
 #[test]
 fn an_unchanged_module_keeps_the_file_and_identifier_an_earlier_pair_carried() {
-    // exp194 (walk 2.1.211 -> 2.1.212, react-error-codes): hop 2 pairs a
+    // Seen on the walk 2.1.211 -> 2.1.212 (react-error-codes): hop 2 pairs a
     // changed module by content and keeps hop 1's file and identifier, so
     // hop 2's record holds a file and identifier that are NOT derived from
     // its own structural hash. Hop 3 ships the module unchanged: the exact
@@ -1766,7 +1764,7 @@ fn an_app_text_module_is_an_app_asset_named_from_its_text() {
 
 #[test]
 fn an_unchanged_app_text_asset_keeps_the_identifier_an_earlier_pair_carried() {
-    // exp194 (walk 2.1.211 -> 2.1.212): an asset's identifier an earlier
+    // Seen on the walk 2.1.211 -> 2.1.212: an asset's identifier an earlier
     // content pair kept (identifier only) is not its hash's spelling; the
     // next hop ships the text unchanged and the exact carry must keep it.
     let first = TempDir::new("asset-again1");
@@ -1797,7 +1795,7 @@ fn an_unchanged_app_text_asset_keeps_the_identifier_an_earlier_pair_carried() {
     assert!(runtime.contains(&format!("{kept}()")), "{runtime}");
 }
 
-// ---- declared library identity (finding #95) ------------------------------
+// ---- declared library identity ------------------------------
 
 /// A bundle holding one highlight.js language definition (built the way
 /// the real grammar modules are: a function returning the definition) and
@@ -2142,8 +2140,8 @@ fn library_discovery_lists_unit_prints_for_the_discover_verb() {
 
 // ---- joined declarations (a re-minified esbuild bundle) ----------------------
 
-/// wrangler's cli.js re-minified by esbuild 0.28.2 (experiments/095
-/// discovery, Results §5) joins EVERY top-level `var` into one statement:
+/// wrangler's cli.js re-minified by esbuild 0.28.2 joins EVERY top-level
+/// `var` into one statement:
 /// the helpers, an app binding (`m`), a lazy init (`_`) and the factories
 /// share declarations. Each factory is extracted by its DECLARATOR; the
 /// statement and every other declarator stay in the runtime.
@@ -2178,7 +2176,7 @@ fn a_joined_declaration_extracts_each_factory_by_its_declarator() {
     assert!(ingest.errors.is_empty(), "{runtime}");
 }
 
-// ---- library-matching names: factory placement (exp156) ----------------------
+// ---- library-matching names: factory placement ----------------------
 
 /// Two bundled CommonJS modules; the second declares a package object in
 /// its own factory body (an index-side unit once factories are cut), so
@@ -2395,7 +2393,7 @@ fn names_mode_claims_the_lazy_module_regions_by_raw_span() {
     // A lazy module: the placement group's rows — the helper as an
     // unclaimed pending, the claimed init head — become a claimed region
     // of RAW statement spans; the naming era maps them onto its own
-    // statements through the exact bridge (exp166). The CJS factory is also what puts
+    // statements through the exact bridge. The CJS factory is also what puts
     // the run on the classified path at all: a helper-less floor bundle
     // claims nothing (no regions, by design — an empty layout, and
     // nothing moves).
@@ -2451,7 +2449,7 @@ fn names_mode_claims_the_lazy_module_regions_by_raw_span() {
 
 #[test]
 fn a_names_regions_raw_statements_map_to_their_runtime_text_through_the_bridge() {
-    // exp166: the bridge maps every retained container statement's raw
+    // The bridge maps every retained container statement's raw
     // span to its span in the runtime text the naming stage formats —
     // through the very edit list the runtime was sliced with, so an
     // extracted factory before the region shifts it exactly.
@@ -2521,7 +2519,7 @@ fn a_names_regions_raw_statements_map_to_their_runtime_text_through_the_bridge()
 
 #[test]
 fn a_body_range_edit_under_a_declaration_splice_is_dropped_from_the_container_slice() {
-    // Site B's routing (exp164): the restoration edits ride the
+    // Site B's routing: the restoration edits ride the
     // container's edit list too; a body-range edit sits under the
     // declaration splice and is dropped by the slice's overlap rule, so
     // the container's text never carries a body's rename.
@@ -2558,7 +2556,7 @@ fn mapped_before(bridge: &crate::naming::module_names::EraBridge, at: u32) -> u3
         .expect("a container statement")
 }
 
-/// What names mode's vendor-body pass leaves in a prior tree (exp169): each
+/// What names mode's vendor-body pass leaves in a prior tree: each
 /// vendored body's bindings NAMED (here: a fixed spelling per binding,
 /// applied as whole words outside the strings) and the joined named text
 /// beside `humanified.js`.
@@ -2615,7 +2613,7 @@ fn name_prior_bodies(dir: &Path, names: &[(&str, &str)]) {
 
 #[test]
 fn a_changed_module_keeps_its_file_when_the_prior_named_its_bodies() {
-    // exp173: the names-mode prior holds its bodies under the pipeline's
+    // The names-mode prior holds its bodies under the pipeline's
     // names; the fresh factory is raw. The pairing must not read the
     // pipeline's own names as the module's content.
     let first = TempDir::new("named-pair1");
@@ -2670,7 +2668,7 @@ fn a_changed_module_keeps_its_file_when_the_prior_named_its_bodies() {
     );
 }
 
-/// exp172: a CommonJS app — its entry is a wrapped module the app text
+/// A CommonJS app — its entry is a wrapped module the app text
 /// only runs (`module.exports={};main();`), and it reads its own
 /// `package.json`. One library declares itself by banner; `util` is
 /// unattributed.

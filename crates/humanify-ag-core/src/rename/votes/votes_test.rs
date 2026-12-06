@@ -1,5 +1,5 @@
-//! TS originals: `src/rename/single-vote-pin.test.ts` (the ladder + the
-//! suggestion ranking) and prior-transfer's `getTopVote` floor.
+//! The single-vote pin ladder, the suggestion ranking and the top-vote
+//! floor.
 
 use std::collections::{BTreeSet, HashMap};
 

@@ -1,6 +1,6 @@
-//! The TS truth table (test/parity/wp51-declared.json, from
-//! test/parity/wp51-declared-probe.ts — the exact `getBindingIdentifiers`
-//! / `getOuterBindingIdentifiers` calls): names AND breadth-first order.
+//! The frozen truth table (test/parity/wp51-declared.json — the exact
+//! `getBindingIdentifiers` / `getOuterBindingIdentifiers` results from
+//! @babel/types): names AND breadth-first order.
 
 use super::{declared_names, outer_declared_names};
 use crate::twins::statement_inventory_with_values;

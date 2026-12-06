@@ -2,8 +2,9 @@
 //! derives `Serialize`; the file is serde's pretty JSON (indent 2, no
 //! trailing newline), keys in field order.
 //!
-//! The eval harness reads this file (`eval summarize`, `eval leaderboard`,
-//! the walk report): a field it reads keeps its name and meaning.
+//! The eval harness reads this file (the run manifest of `eval score` and
+//! `eval walk`, the run status and the summary of `eval score`): a field
+//! it reads keeps its name and meaning.
 //!
 //! Absent is not zero: `vendorNaming` is OMITTED when the vendor namer was
 //! not asked, `renameClaims` is always written (all-zero included), and
@@ -13,7 +14,7 @@
 
 use crate::ordered::OrderedMap;
 
-/// `RenameCounts` (rename/coverage.ts), built in this order.
+/// One coverage block's rename counts.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenameCounts {
@@ -46,7 +47,7 @@ pub struct IdentifierCounts {
     pub skipped_by_skip_list: u64,
 }
 
-/// `CoverageSummary.llm` (coverage.ts:212-219).
+/// The `llm` block of [`CoverageSummary`].
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmCoverage {
@@ -61,7 +62,7 @@ pub struct LlmCoverage {
     pub output_tokens: Option<u64>,
 }
 
-/// `Record<MintedFamily, number>` (minted-census.ts summarizeCensus).
+/// A count per minted-name family.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MintedFamilies {
@@ -72,19 +73,18 @@ pub struct MintedFamilies {
     pub var_other: u64,
 }
 
-/// The survivors' provenance split (2026-09-30, Andrew's provenance
-/// decision): of the minted leftovers the census counts, which have a
+/// The survivors' provenance split: of the minted leftovers the census counts, which have a
 /// RECORDED decision behind them — `modelChosen` (a tier deliberately
 /// APPLIED the surviving name; carried, protected from re-rolling),
 /// `askedKept` (asked, terminal keep), `exhausted` (the retry budget
 /// died still-unrenamed — the sweep keeps them targets) — and which
-/// have no record at all (`neverAsked`, the real gap class finding
-/// #64 named). The tree-walk split is joined by NAME against the
+/// have no record at all (`neverAsked`, the real gap class).
+/// The tree-walk split is joined by NAME against the
 /// run's outcome records (`report::coverage`'s
 /// `survivor_provenance_split`), so `neverAsked` is a lower bound
 /// there; the in-stage per-binding block (`bindingProvenance`) is
 /// exact. The `singleLetters` block is the SINGLE-LETTER SLICE of
-/// this split — finding #62's monitor.
+/// this split.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProvenanceSplit {
@@ -144,8 +144,8 @@ pub struct MintedCensus {
     pub binding_provenance: Option<BindingProvenance>,
 }
 
-/// `CoverageSummary` (coverage.ts): the literal, then `llm`/`elapsedMs`
-/// (when metrics exist), then `mintedCensus` (plugin.ts end of run).
+/// The `coverage` block: the counts, then `llm`/`elapsedMs`
+/// (when metrics exist), then `mintedCensus`.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageSummary {
@@ -160,7 +160,7 @@ pub struct CoverageSummary {
     pub minted_census: Option<MintedCensus>,
 }
 
-/// `RenameRejectionReason` (validated-rename.ts) — the vocabulary of
+/// The rename rejection reasons — the vocabulary of
 /// `TransferStats.rejected`'s keys.
 pub const REJECTION_REASONS: [&str; 8] = [
     "invalid-target",
@@ -178,7 +178,7 @@ pub const REJECTION_REASONS: [&str; 8] = [
 /// map), each one of [`REJECTION_REASONS`].
 pub type RejectionCounts = OrderedMap<u64>;
 
-/// `TransferStats` (prior-transfer.ts).
+/// One match tier's prior-name transfer counts.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferStats {
@@ -189,7 +189,7 @@ pub struct TransferStats {
     pub rejected: Option<RejectionCounts>,
 }
 
-/// `TransferStatsByTier` (prior-transfer.ts).
+/// The `transferStats` block: one [`TransferStats`] per match tier.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferStatsByTier {
@@ -218,7 +218,7 @@ pub struct PrivateNameStats {
     pub ask_requests: u64,
 }
 
-/// `RenamePluginResult.namingFloor` (plugin.ts floorStats).
+/// The `namingFloor` block.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NamingFloorStats {
@@ -228,7 +228,7 @@ pub struct NamingFloorStats {
     pub skipped: u64,
 }
 
-/// `CloseMatchStats` (prior-version.ts).
+/// The `closeMatchStats` block.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloseMatchStats {
@@ -248,9 +248,8 @@ pub struct PropagationByRung {
     pub scope_ordinal: u64,
 }
 
-/// `EnclosingStmtAbstainCounts` (analysis/types.ts), in
-/// `emptyResolutionStats`' order; `reachedSpanBuckets` is keyed by the
-/// span-bucket labels in bucket order.
+/// The `enclosingStmtAbstain` counts of [`ResolutionStats`];
+/// `reachedSpanBuckets` is keyed by the span-bucket labels in bucket order.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnclosingStmtAbstain {
@@ -271,9 +270,7 @@ pub struct EnclosingStmtAbstain {
     pub reached_span_buckets: OrderedMap<u64>,
 }
 
-/// `ResolutionStats` (analysis/types.ts:515) in `emptyResolutionStats`
-/// (fingerprint-index.ts:43) order — NOT the interface's order, which
-/// lists `interchangeableResolved` first.
+/// The `resolutionStats` and `bindingResolutionStats` blocks.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolutionStats {
@@ -300,7 +297,7 @@ pub struct ResolutionStats {
     pub enclosing_stmt_abstain: EnclosingStmtAbstain,
 }
 
-/// `VendorNamingStats` (unpack/vendor-namer.ts).
+/// The `vendorNaming` block.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VendorNamingStats {
@@ -311,7 +308,7 @@ pub struct VendorNamingStats {
 }
 
 impl VendorNamingStats {
-    /// `vendorNamingAttempted`: did the namer receive any request at all?
+    /// Did the namer receive any request at all?
     pub fn attempted(&self) -> bool {
         self.named + self.declined + self.echoed + self.batches_failed > 0
     }
@@ -326,7 +323,7 @@ pub struct RenameClaimGuards {
     pub shadows_child: u64,
 }
 
-/// `RenameClaimStats` (validated-rename.ts).
+/// The `renameClaims` block.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenameClaimStats {
@@ -337,7 +334,7 @@ pub struct RenameClaimStats {
 
 pub use crate::pipeline::{PipelineSelectionRecord, ToolchainPieceRecord};
 
-/// Which split method the bundle got (`place::method`, 2026-10-05):
+/// Which split method the bundle got (`place::method`):
 /// `module-markers`, `prior-layout`, `fresh-grouping`, or `not-split`
 /// (a bundle layout the split does not read — the named output was
 /// written unsplit), the reason, and the module markers' coverage of
@@ -354,11 +351,10 @@ pub struct SplitMethodStats {
     pub threshold: f64,
 }
 
-/// The 2026-09-28 collision-retry fixes' counters (ProcessorReport's
-/// lane half + SweepResult's re-ask half, summed over the sweeps) —
-/// added 2026-09-29 (the deliberate schema bump, fix/small-leftovers):
-/// counters that exist but nothing could read are a floor nobody can
-/// audit (rule 8).
+/// The collision-retry counters (`ProcessorReport`'s lane half +
+/// `SweepResult`'s re-ask half, summed over the sweeps): counters that
+/// exist but nothing could read are a floor nobody can audit
+/// (docs/measurement-pitfalls.md, rule 8).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReaskStats {
@@ -369,9 +365,8 @@ pub struct ReaskStats {
     pub sweep_reasked: u64,
     pub sweep_reask_applied: u64,
     pub sweep_reask_dropped: u64,
-    /// The BACKUPS the lanes took after a rejected answer (exp206,
-    /// 2026-11-08 — counted in the processor report since 2026-10-04
-    /// but never exported): colliding answers an all-failed window
+    /// The BACKUPS the lanes took after a rejected answer: colliding
+    /// answers an all-failed window
     /// cut off before their round-2, handed to the barrier's
     /// disclosed re-ask. ABSENT on earlier scorecards (the `reask`
     /// precedent).
@@ -391,8 +386,8 @@ pub struct ReaskStats {
     pub ladder_at_barrier: Option<u64>,
 }
 
-/// The wave-era retention gauges (finding #66's instrumentation,
-/// 2026-10-02 — docs/perf-inventory.md item 1): what the naming waves'
+/// The wave-era retention gauges (docs/perf-inventory.md, ranked
+/// inventory item 1): what the naming waves'
 /// `Run` held at era end, per owner, in estimated deep heap bytes —
 /// the numbers that split a fresh run's ~58 GB between the candidate
 /// owners. Deterministic estimates (a String is its buffer plus its
@@ -401,11 +396,11 @@ pub struct ReaskStats {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaveGaugesStats {
-    /// The #56 observable: name strings the function contexts'
+    /// Name strings the function contexts'
     /// used-identifier Sets hold at run end (shared layers counted
     /// once).
     pub context_set_names: u64,
-    /// Finding #65's window gauge: the most rendered prompts alive at
+    /// The window gauge: the most rendered prompts alive at
     /// once.
     pub peak_live_dispatches: u64,
     /// [`Self::peak_live_dispatches`]' byte total.
@@ -413,15 +408,15 @@ pub struct WaveGaugesStats {
     /// The stored strategy material: every function pass's retained
     /// context (binding infos, callee signatures, callsites, context
     /// vars, taken-name sets). The SUM of the six `strategy*Bytes`
-    /// constituents below (2026-10-02 taken-set sub-gauge, additive
-    /// the same `reask` way — absent on every pre-bump scorecard).
+    /// constituents below (each additive the same `reask` way — absent on
+    /// earlier scorecards).
     pub strategy_bytes: u64,
     /// The split of `strategyBytes`: the phase's binding infos.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strategy_bindings_bytes: Option<u64>,
     /// The split of `strategyBytes`: the taken-name snapshots the
     /// strategies hold, each distinct snapshot counted once by
-    /// pointer (the sub-gauge that split finding #66's ~31 GB).
+    /// pointer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strategy_taken_bytes: Option<u64>,
     /// The split of `strategyBytes`: the callee signature snippets.
@@ -437,8 +432,7 @@ pub struct WaveGaugesStats {
     /// windowed-name lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strategy_module_bytes: Option<u64>,
-    /// The taken sets' `contextSetNames`-style count (the #56
-    /// observable): name strings the strategies' retained taken
+    /// The taken sets' `contextSetNames`-style count: name strings the strategies' retained taken
     /// snapshots hold, distinct snapshots counted once.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken_set_names: Option<u64>,
@@ -456,7 +450,7 @@ pub struct WaveGaugesStats {
     pub bookkeeping_bytes: u64,
 }
 
-/// The prompt guard's counters (`naming::shown`, 2026-10-04): per
+/// The prompt guard's counters (`naming::shown`): per
 /// prompt site, identifiers ASKED and those the shown code did NOT
 /// contain (`*Unshown` — every site windows its subjects by
 /// construction, so non-zero is a finding), plus the sweep's
@@ -478,11 +472,10 @@ pub struct PromptGuardStats {
     pub examples: Vec<String>,
 }
 
-/// The `providerErrors` block (2026-10-12, concurrency audit R2 +
-/// recommendation 1c): LLM calls that failed after every retry, the
+/// The `providerErrors` block: LLM calls that failed after every retry, the
 /// run's total and per namer. Each one is a hole in the names — the run
 /// is fail-soft and still exits 0 — so the eval refuses a card whose
-/// run lost any (experiments/lib/invariants.ts). Counts are CALLS
+/// run lost any. Counts are CALLS
 /// (a batch is one call).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -500,10 +493,8 @@ pub struct ProviderErrorStats {
     pub tree_reviser: u64,
 }
 
-/// The whole `--stats-json` object (writeEvalStats' literal, plus the
-/// 2026-09-29 `reask` and 2026-10-02 `waveGauges` additions — the
-/// deliberate post-cutover bumps, nested so the top level stays
-/// byte-stable).
+/// The whole `--stats-json` object. The `reask` and `waveGauges` blocks
+/// are nested so the top level stays byte-stable.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvalStats {
@@ -519,7 +510,7 @@ pub struct EvalStats {
     pub prior_version_bindings_applied: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub naming_floor: Option<NamingFloorStats>,
-    /// The `privateNames` block (exp224). ALWAYS written on runs from
+    /// The `privateNames` block. ALWAYS written on runs from
     /// this writer; ABSENT on every earlier recorded scorecard — the
     /// `reask` precedent, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -535,48 +526,48 @@ pub struct EvalStats {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<PipelineSelectionRecord>,
     /// The `reask` block. ALWAYS written on runs from this writer
-    /// (all-zero included); ABSENT on every pre-2026-09-29 recorded
-    /// scorecard, which must stay loadable — Option expresses exactly
-    /// that absent-is-not-zero state (contract 14 §5.2).
+    /// (all-zero included); ABSENT on earlier recorded scorecards,
+    /// which stay loadable — Option expresses exactly that
+    /// absent-is-not-zero state.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reask: Option<ReaskStats>,
-    /// The `waveGauges` block (2026-10-02). ALWAYS written on runs
+    /// The `waveGauges` block. ALWAYS written on runs
     /// from this writer (all-zero included); ABSENT on every earlier
     /// recorded scorecard — the `reask` precedent, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wave_gauges: Option<WaveGaugesStats>,
-    /// The `toolchain` block (2026-10-04): the plugin pieces the run
+    /// The `toolchain` block: the plugin pieces the run
     /// used and why each was chosen. ALWAYS written on runs from this
     /// writer; ABSENT on every earlier recorded scorecard — the
     /// `reask` precedent, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toolchain: Option<Vec<ToolchainPieceRecord>>,
-    /// The `promptGuard` block (2026-10-04): does each prompt show
+    /// The `promptGuard` block: does each prompt show
     /// what it asks about. ALWAYS written on runs from this writer;
     /// ABSENT on every earlier recorded scorecard — the `reask`
     /// precedent, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_guard: Option<PromptGuardStats>,
-    /// The `splitMethod` block (2026-10-05): which split method the
+    /// The `splitMethod` block: which split method the
     /// bundle got, from what it contains, and why. Written on `--split`
     /// runs; ABSENT on runs without `--split` and on every earlier
     /// recorded scorecard — the `reask` precedent, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub split_method: Option<SplitMethodStats>,
-    /// The `providerErrors` block (2026-10-12). ALWAYS written on runs
+    /// The `providerErrors` block. ALWAYS written on runs
     /// from this writer (all-zero included); ABSENT on every earlier
     /// recorded scorecard — the `reask` precedent, verbatim. Absent is
     /// UNKNOWN to the eval, never zero.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_errors: Option<ProviderErrorStats>,
-    /// The `config` block (2026-10-13, config sweep step 4): the run's
+    /// The `config` block (config sweep step 4): the run's
     /// whole resolved configuration, the API key redacted — the
     /// CLI's `Config::record`, verbatim. ALWAYS written on runs from
     /// this writer; ABSENT on every earlier recorded scorecard — the
     /// `reask` precedent, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config: Option<serde_json::Value>,
-    /// The `libraryMatching` block (2026-11-01, exp175): what the
+    /// The `libraryMatching` block: what the
     /// library decision came to — `used` (an explicit or stored index),
     /// `built`, `skipped` (no index for the bundle's kind) or `off` —
     /// with the bundle's kind and the index id, so a run that skipped
@@ -585,7 +576,7 @@ pub struct EvalStats {
     /// scorecard — the `reask` precedent, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_matching: Option<serde_json::Value>,
-    /// The `llmCalls` block (2026-11-08, exp206): every LLM call's
+    /// The `llmCalls` block: every LLM call's
     /// fate per namer — the call ledger's `outcomes` (answered /
     /// failed / per-identifier answer verdicts; byte-identical with
     /// the model held fixed), `transport` (served / sent / retries by
@@ -595,7 +586,7 @@ pub struct EvalStats {
     /// recorded scorecard — the `reask` precedent, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub llm_calls: Option<crate::call_ledger::CallStats>,
-    /// The `inputLink` block (2026-11-12, exp216): how a Bun
+    /// The `inputLink` block: how a Bun
     /// code-split input was linked into one program (chunks linked,
     /// eager / lazy, inits, lazy loads, names renamed apart). Written
     /// ONLY when the input was such a layout; absent otherwise.

@@ -1,4 +1,4 @@
-//! The barrel rule on real barrels of the run-2 eval trees (finding #94).
+//! The barrel rule on real barrels of the run-2 eval trees.
 
 use super::{evidence_words, rule_candidates, shared_phrase};
 use humanify_ag_testkit::strings;

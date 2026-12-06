@@ -84,9 +84,9 @@ impl Drop for Store {
 
 #[test]
 fn the_default_is_names_searching_the_working_directory_store_and_leave() {
-    // exp171 (Andrew, 2026-10-31): names mode is the default. exp174: with
-    // no index passed, the run searches its store, which lives under the
-    // WORKING directory, and never builds one unless asked.
+    // Names mode is the default. With no index passed, the run searches its
+    // store, which lives under the WORKING directory, and builds none
+    // unless asked.
     let c = build(&["in.js"], "").unwrap();
     assert_eq!(c.library.matching, LibraryMatching::Names);
     assert!(!c.library.index_from_bundle, "the run-time build is opt-in");
@@ -112,7 +112,7 @@ fn an_absolute_store_dir_is_used_as_given() {
 
 #[test]
 fn names_with_an_empty_store_and_no_index_is_no_problem_before_work() {
-    // exp175 (Andrew, 2026-11-01): which index a run needs is a question of
+    // Which index a run needs is a question of
     // the bundle's KIND, and the kind is detection's answer — so the empty
     // store is not refused at the parse point. The run decides after
     // detection: no index for its kind skips library name matching with one
@@ -395,10 +395,9 @@ fn the_precision_guards_are_keys() {
     assert!(err.iter().any(|e| e.contains("contested_cover")), "{err:?}");
 }
 
-/// exp109: the shipped DEFAULT is the campaign's measured recommendation
-/// (experiments/106-matcher-hygiene, experiments/109-default-config): the
-/// structural rule, exp102's three guards, and exp106's hygiene keys. Names
-/// (the default since exp171) and report runs read these.
+/// The shipped DEFAULT is the measured recommendation: the structural
+/// rule, its three guards, and the hygiene keys. Names (the default) and
+/// report runs read these.
 #[test]
 fn the_default_library_tunables_are_the_measured_recommendation() {
     use humanify_ag_core::libdetect::discovery::BannerNames;
@@ -418,8 +417,8 @@ fn the_default_library_tunables_are_the_measured_recommendation() {
     assert_eq!(o.helper_families, 0, "helper_families stays off (exp106)");
 }
 
-/// exp192: the isolation veto counts every rule's claims (MODULE fills
-/// included) as a seed's support by default — exp189 measured it on the cb64
+/// The isolation veto counts every rule's claims (MODULE fills
+/// included) as a seed's support by default — measured on the cb64
 /// index: recall up on bun-dev and bun-held, precision held or up, app 0, cc
 /// unchanged. "without-module" stays a choice.
 #[test]
@@ -437,10 +436,9 @@ fn the_default_veto_support_is_all_rules() {
     assert_eq!(old.veto_support, VetoSupport::WithoutModule);
 }
 
-/// exp117: exp114's context-presence pair with its fence, and exp112's
-/// declared cap, measured together on every corpus on k2-all
-/// (experiments/117-default-flip). shadow_ties joined them 2026-10-15 on
-/// Andrew's call: it removes fork claims (@redocly/ajv over ajv) on every
+/// The context-presence pair with its fence, and the declared cap,
+/// measured together on every corpus on k2-all. shadow_ties is on with
+/// them: it removes fork claims (@redocly/ajv over ajv) on every
 /// webpack/rollup set for 1,035 wrong bytes on test2-esbuild.
 #[test]
 fn the_default_presence_keys_and_declared_cap_are_on() {
@@ -492,8 +490,8 @@ fn the_hygiene_keys_turn_off() {
     assert!(err.iter().any(|e| e.contains("banner_names")), "{err:?}");
 }
 
-/// exp114's presence keys: context_presence + presence_fence on by default
-/// since exp117, shadow_ties since 2026-10-15; each is set from the file.
+/// The presence keys: context_presence, presence_fence and shadow_ties are
+/// on by default; each is set from the file.
 #[test]
 fn the_presence_keys_set_from_the_file() {
     let off = build(
@@ -509,7 +507,7 @@ fn the_presence_keys_set_from_the_file() {
     assert!(!on.library.discovery_options().shadow_ties);
 }
 
-/// exp121's copy presence: on by default since 2026-10-16 at its measured
+/// Copy presence: on by default at its measured
 /// "v2" setting (clean on all 19 sets on k2-all), turned off from the file.
 #[test]
 fn the_copy_presence_keys_default_to_v2_and_set_from_the_file() {
@@ -530,14 +528,14 @@ fn the_copy_presence_keys_default_to_v2_and_set_from_the_file() {
     assert_eq!(o.copy_presence_own, 0.0);
 }
 
-/// exp112's declared cap: 65536 by default since exp117, 0 turns it off.
+/// The declared cap: 65536 by default, 0 turns it off.
 #[test]
 fn the_declared_cap_turns_off() {
     let off = build(&["in.js"], "[library.discovery]\ndeclared_max_bytes = 0\n").unwrap();
     assert_eq!(off.library.discovery_options().declared_max_bytes, 0);
 }
 
-/// exp127: `library.lookup.terser_slices` — off by default; union and
+/// `library.lookup.terser_slices` — off by default; union and
 /// fallback read the index's terser-built slices beside the chosen one.
 #[test]
 fn the_terser_slices_key_is_off_by_default_and_takes_union_or_fallback() {
@@ -570,7 +568,7 @@ fn the_terser_slices_key_is_off_by_default_and_takes_union_or_fallback() {
     assert!(err.iter().any(|e| e.contains("terser_slices")), "{err:?}");
 }
 
-/// exp129: `helper_prints` (off | seed | credit): a unit whose whole print
+/// `helper_prints` (off | seed | credit): a unit whose whole print
 /// a helper source's own build holds is no other package's index seed
 /// (seed), or the helper package's (credit).
 #[test]
@@ -598,7 +596,7 @@ fn the_helper_prints_key_sets_from_the_file() {
     assert!(err.iter().any(|e| e.contains("helper_prints")), "{err:?}");
 }
 
-/// exp138: `helper_prints = "seed"` is on by default since 2026-10-22
+/// `helper_prints = "seed"` is on by default
 /// (precision at or above the previous default on all 21 sets, F0.5 at worst
 /// -0.000006); it turns off from the file. `terser_slices` stays off: with
 /// factory bodies it costs remin-terser 0.6 points of precision.
@@ -619,8 +617,8 @@ fn the_helper_seed_defaults_on_and_turns_off() {
     );
 }
 
-/// exp132: cutting bundled CommonJS modules into body statements, with its
-/// three module-level precision keys, is on by default since 2026-10-21
+/// Cutting bundled CommonJS modules into body statements, with its
+/// three module-level precision keys, is on by default
 /// (precision at or above the previous default on every set, F0.5 +29..62
 /// over both scopes); each turns off from the file.
 #[test]
@@ -644,11 +642,11 @@ fn the_factory_keys_default_on_and_turn_off() {
     );
 }
 
-/// exp176: the whole-seed rule's cover exception is one float key (a share
+/// The whole-seed rule's cover exception is one float key (a share
 /// of the module's nodes), on by default at 0.95, read from the file.
 #[test]
 fn the_factory_whole_cover_key_reads_from_the_file() {
-    // default since exp176: 0.95 of the module's nodes
+    // default: 0.95 of the module's nodes
     let d = build(&["in.js"], "").unwrap().library.discovery_options();
     assert_eq!(d.factory_whole_cover, 0.95);
     let set = build(

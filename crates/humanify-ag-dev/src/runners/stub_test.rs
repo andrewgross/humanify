@@ -1,4 +1,4 @@
-//! `run stub`: the config is stub-run.mts's byte for byte, and the binary
+//! `run stub`: the config's exact bytes, and the binary
 //! is launched against the one stub with every ask answered.
 
 use std::path::Path;

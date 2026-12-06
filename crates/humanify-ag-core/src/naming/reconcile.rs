@@ -1,7 +1,6 @@
-//! Diff-guided reconciliation of cross-version rename noise (WP4.4) — TS
-//! originals: `src/rename/diff-reconcile.ts` (the pass) and
-//! `src/rename/reconcile-step.ts` (the pipeline step: parse the generated
-//! output, reconcile against the prior version's text, re-render).
+//! Diff-guided reconciliation of cross-version rename noise: the pass,
+//! and the pipeline step (parse the generated output, reconcile against
+//! the prior version's text, re-render).
 //!
 //! The plaintext `diff prior new` carries an alignment none of the
 //! per-binding matchers see; a change hunk whose sides are identical after
@@ -16,8 +15,8 @@
 //! (declaration dependencies already reconciled), consumer (changed
 //! declaration, ≥2 distinct witnesses), and the relaxed LAST-RESORT round.
 //!
-//! Ordering is part of the contract (porting lesson 4): groups keep the
-//! first-occurrence order of the TS `Map<Binding, …>`, survivors apply in
+//! Ordering is part of the contract: groups keep the first-occurrence
+//! order of their bindings, survivors apply in
 //! (declLine, declCol) order, skips are reported in gate order, and the
 //! vote maps keep insertion order.
 //!
@@ -46,7 +45,7 @@ use crate::babel_view::DiffLines;
 use hunks::{HunkAnalysis, NoiseLineInfo, analyze_hunks, parse_normal_diff, prior_too_dissimilar};
 use resolve::{Resolution, collect_identifier_names, resolve_candidates};
 
-/// `ReconcileOptions` (defaults = the TS `DEFAULT_OPTIONS`).
+/// The reconcile's options.
 #[derive(Clone, Debug)]
 pub struct ReconcileOptions {
     pub apply: bool,
@@ -210,7 +209,7 @@ enum Witness {
     Hunk(usize),
 }
 
-/// `BindingGroup`.
+/// One binding's proposals.
 struct Group {
     binding: BindingId,
     from_name: String,
@@ -274,7 +273,7 @@ enum Gate {
     Skip(ReconcileSkip),
 }
 
-/// Everything the gates read (`GateContext`).
+/// Everything the gates read.
 struct Ctx<'a, 's> {
     semantic: &'a Semantic<'s>,
     lines: &'a DiffLines<'s>,
@@ -361,7 +360,7 @@ impl Ctx<'_, '_> {
         self.gate_locations(state, g, gi, &to_name, kind, relax)
     }
 
-    /// Every line the rename would rewrite (`collectOccurrenceLines`).
+    /// Every line the rename would rewrite.
     fn occurrence_lines(&self, state: &RenameState, binding: BindingId) -> Vec<usize> {
         let b = state.view().binding(binding);
         let mut lines = vec![self.lines.line(b.id_span.start)];
@@ -397,7 +396,7 @@ impl Ctx<'_, '_> {
         })
     }
 
-    /// `gateGroupLocations`.
+    /// The location gates of one group.
     fn gate_locations(
         &self,
         state: &RenameState,
@@ -451,7 +450,7 @@ impl Ctx<'_, '_> {
         })
     }
 
-    /// `gateConsumerTier`.
+    /// The consumer tier's gate.
     fn gate_consumer(&self, g: &Group, gi: usize, to_name: &str, line: usize, col: usize) -> Gate {
         let prior_names = match (&self.opts.prior_names, self.opts.consumer_tier) {
             (Some(p), true) => p,
@@ -490,7 +489,7 @@ impl Ctx<'_, '_> {
     }
 }
 
-/// The round state (`RoundState`).
+/// The round state.
 struct Rounds {
     renames: Vec<ReconcileRename>,
     skipped: Vec<ReconcileSkip>,

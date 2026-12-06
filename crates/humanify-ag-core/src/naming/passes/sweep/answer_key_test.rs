@@ -1,5 +1,5 @@
 //! The sweep reads its answers through the ONE answer-key owner
-//! (`naming::answer_keys`, finding #85): a key the model mangled
+//! (`naming::answer_keys`): a key the model mangled
 //! (`y$_` answered as `y$` — the 2.1.85 eval's six leftovers) lands on the
 //! one asked identifier it can belong to, recorded on the trail; a key
 //! that could belong to two asked identifiers lands on neither, and the

@@ -1,4 +1,4 @@
-//! Call context (exp153; docs/design/library-names-plan.md step 2): does a
+//! Call context: does a
 //! bundle unit's OWN calls line up with what the index says the matched
 //! print calls?
 //!
@@ -8,11 +8,11 @@
 //!   its whole print. Runtime helpers and containers are skipped: the
 //!   builder records neither (`humanify_ag_index::build::unit_edges`).
 //! - **DOWN ONLY — a declared deviation from the cross-version matcher**
-//!   (Andrew, 2026-10-26; the row lives in docs/responsibility.md):
+//!   (the row lives in docs/responsibility.md):
 //!   library-matching evidence looks only DOWN the graph — a unit's
 //!   recursive callee tree, crossing package boundaries (OUT-OF callees
 //!   of the row's owner) and below the index's 20-node row floor (the
-//!   flat callee-print table, exp155). It never looks UP: callers are app
+//!   flat callee-print table). It does not look UP: callers are app
 //!   integration code, INTO stays unread. The cross-version matcher
 //!   forbids exactly this asymmetry; the library profile declares it,
 //!   and it lives HERE, never in `matching/cascade`.
@@ -27,8 +27,8 @@
 //!   (`matching::cascade`, `CalleeHashes`) asks the same question with
 //!   EQUALITY, because both of its sides are whole programs; here the
 //!   bundle is a subset of the build.
-//! - **Which unheld callees count** ([`FitScope`], exp155): the plain fit
-//!   counts them all — and exp153's census measured where that lies: a
+//! - **Which unheld callees count** ([`FitScope`]): the plain fit
+//!   counts them all — and a census measured where that lies: a
 //!   callee the index has never seen (version skew, print drift) refutes
 //!   right code, 9.1–9.2 MB of it per bun-dev set. The scoped fit skips
 //!   what the index knows nowhere (`Known`) and additionally what the
@@ -41,7 +41,7 @@
 //!   component hashed as one. Callees below the index's row floor are
 //!   leaves on both sides (the index records no callee LISTS for a print
 //!   with no row — the flat table names its recorders, not what it
-//!   calls: a rowless callee stays a leaf by design, exp155).
+//!   calls: a rowless callee stays a leaf by design).
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::Hash;
@@ -160,7 +160,7 @@ impl CalleeFloor {
     }
 }
 
-/// Which unheld callees a fit may count against a claim (exp155). The
+/// Which unheld callees a fit may count against a claim. The
 /// plain fit counts them all; the census measured what that costs — a
 /// callee the index has never seen refutes right code (9.1–9.2 MB per
 /// bun-dev set) because "unknown" and "recorded elsewhere" look alike.
@@ -202,7 +202,7 @@ impl FitScope {
     }
 }
 
-/// A fit with its evidence scoped (exp155): `held` of the `counted`
+/// A fit with its evidence scoped: `held` of the `counted`
 /// callees, `skipped` the floor-passing callees the scope would not let
 /// count — the unknown, and under [`FitScope::Family`] the family-held.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -304,7 +304,7 @@ impl LibraryIndex {
                 .any(|h| accept(h.owner))
     }
 
-    /// [`LibraryIndex::call_fit`] with its evidence scoped (exp155):
+    /// [`LibraryIndex::call_fit`] with its evidence scoped:
     /// a callee the reference does not record counts only when the scope
     /// lets it — [`FitScope::All`] keeps today's verdict, [`FitScope::Known`]
     /// skips what the index knows nowhere, [`FitScope::Family`] also skips

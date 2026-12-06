@@ -1,24 +1,21 @@
-//! Structural features (WP2.1) — TS originals: `extractStructuralFeatures`
-//! with its collectors
-//! (`collectControlFlow` :176, `collectLiterals` :204, `collectPropertyAccess`
-//! :213, `collectCallPatterns` :225, `collectMemberCallee` :245), the CFG
-//! shape (`buildCfgShapeString` :427 + its encoders :328-404). The
+//! Structural features: the feature extraction with its collectors
+//! (control flow, literals, property accesses, call patterns, member
+//! callees) and the CFG shape. The
 //! KNOWN_GLOBALS set is owned by `modules::known_globals` as the
 //! FINGERPRINT vocabulary ([`is_fingerprint_global`]).
 //!
-//! THE SET IS structural-hash.ts's LOCAL ONE (:11), NOT the reporting
-//! environment sets (`src/analysis/known-globals.ts`, ~190 names) — the
+//! THE SET IS THE FINGERPRINT'S OWN, NOT the reporting
+//! environment sets (~190 names) — the
 //! features walk consults the smaller browser/Node/built-in/library list
 //! (probed: `Bun.write('b')` is `*.write`, not `Bun.write` — `Bun` is a
 //! reporting global but not fingerprint vocabulary). Both live in
 //! `modules::known_globals`, with the relation declared there.
 //!
-//! The walk INPUT is the row's oxc ESTree JSON, not the oxc AST: the TS
-//! walks the babel AST via a generic `Object.keys` child walk (visitChildren
-//! :159), and the ESTree JSON is the same tree with the same field names —
-//! walking it reproduces the TS walk exactly, including nested function
-//! bodies (the wrapper's features count everything). The type-name mappings
-//! that matter (verified against the oxc serializer, WP2.1 scratch probes):
+//! The walk INPUT is the row's oxc ESTree JSON, not the oxc AST: a generic
+//! walk over every child field of every node, including nested function
+//! bodies (the wrapper's features count everything). The features follow
+//! babel's node typing; the type-name mappings that matter (verified against
+//! the oxc serializer):
 //!
 //! - babel `StringLiteral`/`NumericLiteral` → oxc `"Literal"`, classified by
 //!   the JSON `value` type;
@@ -36,15 +33,14 @@
 //!   as its own node (`'use strict';` is not a visited StringLiteral), while
 //!   oxc emits `ExpressionStatement{directive, expression: Literal}` — the
 //!   Rust skips a string literal whose parent ExpressionStatement carries a
-//!   `directive` field (probed: the TS's stringLiterals for
-//!   `function f() { 'use strict'; return 1; }` is empty);
+//!   `directive` field (the string literals of
+//!   `function f() { 'use strict'; return 1; }` are empty);
 //! - oxc names an object property `"Property"` (babel `ObjectProperty`) and
 //!   a class member `"MethodDefinition"` (babel `ClassMethod`) — neither
 //!   name is consulted by this walk.
 //!
 //! `start` offsets ride on every JSON node, so the bound-identifier test
-//! (the TS's `bindingByIdentifier` cache, fed by computeFingerprintAndPlaceholders
-//! :120-128 so externalCalls stays rename-invariant) is answered by the
+//! (which keeps externalCalls rename-invariant) is answered by the
 //! symbol tables: an identifier occurrence is bound iff its span start
 //! holds a declaration or a resolved reference.
 
@@ -55,10 +51,9 @@ use super::StructuralFeatures;
 use crate::hash::serialize::SymbolTables;
 use crate::modules::known_globals::is_fingerprint_global;
 
-/// TS `extractStructuralFeatures` over the ESTree JSON of a function
-/// row's subtree. The graph's features always come bound-aware (the TS's
-/// node-only callers keep the everything-free default for unit-test fakes;
-/// the index path is the cache-fed one, :126-128).
+/// The structural features of a function row's subtree, given as ESTree
+/// JSON. The features are bound-aware: `tables` answers which identifier
+/// occurrences are bindings.
 pub fn extract_structural_features(estree_json: &str, tables: &SymbolTables) -> StructuralFeatures {
     use serde::Deserialize;
 
@@ -98,9 +93,7 @@ pub fn structural_features_of(root: &Value, tables: &SymbolTables) -> Structural
 
     let mut features = walk.features;
     // Sort + dedupe — Set semantics then a deterministic order.
-    // The string sorts are byte sorts: equal to the TS's default sort
-    // (UTF-16 code units) for every well-formed Unicode string, and equal to
-    // babel's `.sort()` on the shape/call alphabets (ASCII).
+    // The string sorts are byte sorts.
     features.string_literals.sort();
     features.string_literals.dedup();
     features
@@ -123,16 +116,14 @@ struct FeatureWalk<'t> {
 }
 
 /// The function-row features table, parallel to `graph.functions` — the
-/// Rust equivalent of the TS's `fn.fingerprint.features`, which the graph
-/// build computes once per function (computeFingerprintAndPlaceholders,
-/// :117-132; [`crate::graph::GraphFunction::features`]).
+/// features the graph build computes once per function
+/// ([`crate::graph::GraphFunction::features`]).
 pub(crate) fn features_table(functions: &[crate::graph::GraphFunction]) -> Vec<StructuralFeatures> {
     functions.iter().map(|f| f.features.clone()).collect()
 }
 
-/// The TS `visit`: collect on the node, then every child — the
-/// child iteration walks every field except type/loc/start/end
-/// (`visitChildren` :159, `SKIP_KEYS` :138).
+/// Collect on the node, then every child — the
+/// child iteration walks every field except type/loc/start/end.
 fn collect(value: &Value, parent: Option<&Value>, walk: &mut FeatureWalk<'_>) {
     let Some(map) = value.as_object() else {
         return;
@@ -216,7 +207,7 @@ fn switch_case_count(map: &serde_json::Map<String, Value>) -> usize {
         .unwrap_or(0)
 }
 
-/// TS `collectLiterals` over the oxc `"Literal"` nodes, with the
+/// Collects the literals of the oxc `"Literal"` nodes, with the
 /// directive exclusion from the module doc. The fingerprint's literals
 /// come from the AST, every length — not the text lexer's
 /// (`modules::lex`; docs/responsibility.md, "Which string literals does
@@ -268,7 +259,7 @@ fn collect_property_access(
     }
 }
 
-/// TS `collectCallPatterns` (:225). The CALL itself must not be
+/// Collects the call patterns. The CALL itself is checked not to be
 /// optional-typed (`a?.()`'s callee is a bare Identifier in the folded form,
 /// but babel's OptionalCallExpression is a different node type — probed
 /// divergence without the check).
@@ -327,8 +318,7 @@ fn collect_member_callee(callee: &Value, walk: &mut FeatureWalk<'_>) {
     walk.features.external_calls.push(format!("*.{prop_name}"));
 }
 
-/// Whether an identifier occurrence resolves to a binding — the TS's
-/// `isBoundIdentifier` (the bindingByIdentifier cache, :126-128), answered
+/// Whether an identifier occurrence resolves to a binding, answered
 /// by the symbol tables.
 // default: legacy, untriaged: a Result error becomes a value here
 #[allow(clippy::disallowed_methods)]
@@ -407,9 +397,8 @@ fn walk_statements(statements: Option<&Value>, shapes: &mut Vec<&'static str>) {
     }
 }
 
-/// One statement of `walkStatements`' loop body — factored so `walk_block`
-/// can hand a SINGLE non-block statement through the same dispatch (the TS
-/// wraps it: `walkStatements([node])`, :448-450).
+/// One statement of `walk_statements`' loop body — factored so `walk_block`
+/// can hand a SINGLE non-block statement through the same dispatch.
 fn walk_statement(stmt: &Value, shapes: &mut Vec<&'static str>) {
     {
         let Some(map) = stmt.as_object() else {

@@ -190,7 +190,7 @@ fn every_committed_fixture_pair_is_read() {
 fn a_fixture_with_embedded_files_is_judged_against_the_compiled_apps_stdout() {
     // bun-chunk-assets reads its embedded text through Bun's runtime
     // (`import.meta.require`), which Node does not have: its input's
-    // behaviour is what the compiled executable printed (exp217).
+    // behaviour is what the compiled executable printed.
     let pairs = fixture_pairs(&crate::e2e::repo()).unwrap();
     let pair = pairs
         .iter()

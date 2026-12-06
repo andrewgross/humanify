@@ -1,5 +1,5 @@
 //! `--simulate-llm-latency <out.json>`: price a WARM run's LLM schedule as
-//! if it were cold (docs/rust-port/20-fast-mode.md).
+//! if it were cold.
 //!
 //! A warm replay answers every call from the cache in microseconds, so it
 //! measures the CPU and hides the thing that dominates a cold run: how the
@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 
 /// Cold per-call latency quantiles in ms, p0..p100 — 10,283 unique calls
 /// of the four pairs in the last cold Rust eval (`rust-5b-c3b272f-a`
-/// -vv logs, gpt-oss-20b at concurrency 32, 2026-09-26).
+/// -vv logs, gpt-oss-20b at concurrency 32).
 const LATENCY_MS: [u32; 101] = [
     105, 173, 218, 254, 292, 340, 384, 418, 443, 465, 485, 505, 523, 541, 558, 578, 597, 617, 636,
     655, 672, 691, 709, 727, 743, 764, 778, 793, 808, 824, 841, 855, 869, 885, 899, 914, 929, 945,

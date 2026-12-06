@@ -1,6 +1,6 @@
-//! `humanify-ag discover` — library discovery (exp095,
-//! docs/design/library-discovery.md) run on its own, as the instrument of
-//! the library-matching score (experiments/096-library-matching-score):
+//! `humanify-ag discover` — library discovery
+//! (docs/design/library-discovery.md) run on its own, as the instrument of
+//! the library-matching score:
 //! detect → resolve the toolchain → the selected unpack adapter (no vendor
 //! namer, no prior: the run's own extraction, into a scratch dir) with
 //! discovery on → the `libraryDiscovery` report, every claimed, vetoed and
@@ -13,12 +13,12 @@
 //!
 //! - the lookup's and discovery's tunables from a `--config` file's
 //!   `[library]` keys (the structural rule is `[library.lookup] agreement
-//!   = false`; it was `--rule structural` until config sweep step 6) — the
+//!   = false`) — the
 //!   lab's knobs, read by the same owner as the pipeline's;
 //! - `--unit-prints`: every unit with the fingerprints the lookup read
 //!   (`unitRows`), so a scorer can say WHY a library unit was missed
 //!   without re-implementing the unit model;
-//! - `--call-context`: the call-context census (`callContext`, exp153):
+//! - `--call-context`: the call-context census (`callContext`):
 //!   per unit the index holds, how its own callees sit in what the index
 //!   records for each family holding it. An instrument; decides nothing.
 //!
@@ -50,11 +50,11 @@ pub struct DiscoverArgs<'a> {
     /// recorded either way, under `detected`).
     pub bundler: Option<&'a str>,
     pub unit_prints: bool,
-    /// `--call-context`: the call-context census (`callContext`, exp153).
+    /// `--call-context`: the call-context census (`callContext`).
     pub call_context: bool,
     /// `--bundle-order`: every extracted module in bundle order with the
     /// names-mode placement answer (`indexPath`) or the leave reason
-    /// (`indexLeave`) — the exp157 placement instrument. The verb runs the
+    /// (`indexLeave`) — the placement instrument. The verb runs the
     /// adapter either way; this only says whether the rows reach the doc.
     pub bundle_order: bool,
     /// Where the adapter unpacks (default: a scratch dir, removed after).

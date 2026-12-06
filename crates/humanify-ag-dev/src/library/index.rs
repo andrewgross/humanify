@@ -1,11 +1,10 @@
-//! The library index as the scorer reads it (exp095 `mmlib.py`): the unit
+//! The library index as the scorer reads it: the unit
 //! table of one slice (`units.<slice>.jsonl`: whole-unit and function
 //! print hashes -> the packages and files that hold them), an emulation of
 //! the in-run structural rule (`structural`, `claim_all`), and the miss
-//! classifier (exp095 `decompose.py` `classify`), all unchanged.
+//! classifier ([`classify`]).
 //!
-//! Python cached the table as a pickle beside the index; this reads the
-//! JSONL itself, the file the pickle was made from.
+//! The table is read from the JSONL itself.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::BufRead;
@@ -215,7 +214,7 @@ pub struct Print {
     pub content: i64,
 }
 
-/// A unit as the misses lane sees it (score.py `run_units`).
+/// A unit as the misses lane sees it.
 #[derive(Clone, Debug)]
 pub struct Unit {
     pub i: usize,
@@ -401,7 +400,7 @@ pub struct TruthFacts<'a> {
     pub file: Option<&'a str>,
 }
 
-/// decompose.py `classify`: one missed library unit -> its class.
+/// One missed library unit -> its class.
 #[allow(clippy::too_many_arguments)]
 pub fn classify(
     ix: &Index,

@@ -1,11 +1,9 @@
-//! Placement (WP5.1/WP5.2): which FILE every wrapper-body statement of the
-//! shipped bundle lands in — TS `src/split/stable-split.ts` (the placement
-//! half), `placement-trail.ts`, `content-anchor.ts`, `layout.ts`, and the
-//! grouping/assignment strategies under [`assign`] (`fossil-assign.ts`,
-//! `fossil-match.ts`, `cluster-assign.ts`, `split-namer.ts`).
+//! Placement: which FILE every wrapper-body statement of the
+//! shipped bundle lands in, with the grouping/assignment strategies under
+//! [`assign`].
 //!
 //! Three regimes, chosen from what the bundle CONTAINS by [`method`]
-//! (finding #87 — it used to be from which bundler wrote it):
+//! (not from which bundler wrote it):
 //!
 //! - FOSSIL (the toolchain offers module markers AND they cover ≥99% of the
 //!   app code — Claude Code's shape): the bundle's own `__esm` module
@@ -17,9 +15,8 @@
 //!
 //! Substrate: the statements' ESTree JSON (the inventory's retained values)
 //! plus their spans into the shipped text — the same subtrees the statement
-//! hashes were computed from. Decision code is sequential, in the TS's
-//! iteration order; every JS `Map`/`Set` whose order a read can observe is a
-//! `Vec` in insertion order here (lesson 4).
+//! hashes were computed from. Decision code is sequential; every
+//! collection whose order a read can observe is a `Vec` in insertion order.
 
 pub mod anchor;
 pub mod assign;

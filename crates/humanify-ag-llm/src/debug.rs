@@ -1,10 +1,9 @@
-//! The debug wrapper (llm/debug-wrapper.ts) and the log seam.
+//! The debug wrapper and the log seam.
 //!
-//! The TS layers call the process-wide `debug` logger directly. The logger
-//! lives in humanify-ag-cli (`log.rs`, the `-vv` surfaces), which this crate
-//! cannot depend on — so every layer here emits [`LlmLogEvent`]s into an
-//! optional [`LogSink`] the CLI supplies (humanify_ag_cli::log formats them).
-//! No sink = nothing logged, like the TS with debug disabled.
+//! The logger lives in humanify-ag-cli (`log.rs`, the `-vv` surfaces), which
+//! this crate cannot depend on — so every layer here emits [`LlmLogEvent`]s
+//! into an optional [`LogSink`] the CLI supplies (humanify_ag_cli::log
+//! formats them). No sink = nothing logged.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -46,7 +45,7 @@ pub(crate) fn emit(sink: &Option<LogSink>, event: LlmLogEvent) {
     }
 }
 
-/// The TS DebugLLMProvider: logs the identifiers before the call and one
+/// The debug layer: logs the identifiers before the call and one
 /// roundtrip block after it (request + response together, so concurrent
 /// calls never interleave).
 pub struct DebugProvider<P> {
@@ -62,7 +61,7 @@ impl<P> DebugProvider<P> {
 }
 
 /// The wrapper's user-prompt summary when the request carries no explicit
-/// user prompt (debug-wrapper.ts, byte for byte).
+/// user prompt.
 fn prompt_summary(call: &LlmCall) -> String {
     let request = &call.request;
     if let Some(user) = request.user_prompt.as_ref().filter(|u| !u.is_empty()) {

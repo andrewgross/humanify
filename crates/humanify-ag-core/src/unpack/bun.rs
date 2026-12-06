@@ -1,18 +1,19 @@
-//! The Bun unpack adapter (`src/unpack/adapters/bun.ts` `BunUnpackAdapter`):
-//! every `var X = HELPER((exports, module) => {...})` CJS factory body is
-//! set aside as a vendored file under `vendor/`, every reference to a
+//! The Bun unpack adapter:
+//! a `var X = HELPER((exports, module) => {...})` CJS factory body is set
+//! aside as a vendored file under `vendor/` (except the factories bound
+//! to the app's scope and the app's own modules, which stay in the app
+//! text), every reference to a set-aside
 //! factory var is rewritten to a content-derived identifier, what is left
 //! becomes `runtime.js`, and `vendor/_bun-modules.json` records the naming.
 //!
-//! Classification is `crate::modules` (WP1.5); naming — the deterministic
+//! Classification is `crate::modules`; naming — the deterministic
 //! cascade, the file names, the LLM fallback pass, the manifest shape and
 //! order — is `crate::modules::vendor_names`. This file is the adapter: the
 //! extraction ranges, the stable-identifier rewrite plan, the text edits,
 //! and the tree write.
 //!
-//! Offsets: the TS works in UTF-16 code units and this port in UTF-8 bytes;
-//! every range here is a node span or a match position over the SAME text,
-//! so the sliced strings are identical.
+//! Offsets are UTF-8 bytes: every range here is a node span or a match
+//! position over the SAME text.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -52,7 +53,7 @@ use super::{UnpackResult, UnpackedFile, write_passthrough};
 
 pub(crate) mod scope;
 
-/// The vendor folder (`split/layout.ts VENDOR_DIR`).
+/// The vendor folder.
 pub const VENDOR_DIR: &str = "vendor";
 
 /// The sidecar manifest's file name, inside `vendor/` (`BUN_MODULES_MANIFEST`).
@@ -61,7 +62,7 @@ pub const BUN_MODULES_MANIFEST: &str = "_bun-modules.json";
 /// The runtime file's name (the leftover code outside every factory).
 pub const RUNTIME_FILE: &str = "runtime.js";
 
-/// The run's vendor capture records (finding #60), from the vendor record
+/// The run's vendor capture records, from the vendor record
 /// THIS run's adapter wrote (handed down in memory — never read back from
 /// the output folder, which may hold an earlier run's record: toolchain
 /// review R6) — the split resolves them against its own (renamed)
@@ -213,18 +214,17 @@ impl PriorVendor {
     }
 }
 
-/// The unpack options (`UnpackOptions`) — shared by the Bun and esbuild
+/// The unpack options — shared by the Bun and esbuild
 /// adapters (the vendor-extraction flow is one implementation; only the
 /// manifest's `adapter` stamp differs).
 pub struct BunUnpackOptions<'n> {
-    /// The LLM namer for hash-named factories — None skips the pass, as the
-    /// TS does when no `vendorNamer` is wired.
+    /// The LLM namer for hash-named factories — None skips the pass.
     pub namer: Option<&'n mut dyn VendorNamer>,
     /// The prior release's vendor manifest ([`PriorVendor::parse`]).
     pub prior: Option<PriorVendor>,
-    /// `--disable manifest-prior-order` (exp047's kill switch): no
+    /// `--disable manifest-prior-order` (a kill switch): no
     /// `hashOrdinal` stamps and no prior-order reorder — the manifest in
-    /// bundle order, as before exp047.
+    /// bundle order.
     pub manifest_prior_order_disabled: bool,
     /// The adapter running this flow — its vendor-record stamp is the
     /// manifest's `adapter` field (`UnpackAdapter::vendor_record_stamp`).
@@ -293,39 +293,39 @@ pub struct BunUnpackOutcome {
     /// the prior release's order and drops the factory var).
     pub bundle_order: Vec<BundleOrderRow>,
     /// Factories left in the app because their body reaches a bundle-scope
-    /// binding a vendor file cannot resolve (finding #51), closure included.
+    /// binding a vendor file cannot resolve, closure included.
     pub kept_in_app: usize,
     /// Bun runtime-helper references rewritten to the shim's names.
     pub helper_refs: usize,
-    /// The content carry (finding #90), when a prior was given.
+    /// The content carry, when a prior was given.
     pub content_carry: Option<ContentCarryReport>,
-    /// The declared-identity carry (finding #95), when a prior was given:
+    /// The declared-identity carry, when a prior was given:
     /// one entry per pair, with the key both sides declared.
     pub declared_carry: Option<Vec<DeclaredCarry>>,
-    /// Library declarations read in APP code (finding #95, exp095) —
+    /// Library declarations read in APP code —
     /// report-only, for the diagnostics: nothing is named or moved by them.
     pub app_declarations: Vec<crate::modules::identity::AppDeclaration>,
-    /// Library discovery over the app code (exp095), when asked for —
+    /// Library discovery over the app code, when asked for —
     /// report-only: nothing is named, moved or renamed by it.
     pub library_discovery: Option<crate::libdetect::discovery::DiscoveryReport>,
-    /// The vendored bodies' restoration (exp160 Site B), when the capture
+    /// The vendored bodies' restoration, when the capture
     /// found answers — the totals for the run's restored-identifier line.
     pub body_restoration: Option<crate::naming::restore::BodyRestorationReport>,
     /// The CommonJS factories kept in the app as the app's own modules
-    /// (exp172, `modules::app_factories`), in bundle order. Empty when
+    /// (`modules::app_factories`), in bundle order. Empty when
     /// none is.
     pub app_modules: Vec<AppModuleRow>,
     /// The names mode's claimed placement groups (library-names plan step
-    /// 4, exp156), already converted to the naming era's wrapper-body
+    /// 4), already converted to the naming era's wrapper-body
     /// ordinals — the CLI threads them into the naming stage, whose
     /// layout the split reads. Empty in every other mode.
     pub claimed_module_regions: Vec<crate::naming::module_names::ClaimedRegion>,
-    /// The raw-to-era bridge (exp166) — names mode only (None whenever no
+    /// The raw-to-era bridge — names mode only (None whenever no
     /// claimed region was asked for), so every other run is inert.
     pub era_bridge: Option<crate::naming::module_names::EraBridge>,
 }
 
-/// One factory kept in the app as the app's own module (exp172).
+/// One factory kept in the app as the app's own module.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppModuleRow {
@@ -355,7 +355,7 @@ pub struct BundleOrderRow {
     #[serde(rename = "runtimeIdentifier")]
     pub runtime_identifier: Option<String>,
     /// The names-mode placement answer, when the planner moved the module
-    /// (exp157's `discover --bundle-order` instrument). None otherwise.
+    /// (the `discover --bundle-order` instrument reads it). None otherwise.
     #[serde(rename = "indexPath", skip_serializing_if = "Option::is_none")]
     pub index_path: Option<String>,
     /// Why the planner left the module in place, when it did. None otherwise.
@@ -430,7 +430,7 @@ pub fn unpack_bun(
     tree: &mut OutputTree,
     mut options: BunUnpackOptions<'_>,
 ) -> Result<BunUnpackOutcome, BunError> {
-    // The one-file floor still runs library discovery when asked (exp105):
+    // The one-file floor still runs library discovery when asked:
     // a bundle no module helper wraps is still a bundle of statements.
     let floor_pieces = crate::libdetect::discovery::BundlePieces {
         layout: options.layout,
@@ -468,10 +468,9 @@ pub fn unpack_bun(
 
     let allocator = Allocator::default();
     let ingest = Ingest::parse_unambiguous(&allocator, code);
-    // The TS classifier runs on Babel's error-recovering parse and falls
-    // back to the regex extractor when it throws. A syntax error here takes
-    // the regex floor: on broken input the two parsers recover differently,
-    // and the regex path is the one both sides define the same way.
+    // A syntax error takes the regex floor: parsers recover differently on
+    // broken input, and the regex path is defined the same way whatever the
+    // parser.
     let mut classification = if ingest.errors.is_empty() {
         classify(code, &ingest, options.layout, grammar)
     } else {
@@ -486,7 +485,7 @@ pub fn unpack_bun(
     let mut helper_edits = Vec::new();
     let mut kept_in_app = 0;
     // Per RETAINED factory (extraction order): the manifest's capture
-    // records for its body's app-scope reads (finding #60).
+    // records for its body's app-scope reads.
     let mut captures_by_module: Vec<Vec<ManifestCapture>> = Vec::new();
     // Every classified module, before the scope plan keeps any in the app:
     // library discovery treats each as one external unit (the lab's model).
@@ -494,7 +493,7 @@ pub fn unpack_bun(
         .as_ref()
         .map(|c| c.factories.iter().map(|f| f.span).collect())
         .unwrap_or_default();
-    // exp172: the app-module decision's reference graph and entry, read
+    // The app-module decision's reference graph and entry, read
     // on the whole classification before the scope plan's retain.
     let mut app_graph = AppGraph::default();
     if let Some(c) = classification.as_mut() {
@@ -532,7 +531,7 @@ pub fn unpack_bun(
         // the declared-identity readers, the carry rules, nor the package
         // namer.
         mark_text_assets(c, &ingest, planner);
-        // Every module's declared identity (finding #95), read on the RAW
+        // Every module's declared identity, read on the RAW
         // bundle (the formatter drops the comments a bundler kept) before
         // any name is chosen.
         declare_identities(c, code, options.module_identity, &bundle_facts);
@@ -547,7 +546,7 @@ pub fn unpack_bun(
             library_discovery.as_ref(),
             require_var.as_deref(),
         )?;
-        // exp172: the app's own CommonJS modules stay in the app, decided
+        // The app's own CommonJS modules stay in the app, decided
         // before any name is chosen.
         app_modules = keep_app_factories(
             c,
@@ -591,7 +590,7 @@ pub fn unpack_bun(
             rekey = Some(rekeyed.stats);
         }
         let mut counts = name_cjs_factories(c, prior.names.as_ref());
-        // Finding #95: what the exact-hash carry missed, paired by an
+        // What the exact-hash carry missed, paired by an
         // equal, unique declared identity with what it left in the prior.
         let carries = prior.tree.as_ref().map(|_| {
             let leftovers = leftover_priors(&prior.modules, &c.factories);
@@ -609,7 +608,7 @@ pub fn unpack_bun(
             .count();
         counts.declared_pair = whole;
         counts.fallback -= whole;
-        // Finding #90: what both missed, paired by content with what they
+        // What both missed, paired by content with what they
         // left in the prior — before the model is asked and before any
         // file name is chosen.
         let fresh_text =
@@ -666,7 +665,7 @@ pub fn unpack_bun(
     // the bundle's own.
     let mut body_edits = plan.ref_edits.clone();
     body_edits.extend(helper_edits.iter().cloned());
-    // Site B (exp160): the vendored bodies' names, applied on the BUNDLE
+    // Site B: the vendored bodies' names, applied on the BUNDLE
     // (the capture's own coordinates — the vendored text cannot join, its
     // free identifiers are rewritten) and carried into the sliced bodies
     // by the edit list. Empty unless a names-mode run captured answers,
@@ -746,7 +745,7 @@ pub fn unpack_bun(
 
     let mut all_edits = plan.decl_edits.clone();
     all_edits.extend(plan.ref_edits.iter().cloned());
-    // Site B (exp164) also owns the container statements: the restoration
+    // Site B also owns the container statements: the restoration
     // edits ride this list too, where a body-range edit sits under the
     // declaration splice and is dropped by the slice's overlap rule — the
     // container's own edits (the unspliced wrappers' renames) apply.
@@ -866,7 +865,7 @@ pub fn unpack_bun(
     })
 }
 
-/// What the app-module decision (exp172) reads from the whole
+/// What the app-module decision reads from the whole
 /// classification, before the scope plan's retain: the reference graph,
 /// the factories the scope plan kept, and the entry factories when the
 /// app text is only glue.
@@ -936,7 +935,7 @@ fn entry_factories_of(
     )
 }
 
-/// The app-module decision (exp172, `modules::app_factories`) over the
+/// The app-module decision (`modules::app_factories`) over the
 /// RETAINED factories: every accepted one is removed from the
 /// classification (it stays in the app text, which the naming, the split
 /// and the placement treat as app code) together with its capture
@@ -959,7 +958,7 @@ fn keep_app_factories(
     for (post, &pre) in pre_of_post.iter().enumerate() {
         post_of_pre.insert(pre, post);
     }
-    // The bundle's own package's rows too (exp183): set apart from the
+    // The bundle's own package's rows too: set apart from the
     // claims, they are still the index's evidence of which modules are
     // the app's.
     let mut rows: Vec<&crate::libdetect::discovery::ClaimRow> = claims
@@ -1062,8 +1061,8 @@ fn keep_app_factories(
     rows
 }
 
-/// The names-mode block of [`unpack_bun`] (library-names plan step 4,
-/// exp156): the placement planner decides which wholly claimed factories
+/// The names-mode block of [`unpack_bun`]: the placement planner decides
+/// which wholly claimed factories
 /// MOVE to the index's `vendor/<package>/<file>`, before any name is
 /// chosen, and the claimed LAZY regions are converted to the naming
 /// era's ordinals for the naming stage's own layout. Loud when the
@@ -1090,7 +1089,7 @@ fn place_names_modules(
     Ok(claimed_regions(&c.container, &report.placement_groups))
 }
 
-/// The names-mode placement consumer (library-names plan step 4, exp156).
+/// The names-mode placement consumer (library-names plan step 4).
 /// The report's claim rows fold — per retained factory, by span — into the
 /// one claim the planner sees for the module; the planner decides move or
 /// stay (conservatively: unclaimed, partial via the fold, contested, or
@@ -1141,7 +1140,7 @@ fn place_factories_from_index(
             sort_key: keys[i]
                 .clone()
                 .unwrap_or_else(|| factory.structural_hash.clone()),
-            // A factory's prior path is the manifest carry's (exp194), which
+            // A factory's prior path is the manifest carry's, which
             // the naming ladder applies before the index's: nothing to pass.
             carried: None,
         })
@@ -1168,9 +1167,9 @@ fn place_factories_from_index(
 }
 
 /// The claimed placement groups for the naming era (library-names plan
-/// step 4, exp156): each group's statements as RAW bundle spans with
+/// step 4): each group's statements as RAW bundle spans with
 /// their claims. The era maps them onto its own statements through the
-/// exact raw-to-era bridge (exp166, [`crate::naming::module_names::EraBridge`]);
+/// exact raw-to-era bridge ([`crate::naming::module_names::EraBridge`]);
 /// the ordinal arithmetic that used to run here (`i - removed_before`)
 /// ignored the formatter's statement splits and joined claims to the
 /// wrong modules. A group row the container does not hold exactly cannot
@@ -1205,7 +1204,7 @@ fn claimed_regions(
         .collect()
 }
 
-/// Library discovery over the app code (exp095), report-only, when the run
+/// Library discovery over the app code, report-only, when the run
 /// asked for it: every classified module (`classified`, before the scope
 /// plan kept any in the app) is one external unit.
 fn discovery_report(
@@ -1223,7 +1222,7 @@ fn discovery_report(
     discovery_over(code, ingest, pieces, classified, options.library_discovery?)
 }
 
-/// Library discovery over a bundle no module helper wraps (exp105): the
+/// Library discovery over a bundle no module helper wraps: the
 /// one-file floor of this adapter, the passthrough adapter, webcrack's
 /// input — rollup's scope-hoisted output, webpack's module table and
 /// entry scopes (cut by the run's grammar), a helper-less esbuild or Bun
@@ -1305,7 +1304,7 @@ fn app_statements(c: &BunModuleClassification) -> Vec<oxc_span::Span> {
         .collect()
 }
 
-/// Every non-asset module's declared identity and hints (finding #95): the
+/// Every non-asset module's declared identity and hints: the
 /// run's bundler piece hands over what it kept about the module, the
 /// package readers read it and the module's text.
 fn declare_identities(
@@ -1408,7 +1407,7 @@ fn mark_text_assets(
     }
 }
 
-/// The content carry (finding #90, `modules::vendor_pairing`): the
+/// The content carry (`modules::vendor_pairing`): the
 /// modules this run would otherwise ask the model about (and the app text
 /// assets, for their identifier), paired with the prior modules nothing
 /// carried into (`taken`: the prior files a declared pair already took).
@@ -1433,8 +1432,8 @@ fn carry_by_content(
     if candidates.is_empty() || leftovers.is_empty() {
         return Some(report);
     }
-    // A prior whose vendored bodies the pipeline NAMED (names mode, exp169)
-    // is read blind to binding spellings on BOTH sides (exp173): its own
+    // A prior whose vendored bodies the pipeline NAMED (names mode)
+    // is read blind to binding spellings on BOTH sides: its own
     // names would otherwise hide a changed module's twin. Any other prior
     // is read as written, as before.
     let features: fn(&str) -> ModuleFeatures = if tree.bodies_named {
@@ -1481,8 +1480,8 @@ fn carry_by_content(
     Some(report)
 }
 
-/// The AST classification on the parsed input (`classifyWithAst` minus the
-/// naming, which the caller sequences around the hook), inside the
+/// The AST classification on the parsed input (without the naming, which
+/// the caller sequences around the hook), inside the
 /// container the run's bundle `layout` finds, under the run's module
 /// wrapper `grammar`. Also the library index's module walk
 /// (`modules::vendor_content::bundle_content_keys`).
@@ -1504,7 +1503,7 @@ pub(crate) fn classify(
 }
 
 /// The manifest's capture records, per RETAINED factory (extraction order),
-/// from the scope plan's bridge records (finding #60): just the RAW name of
+/// from the scope plan's bridge records: just the RAW name of
 /// each app-scope read. The pre-retain factory index becomes its retained
 /// position; WHERE the binding lives is the split's question, answered
 /// against the FRESH text (the beautified pre-rename runtime, whose
@@ -1536,8 +1535,7 @@ fn manifest_captures(
     out
 }
 
-/// factoryVar → record index; a duplicated var keeps the LAST record (the
-/// TS `Map.set` in `buildNamingLookup`).
+/// factoryVar → record index; a duplicated var keeps the LAST record.
 fn naming_lookup(factories: &[FactoryRecord]) -> HashMap<&str, usize> {
     let mut map = HashMap::new();
     for (i, f) in factories.iter().enumerate() {
@@ -1628,8 +1626,8 @@ pub fn slice_with_edits(
     out
 }
 
-/// Where raw offsets land in a WHOLE-text [`slice_with_edits`] output
-/// (exp166): the applied edits exactly as the slice consumes them (start
+/// Where raw offsets land in a WHOLE-text [`slice_with_edits`] output:
+/// the applied edits exactly as the slice consumes them (start
 /// ascending, end descending, an edit inside a consumed range dropped),
 /// with the byte delta each accumulates. A statement's raw span maps to
 /// its span in the runtime text the naming stage formats.
@@ -1708,8 +1706,8 @@ impl EditMap {
     }
 }
 
-/// `extractFactoryBodiesFromAst`: one module per classified factory whose
-/// declarator is `HELPER(factory, …)` (`factoryToModule` — the call needs
+/// One module per classified factory whose
+/// declarator is `HELPER(factory, …)` (the call needs
 /// at least one argument and the first must be a function, DIRECTLY (bun,
 /// any minified build) or as esbuild's single-key object whose method IS
 /// the factory — [`crate::modules::factory_arg_function`], the one
@@ -1856,8 +1854,8 @@ fn run_end(code: &str, at: usize, pred: fn(u8) -> bool) -> usize {
 /// classifier did not run: every
 /// `/(?:var|let|const)\s+([$\w]+)\s*=\s*HELPER\s*\(/g` match, the body
 /// being the text between the call's outermost parens (paren depth only —
-/// it mishandles parens inside string/regex/template literals, the TS's
-/// documented weakness).
+/// it mishandles parens inside string/regex/template literals, a known
+/// weakness).
 pub fn extract_factory_bodies(code: &str, helper: &str) -> Vec<ExtractedModule> {
     let mut modules = Vec::new();
     let mut from = 0;
@@ -1950,7 +1948,7 @@ pub fn rewrite_require_calls(body: &str, require_var: &str) -> String {
     out
 }
 
-/// `identifyBunRequire` (`src/shared/bun-helpers.ts`): the require variable
+/// The require variable
 /// traced through the createRequire import —
 /// `import{createRequire as Glq}from"node:module";var m6=Glq(import.meta.url);`
 /// → "m6". Two non-unicode regexes, first match each:
@@ -2036,8 +2034,8 @@ fn create_require_alias(source: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
-// The stable-identifier plan (`planFactoryRename` +
-// `chooseCaptureFreeIdentifier`)
+// The stable-identifier plan (`plan_factory_rename` +
+// `choose_capture_free_identifier`)
 // ---------------------------------------------------------------------------
 
 /// Every read of a factory var: each site's byte span, and the nearest
@@ -2046,9 +2044,8 @@ type FactoryReferences = (Vec<(usize, usize)>, Vec<oxc_semantic::ScopeId>);
 
 /// The oxc-derived state the identifier plan needs, built once per input.
 pub struct IdentifierPlanner {
-    /// Symbol per (name, declarator span): the binding the TS resolves via
-    /// `declPath.scope.getBinding(record.factoryVar)` + the
-    /// `binding.path.node === declPath.node` identity check.
+    /// Symbol per (name, declarator span): the binding the factory var
+    /// resolves to at its own declarator.
     bindings: HashMap<(String, u32, u32), oxc_semantic::SymbolId>,
     /// Every node that owns a scope → its scope id (for the reference-site
     /// `hasBinding` walk).
@@ -2092,7 +2089,7 @@ impl IdentifierPlanner {
         }
     }
 
-    /// Plan one factory's rewrite (`planFactoryRename`): the chosen
+    /// Plan one factory's rewrite: the chosen
     /// identifier and every reference's span, or None when the rewrite is
     /// unsafe — unresolvable/shadowed binding, a WRITE to the factory var
     /// (a partial rewrite would corrupt scope), or no capture-free
@@ -2105,7 +2102,7 @@ impl IdentifierPlanner {
     ) -> Option<(String, Vec<(usize, usize)>)> {
         let scoping = ingest.semantic().scoping();
         let (spans, reference_scopes) = self.references(ingest, record)?;
-        // A content pair keeps the prior's identifier (finding #90): the
+        // A content pair keeps the prior's identifier: the
         // app code's name for the module does not churn.
         let base = record
             .carried

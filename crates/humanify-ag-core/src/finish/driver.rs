@@ -1,12 +1,12 @@
-//! The finishing stage over the output tree, in the TS's order — the driver
-//! half of `src/commands/unified.ts` (`finishSplitOutput` →
-//! `reconcilePostSplit` → `carryIntoBundle`) plus `relinkBunModules`.
+//! The finishing stage over the output tree, in order: the finish
+//! passes (the Bun re-link among them), the post-split reconcile, the
+//! bundle carry.
 //!
 //! The tree, the ledger and `.humanify/humanified.js` are already in the
-//! [`OutputTree`] (the TS's `committed` point); everything here rewrites
+//! [`OutputTree`]; everything here rewrites
 //! the tree's files in memory, and the shell writes the result once.
 //! [`finish_split_output`] then [`reconcile_post_split`] — the reconcile
-//! runs only when the finish succeeded (a throw ends the TS stage).
+//! runs only when the finish succeeded (an error ends the stage).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ pub struct FinishInput<'a> {
     /// resolves against it.
     pub working_dir: &'a Path,
     pub switches: FinishSwitches,
-    /// The run's resolved vendor bridges (finding #60): the vendor bodies'
+    /// The run's resolved vendor bridges: the vendor bodies'
     /// app-scope reads as (raw name → owner file + live accessor), which
     /// the split computed from the manifest's capture records. Empty for
     /// review trees, declines and bundles without captures.
@@ -65,8 +65,8 @@ pub struct FinishInput<'a> {
     /// shape questions; `rename::name_profile`).
     pub name_profile: NameProfile,
     /// The run's never-rename lists (the post-split reconcile's
-    /// eligibility — the SAME lists the naming stage used; it hard-coded
-    /// Bun's until 2026-10-04, docs/plugin-spec.md I21).
+    /// eligibility — the SAME lists the naming stage used;
+    /// docs/plugin-spec.md I21).
     pub never_rename: NeverRename,
     /// The run's interop helpers (the relink's helper file —
     /// `toolchain::InteropHelpers`, P8).
@@ -81,7 +81,7 @@ pub struct FinishInput<'a> {
     /// split placed is never mistaken for an earlier run's leftover.
     pub split_files: Vec<&'a str>,
     /// The embedded files the linked input reads by path (a Bun
-    /// code-split app's `file` imports, exp217): a runnable tree carries
+    /// code-split app's `file` imports): a runnable tree carries
     /// each under `embedded/`. Empty for every other input.
     pub embedded_files: &'a [crate::unpack::chunk_link::EmbeddedFile],
     /// The system `diff` the post-split reconcile aligns with, handed in
@@ -191,7 +191,7 @@ pub fn runnable_entry_file(keys: &[String]) -> String {
         .unwrap_or_else(|| "index.js".into())
 }
 
-/// Why the finishing stage failed (the TS's "Post-split step failed").
+/// Why the finishing stage failed (the CLI's "Post-split step failed").
 #[derive(Debug, thiserror::Error)]
 pub enum FinishError {
     /// Reading, writing or making a file or directory failed.
@@ -211,11 +211,11 @@ pub enum FinishError {
     },
 }
 
-/// What the stage did (the TS's progress lines, in order).
+/// What the stage did (its progress lines, in order).
 #[derive(Debug, Default)]
 pub struct FinishReport {
     pub messages: Vec<String>,
-    /// The per-file library-import names (finding #91).
+    /// The per-file library-import names.
     pub library_names: Option<super::library_names::LibraryNamesReport>,
 }
 
@@ -382,10 +382,10 @@ pub fn finish_split_output(
     Ok(input.runnable.is_some() && manifest.is_some())
 }
 
-/// The finishing stage in the TS order (tryStableSplit after the commit):
+/// The finishing stage, in order:
 /// [`finish_split_output`], then — only when it succeeded — the post-split
 /// reconcile + bundle carry. Returns whether a Bun re-link ran; an Err is
-/// the TS's "Post-split step failed" (the tree stays on disk). The ONE
+/// the CLI's "Post-split step failed" (the tree stays on disk). The ONE
 /// owner of this order: the pipeline and the `finish` verb both call it.
 pub fn finish_stage(
     input: &FinishInput<'_>,
@@ -394,7 +394,7 @@ pub fn finish_stage(
 ) -> Result<(bool, Option<ReconcileReport>), FinishError> {
     let relinked = finish_split_output(input, tree, report)?;
     // Each split file names its own library imports (`path`, not the
-    // bundle-wide `pathModule54`; finding #91) on the FINAL text, before
+    // bundle-wide `pathModule54`) on the FINAL text, before
     // the reconcile reads it against a prior tree that went through the
     // same pass.
     let library_names = {

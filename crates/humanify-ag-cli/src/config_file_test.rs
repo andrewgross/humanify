@@ -1,5 +1,5 @@
-//! The `--config` file's contract (config sweep step 5; docs/config-
-//! consolidation.md §3.1): every refusal is loud, names the key (and for a
+//! The `--config` file's contract (docs/config-consolidation.md §3.1):
+//! every refusal is loud, names the key (and for a
 //! conflict both sources and both values), and happens before any work;
 //! the example file is the registry, byte for byte; the record carries the
 //! file's path and hash.
@@ -61,7 +61,7 @@ fn a_flag_and_the_file_that_disagree_are_refused_naming_both() {
             "{errs:?}"
         );
     }
-    // exp179: every key is a flag, and the rule holds for each kind.
+    // Every key is a flag, and the rule holds for each kind.
     let errs = build(
         &["in.js", "--llm-concurrency", "64"],
         "[llm]\nconcurrency = 9\n",
@@ -254,7 +254,7 @@ fn the_example_config_is_the_registry_byte_for_byte() {
 
 #[test]
 fn the_example_config_lists_every_key_at_its_default_and_sets_nothing() {
-    // Loading the example changes NOTHING (exp179: every line is commented
+    // Loading the example changes NOTHING (every line is commented
     // out, since every key is also a flag a copied line would conflict
     // with) ...
     let example = ConfigFile::check("example", &render_example()).expect("the example parses");

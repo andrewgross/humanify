@@ -1,7 +1,7 @@
-//! src/rename/context-builder.test.ts ported at the VIEW level (its two
-//! fixtures are about which babel scopes feed usedIdentifiers — here the
-//! view carries those scopes, and the order/union rule is what is tested),
-//! plus the builder's own rules, each pinned to the TS source line.
+//! The context builder tested at the VIEW level (two fixtures are about
+//! which scopes feed usedIdentifiers — here the view carries those scopes,
+//! and the order/union rule is what is tested), plus the builder's own
+//! rules.
 
 use super::*;
 use humanify_ag_testkit::strings;

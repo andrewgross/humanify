@@ -1,5 +1,5 @@
 //! `testdata/python-written.json.gz` was written by Python's gzip
-//! (lib096 `write_gz_json`'s exact call) from `python-written.raw` (the raw JSON, kept off the prettier hook).
+//! from `python-written.raw` (the raw JSON, kept off the prettier hook).
 
 use super::*;
 

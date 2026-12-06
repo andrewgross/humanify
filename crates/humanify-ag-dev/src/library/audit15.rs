@@ -1,7 +1,7 @@
-//! Scorer 15's two truth corrections on one map-truth card (exp214), and
+//! Scorer 15's two truth corrections on one map-truth card, and
 //! the label's listing of every unit they touched (`truth15.json`):
 //!
-//! - DEFECT (`defect15`): a library-labelled unit whose labelled file
+//! - DEFECT (`defect15`): a library-labelled unit whose labelled package
 //!   cannot contain it is relabelled `<defect>` — out of the library
 //!   bytes and out of every claim verdict that counts — and listed.
 //! - COPY CREDIT (`copy_credit`): a `wrongFamily` claim whose code is the

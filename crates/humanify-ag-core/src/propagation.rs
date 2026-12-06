@@ -1,10 +1,5 @@
-//! The call-graph propagation post-pass — TS original
-//! `src/analysis/propagation.ts` (:1-457). PORTING.md tags the file WP3.3
-//! (`humanify-ag-core::rename::votes`), but the WP2.1 cascade consumes it
-//! DIRECTLY (`fingerprint-index.ts` `matchFunctions` :829-841 runs it as the
-//! matching post-pass), so the port is pulled forward into its own module;
-//! the WP3-side consumers (votes) will call into here too. The ledger's
-//! split confirmation is deferred to checkpoint C1.
+//! The call-graph propagation post-pass: the function cascade
+//! (`matching::cascade`) runs it as the matching post-pass.
 //!
 //! What it does: iteratively propagates CONFIRMED matches through
 //! the call graph to resolve AMBIGUOUS functions. Five rungs, in priority
@@ -33,30 +28,27 @@
 //!
 //! Per-rung attribution: the outcome names the rung that CLOSED
 //! each resolution. The aggregate alone hid the luck-prone ordinal rung for
-//! the whole matching arc (exp065b: 282 ordinal-resolved functions on
+//! the whole matching arc (282 ordinal-resolved functions on
 //! 85→86, visible only through a side-channel census).
 //!
-//! Determinism (02 §5): the TS iterates the `ambiguous` Map in INSERTION
+//! Determinism: the `ambiguous` map is iterated in INSERTION
 //! order and that order is decision input — a resolution claims a new id,
 //! and the injectivity filter of later entries in the SAME iteration sees
 //! the claim. So the ambiguous map is an ordered structure here
-//! ([`AmbiguousMatches`]), never a hash map; the TS's candidate lists are
-//! the bucket lists in index (graph-row) order and the port keeps that
-//! order. `matches` is keyed lookup only in every decision path; its one
+//! ([`AmbiguousMatches`]), not a hash map; the candidate lists are
+//! the bucket lists in index (graph-row) order. The frozen spec
+//! (`test/parity/wp21-propagation-frozen.json`) records the entry order.
+//! `matches` is keyed lookup only in every decision path; its one
 //! iteration (building the claimed-new set) is a bijective membership read
 //! whose order cannot matter (allow-annotated).
 //!
-//! Identity: keys are session-id strings (`input.js:LINE:COL`), the TS
-//! key. The index entries carry them (`matching.rs` keys rows by span and
-//! rides the session ids along for exactly this parity).
+//! Identity: keys are session-id strings (`input.js:LINE:COL`), the key
+//! the frozen spec records. The index entries carry them (`matching.rs`
+//! keys rows by span and rides the session ids along).
 //!
-//! Source position: the TS sorts scope children by
-//! `position.line * 100000 + position.column`, null sorting
-//! last. The port sorts by the row's span start — the same loc the TS
-//! position is built from, and byte order
-//! equals line:col order within the single-file graph, so the ORDER is
-//! identical. Every graph row has a span, so the TS's null-position tail
-//! cannot arise here.
+//! Source position: scope children are sorted by the row's span start.
+//! Byte order equals line:col order within the single-file graph, and
+//! every graph row has a span.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -66,7 +58,7 @@ use crate::graph::UnifiedGraph;
 use crate::matching::{FingerprintIndex, IndexNode};
 
 // ---------------------------------------------------------------------------
-// Types (propagation.ts :17-29, types.ts PropagationRungCounts :693)
+// Types
 // ---------------------------------------------------------------------------
 
 /// How many resolutions each
@@ -82,7 +74,7 @@ pub struct PropagationRungCounts {
 }
 
 impl PropagationRungCounts {
-    /// The five rungs summed — must equal `resolved` (the exp066 guard).
+    /// The five rungs summed — equal to the outcome's `resolved`.
     pub fn total(&self) -> usize {
         self.matched_callee
             + self.matched_caller
@@ -102,7 +94,7 @@ impl PropagationRungCounts {
     }
 }
 
-/// The rung that closed a resolution — TS `keyof PropagationRungCounts`.
+/// The rung that closed a resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PropagationRung {
     MatchedCallee,
@@ -113,7 +105,7 @@ pub enum PropagationRung {
 }
 
 impl PropagationRung {
-    /// The TS counter key's spelling (the artifact dumps carry it).
+    /// The counter key's spelling (the artifact dumps carry it).
     pub fn as_str(self) -> &'static str {
         match self {
             PropagationRung::MatchedCallee => "matchedCallee",
@@ -133,10 +125,9 @@ impl PropagationRung {
 /// The ref maps cover the ambiguous functions and their candidates;
 /// `ref_matches` is the union of confirmed binding and function matches.
 ///
-/// Keyed by session-id string like the TS. `BTreeMap`/`BTreeSet`: every
-/// read is a keyed lookup or an order-insensitive membership check (the
-/// TS's Set iteration feeds `.every()`), so sorted order is safe and
-/// deterministic.
+/// Keyed by session-id string. `BTreeMap`/`BTreeSet`: every
+/// read is a keyed lookup or an order-insensitive membership check, so
+/// sorted order is safe and deterministic.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct ExternalRefEvidence {
     /// old fn sessionId → old-side referenced binding/function sessionIds
@@ -149,15 +140,15 @@ pub struct ExternalRefEvidence {
 
 #[derive(Debug, Clone, Default)]
 pub struct PropagationOptions {
-    /// TS `maxIterations`; `None` uses [`DEFAULT_MAX_ITERATIONS`].
+    /// The iteration cap; `None` uses [`DEFAULT_MAX_ITERATIONS`].
     pub max_iterations: Option<usize>,
     pub external_ref_evidence: Option<ExternalRefEvidence>,
 }
 
-/// TS `maxIterations` default.
+/// The default iteration cap.
 pub const DEFAULT_MAX_ITERATIONS: usize = 10;
 
-/// TS's return shape `{ resolved, iterations, byRung }`.
+/// What one propagation run did: `{ resolved, iterations, byRung }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PropagationOutcome {
     /// Newly resolved functions (moved out of `ambiguous` into `matches`).
@@ -170,14 +161,13 @@ pub struct PropagationOutcome {
 
 /// The ORDERED ambiguous map.
 ///
-/// The TS iterates it in insertion order and the order is decision input
+/// It is iterated in insertion order and the order is decision input
 /// (a resolution's claim affects later entries of the same iteration), so
-/// the port carries the order explicitly: entries live in a `Vec` in
+/// the order is carried explicitly: entries live in a `Vec` in
 /// insertion order with a sorted-key slot index for O(log n) lookups.
-/// Removal tombstones the slot (the TS deletes); an update replaces the
-/// candidates IN PLACE, keeping the entry's position (the TS `Map.set` on
-/// an existing key). No new keys are ever inserted during propagation —
-/// the TS only narrows or deletes — but `insert` is provided
+/// Removal tombstones the slot; an update replaces the
+/// candidates IN PLACE, keeping the entry's position. Propagation only
+/// narrows or deletes; `insert` is provided
 /// for the callers that build the map.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AmbiguousMatches {
@@ -207,7 +197,7 @@ impl AmbiguousMatches {
         ambiguous
     }
 
-    /// TS `Map.set` on a NEW key (an existing key keeps its position).
+    /// Appends a NEW key (an existing key keeps its position).
     pub fn insert(&mut self, old_id: String, candidates: Vec<String>) {
         if let Some(&index) = self.slot.get(&old_id) {
             self.entries[index] = Some(AmbiguousEntry { old_id, candidates });
@@ -229,9 +219,8 @@ impl AmbiguousMatches {
         Some(&self.entries[index].as_ref()?.candidates)
     }
 
-    /// TS `Map.set` on an EXISTING key: replaces the candidates, keeps the
-    /// entry's position. A no-op for an absent key (the TS would insert;
-    /// propagation never does — :130-137).
+    /// Updates an EXISTING key: replaces the candidates, keeps the
+    /// entry's position. A no-op for an absent key.
     pub fn update(&mut self, old_id: &str, candidates: Vec<String>) {
         if let Some(&index) = self.slot.get(old_id)
             && let Some(entry) = &mut self.entries[index]
@@ -258,7 +247,7 @@ impl AmbiguousMatches {
     }
 
     /// The LIVE entries in insertion order. The
-    /// snapshot runOneIteration iterates.
+    /// snapshot `run_one_iteration` iterates.
     pub fn snapshot(&self) -> Vec<AmbiguousEntry> {
         self.entries.iter().flatten().cloned().collect()
     }
@@ -273,7 +262,7 @@ impl AmbiguousMatches {
     }
 
     /// Iterates the LIVE entries in insertion order, `(oldId, candidates)`
-    /// — the shape the TS's `Map` iterators (`keys()`/`entries()`) expose.
+    /// pairs.
     pub fn iter(&self) -> impl Iterator<Item = (&String, &Vec<String>)> {
         self.entries
             .iter()
@@ -294,9 +283,8 @@ impl AmbiguousMatches {
 ///
 /// `old_index`/`new_index` are the FUNCTION fingerprint indexes
 /// (`matching::build_fingerprint_index`); the graph they were built over
-/// carries the call/scope edges the TS read off `index.functions`. The
-/// BINDING index carries no function rows (TS `functions` undefined,
-/// `fingerprint-index.ts` :121-140), so passing one is the TS's early
+/// carries the call/scope edges. The
+/// BINDING index carries no function rows, so passing one is an early
 /// zero return.
 pub fn propagate(
     matches: &mut crate::matching::match_map::MatchMap,
@@ -314,7 +302,7 @@ pub fn propagate(
         };
     }
     if is_binding_index(old_index) || is_binding_index(new_index) {
-        // TS :83-85 — no function nodes on an index, nothing to read.
+        // No function nodes on an index, nothing to read.
         return PropagationOutcome {
             resolved: 0,
             iterations: 0,
@@ -354,8 +342,7 @@ pub fn propagate(
 }
 
 /// Whether the index is the BINDING index (every entry a binding row) —
-/// the TS's `functions` map is absent there (`fingerprint-index.ts`
-/// :121-140), so propagation has nothing to read (:83-85).
+/// it has no function rows, so propagation has nothing to read.
 fn is_binding_index(index: &FingerprintIndex<'_>) -> bool {
     index
         .entries
@@ -363,9 +350,8 @@ fn is_binding_index(index: &FingerprintIndex<'_>) -> bool {
         .any(|entry| matches!(entry.node, IndexNode::Binding(_)))
 }
 
-/// TS `buildReverseMatches` reduced to what its readers use: the
-/// reverse map is only ever probed with `.has` (:172, :266 in spirit), so
-/// the port carries the claimed NEW ids as a set.
+/// The claimed NEW ids as a set: the reverse of `matches` is only
+/// probed for membership.
 #[allow(clippy::iter_over_hash_type)]
 // Membership set of a bijective map — the iteration order cannot matter.
 fn claimed_new_ids(matches: &HashMap<String, String>) -> BTreeSet<String> {
@@ -376,11 +362,11 @@ fn claimed_new_ids(matches: &HashMap<String, String>) -> BTreeSet<String> {
 // The propagation state and one iteration
 // ---------------------------------------------------------------------------
 
-/// The per-side maps become the [`Side`]
-/// tables; `reverseMatches` becomes `claimed_new`.
+/// The per-side maps are the [`Side`]
+/// tables; the claimed new ids are `claimed_new`.
 struct PropagationState<'a> {
     matches: &'a mut crate::matching::match_map::MatchMap,
-    /// TS `reverseMatches` (newId → oldId) as a membership set.
+    /// The new ids `matches` already claims, as a membership set.
     claimed_new: BTreeSet<String>,
     ambiguous: &'a mut AmbiguousMatches,
     old: Side,
@@ -394,7 +380,7 @@ struct PropagationState<'a> {
 /// pass (injectivity), narrowed pools are written back in place.
 fn run_one_iteration(state: &mut PropagationState<'_>) -> usize {
     let mut newly_resolved = 0;
-    // TS :118 — the snapshot is the iteration order; entries deleted by an
+    // The snapshot is the iteration order; entries deleted by an
     // earlier resolution are skipped by the `has` guard.
     for entry in state.ambiguous.snapshot() {
         if !state.ambiguous.contains(&entry.old_id) {
@@ -418,7 +404,7 @@ fn run_one_iteration(state: &mut PropagationState<'_>) -> usize {
             }
             newly_resolved += 1;
         } else if narrowing.pool.len() > 1 && narrowing.pool.len() < entry.candidates.len() {
-            // TS :135-137 — an open pool that SHRANK is written back.
+            // An open pool that SHRANK is written back.
             state
                 .ambiguous
                 .update(&entry.old_id, narrowing.pool.clone());
@@ -446,7 +432,7 @@ struct Narrowing {
     rung: Option<PropagationRung>,
 }
 
-/// TS's `"contradiction"` return: a constraint WITH evidence
+/// A contradiction: a constraint WITH evidence
 /// filtered every candidate out — a weaker strategy must not match what a
 /// stronger one rejected.
 enum ConstraintOutcome {
@@ -467,7 +453,7 @@ struct Ctx<'a> {
 /// rungs, then the ordinal rung.
 fn narrow_candidates(ctx: &Ctx<'_>, old_id: &str, candidates: &[String]) -> Narrowing {
     let Some(old_row) = ctx.old.row_by_session.get(old_id).copied() else {
-        // TS :169 — an unknown old id passes its candidates through
+        // An unknown old id passes its candidates through
         // untouched (and can never resolve: no evidence is readable).
         return Narrowing {
             pool: candidates.to_vec(),
@@ -475,7 +461,7 @@ fn narrow_candidates(ctx: &Ctx<'_>, old_id: &str, candidates: &[String]) -> Narr
             rung: None,
         };
     };
-    // TS :171-174 — injectivity: candidates claimed by another old
+    // Injectivity: candidates claimed by another old
     // function are excluded up front.
     let available: Vec<String> = candidates
         .iter()
@@ -492,7 +478,7 @@ fn narrow_candidates(ctx: &Ctx<'_>, old_id: &str, candidates: &[String]) -> Narr
 
     let narrowed = match apply_constraint_strategies(ctx, old_row, &available) {
         ConstraintOutcome::Contradiction => {
-            // TS :177 — the entry keeps its ORIGINAL candidates (the
+            // The entry keeps its ORIGINAL candidates (the
             // caller's arms never fire on an empty pool).
             return Narrowing {
                 pool: Vec::new(),
@@ -505,7 +491,7 @@ fn narrow_candidates(ctx: &Ctx<'_>, old_id: &str, candidates: &[String]) -> Narr
     if narrowed.pool.len() == 1 && narrowed.evidenced {
         return narrowed;
     }
-    // TS :182-186 — the ordinal rung only fires on an OPEN pool (it is
+    // The ordinal rung only fires on an OPEN pool (it is
     // inherently evidenced when it fires).
     if narrowed.pool.len() > 1
         && let Some(matched) = try_scope_ordinal_match(ctx, old_row, &narrowed.pool)
@@ -520,10 +506,10 @@ fn narrow_candidates(ctx: &Ctx<'_>, old_id: &str, candidates: &[String]) -> Narr
 }
 
 /// One constraint rung: narrows the pool, or `None` when it has no
-/// evidence for this function (TS :214 `filtered === null`).
+/// evidence for this function.
 type ConstraintStrategy = fn(&Ctx<'_>, usize, &[String]) -> Option<Vec<String>>;
 
-/// TS :205-212 — the constraint rungs in EXACT order.
+/// The constraint rungs in EXACT order.
 const CONSTRAINT_STRATEGIES: &[(PropagationRung, ConstraintStrategy)] = &[
     (PropagationRung::MatchedCallee, filter_by_matched_callees),
     (PropagationRung::MatchedCaller, filter_by_matched_callers),
@@ -550,7 +536,7 @@ fn apply_constraint_strategies(
         if filtered.is_empty() {
             return ConstraintOutcome::Contradiction;
         }
-        // TS :217-223 — discriminating (shrank the pool) or confirming
+        // Discriminating (shrank the pool) or confirming
         // (evidence exists and the sole surviving candidate satisfies it)
         // are BOTH evidence, and the strategy providing it is the
         // resolution's attributed rung.
@@ -599,7 +585,7 @@ fn filter_by_matched_callees(
     Some(
         pool.iter()
             .filter(|cand| {
-                // TS :247-252 — a candidate without a node row cannot hold
+                // A candidate without a node row cannot hold
                 // the evidence.
                 ctx.new.row_by_session.get(*cand).is_some_and(|&row| {
                     let callees: BTreeSet<&str> =
@@ -710,19 +696,19 @@ fn try_scope_ordinal_match(ctx: &Ctx<'_>, old_row: usize, pool: &[String]) -> Op
     let matched_parent = ctx.matches.get(parent_session)?;
     let old_hash = &ctx.old.hash[old_row];
 
-    // TS :377-390 — the children lists are in source order (built that
+    // The children lists are in source order (built that
     // way); the same-hash filter preserves it.
     let old_siblings = same_hash_siblings(ctx.old, parent_span, old_hash);
     let new_parent_row = ctx.new.row_by_session.get(matched_parent).copied()?;
     let new_siblings = same_hash_siblings(ctx.new, ctx.new.span[new_parent_row], old_hash);
 
-    // TS :392-394 — equal counts (no additions/removals), non-empty.
+    // Equal counts (no additions/removals), non-empty.
     if old_siblings.len() != new_siblings.len() || old_siblings.is_empty() {
         return None;
     }
     let ordinal = old_siblings.iter().position(|&row| row == old_row)?;
     let matched = ctx.new.sessions[new_siblings[ordinal]].clone();
-    // TS :400-401 — the paired sibling must actually be a candidate.
+    // The paired sibling counts only when it is a candidate.
     if pool.contains(&matched) {
         Some(matched)
     } else {
@@ -731,7 +717,7 @@ fn try_scope_ordinal_match(ctx: &Ctx<'_>, old_row: usize, pool: &[String]) -> Op
 }
 
 /// The rows under one parent span whose structural hash equals `hash`, in
-/// source order (TS :377-390's filter over the sorted children list).
+/// source order (a filter over the sorted children list).
 fn same_hash_siblings(side: &Side, parent_span: Span, hash: &str) -> Vec<usize> {
     side.children
         .get(&(parent_span.start, parent_span.end))
@@ -746,42 +732,37 @@ fn same_hash_siblings(side: &Side, parent_span: Span, hash: &str) -> Vec<usize> 
 }
 
 // ---------------------------------------------------------------------------
-// The per-side tables (TS :406-457, plus the node reads :235-296)
+// The per-side tables (plus the node reads)
 // ---------------------------------------------------------------------------
 
-/// One side's call-graph and scope tables — the TS `PropagationState`'s
-/// `oldFunctions`/`newFunctions` maps plus the indexes built from them
-/// (`newCallers` :440, `oldScopeChildren`/`newScopeChildren` :409). Built
-/// from the graph the fingerprint index was built over, in ROW order (the
-/// TS's functions-map iteration order is the build order, matching.rs's
-/// module doc).
+/// One side's call-graph and scope tables: the function rows plus the
+/// indexes built from them (callers, scope children). Built
+/// from the graph the fingerprint index was built over, in ROW order.
 struct Side {
     /// session id → function row (sorted keys; keyed lookups only).
     row_by_session: BTreeMap<String, usize>,
-    /// Per row: the session id (TS `node.sessionId`).
+    /// Per row: the session id.
     sessions: Vec<String>,
-    /// Per row: the structural hash (TS `fingerprint.structuralHash`).
+    /// Per row: the structural hash.
     hash: Vec<String>,
     /// Per row: the row span — the source-position key of the scope
     /// children sort.
     span: Vec<Span>,
-    /// Per row: the internal callees' session ids, in edge order (TS
-    /// `internalCallees`; only membership is read).
+    /// Per row: the internal callees' session ids, in edge order (only
+    /// membership is read).
     callees: Vec<Vec<String>>,
     /// Per row: the callers' session ids — the exact inversion of the
-    /// callee edges, deduped (TS `callers`, a Set; `analyzeCallees` pairs
-    /// every internal-callee edge).
+    /// callee edges, deduped.
     callers: Vec<Vec<String>>,
-    /// Per row: the scope parent's session id (TS `scopeParent.sessionId`);
+    /// Per row: the scope parent's session id;
     /// `None` at top level, or when the parent span is not a graph row —
     /// an unrowed parent cannot be matched, so it is no evidence either
     /// way.
     parent: Vec<Option<String>>,
     /// Per row: the scope parent's span, for the children lookup.
     parent_span: Vec<Option<Span>>,
-    /// Parent span → child rows in source order (TS `buildScopeChildrenIndex`
-    /// :409, sorted by source position; the TS's line:col order equals the
-    /// span order within the single-file graph — module doc).
+    /// Parent span → child rows in source order (sorted by span start —
+    /// module doc).
     children: BTreeMap<(u32, u32), Vec<usize>>,
 }
 
@@ -855,10 +836,9 @@ impl Side {
 }
 
 /// Parent span → child rows, each
-/// list sorted by source position. The TS sorts by
-/// `line * 100000 + column` with position-less nodes LAST; every graph row
+/// list sorted by source position: every graph row
 /// has a span and span order equals line:col order in the single-file
-/// graph, so the sort key here is the span start.
+/// graph, so the sort key is the span start.
 fn scope_children(graph: &UnifiedGraph) -> BTreeMap<(u32, u32), Vec<usize>> {
     let mut children: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
     for (row, f) in graph.functions.iter().enumerate() {

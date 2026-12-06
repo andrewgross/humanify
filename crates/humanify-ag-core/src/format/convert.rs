@@ -1,16 +1,15 @@
 //! oxc's AST → the Babel-shaped arena ([`super::ast::Tree`]) the generator
 //! prints and the transforms mutate.
 //!
-//! The translations are the ones the port has already pinned (lesson 2,
-//! 14): parentheses become `extra.parenthesized`; an optional chain's links
+//! The translations: parentheses become `extra.parenthesized`; an optional chain's links
 //! are `Optional*` iff their own `optional` or their object/callee spine
 //! reaches an optional link (never through parentheses); object/class
 //! methods are single method nodes; `import(…)` is a call on `Import`;
 //! `#x in o` is a BinaryExpression over a PrivateName. Module declarations
 //! are Babel's: oxc's three export kinds (`export const …`, `export {…}`,
 //! `export {…} from`) are ONE ExportNamedDeclaration, and `export * as ns
-//! from` is an ExportNamedDeclaration over an ExportNamespaceSpecifier
-//! (lesson 23). Lines are Babel's: `\r\n`, `\r`, `\n`, U+2028 and U+2029
+//! from` is an ExportNamedDeclaration over an ExportNamespaceSpecifier.
+//! Lines are Babel's: `\r\n`, `\r`, `\n`, U+2028 and U+2029
 //! each end a line.
 //!
 //! Anything a Babel-parsed JavaScript file cannot contain (TypeScript,
@@ -654,8 +653,8 @@ impl<'t> Converter<'t> {
                 ))
             }
             // Babel's parser needs the `decoratorAutoAccessors` plugin for
-            // `accessor x`; without it the parse throws (and so does the TS
-            // stage).
+            // `accessor x`; without it the parse throws, so this stage
+            // errors too.
             ClassElement::AccessorProperty(p) => {
                 Err(FormatError::AutoAccessor { at: p.span.start })
             }

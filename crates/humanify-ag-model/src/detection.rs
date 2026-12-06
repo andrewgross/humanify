@@ -1,14 +1,12 @@
-//! Bundle-detection types (TS: src/detection/types.ts, WPB.1).
+//! Bundle-detection types.
 //!
-//! The serialized shape IS the TS `JSON.stringify(detectBundle(code))`
-//! byte-for-byte: field order follows the TS object-literal insertion order
-//! (`source, pattern, bundler|minifier, tier`), absent optionals are omitted
-//! (JSON.stringify drops `undefined`), enum values are the TS string
-//! literals. The WPB.1 gate compares those bytes.
+//! The serialized shape is fixed: a signal's fields are written in the order
+//! `source, pattern, bundler|minifier, tier`, absent optionals are omitted,
+//! and enum values are lowercase strings.
 
 use serde::{Deserialize, Serialize};
 
-/// TS `BundlerType`.
+/// The bundler that packed a bundle.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum BundlerType {
@@ -21,7 +19,7 @@ pub enum BundlerType {
     Unknown,
 }
 
-/// TS `MinifierType`.
+/// The minifier a bundle went through.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum MinifierType {
@@ -33,8 +31,8 @@ pub enum MinifierType {
     Unknown,
 }
 
-/// TS `DetectionTier`. Declared lowest-first so the derived `Ord` is the
-/// TS `TIER_RANK` (unknown 0 < likely 1 < definitive 2).
+/// How sure a detection is. Declared lowest-first so the derived `Ord`
+/// ranks unknown < likely < definitive.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum DetectionTier {
@@ -43,7 +41,7 @@ pub enum DetectionTier {
     Definitive,
 }
 
-/// TS `SELECTABLE_BUNDLERS`: the values `--bundler` may force (the
+/// The values `--bundler` may force (the
 /// `unknown` sentinel is the no-override signal, so it is excluded).
 pub const SELECTABLE_BUNDLERS: [BundlerType; 6] = [
     BundlerType::Webpack,
@@ -54,7 +52,7 @@ pub const SELECTABLE_BUNDLERS: [BundlerType; 6] = [
     BundlerType::Bun,
 ];
 
-/// TS `SELECTABLE_MINIFIERS`.
+/// The values `--minifier` may force.
 pub const SELECTABLE_MINIFIERS: [MinifierType; 5] = [
     MinifierType::Terser,
     MinifierType::Esbuild,
@@ -65,7 +63,7 @@ pub const SELECTABLE_MINIFIERS: [MinifierType; 5] = [
 
 /// How strongly one BUNDLER signal names its bundler — the bundler verdict
 /// is decided by this ranking, never by the order the detectors run in
-/// (toolchain review R3/R19, 2026-10-04; docs/plugin-spec.md P1). Declared
+/// (toolchain review R3/R19; docs/plugin-spec.md P1). Declared
 /// weakest-first so the derived `Ord` is the ranking. The rules:
 ///
 /// 1. [`Banner`](Self::Banner) — the bundler wrote its own name into the
@@ -127,7 +125,7 @@ impl SignalStrength {
     }
 }
 
-/// TS `DetectionSignal`. Exactly one of `bundler` / `minifier` is set by
+/// One detection signal. Exactly one of `bundler` / `minifier` is set by
 /// every detector. `strength` is set on every bundler signal (None on a
 /// minifier signal) and is NOT serialized — the `detect` JSON keeps its
 /// shape; a verdict that had to choose between bundlers shows the
@@ -171,8 +169,8 @@ pub struct BundlerConflict {
     pub candidates: Vec<ConflictCandidate>,
 }
 
-/// TS `BundlerDetectionResult["bundler"]`. `version` is declared by the TS
-/// type but never set by any detector. `conflict` is present only when
+/// The bundler half of a detection result. No detector sets `version`.
+/// `conflict` is present only when
 /// the signals named more than one bundler.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct BundlerVerdict {
@@ -185,7 +183,7 @@ pub struct BundlerVerdict {
     pub conflict: Option<BundlerConflict>,
 }
 
-/// TS `BundlerDetectionResult["minifier"]`.
+/// The minifier half of a detection result.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct MinifierVerdict {
     #[serde(rename = "type")]
@@ -193,8 +191,7 @@ pub struct MinifierVerdict {
     pub tier: DetectionTier,
 }
 
-/// TS `BundlerDetectionResult`. The TS marks `bundler`/`minifier` optional
-/// but `detectBundle` always sets both, so here they are plain fields.
+/// A bundle's detection result: both halves are always set.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct BundlerDetectionResult {
     pub bundler: BundlerVerdict,

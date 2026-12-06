@@ -1,5 +1,5 @@
 //! The ordered transcript of a run whose work goes in LANES at once
-//! (`eval score --parallel-pairs N`, exp207): one SLOT per lane, in
+//! (`eval score --parallel-pairs N`): one SLOT per lane, in
 //! canonical order (a pair's slot is its place in pairs.json; the
 //! self-hop's is after every pair's). A line said into the HEAD slot (the
 //! earliest slot not yet finished) is printed at once; a line said into a

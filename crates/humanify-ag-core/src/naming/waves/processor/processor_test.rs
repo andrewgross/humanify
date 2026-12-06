@@ -1,6 +1,6 @@
-//! The processor's pure helpers (processor.ts extractRetrySnippet,
-//! buildRetryUsedNames) and the JS Set/Record order semantics they lean on,
-//! plus the wave-level pins for the collision-retry fix (2026-09-28): the
+//! The processor's pure helpers (`extract_retry_snippet`,
+//! `build_retry_used_names`) and the JS Set/Record order semantics they lean on,
+//! plus the wave-level pins for the collision-retry fix: the
 //! avoid-lists must carry the names this run already applied, and a
 //! collision-class barrier rejection gets exactly one disclosed re-ask.
 //! The ask-trace pins (the `--dump-asks` record): every re-ask records its
@@ -46,7 +46,7 @@ fn plain_config() -> crate::naming::driver::NamingConfig {
     }
 }
 
-/// The retaining test log (finding #65): the full records stay readable by
+/// The retaining test log: the full records stay readable by
 /// the pins, and the streamed rows land in its in-memory oracle.
 fn retain_log() -> crate::artifact_dump::DispatchLog {
     crate::artifact_dump::DispatchLog::retain_for_tests(plain_config().params)
@@ -94,8 +94,8 @@ fn name_of(id: &str) -> String {
 /// The stub's descriptive answer for an id: `<id>Named` — with its digits
 /// spelled as letters when the id is itself a borrowable minified name
 /// (`p01` → `pABNamed`): its own name as a word would be refused as a
-/// borrowed stem (Fix A, 2026-10-03; case-insensitively since round 2, so
-/// upper-casing no longer dodges it), which these pins are not about.
+/// borrowed stem (case-insensitively, so
+/// upper-casing does not dodge it), which these pins are not about.
 fn plain_name(id: &str) -> String {
     if crate::rename::floor::is_borrowable_stem(crate::rename::name_profile::NameProfile::Bun, id) {
         let spelled: String = id
@@ -248,8 +248,7 @@ fn a_module_collision_retry_discloses_and_lists_the_names_the_run_applied() {
 /// The wave barrier pin: two LANES of one function answer in the same
 /// round against frozen state; the loser's collision rejection seeds ONE
 /// disclosed re-ask at the next wave step, and the re-asked suggestion
-/// applies. (Discovered green 2026-09-28 — the wave machinery already
-/// had the re-ask; this pins it.)
+/// applies.
 #[test]
 fn a_cross_lane_collision_gets_exactly_one_disclosed_reask() {
     let mut params = String::new();
@@ -379,12 +378,11 @@ fn the_collision_reask_records_its_cause_and_is_bounded_in_the_ask_log() {
     assert_eq!(first_round.ask.phase, 0);
 }
 
-/// Finding #66's taken-set fix, red test: the two late functions are
+/// The shared taken snapshot: the two late functions are
 /// asked in the SAME round, so their contexts are built while the
-/// program scope's table is unchanged — they must retain ONE shared
-/// taken snapshot (the #56 pattern on the renamed-name field), not two
-/// private clones of the same names. Before the sharing fix this reads
-/// 4 (each context's own copy); after it, 2 (one snapshot, two names).
+/// program scope's table is unchanged — they retain ONE shared
+/// taken snapshot, not two private clones of the same names: the gauge
+/// reads 2 (one snapshot, two names), where private copies would read 4.
 #[test]
 fn the_late_contexts_share_one_taken_snapshot() {
     let fresh = "var q = 4;\n\
@@ -425,11 +423,10 @@ fn the_late_contexts_share_one_taken_snapshot() {
     );
 }
 
-/// Finding #66's taken-set sub-gauge, pinned on the collision fixture's
+/// The taken-set sub-gauge, pinned on the collision fixture's
 /// shape: two functions asked in the SAME later wave each cover the
-/// program scope's already-applied names in their taken sets (the probe
-/// that will flip when the private clones become shared snapshots —
-/// see `the_late_contexts_share_one_taken_snapshot`).
+/// program scope's already-applied names in their taken sets (see
+/// `the_late_contexts_share_one_taken_snapshot`).
 #[test]
 fn the_strategy_split_pins_the_taken_sets_on_a_same_wave_pair() {
     let fresh = "var q = 4;\n\
@@ -502,7 +499,7 @@ fn long_code_keeps_the_signature_and_referencing_lines_with_context() {
     );
 }
 
-/// The prompt guard's audit (2026-10-04): the snippet kept the first 80
+/// The prompt guard's audit: the snippet kept the first 80
 /// line indices in LINE order, so an identifier used often early on could
 /// crowd a later one out entirely — the retry then asked about a name its
 /// code did not contain. Every retried identifier now keeps its first
@@ -531,9 +528,7 @@ fn every_retried_identifier_survives_the_snippet_budget() {
     assert!(out.contains("var zz = make();"));
 }
 
-/// The retry do-not list's ORDER (Andrew, 2026-10-06: "prioritize the
-/// names that were chosen that already collided at the top … ahead of the
-/// globals"): the model's own refused answers first, then the taken names
+/// The retry avoid-list's ORDER: the model's own refused answers first, then the taken names
 /// that share their stem, then the program's names, then the built-ins.
 #[test]
 fn retry_used_names_lead_with_the_refused_answers_then_their_stem_then_program_names() {
@@ -637,10 +632,10 @@ fn late_provider() -> ShuffledFake {
     })
 }
 
-/// The lane round-2 ask trace (2026-09-29): a suggestion the scope-safety
+/// The lane round-2 ask trace: a suggestion the scope-safety
 /// check rejects at claim time (`shadows-child` — invisible to the used-set
-/// collision check) keeps its disclosed round-2 (the 2026-09-28 fix), and
-/// that retry's ask record now carries the REJECTION's class and code
+/// collision check) keeps its disclosed round-2, and
+/// that retry's ask record carries the REJECTION's class and code
 /// instead of the generic duplicate-failure derivation the writer falls
 /// back to. Recording only: the retry itself is byte-unchanged.
 #[test]
@@ -687,7 +682,7 @@ fn a_late_rejected_suggestions_round2_records_the_rejections_cause_and_code() {
     assert!(code.contains("paramValue"), "{code}");
 }
 
-/// The accumulation pin (2026-09-29): a collision loser whose re-asks
+/// The accumulation pin: a collision loser whose re-asks
 /// keep colliding gets the DEFAULT TWO disclosed re-asks, and the second
 /// re-ask discloses EVERY prior suggestion and why it was rejected — both
 /// failed names, each with its own conflict line, in the do-not-suggest
@@ -757,8 +752,8 @@ fn the_second_reask_discloses_every_prior_suggestion_and_is_bounded() {
     assert_eq!(retries_of(&provider), 2, "bounded: no third re-ask");
     let second = retry[1];
     let id = &second.request.identifiers[0];
-    // Every prior suggestion, oldest first, each with its reason — and,
-    // since 2026-10-04, WHO holds it.
+    // Every prior suggestion, oldest first, each with its reason and WHO
+    // holds it.
     for (failed, holder) in [
         ("eventHooks", "another function in the same scope"),
         ("q2Named", "another variable in the same scope"),
@@ -930,7 +925,7 @@ fn run_scripted(
 }
 
 /// The barrier re-asks: they carry `prior_rejects` (as a lane round-2
-/// with a duplicate does since 2026-10-06) and, unlike a lane request,
+/// with a duplicate does) and, unlike a lane request,
 /// no `prompt_body` (`retry_request` clears it).
 fn barrier_reasks(out: &crate::naming::driver::NamingOutcome) -> Vec<&super::DispatchRecord> {
     out.waves
@@ -944,7 +939,7 @@ const BORROWING_PROGRAM: &str = "var H6t = 1;\n\
      function RHe(p) {\n  return p + H6t;\n}\n\
      console.log(RHe(2), H6t);\n";
 
-/// Fix A (2026-10-03): an answer that wears ANOTHER binding's minified
+/// An answer that wears ANOTHER binding's minified
 /// name as a word (`H6tClass` borrows `H6t`) is refused like an invalid
 /// answer — a disclosed re-ask that names the borrowed stem — and the
 /// re-asked descriptive name lands. Before: the junk applied and, since
@@ -975,7 +970,7 @@ fn a_borrowed_minified_stem_answer_is_refused_and_reasked() {
     );
 }
 
-/// Fix A, the budget: a model that keeps borrowing runs the re-ask budget
+/// The borrowed-stem budget: a model that keeps borrowing runs the re-ask budget
 /// out and the binding stays UNRENAMED — never the junk, never a suffix
 /// ladder built on the junk (`H6tClassVal`).
 #[test]
@@ -1077,13 +1072,11 @@ fn a_stubborn_echo_exhausts_and_stays_a_sweep_target() {
     );
 }
 
-/// Fix B (2026-10-03): the do-not list discloses the word the MODEL said.
+/// The avoid-list discloses the word the MODEL said.
 /// `a`'s lane hears `eventHooks` (taken by the function renamed in an
-/// earlier wave) twice. Its resolution tail used to decorate it to
-/// `eventHooksVal` (which a sibling lane's answer then won at the
-/// barrier); since 2026-10-06 the tail hands the model's word to the
-/// barrier undecorated. Either way the re-ask must disclose `eventHooks`,
-/// the model's own word — never a decoration of ours: showing
+/// earlier wave) twice, and the tail hands the model's word to the
+/// barrier undecorated. The re-ask discloses `eventHooks`,
+/// the model's own word, not a decoration of ours: showing
 /// `eventHooksVal` let the model re-offer `eventHooks` and collide again.
 #[test]
 fn the_reask_discloses_the_models_own_word_not_our_decoration() {
@@ -1140,7 +1133,7 @@ fn the_reask_discloses_the_models_own_word_not_our_decoration() {
     assert!(code.contains("var eventNameKey = "), "{code}");
 }
 
-/// Finding #70's residual (2.1.86 `renderPluginItem`, 2026-10-03): a
+/// The same-name sibling carry (2.1.86 `renderPluginItem`): a
 /// minifier reuses the same short name for locals of SIBLING blocks — here
 /// three `Z`s. The close match carries the unchanged `indented` block's
 /// `Z` to its prior name (`indentColor`, applied by binding), but the
@@ -1172,7 +1165,7 @@ fn an_already_renamed_entry_never_names_an_identifier_the_call_is_asking_for() {
 }
 console.log(renderItem({ type: "plugin" }, true));
 "#;
-    // The `plugin` block is rewritten past recognition (exp225: content
+    // The `plugin` block is rewritten past recognition (content
     // similarity now pairs an edited sibling that still resembles its
     // prior self, which would carry its `Z` too).
     let fresh = r#"function r(q, $) {
@@ -1240,8 +1233,7 @@ console.log(r({ type: "plugin" }, true));
     }
 }
 
-/// The axios http adapter of 2.1.215 (`ref-scratch-0f338ffa-r1`'s rebase,
-/// 2026-10-03), reduced. An ENCLOSING scope already holds a binding named
+/// The axios http adapter of 2.1.215, reduced. An ENCLOSING scope already holds a binding named
 /// `requestOptions` (the SDK's private-field WeakMap), so the name is in
 /// every inner function's used set. A nested callback's param was already
 /// decorated to `requestOptionsVal` in an earlier wave. The adapter's `t`
@@ -1296,7 +1288,7 @@ console.log(h);
         code.contains("function (requestOptionsVar)"),
         "the answer lands on the next scope-safe decoration:\n{code}"
     );
-    // Since 2026-10-04 the decoration is the LAST resort: the lone
+    // The decoration is the LAST resort: the lone
     // collision first spends the whole disclosed re-ask budget.
     let t_reasks = barrier_reasks(&out)
         .into_iter()
@@ -1305,8 +1297,7 @@ console.log(h);
     assert_eq!(t_reasks, 2, "both disclosed re-asks before the ladder");
 }
 
-/// The adapter's shape (the lone-collision fix, 2026-10-04 — finding #74's
-/// open item).
+/// The adapter's shape (the lone-collision gap).
 const ADAPTER_PROGRAM: &str = r#"var Sx = new WeakMap();
 function g() {
   return Sx;
@@ -1437,8 +1428,8 @@ fn a_zero_reask_budget_ladders_a_lone_collision_as_before() {
     assert!(barrier_reasks(&out).is_empty());
 }
 
-/// The `validatePathVal` chain (2026-10-06 investigation: ~2,420 silent
-/// lane-end ladders per fresh run). `Vp` is named `validatePath` in an
+/// The `validatePathVal` chain (~2,420 silent lane-end ladders per fresh
+/// run before the hand-off). `Vp` is named `validatePath` in an
 /// earlier wave; `Rn`'s lane hears `a` → `validatePath` (taken), its lane
 /// retry → `validateFilePath`, which the sibling `b` claimed in round 1.
 const LANE_END_PROGRAM: &str = "function Vp(s) {\n  return s.length > 0;\n}\n\
@@ -1472,7 +1463,7 @@ fn lane_end_answer(id: &str, r: &humanify_ag_model::llm::BatchRenameRequest) -> 
     }
 }
 
-/// Item 2 (Andrew, 2026-10-06): when the lane's single retry ALSO
+/// When the lane's single retry ALSO
 /// collides, the answer goes to the barrier's DISCLOSED re-ask — never a
 /// silent `validateFilePathVal`. The re-ask's do-not list starts with
 /// BOTH refused answers, each line says who holds the name, and the clean

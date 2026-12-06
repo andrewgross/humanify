@@ -1,4 +1,4 @@
-//! The index spec (exp184, Andrew 2026-11-02): ONE committed, declarative
+//! The index spec: ONE committed, declarative
 //! file that says how an index is made — the as-of date, which packages
 //! (rules over public, replayable signals), which versions of each (rules,
 //! with per-package overrides that are rules too), the recipes and the

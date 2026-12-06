@@ -1,4 +1,4 @@
-//! The planner (exp184): a spec ([`crate::spec`]) resolved against the
+//! The planner: a spec ([`crate::spec`]) resolved against the
 //! registry snapshot into the package selections the build indexes.
 //!
 //! The resolution is RULE-DRIVEN and reproducible: the package universe
@@ -96,7 +96,7 @@ pub const SKIP_ABSENT: &str = "absent-from-registry";
 /// bug 404ing a class of names — scoped ones, say — always reaches the
 /// list, which is full of them). But a SMALL absent fraction is the
 /// legitimate tail: packages removed or unpublished since the list pin
-/// was made (213 of 17,338 on the default spec's list, 1.2% — exp184).
+/// was made (213 of 17,338 on the default spec's list, 1.2%).
 /// The rule: more than 2% of a list's names absent is an outage; at or
 /// under it, they are skipped and recorded.
 pub(crate) fn list_absence_outage(absent: usize, total: usize) -> bool {

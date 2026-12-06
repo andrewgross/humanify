@@ -1,7 +1,7 @@
 //! The module helper by shape: every form Bun and esbuild write, and the
 //! texts that only look like one. The forms are copied from real builds
 //! (esbuild 0.27.2 / 0.28.2, Bun 1.3.14, wrangler 3.114.0 re-minified by
-//! esbuild 0.28.2 — experiments/095 discovery, Results §5).
+//! esbuild 0.28.2).
 
 use crate::modules::helper_shape::find_module_helper;
 use crate::modules::identify_cjs_factory;

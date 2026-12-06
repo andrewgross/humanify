@@ -29,7 +29,7 @@ pub struct Spec {
     pub caption: &'static str,
 }
 
-/// The LLM call ledger (exp206).
+/// The LLM call ledger.
 pub const LLM_CALLS: Spec = Spec {
     present: "llmCalls",
     groups: GROUPS,
@@ -105,7 +105,8 @@ fn read(stats: &JsValue, path: &str) -> Option<f64> {
 }
 
 /// One run's digest from its `--stats-json` record; None for a run
-/// without the spec's block (for the call ledger: scored before exp206).
+/// without the spec's block (for the call ledger: a run scored by a
+/// binary that did not write it yet).
 pub fn digest(spec: &Spec, stats: &JsValue) -> Option<JsValue> {
     at(stats, spec.present)?;
     let mut o = JsObject::new();

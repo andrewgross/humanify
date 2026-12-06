@@ -1,4 +1,4 @@
-//! Statement-hash unit tests (the 06 §4 property classes at statement
+//! Statement-hash unit tests (property classes at statement
 //! scale): rename-invariance with content controls, the literal classes,
 //! optional chains, holes.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
@@ -152,11 +152,11 @@ fn statement_hash_is_deterministic() {
 }
 
 // ---------------------------------------------------------------------------
-// exp094b — the wrapper-spelling unification mirrored into the statement
-// hash. exp094 (the MatchKey arm) proved the flip population clean at the
-// function level (experiments/094-wrapper-spelling/out-fn: 29 hops, 17
-// flips at exactly 2.1.207→2.1.208, all safe, ZERO refused pairs). The
-// statement arm must answer the SAME question with the SAME rule — the
+// The wrapper-spelling unification mirrored into the statement
+// hash. The MatchKey arm found the flip population clean at the
+// function level (29 hops, 17 flips at exactly 2.1.207→2.1.208, all
+// safe, ZERO refused pairs). The
+// statement arm answers the SAME question with the SAME rule — the
 // shared predicate lives in `hash::wrapper_spelling`, and a SAFE arrow's
 // node line walks under the FunctionExpression token so the split
 // inheritance / statement twins / family permute (every STATEMENT_HASH
@@ -354,8 +354,7 @@ fn _json_used() -> serde_json::Value {
 fn the_kpi_form_keeps_the_wrapper_spelling_apart_and_statement_unifies_it() {
     // The eval scorer's statement identity (`KPI_STATEMENT`) is the
     // statement walk WITHOUT the wrapper-spelling rule: a packaging tool's
-    // arrow -> function re-serialization stays a different statement (its
-    // mass is reported apart, as `spellingIdenticalLines`), while the
+    // arrow -> function re-serialization stays a different statement, while the
     // split's `STATEMENT` form unifies the two spellings.
     use crate::hash::forms::{KPI_STATEMENT, STATEMENT};
     use crate::hash::statement_hash::statement_hash_in;

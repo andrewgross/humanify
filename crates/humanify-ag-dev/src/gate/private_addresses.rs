@@ -1,9 +1,8 @@
 //! `cargo dev no-private-addresses`: no tracked file holds a private
 //! network address (RFC 1918: 10/8, 172.16/12, 192.168/16). This repo is
-//! PUBLIC; such an address is someone's local hosting detail — the LLM
-//! server's address sat in 91 places until 2026-10-05. It lives in the
-//! git-ignored `.humanify.local.json` now, and docs write `<llm-host>`.
-//! The successor of test/no-private-addresses.test.ts, as a gate stage.
+//! PUBLIC; such an address is someone's local hosting detail. The LLM
+//! server's address lives in the git-ignored `.humanify.local.json`, and
+//! docs write `<llm-host>`.
 
 use std::path::Path;
 

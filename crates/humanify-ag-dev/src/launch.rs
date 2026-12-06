@@ -1,12 +1,10 @@
 //! Every launch line the harness makes, built in ONE place
 //! (docs/dev-harness.md §2.1 `src/launch/`): the pipeline's `--config`
-//! TOML file (the port of `experiments/lib/pipeline-config.ts`, THE writer
-//! of a launch's settings) and the pipeline binary's operational argv.
+//! TOML file and the pipeline binary's operational argv.
 //!
-//! The launch goldens recorded in exp191 / run-launch.test.ts are the
-//! contract: every runner's recorder log must equal its golden byte for
-//! byte, so the TOML rendering and the argv order here are the TS
-//! launchers' exactly.
+//! The launch goldens (`dev/eval/goldens/`) are the contract: every
+//! runner's recorder log equals its golden byte for byte, so the TOML
+//! rendering and the argv order here are the goldens' exactly.
 //!
 //! A setting is given as `section.key=value`, in the order the launcher
 //! lists them. The value is read as JSON when it parses as a number, a
@@ -17,8 +15,7 @@
 
 use crate::json::js::{JsValue, stringify};
 
-/// One `section.key=value` setting, typed the way pipeline-config.ts
-/// types it.
+/// One `section.key=value` setting, with its value as a TOML literal.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setting {
     pub key: String,
@@ -140,8 +137,7 @@ impl HumanifyArgs<'_> {
     }
 }
 
-/// The settings every eval launch carries first (run.sh `pipeline_config`,
-/// neutrality.sh `leg_flags`, walk.sh): the model's effort and
+/// The settings every eval launch carries first: the model's effort and
 /// concurrency, and the split.
 pub fn base_settings(effort: &str, concurrency: u32) -> Vec<String> {
     vec![

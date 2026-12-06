@@ -1,4 +1,4 @@
-//! The grouping/assignment strategies (WP5.2): fossil-guided
+//! The grouping/assignment strategies: fossil-guided
 //! ([`fossil`], with its cross-release matcher [`fossil_match`]), the
 //! seam-clustered fresh grouping ([`cluster`]), and the LLM namer both use
 //! for NEW names ([`namer`]).

@@ -1,6 +1,5 @@
 //! Set similarity — the ONE owner of the k-shingle windows and the Jaccard
-//! / containment ratios every matcher scores with (2026-10-13, matching
-//! unification step 1).
+//! / containment ratios every matcher scores with.
 //!
 //! What a caller shingles, and what its sets hold, stays the CALLER's:
 //! the cascade's tagged feature sets (`matching::FingerprintIndex::
@@ -17,8 +16,8 @@
 //! - [`shingle_windows`]: a stream no longer than `k` is ONE shingle of the
 //!   whole stream (so tiny contents still compare); a longer one yields
 //!   every `k`-window in order;
-//! - [`jaccard`] over two sets (both empty reads 1 — the TS
-//!   `jaccardSimilarity` rule the cascade and the close tier gate on),
+//! - [`jaccard`] over two sets (both empty reads 1 — the rule the cascade
+//!   and the close tier gate on),
 //!   [`jaccard_from_counts`] when the caller counted the intersection its
 //!   own way (an inverted index, a multiset), [`weighted_jaccard`] over
 //!   summed weights (the vendor pairing's IDF literal score);
@@ -40,8 +39,7 @@ pub fn shingle_windows<T>(tokens: &[T], k: usize) -> impl Iterator<Item = &[T]> 
     whole.into_iter().chain(windows.into_iter().flatten())
 }
 
-/// |A ∩ B| / |A ∪ B| over two sets; 1 when both are empty (TS
-/// `jaccardSimilarity`).
+/// |A ∩ B| / |A ∪ B| over two sets; 1 when both are empty.
 pub fn jaccard<T: Ord>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> f64 {
     if a.is_empty() && b.is_empty() {
         return 1.0;

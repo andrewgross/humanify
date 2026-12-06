@@ -467,7 +467,7 @@ fn an_override_by_selection_and_rank_applies_to_the_list_head() {
         "{SPEC}\n[[versions.override]]\nid = \"head\"\npolicy = \"year-all+major\"\nselection = \"impact\"\nrank_below = 2"
     );
     let res = resolved(&spec, &mut r);
-    // chalk (rank 1): as-of 2026-10-25 is over a year past every chalk
+    // chalk (rank 1): the spec's as-of date is over a year past every chalk
     // release, so the year adds nothing and the major lines are
     // unbounded — every line top, 2.4.2 included
     assert_versions(
@@ -646,7 +646,7 @@ fn a_list_members_absence_fails_loud() {
 /// A CLOSURE member the registry does not know is absence as data: the
 /// dependency graph is full of packages that are gone (a backlink-spam
 /// package's hundreds of fake dependency names are mostly unpublished —
-/// 2,342 of them on the first default-spec fetch, exp184). It is skipped
+/// 2,342 of them on the first default-spec fetch). It is skipped
 /// and recorded, never entered, never fetched again — the plan is the
 /// rest.
 #[test]
@@ -695,7 +695,7 @@ fn the_list_absence_outage_rule_boundaries() {
 /// recorded THAT, the offline replay of the same snapshot (the absent
 /// packument already on disk, the wave reporting nothing) would record
 /// a DIFFERENT plan — falsifying "the plan is a function of (spec,
-/// snapshot)" (exp184: 505 spam-cluster absentees differed, live vs
+/// snapshot)" (505 spam-cluster absentees differed, live vs
 /// offline). enter() is the only decision point: a dep the walk skips
 /// at the range guard is never recorded.
 #[test]

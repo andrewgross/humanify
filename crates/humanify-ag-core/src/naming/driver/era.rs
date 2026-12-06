@@ -1,19 +1,19 @@
-//! The naming ERA of the driver — everything `createRenamePlugin` does on
-//! the fresh AST before it is released (plugin.ts, parse → generate):
+//! The naming ERA of the driver — everything done on the fresh AST
+//! before it is released (parse → generate):
 //! the pre-naming freezes, the prior-version transfer (when a prior is
 //! given), the LLM waves, the library-prefix pass, the naming floor (and
-//! the pre-generate coverage sweep when it is not deferred), the
-//! structural invariant, and `generate`. Two entry points, one body:
+//! the pre-generate coverage sweep when it is not deferred), and
+//! `generate` (the driver checks the structural invariant on the
+//! generated text afterwards). Two entry points, one body:
 //!
 //! - [`prior_era`] inside `match_prior_version`'s stage (the phase-3
 //!   transfer stage then the waves over the TWO scope epochs the prior
-//!   match's cache clear leaves — lesson 18);
+//!   match's cache clear leaves);
 //! - [`fresh_era`] for a first version: no match, no transfer, and ONE
-//!   scope epoch (`clearBabelCacheAfterPriorMatch` is gated on a prior).
+//!   scope epoch (the cache clear happens only with a prior).
 //!
 //! Everything the era hands on is OWNED ([`NamingEra`]): the ASTs die with
-//! it, as the TS releases the naming-era AST before the post-generate
-//! passes re-parse their own texts.
+//! it, and the post-generate passes re-parse their own texts.
 
 use std::collections::HashMap;
 
@@ -86,7 +86,7 @@ pub struct EraOptions<'o> {
     pub tunables: crate::naming::waves::batch::WaveTunables,
     /// `--probe shingle-probe`: the close pairs' shingle census lines.
     pub shingle_probe: bool,
-    /// The rendered-prompt window (finding #65; `NamingConfig::prompt_window`).
+    /// The rendered-prompt window (`NamingConfig::prompt_window`).
     pub prompt_window: usize,
     /// `NamingConfig::module_naming`.
     pub module_naming: Option<crate::place::assign::namer::SplitNamerBudget>,
@@ -96,23 +96,23 @@ pub struct EraOptions<'o> {
     /// split's vendor paths and the restored-binding holds.
     pub claimed_regions: &'o [crate::naming::module_names::ClaimedRegion],
     /// What the prior release's split ledger says about its modules:
-    /// the library placement by module content key (exp211,
-    /// [`crate::naming::module_names::prior_library_packages`]; empty
+    /// the library placement by module content key
+    /// ([`crate::naming::module_names::prior_library_packages`]; empty
     /// without a prior or outside names mode) and the app modules' init
-    /// names by content (exp232,
-    /// [`crate::naming::module_names::init_identity`]; empty without a
+    /// names by content
+    /// ([`crate::naming::module_names::init_identity`]; empty without a
     /// prior).
     pub prior_modules: &'o crate::naming::module_names::PriorModuleCarry,
-    /// The raw-to-era bridge (exp166) for this file, names mode only.
+    /// The raw-to-era bridge for this file, names mode only.
     pub era_bridge: Option<crate::naming::driver::EraBridgeInput<'o>>,
-    /// The claimed units' captured restoration answers (exp160,
-    /// [`crate::libindex::table::RestorationRow`]), keyed by unit print
+    /// The claimed units' captured restoration answers
+    /// ([`crate::libindex::table::RestorationRow`]), keyed by unit print
     /// hash — empty in every other mode, and empty for an index without
     /// names tables.
     pub restorations:
         &'o std::collections::BTreeMap<String, crate::libindex::table::RestorationRow>,
     /// Per top-level statement of a text with no raw-to-era bridge, the
-    /// names the index already restored there (exp169: the vendored
+    /// names the index already restored there (the vendored
     /// factory bodies, one statement per body) — held by the same rule
     /// as the bridge's restorations. Empty everywhere else.
     pub statement_holds: &'o [std::collections::BTreeSet<String>],
@@ -216,15 +216,15 @@ pub struct WaveRecords {
     pub waves: u64,
     /// [`WaveOutcome::context_set_names`].
     pub context_set_names: usize,
-    /// [`WaveOutcome::peak_live_dispatches`] (finding #65's gauge).
+    /// [`WaveOutcome::peak_live_dispatches`].
     pub peak_live_dispatches: usize,
     /// [`WaveOutcome::peak_live_prompt_bytes`].
     pub peak_live_prompt_bytes: u64,
-    /// [`WaveOutcome::gauges`] (finding #66's owner gauges).
+    /// [`WaveOutcome::gauges`] (the per-owner memory gauges).
     pub gauges: WaveGauges,
 }
 
-/// `applyPriorVersionIfPresent`'s stats (stats.json / the coverage).
+/// The prior-version transfer's stats (stats.json / the coverage).
 #[derive(Clone, Debug, Default)]
 pub struct PriorStats {
     pub statement_twin: TransferStats,
@@ -238,7 +238,7 @@ pub struct PriorStats {
     pub binding_resolution_stats: Option<ResolutionStats>,
 }
 
-/// The naming floor's counters so far (plugin.ts `NamingFloorResult`).
+/// The naming floor's counters so far.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FloorCounts {
     pub derived: usize,
@@ -251,7 +251,7 @@ pub struct FloorCounts {
 pub struct NamingEra {
     /// The generated text (None when stopped after the waves).
     pub generated: Option<String>,
-    /// The restoration's measurement evidence (exp164; diagnostics only).
+    /// The restoration's measurement evidence (diagnostics only).
     pub era_dump: Option<crate::naming::restore::EraDump>,
     pub trail: StrategyTrail,
     pub claims: RenameClaimStats,
@@ -261,7 +261,7 @@ pub struct NamingEra {
     /// The library freeze as applied (regions.json `libraryFunctions`).
     pub library_functions: Vec<LibraryFunctionKey>,
     pub floor: Option<FloorCounts>,
-    /// The class-private member namer's counts (exp224).
+    /// The class-private member namer's counts.
     pub private_names: crate::naming::private_members::PrivateNameCounts,
     /// The pre-generate coverage sweep (fresh-anchored), when it ran.
     pub pre_sweep: Option<SweepResult>,
@@ -292,11 +292,11 @@ pub struct NamingEra {
     /// (`naming::plumbing`).
     pub plumbing: crate::naming::plumbing::PlumbingNames,
     /// The names the pipeline chose for library imports
-    /// (`naming::plumbing::name_library_imports`, 2026-10-06).
+    /// (`naming::plumbing::name_library_imports`).
     pub library_imports: crate::naming::plumbing::PlumbingNames,
     /// The module step (`naming::module_names`).
     pub module_names: crate::naming::module_names::ModuleNamingReport,
-    /// What the names mode placed (`naming::module_names`, exp156): the
+    /// What the names mode placed (`naming::module_names`): the
     /// moved modules' vendor paths for the split, and their spans (the
     /// freeze already applied them). Empty when nothing moved.
     pub library_layout: crate::naming::module_names::LibraryLayout,
@@ -466,8 +466,7 @@ pub fn prior_era<P: NameProvider>(
 }
 
 /// `--probe shingle-probe` over the stage's close pairs, in the close
-/// tier's assignment order (the TS logs inside that loop, before each
-/// pair's corroboration).
+/// tier's assignment order.
 fn shingle_probe_lines(stage: &crate::prior::MatchStage<'_, '_>) -> Vec<String> {
     use crate::matching::close::shingle_probe_line;
     let prior_idx = stage.prior.graph.function_rows_by_session();
@@ -652,13 +651,13 @@ fn run_era<P: NameProvider>(
             if let (Some(statement), Some(symbol)) = (statement, binding.symbol) {
                 frozen.push((statement, symbol.index() as u32, name.clone()));
             }
-            // exp166: the freeze holds only what the index restored —
+            // The freeze holds only what the index restored —
             // held exactly as Site A's restorations are, since no row skip
             // keeps the waves off a restored slot any more.
             holds.hold(&mut start, graph, id, &name);
         }
     }
-    // exp160, library-names plan step 7: the index's restoration answers
+    // The index's restoration answers
     // for the claimed statements, applied before anything else names —
     // through the validated path, the library hold lifted for this one
     // writer. The restored bindings are recorded carried and held, their
@@ -683,7 +682,7 @@ fn run_era<P: NameProvider>(
         library_layout.restored_spans = outcome.spans;
         era_sites = std::mem::take(&mut outcome.sites);
     }
-    // The exp164 measurement dump: the era's statement coordinates, the
+    // The measurement dump: the era's statement coordinates, the
     // freeze's bindings, the converted regions and Site A's rows —
     // diagnostics only (serialized by the CLI's `--diagnostics`).
     let era_dump = (!opts.restorations.is_empty()
@@ -717,7 +716,7 @@ fn run_era<P: NameProvider>(
         &mut start.binding_state,
     );
     // The library imports the pipeline names from their specifiers
-    // (`require("path")` -> `pathModule`), never asked (2026-10-06).
+    // (`require("path")` -> `pathModule`), not asked.
     let library_imports = crate::naming::plumbing::name_library_imports(
         semantic,
         graph,
@@ -907,8 +906,8 @@ fn run_era<P: NameProvider>(
         era.pre_sweep = sweep;
     }
     // Every naming-era pass has run: the matched module bindings'
-    // declarations carry their final (pre-reconcile) names — plugin.ts
-    // builds `priorCarry.matchMap` here, before the AST is released.
+    // declarations carry their final (pre-reconcile) names — the prior
+    // carry is built here, before the AST is released.
     era.prior_carry = pending.map(|p| PriorCarry {
         match_map: build_prior_match_map(p.matched.iter().map(|(row, prior)| {
             let b = &graph.module_bindings[*row];
@@ -950,8 +949,8 @@ fn run_era<P: NameProvider>(
     drop(ph);
     // The ledger's base stage: the AST as the naming era left it (every
     // pass before `generate` — the floor and the pre-generate sweep
-    // included), over the fresh text. Which scope OBJECTS the TS walk
-    // (`traverse(ast)`) sees decides the entry order:
+    // included), over the fresh text. Which scope OBJECTS a Babel
+    // `traverse(ast)` walk sees decides the entry order:
     // - after the generated text's validation parse cleared Babel's
     //   cache (a full bundle), every scope is a fresh crawl;
     // - with a prior, the prior-match clear left the program scope and
@@ -979,12 +978,8 @@ fn run_era<P: NameProvider>(
     era.stems = stems;
     era
 }
-/// The wrapper-body statement whose span holds `span` (exp164's dump
-/// only): the spans are statement order and do not overlap, so the last
-/// statement starting at or before the binding's identifier is its
-/// statement. `None` when the spans are unknown (no module source).
-/// How a restored binding is kept off every later namer (exp160's Site A
-/// rule, shared by exp166's restore-or-ask freeze): recorded carried and
+/// How a restored binding is kept off every later namer (Site A's rule,
+/// shared by the restore-or-ask freeze): recorded carried and
 /// library-held, its name joins the transferred set of the innermost
 /// function whose span holds it (the wave ask reads that set by name),
 /// and a module-level binding's row skips entirely. Lookups are indexed:
@@ -1068,7 +1063,7 @@ impl RestoredHolds {
     }
 }
 
-/// Names mode's era layout (exp166), once per era, before the freeze:
+/// Names mode's era layout, once per era, before the freeze:
 /// the claimed groups converted onto this era's statements through the
 /// exact raw-to-era bridge ([`crate::naming::module_names::convert_regions`]),
 /// the placement plan over them, and the freeze narrowed to what the index
@@ -1098,7 +1093,7 @@ fn plan_layout(
         layout.spans.clear();
         layout.regions = opts.claimed_regions.to_vec();
         if !opts.statement_holds.is_empty() {
-            // exp169: the vendored bodies' restored names, one statement
+            // The vendored bodies' restored names, one statement
             // per body — held exactly as the bridge's restorations are.
             let body_spans: Vec<(u32, u32)> = source
                 .body
@@ -1158,7 +1153,7 @@ fn plan_layout(
     layout
 }
 
-/// The declaration spans of the bindings Site B restored (exp166): a
+/// The declaration spans of the bindings Site B restored: a
 /// binding whose name the index restored inside the raw statement its
 /// era statement came from. A restored name that is itself a minifier
 /// token (the mint census's own gate, `rename::floor::is_minifier_token`
@@ -1187,7 +1182,7 @@ fn restored_binding_spans(
     )
 }
 
-/// The ONE hold rule over a statement list (exp166, shared by exp169's
+/// The ONE hold rule over a statement list (shared by the
 /// vendored bodies): a binding declared inside statement `i` is held
 /// when its name is one `names_of(i)` restored there and is not itself a
 /// minifier token. Sorted, the text's coordinates.
@@ -1226,6 +1221,10 @@ fn held_binding_spans<'n>(
     out
 }
 
+/// The wrapper-body statement whose span holds `span`: the spans are
+/// statement order and disjoint, so the last statement starting at
+/// or before the binding's identifier is its statement. `None` when the
+/// spans are unknown (no module source).
 fn statement_of_span(body_spans: &[(u32, u32)], span: oxc_span::Span) -> Option<usize> {
     if body_spans.is_empty() {
         return None;
@@ -1389,12 +1388,12 @@ fn function_json_index(root: &Value) -> HashMap<(u32, u32), &Value> {
     out
 }
 
-/// `collectPriorNames(priorFn)`: the placeholder mapping's names in slot
-/// order — the TS assigns slots by first occurrence in its `Object.keys`
-/// walk of the babel node (babel's PARSED field order: a SwitchCase's
-/// `consequent` before its `test`), which the Rust canonical serializer's
-/// slot order does not follow (its bytes differ by design, 02 §4a). The
-/// walk here follows [`ordered_child_keys`] over the function's ESTree
+/// The prior function's placeholder mapping's names in slot order —
+/// slots go by first occurrence in an `Object.keys` walk of the babel
+/// node (babel's PARSED field order: a SwitchCase's `consequent` before
+/// its `test`), which the canonical serializer's slot order does not
+/// follow (its bytes differ by design). The
+/// walk here follows [`crate::matching::statement_align::ordered_child_keys`] over the function's ESTree
 /// subtree; unique names, at most 40.
 fn collect_prior_names(
     index: &IdentIndex<'_>,

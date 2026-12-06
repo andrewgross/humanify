@@ -123,7 +123,7 @@ fn the_rekey_carries_exact_groups_in_prior_bundle_order() {
     };
     assert_eq!(names_of("h1"), Some(vec!["dep"]));
     assert_eq!(names_of("h2"), Some(vec!["shim-a", "shim-b"]));
-    // A carry keeps each name's prior label (finding #71).
+    // A carry keeps each name's prior label.
     assert!(
         r.names
             .values()
@@ -159,7 +159,7 @@ fn the_rekey_carries_exact_groups_in_prior_bundle_order() {
 
 #[test]
 fn the_rekey_refuses_anything_inexact() {
-    // One content key over two TS groups with different names: the bundle
+    // One content key over two prior groups with different names: the bundle
     // order between them is unknown — refused.
     let prior = vec![
         entry("a", "t1", usize::MAX, Some("K")),
@@ -172,8 +172,8 @@ fn the_rekey_refuses_anything_inexact() {
     let r = rekey_prior_by_content(&fresh, &prior);
     assert!(r.names.is_empty());
     assert_eq!(r.stats.prior_groups_ambiguous, 1);
-    // ...but the class correspondence still anchors the manifest ORDER, as
-    // the TS's hash pass did whether or not a name carried.
+    // ...but the class correspondence still anchors the manifest ORDER,
+    // whether or not a name carried.
     assert!(r.factories.iter().all(|e| e.structural_hash == "h"));
     // The same names in both: order is immaterial — carried.
     let same = vec![
@@ -234,7 +234,7 @@ fn a_bundle_without_modules_has_no_module_keys() {
     assert!(bundle_keys("function f(){return 1}module.exports=f;").is_empty());
 }
 
-/// exp200: a NAMES-mode prior tree holds its vendor bodies FORMATTED (the
+/// A NAMES-mode prior tree holds its vendor bodies FORMATTED (the
 /// formatter turns `void 0` into `undefined`, `!0` into `true`, a comma
 /// sequence into statements, ...) while the fresh factory is the bundle's
 /// raw text. The 2.1.179 -> 2.1.181 rerun across the match-key era bump
@@ -261,9 +261,9 @@ fn a_formatted_names_mode_prior_keys_like_the_raw_fresh_body() {
     assert_eq!(prior_file_content_key(&prior), key(raw), "{prior}");
 }
 
-/// exp200: the stale-era re-key carries the prior entry's FILE and runtime
-/// IDENTIFIER with its name, exactly as the current-era carry does
-/// (exp194). Without them the first hop after a match-key era bump
+/// The stale-era re-key carries the prior entry's FILE and runtime
+/// IDENTIFIER with its name, exactly as the current-era carry does.
+/// Without them the first hop after a match-key era bump
 /// re-derived every vendor module's identifier from the new hash and moved
 /// every file it had kept from an older release (2.1.178 -> 2.1.179:
 /// 38,436 vendor noise lines against main's 1,176).

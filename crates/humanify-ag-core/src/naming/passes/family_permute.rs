@@ -1,7 +1,6 @@
-//! The post-render family permutation (exp036 idea 8b) — TS:
-//! `src/rename/family-permute.ts` (the pure bucket assignment) and
-//! `src/rename/family-permute-step.ts` (members, buckets, the atomic
-//! vacate-then-fill apply).
+//! The post-render family permutation: the pure bucket assignment, and
+//! the step around it (members, buckets, the atomic vacate-then-fill
+//! apply).
 //!
 //! Top-level bindings (the wrapper function's scope, then the program's)
 //! bucket by the statement hash of their declaring statement; within a
@@ -11,7 +10,7 @@
 //! Greedy by (support desc, fresh index asc, prior index asc) over members
 //! in declaration order: deterministic, so the pass is self-hop stable.
 //!
-//! Statement-hash BYTES differ between the TS and the Rust hash (02 §4a);
+//! Of the statement hash,
 //! only the partition is read here (bucket equality across the two texts),
 //! plus the first 8 hex digits in the swap temporaries' names, which never
 //! ship and cannot collide with a program name.
@@ -505,7 +504,7 @@ pub struct FamilyPermuteOutcome {
 }
 
 /// The prior side's members by hash (plain data; the prior parse is
-/// dropped before the fresh side is built, as the TS releases it).
+/// dropped before the fresh side is built).
 /// The prior text's members by structural hash — depends on the prior
 /// alone, so it is built beside the naming era
 /// ([`PriorMembers::of`]) instead of after it.
@@ -535,8 +534,8 @@ fn prior_by_hash(
         .collect())
 }
 
-/// `runFamilyPermute(code, prior)`. Err when either text does not parse
-/// (the TS returns undefined and the caller ships its input).
+/// The family permute over `code` against the prior. Err when either
+/// text does not parse (the caller ships its input).
 pub fn run_family_permute(
     code: &str,
     prior_text: &str,

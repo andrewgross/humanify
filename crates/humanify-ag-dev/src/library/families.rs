@@ -1,5 +1,4 @@
-//! The library SCORER's package-family judgement (experiments/096
-//! `families_lib.py` over exp095's `libix.family`), kept apart from the
+//! The library SCORER's package-family judgement, kept apart from the
 //! matcher's (`humanify_ag_core::libindex::families`) on purpose: the two
 //! read the same files but spell a family differently. libix prefixes
 //! every family (`fam:uri`, `base:uri`, `scope:@x`, `fork:busboy`), so the
@@ -96,7 +95,7 @@ impl Libix {
     }
 }
 
-/// `families_lib.Families`: libix's families joined by the derived links.
+/// libix's families joined by the derived links.
 pub struct Families {
     pub libix: Libix,
     root: HashMap<String, String>,

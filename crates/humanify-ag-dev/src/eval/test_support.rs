@@ -1,7 +1,7 @@
 //! Test support shared by the eval readers' tests.
 
 /// Two texts on which GNU `diff`'s default speed heuristic charges more
-/// lines than the minimal edit script (exp222), with that minimum.
+/// lines than the minimal edit script, with that minimum.
 ///
 /// `a` is `n` distinct lines in three blocks P (n/8), M (n/2), R (the
 /// rest); `b` is P R M with every tenth line of `b` edited. A line of `b`

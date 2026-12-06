@@ -1,4 +1,4 @@
-//! The names-mode placement planner (library-names plan step 4, exp156):
+//! The names-mode placement planner:
 //! a PURE turn of the crank from library claims to vendor-placement
 //! decisions — which module regions MOVE to `vendor/<package>/<file>` and
 //! which STAY where the split would otherwise put them, each with a reason.
@@ -14,9 +14,9 @@
 //! library lands at an identical vendor path in every version.
 //!
 //! Conservatism is the policy, not a fallback. A region moves when a
-//! single package claims every one of its units, or — exp157 — when it
+//! single package claims every one of its units, or when it
 //! carries no claim at all but its whole-module key has a CLEAN index
-//! answer (one owner, one file: the bundler scatters a package between
+//! answer (one owner: the bundler scatters a package between
 //! versions and strips a module's claims, and the content key is the
 //! evidence that survives the reshuffle); an unclaimed unit interleaved
 //! with claimed ones stays (`partial` — moving would split the module
@@ -24,13 +24,13 @@
 //! (`contested`) and a whole-module key the index attributes to someone
 //! else (`index-disagrees`). A file path two regions would share moves the
 //! first region by sort key only; the loser re-paths to its own synthetic
-//! in-package name (D1, plan step 7) — a package's regions coalesce under
+//! in-package name — a package's regions coalesce under
 //! its folder, never one file beside a stayed region.
 //!
 //! Synthetic names are the index's misses: a claimed region with no clean
 //! file answer takes `module-<hash8>.js`, where hash8 is the first 8 hex
 //! of the region's own content-derived sort key — for the naming era, the
-//! module's whole statement set hashed together (exp158; the head
+//! module's whole statement set hashed together (the head
 //! statement's hash alone collided across different modules and renumbered
 //! a package's synthetic regions whenever a version's composition
 //! changed) — so neither the bundle's order nor the package's other
@@ -51,8 +51,8 @@ pub struct RegionInput {
     pub claims: Vec<Option<String>>,
     pub module: Option<String>,
     pub sort_key: String,
-    /// The package the PRIOR release filed this exact content under
-    /// (exp211), when it filed every copy under one package; `None`
+    /// The package the PRIOR release filed this exact content under,
+    /// when it filed every copy under one package; `None`
     /// without a prior or when the prior did not place it.
     pub carried: Option<String>,
 }
@@ -84,8 +84,8 @@ where
 
 /// The index's answer for a whole vendored module: every owning package
 /// with ITS source files (sorted by the caller — `LibraryIndex` rows
-/// arrive sorted). A key two packages hold keeps both owners' files
-/// (exp211): which owner the region is, is the planner's question.
+/// arrive sorted). A key two packages hold keeps both owners' files:
+/// which owner the region is, is the planner's question.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleAnswer {
     pub owners: BTreeMap<String, Vec<String>>,
@@ -93,7 +93,7 @@ pub struct ModuleAnswer {
 
 /// The planner's whole input; `module_answers` is keyed by module key.
 /// `families` says which packages are one family (the carry chooses only
-/// within the claim's family, exp211).
+/// within the claim's family).
 pub struct LayoutInput<'a> {
     pub regions: Vec<RegionInput>,
     pub module_answers: &'a BTreeMap<String, ModuleAnswer>,
@@ -173,7 +173,7 @@ fn region_want(region: &RegionInput, choice: &Choice) -> Want {
                 // A whole-module key the index gives only to OTHER
                 // packages: the claim and the index cannot both be right,
                 // so nothing moves. A key the claim's package holds beside
-                // others is no disagreement (exp211): the region takes
+                // others is no disagreement: the region takes
                 // that package's own files.
                 Some(answer) if !answer.owners.contains_key(package) => Want::Leave {
                     reason: "index-disagrees",
@@ -189,10 +189,10 @@ fn region_want(region: &RegionInput, choice: &Choice) -> Want {
                 },
             }
         }
-        // No claim on any unit — the index may still answer cleanly (exp157):
+        // No claim on any unit — the index may still answer cleanly:
         // a bundler reshuffle can strip a package's claims from a module it
         // carried in the previous version, and the whole-module key is the
-        // evidence that survives it (one owner, one file: this exact body is
+        // evidence that survives it (one owner: this exact body is
         // that package's that file). Claims that disagree stay leaves — a
         // conflict is evidence, silence is not.
         Err(reason) => match reason {
@@ -211,7 +211,7 @@ fn region_want(region: &RegionInput, choice: &Choice) -> Want {
     }
 }
 
-/// What the shared-key choice reads besides the region (exp211).
+/// What the shared-key choice reads besides the region.
 struct Choice<'a> {
     answers: &'a BTreeMap<String, ModuleAnswer>,
     families: &'a PackageFamilies,
@@ -221,9 +221,9 @@ struct Choice<'a> {
     evidence: &'a BTreeMap<String, usize>,
 }
 
-/// The bundle's dependency evidence (exp211): per package, the regions
+/// The bundle's dependency evidence: per package, the regions
 /// whose whole-module key the index gives to that package ALONE and that
-/// move on it (the claim agrees, or no claim at all — exp157's clean
+/// move on it (the claim agrees, or no claim at all — the clean index
 /// answer). Order-free: a count over the input, whatever the bundle order.
 fn bundle_evidence(input: &LayoutInput) -> BTreeMap<String, usize> {
     let mut evidence: BTreeMap<String, usize> = BTreeMap::new();
@@ -247,7 +247,7 @@ fn bundle_evidence(input: &LayoutInput) -> BTreeMap<String, usize> {
 }
 
 /// The package a claimed region is filed under when the same code is held
-/// by more than one package (exp211), else the claim:
+/// by more than one package, else the claim:
 ///
 /// 1. the PRIOR release's package for this exact content, when it is one
 ///    family with the claim (lodash and lodash-es ship the same bodies,
@@ -327,7 +327,7 @@ fn claim_verdict(region: &RegionInput) -> Result<&str, &'static str> {
 
 /// The region's file from an index answer: ONE file is it; several files
 /// take the index's MAIN file — the one whose basename is `index`, in the
-/// caller's sorted order — when the answer has one (D1, plan step 7: a
+/// caller's sorted order — when the answer has one (a
 /// package-level answer still lands the region inside the package, under a
 /// sensible name). None, and the region falls to the content-hash
 /// synthetic form below.
@@ -396,10 +396,10 @@ fn resolve_paths(input: &LayoutInput, wants: &[Want]) -> Vec<Option<String>> {
 
 /// Name each package's synthetic regions after their OWN content —
 /// `module-<first 8 of the sort key>.js`, the caller's content key — so
-/// no other region's presence and no bundle order can rename one (exp157:
-/// the ordinal scheme renumbered a package's synthetic regions whenever a
-/// version's composition added or dropped one, and unchanged content
-/// landed at a new path; exp158: the era's key is the module's whole
+/// no other region's presence and no bundle order can rename one (an
+/// ordinal scheme renumbers a package's synthetic regions whenever a
+/// version's composition adds or drops one, and unchanged content
+/// lands at a new path; the key is the module's whole
 /// statement set hashed together, since a blurred head statement alone
 /// collides across different modules). Only a tie in the sort key itself
 /// falls back to arrival order, spelled `-2`, `-3`, … after the first.

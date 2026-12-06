@@ -1,4 +1,4 @@
-//! The TS spec (src/split/layout.test.ts), case for case.
+//! The output tree layout's path rules, case by case.
 
 use super::{HUMANIFIED_SOURCE_PATH, prior_file_in_tree, split_tree_root_of};
 use std::path::{Path, PathBuf};

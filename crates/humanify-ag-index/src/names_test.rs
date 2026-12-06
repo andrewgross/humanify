@@ -1,4 +1,4 @@
-//! exp159: the names pass — a unit's restored names from the build's own
+//! The names pass — a unit's restored names from the build's own
 //! sourcemap and the package's original source. The map anchors each
 //! minified declaration to the original line it came from; the original
 //! file's identifiers pair with them line by line.

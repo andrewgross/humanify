@@ -1,6 +1,6 @@
 //! The immutable-literal extractor: what a minifier cannot rename, read the
 //! same way from an npm source file and from the bundled module it becomes
-//! (exp095 immutable-literals: 95% of lab spans keep 99-100% of their
+//! (95% of lab spans keep 99-100% of their
 //! source literals under every Bun version and esbuild).
 
 use std::collections::BTreeSet;

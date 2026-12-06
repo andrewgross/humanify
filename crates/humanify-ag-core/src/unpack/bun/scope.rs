@@ -1,4 +1,4 @@
-//! What a factory body reaches OUTSIDE itself (finding #51, then #60).
+//! What a factory body reaches OUTSIDE itself.
 //!
 //! A vendored factory runs as its own CommonJS module, where the only names
 //! bound are its own, the CJS wrapper's (`exports`, `require`, `module`,
@@ -20,13 +20,12 @@
 //!   file are the run's `toolchain::InteropHelpers` piece (P8); this module
 //!   asks it, and holds Bun's implementation of the shape question.
 //! - A pure READ of a binding the wrapper's body declares at statement
-//!   level (`ns`, `initM`, any module-level var) is BRIDGED (finding #60):
+//!   level (`ns`, `initM`, any module-level var) is BRIDGED:
 //!   the factory is still extracted, the manifest records the read as a
-//!   capture — (raw name, runtime statement ordinal, position among that
-//!   statement's declared names) — and the finish rewrites the reference to
+//!   capture — the raw name — and the finish rewrites the reference to
 //!   a lazy `require(<owner file>).<accessor>` read through the owner file's
 //!   LIVE getter, which is what the split's own cross-file references use.
-//!   Before #60 these bodies stayed in the app, and on the real
+//!   Left in the app, these bodies cost a lot: on the real
 //!   claude-code bundles ONE such read (`@aws-sdk` region config's
 //!   `(initM(), ns)` at 2.1.182) cascaded ten large library factories into
 //!   src through the dependent closure — classified library code lived in
@@ -38,8 +37,9 @@
 //!   reference would otherwise be the kept factory's var, free in the
 //!   vendor file) — the closure.
 //!
-//! If Bun changes the helpers' shape, they fall to the third answer:
-//! more app code, never a free name.
+//! If Bun changes the helpers' shape, a helper is an ordinary binding:
+//! a read of one the wrapper's body declares takes the second answer, the
+//! rest the third — not a free name.
 
 use std::collections::{HashMap, HashSet};
 
@@ -70,7 +70,7 @@ pub struct ScopePlan {
     /// Helper references inside VENDORED bodies → the canonical name.
     pub helper_edits: Vec<TextEdit>,
     /// Reads of wrapper-scope bindings a vendored body can reach through
-    /// its owner file's live accessor (finding #60), keyed by the
+    /// its owner file's live accessor, keyed by the
     /// classification's factory index, by raw name (the binding stays
     /// declared even when its statement also declares an extracted
     /// factory: the extraction removes a declarator, not the statement).
@@ -79,12 +79,12 @@ pub struct ScopePlan {
     /// accessor.
     pub bridges: Vec<BridgePlan>,
     /// The factory reference graph: per factory (classification index),
-    /// the factories its body references (exp172's app-module decision
-    /// reads it).
+    /// the factories its body references (the app-module decision reads
+    /// it).
     pub edges: Vec<HashSet<usize>>,
 }
 
-/// One bridged read (finding #60), see [`ScopePlan::bridges`].
+/// One bridged read, see [`ScopePlan::bridges`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BridgePlan {
     /// The classification's factory index whose body reads the binding.
@@ -103,8 +103,8 @@ enum Capture {
     /// A Bun runtime helper, bound from the shim under this name.
     Helper(&'static str),
     /// A binding declared by a wrapper-body statement: a vendor body's
-    /// READ reaches it through the owner file's live accessor (finding
-    /// #60). A WRITE cannot, and keeps the factory in the app.
+    /// READ reaches it through the owner file's live accessor.
+    /// A WRITE cannot, and keeps the factory in the app.
     Binding,
     /// Anything else: only the app can resolve it.
     App,

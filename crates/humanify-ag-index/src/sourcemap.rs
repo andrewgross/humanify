@@ -1,5 +1,5 @@
 //! Which npm file a bundled module came from — read from the bundler's
-//! sourcemap (the lab's `label.mjs` rule): a module's span belongs to the
+//! sourcemap: a module's span belongs to the
 //! source file owning the majority of the mapping segments inside it, and
 //! only when that file owns nearly all of them (a mixed span is nobody's).
 //! The file's nearest `package.json` under the LAST `node_modules/` names

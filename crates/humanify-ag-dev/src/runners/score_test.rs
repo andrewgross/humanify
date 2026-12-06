@@ -1,4 +1,4 @@
-//! `eval score` run for real against the run.sh recorder: every launch
+//! `eval score` run for real against the launch recorder: every launch
 //! must be byte-identical to `run-launch.golden.txt` — the protocol every
 //! binary-scored reference ran with. Also held: refusals before anything
 //! launches, a failed pair failing the run loudly (never a fallback), the
@@ -14,7 +14,7 @@ use crate::runners::recording_test::{
 
 const SCORE_ACCEPTS: &[&str] = &["run", "eval", "llm", "boot"];
 /// The committed pairs (`dev/eval/pairs.json`): the fake corpus holds
-/// every one, so the goldens record the full protocol (exp201: a const
+/// every one, so the goldens record the full protocol (a const
 /// list here silently SKIPPED the fifth pair and the goldens still passed).
 fn pairs() -> Vec<(String, String)> {
     crate::committed::eval::pairs(&crate::paths::repo_root())
@@ -151,7 +151,7 @@ fn run_score(flags: &[&str], prep: impl Fn(&Rec)) -> Result<Harness, Vec<String>
     );
     let results = repo.join(crate::paths::EVAL_RESULTS).join(&label);
     for (_, to) in pairs() {
-        // the scored leg's stats artifact (run-pipeline.ts's recorder wrote it)
+        // the scored leg's stats artifact, planted here
         std::fs::create_dir_all(&results).unwrap();
         std::fs::write(results.join(format!("{to}.stats.json")), "{}\n").unwrap();
     }
@@ -550,7 +550,7 @@ fn a_label_folder_another_live_run_writes_is_refused() {
     assert!(h.launches.is_empty(), "nothing launched: {}", h.launches);
 }
 
-// ─── parallel pairs (exp207) ─────────────────────────────────────────────
+// ─── parallel pairs ─────────────────────────────────────────────
 
 /// The recorder behind a wrapper that logs each launch's block in ONE
 /// locked append (the recorder writes a launch line, then its config
@@ -806,7 +806,7 @@ fn a_missing_input_outside_the_selected_pairs_is_not_needed() {
 
 #[test]
 fn every_rebase_records_its_llm_call_ledger() {
-    // exp207: the rebases carry ~97% of the eval's LLM calls; under
+    // The rebases carry ~97% of the eval's LLM calls; under
     // parallel load their retries / timeouts / latency must be readable
     let h = run_score(&serial_flags(), |_| {}).unwrap();
     for (from, _) in pairs() {
@@ -828,7 +828,7 @@ fn spans(h: &Harness) -> Vec<String> {
 
 #[test]
 fn one_rebase_runs_at_a_time_self_hop_pair_first_and_each_lane_says_its_wait() {
-    // exp207 r1: five rebases at once made the LLM server slower in total
+    // Five rebases at once made the LLM server slower in total
     // (43 req/s vs ~57 serial, p50 latency 3x): the default lets ONE
     // rebase run at a time, while the CPU-bound legs overlap it.
     let h = run_score(&bin_flags(), lane_recorder("2.1.85-rebased")).unwrap();

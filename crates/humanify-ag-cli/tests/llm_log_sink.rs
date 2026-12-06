@@ -1,5 +1,5 @@
-//! The humanify-ag-llm log seam lands in the `-vv` debug logger with the TS
-//! formatters (debug.log category lines, the llmRoundtrip block).
+//! The humanify-ag-llm log seam lands in the `-vv` debug logger with its
+//! formatters (category lines, the LLM roundtrip block).
 
 use std::sync::{Arc, Mutex};
 

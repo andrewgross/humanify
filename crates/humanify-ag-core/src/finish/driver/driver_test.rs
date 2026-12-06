@@ -195,7 +195,7 @@ fn the_manifest_gate_accepts_both_bundler_adapters() {
     let bun = this_runs_manifest(Some(&bun_record)).expect("bun record loads");
     assert_eq!(bun.factories.len(), 1);
     // The esbuild adapter writes the same format under its own stamp —
-    // the relink machinery is shared (exp075's port).
+    // the relink machinery is shared.
     let esbuild_record = record("esbuild");
     let esbuild =
         this_runs_manifest(Some(&esbuild_record)).expect("the esbuild record loads the same way");

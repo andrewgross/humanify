@@ -1,10 +1,9 @@
-//! The naming-stage driver (WP4.6) — TS `src/rename/plugin.ts`
-//! (`createRenamePlugin`'s returned function): the ONE place the naming
-//! stage's order lives. Every caller — the pipeline and the gate verbs
+//! The naming-stage driver: the ONE place the naming stage's order
+//! lives. Every caller — the pipeline and the gate verbs
 //! (`humanify-ag naming`, `passes`, `waves`) — runs [`run_naming`]; none keeps
 //! its own copy of the order.
 //!
-//! In plugin.ts order:
+//! In order:
 //!
 //! 1. the naming era ([`era`]): parse + graph, the pre-naming freezes
 //!    (eval/with taint, the wrapper IIFE, library functions), the
@@ -13,17 +12,18 @@
 //!    when it is not deferred), `generate`;
 //! 2. the prior-diff reconcile — when `reconcilePriorDiff && prior &&
 //!    !sourceMap && outputValid` (an Err is "did not run");
-//! 3. the deferred sweep — when `isSweepDeferred && outputValid`, over the
+//! 3. the deferred sweep — when the sweep is deferred `&& outputValid`, over the
 //!    reconciled text (anchor `reconciled`) else the generated one;
 //! 4. the family permute — unless `--disable family-permute`, when
 //!    `reconcilePriorDiff && prior && !sourceMap && !emitRenameLedger &&
 //!    outputValid`, over the last text produced;
 //! 5. the minted census of the shipped text, the coverage summary.
 //!
-//! `isSweepDeferred` = `namingFloor && namingFloorSweep && reconcilePriorDiff
-//! && prior && !sourceMap`. Source maps and the rename ledger are not
-//! ported (the Rust has no source-map output; `sourceMap` / the ledger flag
-//! only gate passes here, exactly as the TS conditions read them).
+//! The sweep is deferred ([`NamingConfig::sweep_deferred`]) when
+//! `namingFloor && namingFloorSweep && reconcilePriorDiff && prior &&
+//! !sourceMap`. There is no source-map output: `sourceMap` only gates
+//! passes here. The rename-ledger flag gates the family permute off and
+//! makes the stage hand on its ledger.
 
 pub mod era;
 pub mod library;
@@ -57,8 +57,7 @@ use crate::trail::{Anchor, StrategyTrail};
 use era::{EraOptions, FloorCounts, NamingEra, PriorStats, WaveRecords};
 use library::RecordedName;
 
-/// The plugin options that decide (`RenamePluginOptions`, the subset the
-/// Rust honours).
+/// The naming stage's options that decide.
 #[derive(Clone, Debug)]
 pub struct NamingConfig {
     /// The run's never-rename lists (the toolchain's P7 piece,
@@ -67,7 +66,7 @@ pub struct NamingConfig {
     /// How many module-level names one naming request carries — the one
     /// number the run's per-bundler tuning (the toolchain's P14 piece,
     /// `BundlerTuning::module_group_size`) decides for this stage. The
-    /// stage is handed the number, not the bundler-keyed type (review R23).
+    /// stage is handed the number, not the bundler-keyed type.
     pub module_group_size: usize,
     /// The run's bundle layout (the toolchain's P9 piece): where each
     /// side's top-level statements are — the match sides, the freezes, the
@@ -96,13 +95,13 @@ pub struct NamingConfig {
     /// `--dump-artifacts` armed: take the naming era's
     /// [`era::EraCapture`] (observation only).
     pub capture_dump: bool,
-    /// `batchSize` / `maxRetriesPerIdentifier` / `maxFreeRetries` /
-    /// `laneThreshold` (the defaults when unset) + the Rust-run re-ask
+    /// `batch_size` / `max_retries` / `max_free_retries` /
+    /// `lane_threshold` (the defaults when unset) + the re-ask
     /// budget (`--rename-retries`, `naming::reask`'s default).
     pub tunables: crate::naming::waves::batch::WaveTunables,
     /// `--probe shingle-probe`.
     pub shingle_probe: bool,
-    /// How many rendered prompts may be alive at once (finding #65) — the
+    /// How many rendered prompts may be alive at once — the
     /// CLI sizes it over the rate limiter's `max_concurrent`
     /// [`crate::naming::waves::processor::DEFAULT_PROMPT_WINDOW`]).
     pub prompt_window: usize,
@@ -113,7 +112,7 @@ pub struct NamingConfig {
 }
 
 impl NamingConfig {
-    /// `isSweepDeferred`.
+    /// Whether the sweep runs after the reconcile instead of before `generate`.
     pub fn sweep_deferred(&self, has_prior: bool) -> bool {
         self.naming_floor
             && self.naming_floor_sweep
@@ -134,32 +133,32 @@ pub struct NamingInput<'t> {
     /// `libdetect::function_carry`, the one owner.
     pub library: Option<&'t crate::libdetect::function_carry::LibraryClassification>,
     /// The names mode's claimed placement groups (`library.matching =
-    /// "names"` only, exp156): raw statement spans from the unpack, which
-    /// the era converts through `era_bridge` (exp166); with no bridge
+    /// "names"` only): raw statement spans from the unpack, which
+    /// the era converts through `era_bridge`; with no bridge
     /// (unit tests) their `statements` are taken as era ordinals. Empty =
     /// nothing was claimed.
     pub claimed_regions: &'t [crate::naming::module_names::ClaimedRegion],
     /// The prior release's modules as its split ledger records them: the
-    /// library placement by module content key (exp211: the planner keeps
+    /// library placement by module content key (the planner keeps
     /// the prior's package for a claim's family twin) and the app modules'
-    /// init names by content (exp232). Empty without a prior.
+    /// init names by content. Empty without a prior.
     pub prior_modules: &'t crate::naming::module_names::PriorModuleCarry,
-    /// The raw-to-era bridge (exp166) and the formatter's statement
+    /// The raw-to-era bridge and the formatter's statement
     /// provenance for THIS file — names mode's app file only.
     pub era_bridge: Option<EraBridgeInput<'t>>,
-    /// The claimed units' captured restoration answers (exp160), keyed by
+    /// The claimed units' captured restoration answers, keyed by
     /// unit print hash. Empty = nothing was claimed, or the index holds
     /// no names tables.
     pub restorations:
         &'t std::collections::BTreeMap<String, crate::libindex::table::RestorationRow>,
     /// Per top-level statement, the names the index already restored
-    /// there, held off every later namer (exp169: the vendored factory
+    /// there, held off every later namer (the vendored factory
     /// bodies' text, [`crate::naming::vendor_bodies`]). Empty everywhere
     /// else.
     pub statement_holds: &'t [std::collections::BTreeSet<String>],
 }
 
-/// The raw-to-era bridge (exp166, [`crate::naming::module_names::EraBridge`])
+/// The raw-to-era bridge ([`crate::naming::module_names::EraBridge`])
 /// with the formatter's statement provenance for the file being named.
 #[derive(Clone, Copy)]
 pub struct EraBridgeInput<'t> {
@@ -184,7 +183,7 @@ pub struct PassRun<T> {
     pub code: Option<String>,
 }
 
-/// What the stage hands on (`RenamePluginResult` + the gate's records).
+/// What the stage hands on (the result + the gate's records).
 pub struct NamingOutcome {
     /// The generated text (None when stopped after the waves).
     pub generated: Option<String>,
@@ -199,12 +198,12 @@ pub struct NamingOutcome {
     pub waves: WaveRecords,
     pub pre_sweep: Option<SweepResult>,
     pub floor: Option<FloorCounts>,
-    /// The class-private member namer's counts (exp224).
+    /// The class-private member namer's counts.
     pub private_names: crate::naming::private_members::PrivateNameCounts,
     /// First-round requests the private-member ask sent.
     pub private_ask_requests: usize,
     pub prior: Option<PriorStats>,
-    /// Every report (`allReports`: the processor's, then library prefix).
+    /// Every report (the processor's, then library prefix).
     pub reports: Vec<RenameReport>,
     pub processor: ProcessorReport,
     pub library_names: Vec<RecordedName>,
@@ -244,11 +243,11 @@ pub struct NamingOutcome {
     pub library_imports: crate::naming::plumbing::PlumbingNames,
     /// What the module step did (`naming::module_names`).
     pub module_names: crate::naming::module_names::ModuleNamingReport,
-    /// What the names mode placed (`naming::module_names`, exp156): the
+    /// What the names mode placed (`naming::module_names`): the
     /// moved modules' vendor paths (the split reads them) and their
     /// spans (already applied as a freeze). Empty when nothing moved.
     pub library_layout: crate::naming::module_names::LibraryLayout,
-    /// The restoration's measurement evidence (exp164; diagnostics only,
+    /// The restoration's measurement evidence (diagnostics only,
     /// never a decision input). None outside the names mode's claims.
     pub era_dump: Option<crate::naming::restore::EraDump>,
 }
@@ -317,7 +316,7 @@ pub fn run_naming<P: NameProvider>(
         .map_err(NamingError::Prior),
         None => Ok(era::fresh_era(input.fresh, &opts, provider, log)),
     };
-    // `captureSemanticBaseline` reads only the fresh text, and the family
+    // The semantic baseline reads only the fresh text, and the family
     // permute's prior index only the prior text: both are built on a
     // thread of their own while the era runs.
     let permute_may_run = !config.family_permute_disabled
@@ -366,7 +365,7 @@ pub fn run_naming<P: NameProvider>(
     // builds its own bindings, so it needs its own hold over the same
     // regions (era coordinates would point at the wrong bytes there).
     // The placed modules' generated spans, and the restoration's beside
-    // them (exp160): the passes that re-parse the generated text hold both
+    // them: the passes that re-parse the generated text hold both
     // — the prior's names must not overwrite the index's.
     let library_generated_spans: Vec<(u32, u32)> = library_layout
         .generated_spans
@@ -414,7 +413,7 @@ pub fn run_naming<P: NameProvider>(
         library_layout,
         era_dump,
     };
-    // `buildLedgerPostStages`: (input text, the pass's ledger) per pass
+    // The ledger's post stages: (input text, the pass's ledger) per pass
     // that produced code — reconcile over the generated text, the sweep
     // over the reconciled text (else the generated one).
     let mut ledger_stages: Vec<(String, crate::rename::validated::ledger::RenameLedger)> =
@@ -423,7 +422,7 @@ pub fn run_naming<P: NameProvider>(
         out.claims = out.trail.claims;
         return Ok(out);
     };
-    // `captureSemanticBaseline` + the invariant checks on the generated
+    // The semantic baseline + the invariant checks on the generated
     // text: the post-generate passes need a valid output.
     let ph = crate::profiling::phase("naming:validate+reconcile");
     let verdict_of = |baseline: Option<validate::Baseline>| match baseline {
@@ -619,7 +618,7 @@ pub fn run_naming<P: NameProvider>(
         &coverage_inputs(&out, function_count, &library),
     );
     let mut record = census_record(&census);
-    // The provenance meter (2026-09-30, Andrew's decision). The outcome
+    // The provenance meter. The outcome
     // records ARE the provenance. Two halves, declared different:
     // - `survivor_provenance_split` — the TREE-WALK join of the census's
     //   shipped-text survivors against the run's records, BY NAME (spans
@@ -837,8 +836,8 @@ fn resolution_stats(
     }
 }
 
-/// The stats record's `reask` block (the 2026-09-29 schema bump): the
-/// 2026-09-28 collision-retry counters — the processor's lane half direct,
+/// The stats record's `reask` block: the
+/// collision-retry counters — the processor's lane half direct,
 /// the sweep's re-ask half summed over the pre-generate and deferred sweeps
 /// (both are sweeps; an absent one contributes zero).
 fn reask_stats(
@@ -877,7 +876,7 @@ fn ladder_count(processor: &ProcessorReport, site: &str) -> u64 {
         .count() as u64
 }
 
-/// The stats record's `promptGuard` block (2026-10-04): the waves'
+/// The stats record's `promptGuard` block: the waves'
 /// per-site tally plus the sweeps' asked / shown / refused counts.
 fn prompt_guard_stats(
     processor: &ProcessorReport,
@@ -920,7 +919,7 @@ impl NamingOutcome {
 
     /// [`NamingOutcome::eval_stats`] with the claims of the passes that ran
     /// after the naming stage (the post-split reconcile, the bundle carry)
-    /// — the TS's `renameClaimStats()` is one run-wide counter.
+    /// — the claim stats are one run-wide counter.
     pub fn eval_stats_with(
         &self,
         later_claims: &crate::rename::validated::RenameClaimStats,

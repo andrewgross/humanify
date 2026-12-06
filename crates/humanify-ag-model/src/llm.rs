@@ -1,16 +1,16 @@
-//! The LLM boundary's data (src/llm/types.ts) and the ONE owner of the disk
-//! cache key ([`cache_key_of`]: what the endpoint receives, exp233).
+//! The LLM boundary's data and the ONE owner of the disk
+//! cache key ([`cache_key_of`]: what the endpoint receives).
 //!
 //! Why the key lives HERE and not in humanify-ag-llm: it is a pure function of
-//! these types (canonical JSON + sha256), and three crates need it —
-//! humanify-ag-llm (the cache), humanify-ag-core (the vendor namer builds its
-//! request and core must not depend on the tokio/reqwest crate), and
-//! humanify-parity (re-deriving dumped keys). humanify-ag-model is the only
-//! crate all three already depend on, and it stays free of I/O and async:
+//! these types (canonical JSON + sha256), and two crates need it —
+//! humanify-ag-llm (the cache) and humanify-ag-core (the vendor namer builds
+//! its request and core is kept free of the tokio/reqwest crate).
+//! humanify-ag-model is the
+//! crate both already depend on, and it stays free of I/O and async:
 //! the cache's DISK side (read, atomic write, shard layout) is
 //! humanify-ag-llm's alone.
 //!
-//! `NameProvider` is the synchronous seam 02 §7 specifies: core is generic
+//! `NameProvider` is the synchronous seam: core is generic
 //! over it and never sees tokio; humanify-ag-llm implements it by
 //! `block_on`-ing a bounded fan-out.
 
@@ -57,12 +57,10 @@ impl<'de> Deserialize<'de> for StrMap {
     }
 }
 
-/// A callee's signature as the naming context carries it
-/// (analysis/types.ts `CalleeSignature`). `snippet` is NOT rendered into
-/// any prompt, but it IS cache-key material (canonicalJson recurses into
-/// every own property) — so it must be carried for replay parity. It is
-/// optional only because the oracle dumps' cache-keys.jsonl dropped it
-/// (a TS dump bug, WP4.1); every real naming request sets it.
+/// A callee's signature as the naming context carries it. `snippet` is NOT
+/// rendered into any prompt, so it is not part of the cache key (the key
+/// is the rendered prompts and the model parameters). It deserializes as
+/// optional; every real naming request sets it.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 pub struct CalleeSignature {
     pub name: String,
@@ -79,7 +77,7 @@ pub struct RenameFailures {
     pub missing: Vec<String>,
     pub unchanged: Vec<String>,
     /// The previous answer's keys that belonged to NO asked identifier
-    /// (`naming::answer_keys`, finding #85) — disclosed beside the
+    /// (`naming::answer_keys`) — disclosed beside the
     /// missing ids so the model is told which keys to use. Absent from
     /// the key material when empty: every other retry keys as before.
     #[serde(default)]
@@ -87,7 +85,7 @@ pub struct RenameFailures {
 }
 
 /// One previously rejected suggestion of a re-asked identifier (the
-/// ACCUMULATED disclosure a collision re-ask carries, 2026-09-29): the
+/// ACCUMULATED disclosure a collision re-ask carries): the
 /// suggestion, and whether it was rejected as an invalid target rather
 /// than a name collision — each disclosed with its own reason.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -104,7 +102,7 @@ pub struct PriorReject {
     pub borrowed: Option<String>,
     /// WHO holds the rejected name, as the re-ask words it ("an inner
     /// function's parameter") — set by the wave barrier when the scopes
-    /// know (2026-10-04). Absent from the key material when None.
+    /// know. Absent from the key material when None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<String>,
 }
@@ -139,16 +137,14 @@ impl<'de> Deserialize<'de> for PriorRejects {
     }
 }
 
-/// One batch rename request (types.ts `BatchRenameRequest`). `None` is the
-/// TS `undefined` (the field is absent from the key material); an empty
-/// Vec is a present-but-empty array — they key differently.
+/// One batch rename request. `None` is an absent field; an empty Vec is a
+/// present-but-empty array.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchRenameRequest {
     pub code: String,
     pub identifiers: Vec<String>,
-    /// A `Set<string>` in the TS: kept in insertion order here, SORTED
-    /// (UTF-16) into the key material.
+    /// Kept in insertion order.
     pub used_names: Vec<String>,
     pub callee_signatures: Vec<CalleeSignature>,
     pub callsites: Vec<String>,
@@ -202,13 +198,13 @@ pub struct CacheKeyParams {
     pub reasoning_effort: Option<String>,
 }
 
-/// The cache key's version. 1 keyed every request field (the TS
-/// `cacheKeyOf`), including fields the model never sees — above all the
+/// The cache key's version. 1 keyed every request field,
+/// including fields the model does not see — above all the
 /// run's whole used-name set, of which a prompt shows at most the first
 /// 50 or 200 — so a change that carried one name re-keyed nearly every
-/// prompt and an A/B could not replay its control's answers (exp230: 2,535
+/// prompt and an A/B could not replay its control's answers (2,535
 /// of 4,806 new keys had a byte-identical prompt). 2 keys exactly what the
-/// endpoint receives (exp233).
+/// endpoint receives.
 pub const CACHE_KEY_VERSION: u32 = 2;
 
 /// The `response_format.type` every request sends: part of the wire body
@@ -364,7 +360,7 @@ impl Usage {
     }
 }
 
-/// One batch rename response (types.ts `BatchRenameResponse`).
+/// One batch rename response.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchRenameResponse {
@@ -383,9 +379,7 @@ impl BatchRenameResponse {
     }
 }
 
-/// What kind of failure an LLM call hit — the TS errors are classes of the
-/// openai SDK (APIError subclasses, APIConnectionError,
-/// APIConnectionTimeoutError) or anything a provider throws.
+/// What kind of failure an LLM call hit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LlmErrorKind {
     /// A non-2xx HTTP response (`APIError`, `status` set).
@@ -401,8 +395,8 @@ pub enum LlmErrorKind {
     Other,
 }
 
-/// An LLM call failure: the message and status the TS retry classifier
-/// reads (`isRetryableError` matches on both).
+/// An LLM call failure: the kind, message and status the retry classifier
+/// reads (`is_retryable` in humanify-ag-llm).
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 #[error("{message}")]
 pub struct LlmError {
@@ -421,12 +415,11 @@ impl LlmError {
     }
 }
 
-/// A request plus the prompts rendered for it. The TS provider renders the
-/// user prompt itself (`buildBatchUserPrompt`, prompts.ts — WP4.2); in the
-/// port rendering is core's (`core::naming::prompts`), a pure function done
+/// A request plus the prompts rendered for it. Rendering is core's
+/// (`core::naming::prompts`), a pure function done
 /// before dispatch, so the client only sends what it is given. The cache
-/// keys on the rendered text (what the model sees), never on `request`
-/// (exp233); `request` is what the caller checks the answer against.
+/// keys on the rendered text (what the model sees), not on `request`;
+/// `request` is what the caller checks the answer against.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LlmCall {
     pub request: BatchRenameRequest,
@@ -491,7 +484,7 @@ impl CallSite {
 pub type OnCallDone<'a> =
     dyn FnMut(usize, Result<BatchRenameResponse, LlmError>) -> Vec<(usize, LlmCall)> + 'a;
 
-/// The synchronous LLM seam (02 §7): one wave of calls in, one result per
+/// The synchronous LLM seam: one wave of calls in, one result per
 /// call out, same order. Implementations bound their own concurrency.
 pub trait NameProvider {
     fn run_wave(&self, calls: Vec<LlmCall>) -> Vec<Result<BatchRenameResponse, LlmError>>;
@@ -534,34 +527,34 @@ impl<T: NameProvider + ?Sized> NameProvider for &T {
     }
 }
 
-/// Endpoint configuration (types.ts `LLMConfig`), resolved by the CLI.
+/// Endpoint configuration, resolved by the CLI.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LlmConfig {
     /// Base URL, e.g. "http://<llm-host>:8000/v1".
     pub endpoint: String,
     pub api_key: String,
     pub model: String,
-    /// `max_tokens` per request (TS default 6000).
+    /// `max_tokens` per request (default [`DEFAULT_MAX_TOKENS`]).
     pub max_tokens: u64,
-    /// Sent as-is (TS default 0 — reproducible reruns).
+    /// Sent as-is (default 0 — reproducible reruns).
     pub temperature: f64,
     /// Per-attempt timeout (`DEFAULT_LLM_TIMEOUT_MS` = 300000).
     pub timeout_ms: u64,
     /// `reasoning_effort` in the body only when set.
     pub reasoning_effort: Option<String>,
-    /// The openai SDK's own retry budget under the rate limiter's (SDK
-    /// default 2 — the TS never overrides it).
+    /// The SDK layer's own retry budget under the rate limiter's (default
+    /// 2).
     pub sdk_max_retries: u32,
 }
 
-/// The TS `DEFAULT_LLM_TIMEOUT_MS` (commands/default-args.ts).
+/// The default per-attempt timeout.
 pub const DEFAULT_LLM_TIMEOUT_MS: u64 = 300_000;
 
-/// The TS default `max_tokens` (completion budget per request).
+/// The default `max_tokens` (completion budget per request).
 pub const DEFAULT_MAX_TOKENS: u64 = 6000;
 
 impl LlmConfig {
-    /// The TS constructor's defaults for everything the caller leaves out.
+    /// The defaults for everything the caller leaves out.
     pub fn new(endpoint: &str, api_key: &str, model: &str) -> Self {
         LlmConfig {
             endpoint: endpoint.to_string(),
@@ -576,8 +569,7 @@ impl LlmConfig {
     }
 }
 
-/// Rate limiting (types.ts `RateLimitConfig`; defaults from
-/// rate-limiter.ts's constructor).
+/// Rate limiting.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RateLimitConfig {
     pub max_concurrent: usize,

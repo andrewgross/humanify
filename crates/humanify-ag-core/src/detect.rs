@@ -1,17 +1,13 @@
-//! Stage 1: bundle detection (TS: src/detection/detect.ts, WPB.1) — which
+//! Stage 1: bundle detection — which
 //! bundler wrapped the input and which minifier produced it, from string
 //! signals in the first 16K UTF-16 code units. A pipeline stage, not a CLI
-//! concern (02 §2): the CLI's `--bundler` / `--minifier` overrides are
+//! concern: the CLI's `--bundler` / `--minifier` overrides are
 //! applied on top of this verdict by the caller.
 //!
 //! Gate: `humanify-ag detect <input>` prints `serde_json::to_string` of the
-//! verdict, byte-compared with the TS `JSON.stringify(detectBundle(code))`.
-//! (test/parity/wpb1-detect-probe.ts). Since 2026-10-04 the bundler
-//! verdict departs from the TS on purpose: it is decided by signal
-//! STRENGTH, not by detector order, and carries a `conflict` when the
-//! signals name more than one bundler (toolchain review R3/R19). On input
-//! whose signals agree — every Claude Code release walked — the JSON is
-//! byte-identical to before.
+//! verdict. The bundler verdict is decided by signal STRENGTH, not by
+//! detector order, and carries a `conflict` when the signals name more than
+//! one bundler.
 
 pub mod js_text;
 pub mod signals;
@@ -49,7 +45,7 @@ const BUNDLER_DETECTORS: [fn(&str) -> Vec<DetectionSignal>; 6] = [
 /// the scan window ([`runtime_prologue`]): once the module helper wraps
 /// its first module the text is module bodies, whose own runtimes (a
 /// dependency built by esbuild or webpack, a bundle shipped as a string)
-/// are not this bundle's (exp096: 7 of 67 Bun `--target node` builds were
+/// are not this bundle's (7 of 67 Bun `--target node` builds were
 /// named after such code). Bun's debug ID is read from the input's end;
 /// the minifier from the whole window.
 pub fn detect_bundle(code: &str) -> BundlerDetectionResult {
@@ -94,7 +90,7 @@ fn candidates(signals: &[DetectionSignal]) -> Vec<ConflictCandidate> {
 }
 
 /// The bundler verdict, by STRENGTH (the ranking's rules are on
-/// [`SignalStrength`]; toolchain review R3/R19): the bundler whose
+/// [`SignalStrength`]): the bundler whose
 /// strongest signal outranks every other bundler's, at that signal's tier
 /// (`definitive`, or `likely` for a weak token alone). Two bundlers at the
 /// strongest rank is a tie: `unknown`. Whenever the signals name more than
@@ -125,7 +121,7 @@ pub(crate) fn pick_bundler(signals: &[DetectionSignal]) -> BundlerVerdict {
     }
 }
 
-/// The highest-tier minifier signal; ties keep the EARLIEST (the TS
+/// The highest-tier minifier signal; ties keep the EARLIEST (the
 /// `reduce` replaces the accumulator only on a strictly greater rank).
 fn pick_minifier(signals: &[DetectionSignal]) -> MinifierVerdict {
     let best = signals

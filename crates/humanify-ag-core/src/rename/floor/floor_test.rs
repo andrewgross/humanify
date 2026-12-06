@@ -1,4 +1,4 @@
-//! The borrowed-minified-stem answer filter (2026-10-03): the known junk
+//! The borrowed-minified-stem answer filter: the known junk
 //! from the scratch-base eval is caught, and the legitimate digit-bearing
 //! names the replay found stay legal.
 
@@ -81,7 +81,7 @@ fn only_digit_bearing_minifier_tokens_of_three_or_more_units_are_stems() {
     }
 }
 
-/// Round 2, the CASE gap (ref-scratch-0f338ffa review, 2026-10-03): the
+/// The CASE gap: the
 /// model re-cases the stem it borrows — `go4Function` where the program
 /// binds `Go4`, `gr9Entries` for `GR9`, `k2hResult` for `K2H`. The stem
 /// comparison is case-insensitive; the disclosed stem is the answer's own
@@ -102,8 +102,8 @@ fn a_recased_borrowed_stem_is_refused() {
     }
 }
 
-/// Round 2, the SPLITTER gap: `S2KFunction` split as `S2` + `KFunction`,
-/// so the program's `S2K` was never tested. At a digit boundary the run
+/// The SPLITTER gap: `S2KFunction` splits as `S2` + `KFunction`,
+/// which alone would leave the program's `S2K` untested. At a digit boundary the run
 /// of capitals before the next capitalised word continues the stem.
 #[test]
 fn a_stem_continued_by_capitals_after_its_digit_is_refused() {
@@ -158,9 +158,8 @@ fn the_widened_predicate_keeps_legitimate_names_legal() {
     for answer in ["emptyFn3", "noopFn3", "isE2E", "runE2ETests"] {
         assert_eq!(borrowed_minified_stem(answer, &replayed), None, "{answer}");
     }
-    // A version number spelled with `_` (`To4_5` = "to 4.5"): the one
-    // legitimate name main's predicate refused in the round-2 replay
-    // (the 2.1.85 program binds `To4`).
+    // A version number spelled with `_` (`To4_5` = "to 4.5"): a
+    // legitimate name (the 2.1.85 program binds `To4`).
     assert_eq!(
         borrowed_minified_stem(
             "migrateSonnet1mTo4_5",
@@ -179,7 +178,7 @@ fn the_widened_predicate_keeps_legitimate_names_legal() {
     assert_eq!(borrowed_minified_stem("ss7Initializer", &other), None);
 }
 
-/// Round 2, the IDENTITY ECHO: a minifier-shaped name of two or more
+/// The IDENTITY ECHO: a minifier-shaped name of two or more
 /// units answered with ITSELF (`{"yl":"yl"}`) is refused; a single letter
 /// (a loop counter may stay), a real short word, a convention
 /// placeholder and any descriptive name keep their echo.
@@ -200,7 +199,7 @@ fn an_echoed_multi_letter_minified_name_is_refused() {
 /// 2.1.216 census) is NOT an exempt stem: a 4-unit Bun-shaped mint headed
 /// `it2` is minted like any other (`It2K`, `it2A`). It no longer needs
 /// the exemption it was added for: under the shared renamer shape
-/// (2026-10-06) the model's long `it2…` names are not mint-shaped at all,
+/// the model's long `it2…` names are not mint-shaped at all,
 /// so they stay legal answers and are never counted as carried junk.
 #[test]
 fn it2_is_not_an_exempt_stem_and_model_chosen_it2_names_stay_legal() {
@@ -226,11 +225,10 @@ fn it2_is_not_an_exempt_stem_and_model_chosen_it2_names_stay_legal() {
     }
 }
 
-/// 2026-10-06 (scan B1): the Bun profile's `$`-anywhere and `_`-tail
-/// shape rules were what refused an answer copying a `$`/`_`-bearing
-/// minified name (`initJw$`, `assignUw_`, `n$_Result` — recorded answers
-/// in the latest eval logs). Those rules are gone; the PROGRAM LOOKUP
-/// catches the copy instead: a `$`/`_`-bearing piece of the answer that is
+/// No shape rule refuses an answer copying a `$`/`_`-bearing
+/// minified name (`initJw$`, `assignUw_`, `n$_Result` — recorded
+/// answers). The PROGRAM LOOKUP
+/// catches the copy: a `$`/`_`-bearing piece of the answer that is
 /// one of this program's minified names, with a digit or a capital so it
 /// cannot be a word (`$el`, `is_`), spelled EXACTLY so (case-folded, the
 /// replay refused `$jQuery` for the program's `$J`).

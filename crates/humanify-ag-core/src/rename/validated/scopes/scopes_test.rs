@@ -1,12 +1,11 @@
-//! The Babel scope view against the TS probe (WP3.1).
+//! The Babel scope view against its frozen spec.
 //!
-//! `test/parity/wp31-scope-probe.mjs` runs the REAL @babel/traverse over the
-//! corpus in `test/parity/wp31-snippets.mjs` and prints every scope, every
+//! `test/parity/wp31-scope-view.json` records what the REAL @babel/traverse
+//! reports over a snippet corpus: every scope, every
 //! binding (in `Object.keys` order — registration order is a decision input
 //! downstream), each binding's kind, owner scope, reference paths and
 //! constant violations (node type, span, `path.scope`), and the program's
-//! globals. Frozen at `test/parity/wp31-scope-view.json`. The Rust view must
-//! reproduce it exactly, case for case.
+//! globals. The view reproduces it exactly, case for case.
 
 use serde_json::{Value, json};
 
@@ -26,7 +25,7 @@ fn site_json(view: &BabelScopes, site: &Site) -> Value {
     })
 }
 
-/// The probe's JSON shape, minus `path` (Babel's node-type name for
+/// The spec's JSON shape, minus `path` (Babel's node-type name for
 /// `binding.path`, which the view keeps as an oxc node).
 fn view_json(view: &BabelScopes) -> Value {
     let mut scopes: Vec<Value> = (0..view.scopes.len())

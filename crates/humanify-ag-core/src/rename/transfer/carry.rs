@@ -1,7 +1,6 @@
-//! What the match stage collects FOR THE SPLIT (WP3.2) — TS originals:
-//! `src/split/prior-carry.ts` (`MatcherCarry` / `PriorCarry`, forwarded
-//! whole through the rename layers) and `src/rename/prior-match-map.ts`
-//! (`buildPriorMatchMap`, the split's binding-identity map).
+//! What the match stage collects FOR THE SPLIT: the carry ([`MatcherCarry`] /
+//! [`PriorCarry`], forwarded whole through the rename layers) and the split's
+//! binding-identity map ([`build_prior_match_map`]).
 //!
 //! The carry is read while the prior AST is alive (the only moment it can
 //! be — re-parsing the prior at split time held two bundle graphs at once,
@@ -33,7 +32,7 @@ pub fn empty_matcher_carry() -> MatcherCarry {
 
 /// The carry of one prior text: each top-level statement's source slice
 /// (spans are the inventory's — the wrapper body's statements when a
-/// wrapper exists, the program body's otherwise: TS `topLevelStatements`).
+/// wrapper exists, the program body's otherwise).
 pub fn matcher_carry(prior_text: &str, statement_spans: &[oxc_span::Span]) -> MatcherCarry {
     MatcherCarry {
         statement_texts: statement_spans
@@ -52,7 +51,7 @@ pub fn matcher_carry(prior_text: &str, statement_spans: &[oxc_span::Span]) -> Ma
 /// module bindings (final name = the binding's name after every rename
 /// pass). Only FLIPPED bindings count (a pinned name needs nothing to
 /// inherit); a final name seen with two different priors is poisoned and
-/// dropped. Insertion order is kept (the TS Map).
+/// dropped. Insertion order is kept.
 pub fn build_prior_match_map<'a>(
     refs: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Vec<(String, String)> {

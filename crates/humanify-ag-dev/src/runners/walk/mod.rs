@@ -1,9 +1,8 @@
 //! `eval walk <from>..<to> --walk-dir D`: a real VERSION WALK of the
 //! pipeline, the way releases would actually be processed — the first
 //! version cold with no prior, then every hop humanifies version N with
-//! version N-1's OWN output as `--prior-version` (the port of
-//! `experiments/walk/walk.sh`; its dead `--pipeline ts` mode is gone with
-//! the TS pipeline). Then the report (`report`).
+//! version N-1's OWN output as `--prior-version`. Then the report
+//! (`report`).
 //!
 //! Layout of the walk dir:
 //! - `manifest.json`: the binary (sha256, commit), versions, endpoint /
@@ -16,12 +15,13 @@
 //! - `runs/<v>.hop.json`: THE per-hop record (exit, wall, peak RSS, boot,
 //!   prior); `runs/<v>-run.json` the run manifest; `runs/<v>.stats.json`,
 //!   `.stdout`, `.log`, `-boot.json`;
-//! - `cards/<a>__<b>.json`: the scorecard of hop a->b (the report's).
+//! - `cards/<a>__<b>.labels.json`, `.lines.json`: the label card and the
+//!   changed-line counts of hop a->b (the report's).
 //!
 //! Rules it obeys: cold — no LLM cache, ever (rule 10); the model comes
 //! from the eval's pairs.json and the endpoint from the same resolver the
 //! eval asks; names mode reads the eval's prebuilt index (never a run-time
-//! build); the boot gate pins its model. No host-wide lock (exp205): the
+//! build); the boot gate pins its model. No host-wide lock: the
 //! walk CLAIMS its walk dir (`super::claim`), so a second walk — or a
 //! `--resume` — into a dir a live walk is writing is refused at once; what
 //! runs beside it is the coordinator's call. A boot failure is recorded, never fatal;
@@ -29,10 +29,9 @@
 //! continues on that tree; only a hop that leaves NO tree aborts (the next
 //! hop has no prior).
 //!
-//! Fixed while porting (exp198): every walk hop's run manifest called its
-//! prior the ARCHIVE (`priorKindOf` names every non-`-rebased` prior so)
-//! and warned "scored against the ARCHIVE prior"; a walk prior is the
-//! walk's previous hop, recorded as `walk-previous-hop`, and nothing warns.
+//! A walk prior is the walk's previous hop, recorded in the run manifest
+//! as `walk-previous-hop`: it is not an archive prior, and nothing warns
+//! about one.
 
 pub mod history;
 pub mod hunks;

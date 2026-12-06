@@ -1,4 +1,4 @@
-//! The call ledger is RECORDING ONLY (exp206): timing, completion order
+//! The call ledger is RECORDING ONLY: timing, completion order
 //! and the answer verdicts must never reach a decision or the emitted
 //! tree. That holds by construction when nothing that decides can read
 //! it, so this test pins the construction:

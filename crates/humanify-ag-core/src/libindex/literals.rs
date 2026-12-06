@@ -1,11 +1,10 @@
 //! Immutable literals: the parts of a module a minifier never renames —
-//! the library index's bundler-independent evidence (exp095
-//! immutable-literals; docs/design/library-index.md §7).
+//! the library index's bundler-independent evidence
+//! (docs/design/library-index.md §7).
 //!
 //! One extractor for both sides of a lookup: the offline builder reads npm
-//! SOURCE files ([`LiteralMode::Source`]), the pipeline will read a
-//! bundled module ([`LiteralMode::Bundled`]). The rules are the lab's
-//! (`immutable-literals/scripts/lits.mjs`), ported:
+//! SOURCE files ([`LiteralMode::Source`]), the pipeline reads a
+//! bundled module ([`LiteralMode::Bundled`]). The rules:
 //!
 //! - `S:<text>` a string: a string literal, a template chunk, a folded
 //!   `"a" + "b"` (the whole and its parts);

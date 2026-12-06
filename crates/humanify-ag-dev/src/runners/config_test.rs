@@ -1,5 +1,5 @@
 //! The runners' settings, resolved once from the parsed command line and
-//! pairs.json (the cases eval-score-args.test.ts held for eval.ts): the
+//! pairs.json: the
 //! naming mode and its index, the neutrality defaults the workdir carries,
 //! the refusals that happen before anything builds, and the label guard.
 

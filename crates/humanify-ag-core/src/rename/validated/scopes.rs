@@ -1,12 +1,12 @@
-//! Babel's scope model, reconstructed over oxc (WP3.1).
+//! Babel's scope model, reconstructed over oxc.
 //!
-//! Every legality rule in `src/rename/validated-rename.ts` reads BABEL's
+//! Every legality rule of the validated rename reads BABEL's
 //! scope objects: `scope.bindings` (own map, keyed by the CURRENT name),
 //! `scope.parent`, `binding.referencePaths` / `binding.constantViolations`
 //! (each path with its own `path.scope` and node span), `scope.block`'s span,
 //! and the program's `globals`. oxc's `Scoping` answers a different model in
-//! a handful of places the probe (`test/parity/wp31-scope-probe.mjs`, frozen
-//! at `test/parity/wp31-scope-view.json`) pinned, so this view is rebuilt
+//! a handful of places the frozen spec (`test/parity/wp31-scope-view.json`)
+//! pins, so this view is rebuilt
 //! from AST ANCESTRY by Babel's own rules rather than read off oxc's scopes:
 //!
 //! - a catch clause and its body are ONE Babel scope (oxc: the param lives in
@@ -35,8 +35,8 @@
 //! References are RE-RESOLVED by name through these maps (Babel's crawl
 //! does exactly that), so oxc's resolution never leaks in. Iteration over
 //! a scope's bindings reproduces `Object.keys(scope.bindings)` —
-//! registration order — because downstream TS reads it as a decision input
-//! (function-bindings.ts, context-builder.ts; porting lesson 4).
+//! registration order — because downstream code reads it as a decision
+//! input (the owned-binding collection, the naming context).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -254,8 +254,7 @@ pub struct BabelBinding {
     /// `binding.constantViolations`, in Babel's order.
     pub violations: Vec<Site>,
     /// Per violation (parallel to `violations`), the identifier spans of
-    /// THIS binding it writes — `violationWriteTargetPaths` (the rename
-    /// ledger's write occurrences).
+    /// THIS binding it writes (the rename ledger's write occurrences).
     pub violation_targets: Vec<Vec<Span>>,
     /// The export declaration (`export var/let/const/function/class`,
     /// `export default function/class`) that is an ancestor-or-self of
@@ -267,7 +266,7 @@ pub struct BabelBinding {
     /// own declaration (`export function f(){}`, `export default class C{}`).
     pub export_declaration_id: bool,
     /// The binding's own name IS a module export name, so renaming it would
-    /// change the module's API (finding #55): the id of `export function` /
+    /// change the module's API: the id of `export function` /
     /// `export class`, or a binding declared by `export var/let/const`
     /// (destructured too). NOT `export default function f` (exported as
     /// `default`) and NOT a specifier's local (`export { a as b }` keeps
@@ -279,7 +278,7 @@ pub struct BabelBinding {
     /// for a `var` it can sit in a scope below the owner — a catch body.
     /// The capture guard reads the span (a catch param renamed onto it,
     /// 16-findings-queue #15); `shadows-child` reads the scope (the var
-    /// renamed onto the catch param, exp212).
+    /// renamed onto the catch param).
     pub initialized_declarator: Option<(Span, BScopeId)>,
 }
 
@@ -1342,7 +1341,7 @@ pub(crate) enum WriteSite {
 /// assignment / update / for-in-of that owns the position, stopping at
 /// statement and function boundaries. One owner of this question for the
 /// validated-rename scope view (graph.rs's `is_babel_assignment_target`
-/// answers the narrower "under an assignment's left" for the WP1.4 edges).
+/// answers the narrower "under an assignment's left" for the graph's edges).
 pub(crate) fn babel_write_site(nodes: &AstNodes<'_>, id: NodeId) -> Option<(WriteSite, NodeId)> {
     let span = nodes.get_node(id).span();
     let mut child = id;

@@ -1,9 +1,9 @@
-//! The `--config <file>` TOML file (config sweep step 5, 2026-10-13;
+//! The `--config <file>` TOML file (config sweep step 5;
 //! docs/config-consolidation.md §3).
 //!
-//! Every setting is a KEY in the [`KEYS`] registry: its section and name,
+//! Every setting is a KEY in the [`super::keys::KEYS`] registry: its section and name,
 //! its type and range, its compiled-in default, its one-line meaning, and
-//! its flag — every key is a flag, every flag a key (exp179; the name is
+//! its flag — every key is a flag, every flag a key (the name is
 //! derived, [`Key::flag_name`]). The registry is the ONE place a setting is
 //! declared: the file is checked against it (strict keys, typed values,
 //! ranges), the command line is generated from it (`crate::surface`), the
@@ -11,7 +11,8 @@
 //! rendered from it ([`render_example`]; a test holds the committed file
 //! byte-equal).
 //!
-//! Refusals are loud and collected, before any work (§3.1): a file that is
+//! Refusals are loud and collected, before any work
+//! (docs/config-consolidation.md §3.1): a file that is
 //! missing or not TOML, an unknown key (with a "did you mean"), a wrong
 //! type, an out-of-range value, and a flag that disagrees with the file. A
 //! flag and the file agreeing is fine, and the record says both set it.
@@ -176,8 +177,8 @@ pub fn resolve(flags: &[FlagValue], file: Option<&ConfigFile>) -> (Resolved, Vec
 }
 
 /// `humanify.example.toml`: every key, its flag, its default and its
-/// meaning, rendered from the registry. Every key line is commented out
-/// (exp179): every key is also a flag, and a line copied verbatim would
+/// meaning, rendered from the registry. Every key line is commented out:
+/// every key is also a flag, and a line copied verbatim would
 /// make its flag a conflict — uncomment what the file should set.
 pub fn render_example() -> String {
     crate::registry::render_example(registry(), HEADER)

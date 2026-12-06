@@ -1,9 +1,9 @@
-//! Source confirmation of a unit row (exp213): a row is kept only when the
+//! Source confirmation of a unit row: a row is kept only when the
 //! source file its build's sourcemap assigns it to CONFIRMS it — the
 //! unit's string literals and static property names appear in that file's
 //! text.
 //!
-//! Why (experiments/210-precision-breakdown §5b): a bundler's map can file
+//! Why: a bundler's map can file
 //! one module's code under a neighbouring source. In 35 node-target shards
 //! of readable-stream dependents, Bun 1.4.0's map files string_decoder's
 //! and safe-buffer's statements under readable-stream's

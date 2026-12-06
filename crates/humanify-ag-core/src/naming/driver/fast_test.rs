@@ -107,7 +107,7 @@ fn config() -> NamingConfig {
     }
 }
 
-/// The retaining test log (finding #65): the full records stay readable
+/// The retaining test log: the full records stay readable
 /// for the fingerprints, and the streamed rows land in its in-memory
 /// oracle (the bulk builders' byte-identity comparison).
 fn retain_log() -> crate::artifact_dump::DispatchLog {
@@ -278,7 +278,7 @@ fn with_a_prior_any_completion_order_ships_the_same_bytes() {
 }
 
 // ---------------------------------------------------------------------------
-// Finding #65: the bounded rendered-prompt window, and the per-dispatch
+// The bounded rendered-prompt window, and the per-dispatch
 // log's modes
 // ---------------------------------------------------------------------------
 
@@ -318,7 +318,7 @@ fn a_bounded_prompt_window_ships_the_unbounded_rounds_bytes() {
 
 /// The log's streamed rows are BYTE-IDENTICAL to the bulk builders over
 /// the same dispatches (the frozen dump format), and the ask rows match
-/// the bulk ask builder — the two halves of finding #65's fix.
+/// the bulk ask builder.
 #[test]
 fn the_log_streams_the_bulk_builders_bytes() {
     let fresh = fixture();
@@ -371,7 +371,7 @@ fn the_log_streams_the_bulk_builders_bytes() {
     assert_eq!(log.ask_rows(), asks, "asks.jsonl, row for row");
 }
 
-/// A run with neither dump flag retains NOTHING per ask (finding #65: the
+/// A run with neither dump flag retains NOTHING per ask (the
 /// accumulated records were the ~99GB holder) — no records, no ask rows,
 /// no prompt rows; `--dump-asks` alone keeps the ask rows but never a
 /// prompt.
@@ -440,7 +440,7 @@ fn the_off_log_retains_nothing_and_the_asks_log_keeps_rows_only() {
 /// A dump-streaming run (`--dump-artifacts`, real part files) ships the
 /// SAME prompts.jsonl bytes as the bulk builders over
 /// a retaining run's dispatches — the pipelined rounds' records were
-/// REBUILT at their canonical commit ([`Prepared::Replay`], finding #65),
+/// REBUILT at their canonical commit ([`Prepared::Replay`]),
 /// so this is the rebuild's byte-identity proof.
 #[test]
 fn a_dump_streaming_run_replays_the_prepared_records_bytes() {

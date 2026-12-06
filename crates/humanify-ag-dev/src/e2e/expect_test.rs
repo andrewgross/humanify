@@ -1,5 +1,5 @@
-//! The e2e stage's KNOWN-GAP mechanism and fixture expectations (ported
-//! from test/e2e-known-gaps.test.ts): a fixture that records a gap the
+//! The e2e stage's KNOWN-GAP mechanism and fixture expectations: a fixture
+//! that records a gap the
 //! pipeline has today stays green only while it fails EXACTLY the declared
 //! way — a different failure, or a pass, fails the stage.
 

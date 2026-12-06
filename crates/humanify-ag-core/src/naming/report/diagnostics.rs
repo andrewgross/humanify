@@ -1,10 +1,9 @@
-//! `buildDiagnosticsReport` — the
-//! `--diagnostics` JSON: per-identifier outcomes from the rename reports,
-//! the strategy trail with its funnel (the TS `StrategyTrailReport` shape:
+//! The `--diagnostics` JSON: per-identifier outcomes from the rename
+//! reports, the strategy trail with its funnel (`trails` + `funnel`:
 //! raw UTF-16 declaration spans and Babel `line:col` locs in each row's
 //! anchored text), the contention events, the totals-first identifier
 //! ledger and the pattern roll-ups. `placementTrails` is the split's
-//! (WP5.x) and is appended by it.
+//! and is appended by it.
 
 use std::collections::HashMap;
 
@@ -230,8 +229,7 @@ fn classify(reports: &[RenameReport]) -> Buckets {
 /// the four anchored ones (the post-split reconcile, per split file).
 #[derive(Clone, Debug, Default)]
 pub struct ExtraText {
-    /// The split file's tree-relative path — the rows' text label (07 §1's
-    /// path key space; finding #50: these rows used to say "generated").
+    /// The split file's tree-relative path — the rows' text label.
     pub file: String,
     /// The text the rows' spans index (the file as the pass parsed it).
     pub text: String,
@@ -242,10 +240,9 @@ pub struct ExtraText {
 /// Every extra text's rows, in record order.
 pub type ExtraTrail = [ExtraText];
 
-/// The strategy trail as `StrategyTrailReport` (`trails` + `funnel`): the
-/// run's rows, then the extra rows (the TS's one trail keyed by binding
-/// NODE: a later pass's rows are new entries, appended), each converted in
-/// its own text.
+/// The strategy trail (`trails` + `funnel`): the run's rows, then the
+/// extra rows (a later pass's rows are new entries, appended), each
+/// converted in its own text.
 pub fn trail_report(
     trail: &StrategyTrail,
     texts: &AnchorTexts<'_>,
@@ -436,7 +433,8 @@ fn trail_entry(e: &TrailEntry, text: &str, map: &Utf16Map, lines: &BabelLines<'_
     }
 }
 
-/// `creditPools` + `buildTerminalState` + `buildIdentifierLedger`.
+/// The identifier ledger: the credit pools and each identifier's terminal
+/// state.
 fn identifier_ledger<'e>(
     coverage: &CoverageSummary,
     entries: impl Iterator<Item = &'e TrailEntry> + Clone,

@@ -15,7 +15,7 @@
 //! (`VISITOR_KEYS`, `isStatement`) key on Babel's types and child fields,
 //! not oxc's. Kept per node: `loc` as start/end LINES (retainLines catches
 //! up to them), the source span (the 5.6c extension point: the library
-//! carry classifies functions by their RAW start — finding #32),
+//! carry classifies functions by their RAW start),
 //! `extra.parenthesized`, `_compact` (helper nodes), and the attached
 //! comments ([`NodeComments`]: never printed with `comments: false`, but
 //! they still decide parentheses — see `printer`). Synthesized nodes carry
@@ -79,10 +79,9 @@ pub struct Node {
     pub kind: Kind,
     pub loc: Option<Loc>,
     /// The node's source span (byte offsets into the parsed text) — None
-    /// for a synthesized node. EXTENSION POINT (WP5.6c): the library carry
-    /// reads a function's RAW start from here (the TS reads
-    /// `fn.path.node.start` on the beautify OUTPUT tree, whose function
-    /// nodes are the raw parse's — finding #32).
+    /// for a synthesized node. EXTENSION POINT: the library carry
+    /// reads a function's RAW start from here (on the beautify OUTPUT
+    /// tree, whose function nodes are the raw parse's).
     pub span: Option<(u32, u32)>,
     /// `extra.parenthesized`.
     pub parenthesized: bool,
@@ -1372,7 +1371,7 @@ impl Tree {
         &mut self.node_mut(id).kind
     }
 
-    /// `isLastChild(parent, child)` (generator node/index.ts): from the last
+    /// `isLastChild(parent, child)` (`@babel/generator` node/index.ts): from the last
     /// visitor key backwards, the first PRESENT field decides — an array
     /// field by its last non-null element (an empty array answers false).
     pub fn is_last_child(&self, parent: NodeId, child: NodeId) -> bool {

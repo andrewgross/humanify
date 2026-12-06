@@ -1,7 +1,6 @@
 //! `.humanify.local.json`: the git-ignored, per-host file that holds the
 //! LLM endpoint (the repo is public, so the address is never in a tracked
-//! file). The one resolver of `llm.endpoint`'s default, replacing
-//! `experiments/lib/llm-endpoint.sh`. Precedence:
+//! file). The one resolver of `llm.endpoint`'s default. Precedence:
 //!
 //! 1. the run's own `--endpoint`;
 //! 2. `.humanify.local.json` at the checkout's root;

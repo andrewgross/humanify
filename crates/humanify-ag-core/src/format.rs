@@ -1,14 +1,12 @@
-//! `core::format` — the native formatter: the TS stage-6 beautify
-//! (`src/plugins/babel/babel.ts` → `transformWithPlugins`, i.e. Babel's
-//! `transform()` with four plugins and `@babel/generator` 7.29.7)
-//! reproduced byte for byte EXCEPT where the TS changed a program's meaning
-//! or threw on valid input — those bugs are fixed (findings #42, #44, #45,
-//! #46; 00-control §3 "beautifier bugs"; each fixed golden records what it
+//! `core::format` — the native formatter: the stage-6 beautify (Babel's
+//! `transform()` with four plugins and `@babel/generator` 7.29.7),
+//! reproduced to the bytes `test/parity/format-goldens.json` records,
+//! EXCEPT where that beautify changed a program's meaning or threw on
+//! valid input — those bugs are fixed (each fixed golden records what it
 //! was) — and the one owner of the Babel-shaped AST, its converter and its
 //! printer (the `using` desugar prints through it too).
 //!
-//! The pipeline (plan of record: docs/rust-port/17-formatter-swap.md,
-//! WP5.6a + WP5.6b):
+//! The pipeline:
 //!
 //! 1. parse the text as a MODULE (Babel's `transform()` default
 //!    `sourceType`, strict mode — [`crate::ingest::Ingest::parse_module`]);
@@ -21,13 +19,12 @@
 //!    they ask);
 //! 4. print with `retainLines: false`, `comments: false` ([`printer`]).
 //!
-//! Stage 6 of the pipeline ([`format_file`], one call per processed file
-//! — WP5.6d). When the file has banner regions it also records the library
-//! carry (WP5.6c, finding #32): step 3's OUTPUT tree still holds the raw
+//! Stage 6 of the pipeline ([`format_file`], one call per processed file).
+//! When the file has banner regions it also records the library
+//! carry: step 3's OUTPUT tree still holds the raw
 //! parse's function nodes with their raw spans ([`ast::Node::span`]), and
 //! [`crate::libdetect::function_carry::carry_format_tree`] classifies them
-//! per walk ordinal before the printer runs — the TS's
-//! `libraryCarryPlugin.post`.
+//! per walk ordinal before the printer runs.
 
 pub mod ast;
 pub mod beautify;
@@ -97,7 +94,7 @@ pub enum UnknownPlant {
     Plant(String),
 }
 
-/// What [`format`] runs.
+/// What [`format()`] runs.
 #[derive(Clone, Copy, Debug)]
 pub struct FormatOptions {
     /// The plugins whose visitors run (none = `transformWithPlugins(code,
@@ -120,12 +117,12 @@ impl Default for FormatOptions {
 }
 
 /// Stage 6's output for one file: the formatted text and, when the file
-/// has banner regions, the library carry (finding #32).
+/// has banner regions, the library carry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Formatted {
     pub text: String,
     pub library_carry: Option<FunctionLibraryCarry>,
-    /// Statement provenance (exp166), only from
+    /// Statement provenance, only from
     /// [`format_file_with_origins`]: `(output start, input origin)` per
     /// printed statement, sorted by output start — the input offset is
     /// the first source-spanned node printed inside the statement, so a
@@ -139,10 +136,10 @@ pub struct Formatted {
     pub function_origins: Vec<(u32, Option<u32>)>,
 }
 
-/// Stage 6 for one processed file (`createBabelPlugin()(code, context)`):
+/// Stage 6 for one processed file:
 /// the formatted text, plus — when `regions` (the file's banner regions,
-/// offsets into `code`) is non-empty — the library carry the TS's
-/// `libraryCarryPlugin.post` records on the transform's OUTPUT tree.
+/// offsets into `code`) is non-empty — the library carry recorded on the
+/// transform's OUTPUT tree.
 pub fn format_file(
     code: &str,
     opts: &FormatOptions,
@@ -224,7 +221,7 @@ fn format_file_inner(
     })
 }
 
-/// Finding #46: Babel keeps an `@license` / `@preserve` comment even with
+/// Babel keeps an `@license` / `@preserve` comment even with
 /// `comments: false`, printed where it was attached. Comment PRINTING is
 /// not ported, so the documented equivalent is a file HEADER: every such
 /// comment, in source order, one per line, before the program (after a

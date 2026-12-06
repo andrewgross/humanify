@@ -1,4 +1,4 @@
-//! The gauge arithmetic (finding #66's instrumentation): every estimate
+//! The gauge arithmetic: every estimate
 //! is DETERMINISTIC and counts every heap allocation ONCE — a String
 //! contributes its BUFFER, and the 24-byte header is a slot charged to
 //! whatever holds it (a `Vec<String>` pays `size_of::<String>()` per
@@ -221,7 +221,7 @@ fn the_gauges_default_to_zero() {
     );
 }
 
-/// The strategy split's taken term (finding #66's taken-set follow-up):
+/// The strategy split's taken term:
 /// a snapshot is charged ONCE, by pointer, however many strategies hold
 /// it — and NEVER for the copy the `renamed_layers` map already charges
 /// to `used_set_bytes` (its current per-scope snapshots).

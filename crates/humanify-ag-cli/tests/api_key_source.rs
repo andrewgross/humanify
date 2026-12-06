@@ -1,6 +1,5 @@
 //! The API key has ONE source: `HUMANIFY_API_KEY` in the process
-//! environment (exp179, Andrew 2026-11-01). A `.env` file in the working
-//! directory is NOT read — it was, through `dotenvy`, until exp179 — so a
+//! environment. A `.env` file in the working directory is NOT read, so a
 //! key that lives only there is a missing key, refused before any work.
 
 use std::process::Command;

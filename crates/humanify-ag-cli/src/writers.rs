@@ -1,7 +1,6 @@
-//! The driver's metadata records (TS writeEvalStats /
-//! writeStageHashes / writePlacementStats / writeSplitLedger, and
-//! `src/stage-fingerprint.ts`). Bytes gated against the TS writers
-//! (test/parity/wpb4-vectors.json `writers`, `fingerprints`).
+//! The driver's metadata records (eval stats, stage hashes, placement
+//! stats, the split ledger) and the stage fingerprint. Bytes held by
+//! test/parity/wpb4-vectors.json `writers`, `fingerprints`.
 //!
 //! Formats: stats, placement stats — indent 2, NO trailing newline; stage
 //! hashes — indent 2 WITH a trailing newline; the split ledger — compact,
@@ -15,15 +14,15 @@ use humanify_ag_model::ordered::OrderedMap;
 use humanify_ag_model::stats::EvalStats;
 use sha2::{Digest, Sha256};
 
-/// `.humanify/` paths (split/layout.ts).
+/// `.humanify/` paths.
 pub const SPLIT_LEDGER_PATH: &str = ".humanify/split-ledger.json";
 pub const PLACEMENT_STATS_PATH: &str = ".humanify/placement-stats.json";
 pub const STAGE_HASHES_PATH: &str = ".humanify/stage-hashes.json";
-/// `--library-matching report`'s report (config sweep step 6): a
+/// `--library-matching report`'s report: a
 /// diagnostics-only sidecar, read by no decision.
 pub const LIBRARY_REPORT_PATH: &str = ".humanify/library-report.json";
 
-/// `stageFingerprint(content)`: the first 16 hex of sha256 over the UTF-8
+/// The stage fingerprint: the first 16 hex of sha256 over the UTF-8
 /// bytes — a stage-boundary fingerprint short enough to compare by eye.
 pub fn stage_fingerprint(content: &str) -> String {
     let digest = Sha256::digest(content.as_bytes());
@@ -42,7 +41,7 @@ fn pretty(value: &impl serde::Serialize) -> String {
     serde_json::to_string_pretty(value).expect("a record serializes")
 }
 
-/// `writeEvalStats(destPath, ...)`.
+/// Write the eval stats file.
 pub fn write_eval_stats(dest: &Path, stats: &EvalStats) -> std::io::Result<()> {
     write_creating_parent(dest, &stats.to_file_text())
 }
@@ -55,12 +54,12 @@ pub struct StageHashes {
     pub after_placement: String,
 }
 
-/// `writeStageHashes`'s text.
+/// The stage-hashes file's text.
 pub fn stage_hashes_text(hashes: &StageHashes) -> String {
     format!("{}\n", pretty(hashes))
 }
 
-/// The fields `writePlacementStats` copies out of `StableSplitStats`;
+/// The placement stats file's fields;
 /// `byTier` is keyed by the placement registry, in its order.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,7 +78,7 @@ pub fn write_json_file(path: &Path, doc: &serde_json::Value) -> std::io::Result<
     write_creating_parent(path, &format!("{text}\n"))
 }
 
-/// `writePlacementStats`'s text.
+/// The placement stats file's text.
 pub fn placement_stats_text(stats: &PlacementStats) -> String {
     pretty(stats)
 }
@@ -87,8 +86,8 @@ pub fn placement_stats_text(stats: &PlacementStats) -> String {
 /// `RENAME_LEDGER_APPLIER`: the self-contained replay script written next
 /// to the ledger (plain Node, no humanify dependency). The same algorithm
 /// as `rename::validated::ledger::apply_rename_ledger`: linear (ascending
-/// slices joined once — finding #48), every recorded edit applied, and the
-/// result checked against the ledger's `outputSha256` (finding #49).
+/// slices joined once), every recorded edit applied, and the
+/// result checked against the ledger's `outputSha256`.
 pub const RENAME_LEDGER_APPLIER: &str = r#"#!/usr/bin/env node
 // Apply this humanify rename ledger to its source snapshot, reproducing the
 // naming stage's output byte for byte (checked against the ledger's

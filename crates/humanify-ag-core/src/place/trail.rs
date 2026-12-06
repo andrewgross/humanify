@@ -1,15 +1,14 @@
-//! The per-statement FILE PLACEMENT trail — TS `src/split/placement-trail.ts`.
+//! The per-statement FILE PLACEMENT trail.
 //!
 //! Observation only: every placement strategy records each statement it
-//! placed, and the recorder never feeds a decision. The TS singleton
-//! (`placementTrail`, armed by `--diagnostics`) is a value here — the
-//! caller owns one per run and hands it to the strategy.
+//! placed, and the recorder feeds no decision. The trail is a value —
+//! the caller owns one per run and hands it to the strategy.
 //!
-//! Recording rules ported exactly (`record`): `names` truncated at
+//! Recording rules (`record`): `names` truncated at
 //! [`MAX_NAMES`] with `nameCount` carrying the real total only when cut;
 //! `alternatives` reduced to the DISSENTING tiers (absent when all agree);
 //! the bulky `evidence` kept only where it explains something
-//! (`keepsEvidence`), else `{}`.
+//! (a detailed tier, a dissent, or a move), else `{}`.
 
 use humanify_ag_model::dump::{PlacementRow, SpanKey};
 use humanify_ag_model::ordered::OrderedMap;
@@ -31,8 +30,8 @@ const DETAILED_TIERS: [&str; 7] = [
     "fill",
 ];
 
-/// `PlacementEvidence`: the vote arrays and the anchor verdict. Field
-/// order is the TS object's (`votes`, `allSame`, `anchor`).
+/// The vote arrays and the anchor verdict. Field
+/// order is `votes`, `allSame`, `anchor`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlacementEvidence {
     pub votes: Option<Vec<String>>,
@@ -56,13 +55,13 @@ impl PlacementEvidence {
     }
 }
 
-/// `PlacementTrailEntry` as a strategy hands it to [`PlacementTrail::record`].
+/// One trail entry as a strategy hands it to [`PlacementTrail::record`].
 #[derive(Clone, Debug, Default)]
 pub struct TrailEntry {
     /// Bundle-order index of the top-level statement.
     pub index: usize,
     /// The statement's span in the shipped text (UTF-8 bytes); `None` is
-    /// the TS's missing-offset case (written as -1/-1).
+    /// the missing-offset case (written as -1/-1).
     pub span: Option<(u32, u32)>,
     pub names: Vec<String>,
     pub placed_by: String,
@@ -71,12 +70,12 @@ pub struct TrailEntry {
     pub prior_file_from: Option<&'static str>,
     pub hash_miss: Option<&'static str>,
     /// Tier → file for every non-winning, non-locality tier that had an
-    /// opinion, in registry order (`tierVerdicts`).
+    /// opinion, in registry order.
     pub alternatives: Option<Vec<(String, String)>>,
     pub evidence: PlacementEvidence,
 }
 
-/// The run's trail (`PlacementTrailRecorder`): tier counts + one row per
+/// The run's trail: tier counts + one row per
 /// statement, in record order.
 #[derive(Debug, Default)]
 pub struct PlacementTrail {
@@ -122,7 +121,7 @@ impl PlacementTrail {
                 .cloned()
                 .collect()
         }));
-        // keepsEvidence: a detailed tier, a dissent, or a MOVE.
+        // Evidence is kept for a detailed tier, a dissent, or a MOVE.
         let keeps = DETAILED_TIERS.contains(&entry.placed_by.as_str())
             || alternatives.is_some()
             || entry.prior_file.as_ref().is_some_and(|p| *p != entry.file);

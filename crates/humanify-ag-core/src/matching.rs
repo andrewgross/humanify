@@ -50,7 +50,7 @@ pub mod store;
 // CalleeShape
 // ---------------------------------------------------------------------------
 
-/// The blurred callee description (TS `CalleeShape`): structure without
+/// The blurred callee description: structure without
 /// identity, so matching a callee cannot cascade a wrong name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CalleeShape {
@@ -71,7 +71,7 @@ pub enum CfgType {
 }
 
 impl CfgType {
-    /// The TS union's serialized spelling (`serializeCalleeShape` :64).
+    /// The spelling inside a shape's serialized form.
     pub fn as_str(self) -> &'static str {
         match self {
             CfgType::Linear => "linear",
@@ -83,7 +83,7 @@ impl CfgType {
 }
 
 impl CalleeShape {
-    /// TS `computeCalleeShape` from a features row.
+    /// The shape of a features row.
     pub fn of_features(features: &StructuralFeatures) -> CalleeShape {
         CalleeShape {
             arity: features.arity,
@@ -118,10 +118,9 @@ pub fn classify_cfg_type(features: &StructuralFeatures) -> CfgType {
     }
 }
 
-/// Sort shapes by their serialized form — the TS sorts with
-/// `serializeCalleeShape(a).localeCompare(serializeCalleeShape(b))`;
-/// the output alphabet is ASCII, so a byte sort agrees (probe
-/// proven, module doc).
+/// Sort shapes by their serialized form. Its alphabet is ASCII, so a
+/// byte sort gives the order `test/parity/wp21-synthetic-index.json`
+/// records (module doc).
 pub fn sort_callee_shapes(shapes: &mut [CalleeShape]) {
     shapes.sort_by_key(|a| a.serialized());
 }
@@ -140,17 +139,17 @@ pub fn callee_shapes_equal(a: &[CalleeShape], b: &[CalleeShape]) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// StructuralFeatures (structural-hash.ts types / types.ts StructuralFeatures)
+// StructuralFeatures
 // ---------------------------------------------------------------------------
 
-/// The TS `StructuralFeatures` as the features walk fills it.
+/// A function's structural features as the features walk fills them.
 /// The array fields are deduped + sorted by the walk's tail (Set semantics).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StructuralFeatures {
     pub arity: u32,
     pub has_rest_param: bool,
     pub return_count: u32,
-    /// Starts at 1 (the base cyclomatic complexity, :286).
+    /// Starts at 1 (the base cyclomatic complexity).
     pub complexity: u32,
     pub cfg_shape: String,
     pub loop_count: u32,
@@ -163,13 +162,11 @@ pub struct StructuralFeatures {
 }
 
 // ---------------------------------------------------------------------------
-// Fingerprints (types.ts FunctionFingerprint union; the builders :196/:263)
+// Fingerprints
 // ---------------------------------------------------------------------------
 
-/// The function side (TS `FunctionSideFingerprint`). `features` is REQUIRED
-/// here — the TS types it optional, but every index-path fingerprint comes
-/// from computeFingerprintAndPlaceholders, which always fills it (the probe
-/// prints features for all 13 rows).
+/// The function side. `features` is always present: every function
+/// fingerprint is built from its row of the features table.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionSideFingerprint {
     pub structural_hash: String,
@@ -181,8 +178,8 @@ pub struct FunctionSideFingerprint {
     pub two_hop_shapes: Vec<String>,
 }
 
-/// The binding side (TS `kind: "binding"`): no features, no member key —
-/// shape concepts like arity do not apply to a binding (:254-262).
+/// The binding side (`kind: "binding"` in the dumps): no features, no member key —
+/// shape concepts like arity have no meaning for a binding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BindingSideFingerprint {
     pub structural_hash: String,
@@ -192,7 +189,7 @@ pub struct BindingSideFingerprint {
     pub two_hop_shapes: Vec<String>,
 }
 
-/// The TS `FunctionFingerprint` union — discriminated by `kind`.
+/// A node's fingerprint, discriminated by `kind`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FunctionFingerprint {
     Function(FunctionSideFingerprint),
@@ -260,10 +257,10 @@ impl FunctionFingerprint {
 }
 
 // ---------------------------------------------------------------------------
-// The index (fingerprint-index.ts :91 / :121)
+// The index
 // ---------------------------------------------------------------------------
 
-/// Which row an index entry came from — the TS's two node kinds.
+/// Which row an index entry came from — the two node kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IndexNode {
     /// Index into `graph.functions`.
@@ -272,12 +269,10 @@ pub enum IndexNode {
     Binding(usize),
 }
 
-/// Which node kind the index was built over. PART-2 EXTENSION (the cascade
-/// port): the TS cascade answers several questions by testing
-/// `index.functions` / `index.moduleBindings` for presence
-/// (`tryShingleResolve` :241, `shingleUnconsultable` :731,
-/// `distinctStatements` :507, `getEnclosingStmtHash` :349) — the Rust index
-/// carries the kind explicitly instead.
+/// Which node kind the index was built over. The cascade asks this in
+/// several places (the shingle tiebreaker and its unconsultable count,
+/// the enclosing-statement rung's holder statements); the index carries
+/// the kind explicitly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IndexKind {
     Functions,
@@ -288,7 +283,7 @@ pub enum IndexKind {
 #[derive(Debug)]
 pub struct IndexEntry {
     pub node: IndexNode,
-    /// The TS key (`input.js:L:C` / `module:<name>`) — parity with the dump.
+    /// The session id (`input.js:L:C` / `module:<name>`), as the dumps spell it.
     pub session_id: String,
     pub fingerprint: FunctionFingerprint,
 }
@@ -299,22 +294,21 @@ pub struct IndexEntry {
 #[derive(Debug)]
 pub struct FingerprintIndex<'g> {
     pub graph: &'g UnifiedGraph,
-    /// Which node kind the index was built over (part-2 extension, see the
-    /// enum's doc).
+    /// Which node kind the index was built over (see the enum's doc).
     pub kind: IndexKind,
     /// The function-row features table, parallel to `graph.functions` — the
     /// shapes' input and the shingle tiebreaker's token source. Built for
     /// both index kinds (the binding fingerprints' shapes read it too).
     pub features: Vec<StructuralFeatures>,
-    /// TS `fingerprints` Map, as a Vec in build order (see module doc).
+    /// The fingerprints, as a Vec in build order (see module doc).
     pub entries: Vec<IndexEntry>,
     /// Hash → entry indices, in insertion order.
     pub by_structural_hash: HashMap<String, Vec<usize>>,
-    /// Session id → entry index (part-2 extension: the observation rows and
-    /// the tail tiers address entries by session id, the TS by Map key).
+    /// Session id → entry index (the observation rows and the tail tiers
+    /// address entries by session id).
     session_to_entry: HashMap<String, usize>,
-    /// Row span → entry index (the cascade's node lookup; 07 §1's span
-    /// identity in place of the TS's sessionId keys).
+    /// Row span → entry index (the cascade's node lookup: a row's identity
+    /// is its span).
     by_span: HashMap<(u32, u32), usize>,
     /// Function-row span → `graph.functions` index (the callee/caller joins;
     /// also the shingle helpers' callee lookup).
@@ -327,17 +321,15 @@ impl FingerprintIndex<'_> {
         self.by_structural_hash.get(hash).map(Vec::as_slice)
     }
 
-    /// The entry index for a session id (part-2 extension; the TS keys its
-    /// maps by session id directly).
+    /// The entry index for a session id.
     pub fn entry_of_session(&self, session_id: &str) -> Option<usize> {
         self.session_to_entry.get(session_id).copied()
     }
 
     /// The session id of the FUNCTION row whose span is `span` — the
-    /// scope-parent lookups (`recordParentAgreement` :524,
-    /// `crossedContainerIds` :564). PART-2 EXTENSION: the TS reads
-    /// `fn.scopeParent?.sessionId` off the node it holds; the Rust graph
-    /// stores the parent as a span, so the row join is the index's job.
+    /// scope-parent lookups (the cascade's `record_parent_agreement` and
+    /// `crossed_container_ids`). The graph stores the parent as a span, so
+    /// the row join is the index's job.
     pub fn function_session_of_span(&self, span: Span) -> Option<&str> {
         self.fn_idx_by_span
             .get(&(span.start, span.end))
@@ -353,14 +345,11 @@ impl FingerprintIndex<'_> {
     /// with the hash buckets and the session/span lookups rebuilt. Consumes
     /// the index (the graph borrow and the features table carry over).
     ///
-    /// Why the filter lands AFTER the build: the TS filters the binding
-    /// LIST before `buildBindingFingerprintIndex`
-    /// (prior-version.ts:1615-1617's matchable filter), while the Rust
-    /// builder runs over the whole graph — and must keep doing so, because
-    /// the WP2.1 probe's TS caller (fingerprint-index.test.ts:1088) passes
-    /// the graph's UNfiltered bindings and the frozen snapshot pins that
-    /// content. Filtering here reproduces the pipeline's effective
-    /// behavior without touching the builder.
+    /// Why the filter lands AFTER the build: the pipeline matches only the
+    /// matchable bindings, while the builder runs over the whole graph —
+    /// the frozen spec `test/parity/wp21-synthetic-index.json` holds the
+    /// index of the graph's UNfiltered bindings. Filtering here gives the
+    /// pipeline its filtered index without touching the builder.
     pub fn retain_entries(mut self, keep: impl Fn(&IndexEntry) -> bool) -> Self {
         self.entries.retain(keep);
         let mut by_structural_hash: HashMap<String, Vec<usize>> = HashMap::new();
@@ -385,7 +374,7 @@ impl FingerprintIndex<'_> {
         self
     }
 
-    /// TS `computeEdgeNgrams` for a function row: one
+    /// The edge n-grams of a function row: one
     /// `<myHash>→<calleeId>` pair per internal callee, exact (callee hash)
     /// or blurred (serialized callee shape).
     pub fn compute_edge_ngrams(&self, fn_idx: usize, mode: EdgeNgramMode) -> Vec<String> {
@@ -408,11 +397,9 @@ impl FingerprintIndex<'_> {
             .collect()
     }
 
-    /// TS `computeShingleSet` for a function row: the blurred edge
-    /// n-grams plus the feature tokens. NOT memoized — the TS memoizes in
-    /// the owning AST's cache because the tiebreaker recomputes the same
-    /// candidates O(bucket²) times; the Rust cascade port owns that
-    /// decision when it lands.
+    /// The shingle set of a function row: the blurred edge n-grams plus
+    /// the feature tokens. NOT memoized — the tiebreaker recomputes the
+    /// same candidates O(bucket²) times, and any caching is its caller's.
     pub fn compute_shingle_set(&self, fn_idx: usize) -> BTreeSet<String> {
         let mut shingles: BTreeSet<String> = self
             .compute_edge_ngrams(fn_idx, EdgeNgramMode::Blurred)
@@ -434,7 +421,7 @@ impl FingerprintIndex<'_> {
     }
 }
 
-/// TS `computeEdgeNgrams`'s `mode`.
+/// Which callee id [`FingerprintIndex::compute_edge_ngrams`] writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeNgramMode {
     Exact,
@@ -446,7 +433,7 @@ pub enum EdgeNgramMode {
 pub const SHINGLE_SIMILARITY_FLOOR: f64 = 0.5;
 
 // ---------------------------------------------------------------------------
-// buildFingerprintIndex
+// build_fingerprint_index
 // ---------------------------------------------------------------------------
 
 /// One entry per function row, in graph order,
@@ -459,8 +446,8 @@ pub fn build_fingerprint_index<'g>(
     let features = features::features_table(&graph.functions);
     let fn_idx_by_span = function_span_index(graph);
     let member_keys = function_member_keys(graph, semantic, tables);
-    // TS `fn.callers` (analyzeCallees pairs every internal-callee edge) —
-    // the exact inversion of the rows' internalCallees.
+    // Each function's callers: every internal-callee edge is paired, so
+    // this is the exact inversion of the rows' internalCallees.
     let callers = inverted_callers(graph, &fn_idx_by_span);
 
     let entries: Vec<IndexEntry> = (0..graph.functions.len())
@@ -490,8 +477,7 @@ pub fn build_fingerprint_index<'g>(
     )
 }
 
-/// TS `buildFullFingerprint` for graph row `i`. `excludeFromShapes`
-/// is not ported: the index path (:102) never passes it.
+/// The full fingerprint of graph row `i`.
 fn build_full_fingerprint(
     graph: &UnifiedGraph,
     features: &[StructuralFeatures],
@@ -553,11 +539,11 @@ fn neighbour_shapes(
 }
 
 // ---------------------------------------------------------------------------
-// buildBindingFingerprintIndex
+// build_binding_fingerprint_index
 // ---------------------------------------------------------------------------
 
 /// One entry per HASHABLE binding row
-/// (unhashable inits can never match across versions — :117-120), in
+/// (unhashable inits cannot match across versions), in
 /// module_bindings order, bucketed by the binding fingerprint hash.
 pub fn build_binding_fingerprint_index(graph: &UnifiedGraph) -> FingerprintIndex<'_> {
     let features = features::features_table(&graph.functions);
@@ -600,13 +586,12 @@ pub fn build_binding_fingerprint_index(graph: &UnifiedGraph) -> FingerprintIndex
     )
 }
 
-/// TS `buildBindingFullFingerprint` for binding row `j`. The row's
-/// `fingerprint_hash` is Some by the caller's filter (:131 `if
-/// !binding.fingerprint continue`). Binding callees that are FUNCTIONS
+/// The full fingerprint of binding row `j`. The row's `fingerprint_hash`
+/// is Some by the caller's filter. Binding callees that are FUNCTIONS
 /// contribute shapes and hashes exactly like function callees; binding
 /// callees contribute their init hash to calleeHashes only (None filtered —
-/// the old name-derived fallback made the parent's fingerprint
-/// rename-variant, :287-292).
+/// a name-derived fallback would make the parent's fingerprint
+/// rename-variant).
 fn build_binding_full_fingerprint(
     graph: &UnifiedGraph,
     features: &[StructuralFeatures],
@@ -700,7 +685,7 @@ fn function_span_index(graph: &UnifiedGraph) -> HashMap<(u32, u32), usize> {
 }
 
 /// Binding-row span → row index (ALL rows — the callee classification reads
-/// the node's fingerprint, not the index membership, TS :290).
+/// the node's fingerprint, not the index membership).
 fn binding_span_index(graph: &UnifiedGraph) -> HashMap<(u32, u32), usize> {
     graph
         .module_bindings
@@ -723,9 +708,8 @@ fn callee_indices_of(
         .collect()
 }
 
-/// analyzeCallees pairs EVERY internal-callee edge, so the
-/// callers are the exact inversion of the rows' internalCallees (deduped —
-/// the TS holds a Set).
+/// EVERY internal-callee edge is paired, so the callers are the exact
+/// inversion of the rows' internalCallees (deduped).
 pub(crate) fn inverted_callers(
     graph: &UnifiedGraph,
     fn_idx_by_span: &HashMap<(u32, u32), usize>,
@@ -791,11 +775,9 @@ pub(crate) fn row_node_ids<'a>(
 // Edge builder 4d: binding callers
 // ---------------------------------------------------------------------------
 
-/// Edge builder 4d
-/// (`addFunctionToBindingReferenceEdges`, function-graph.ts :689), now
-/// computed at graph build (`crate::graph::ModuleBindingNode::callers`,
-/// where the referencePaths probe notes live) and joined to function rows
-/// here.
+/// Edge builder 4d, computed at graph build
+/// (`crate::graph::ModuleBindingNode::callers`, where the referencePaths
+/// notes live) and joined to function rows here.
 fn binding_caller_indices(
     graph: &UnifiedGraph,
     fn_idx_by_span: &HashMap<(u32, u32), usize>,

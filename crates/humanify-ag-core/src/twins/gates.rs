@@ -1,8 +1,7 @@
-//! The gate ladder + the apply half's OUTPUT shape — TS original:
-//! `src/prior-version/statement-twin.ts` :278-1281 (the part downstream of
+//! The gate ladder + the apply half's OUTPUT shape (the part downstream of
 //! the inventory + unique join that lives in twins.rs).
 //!
-//! Five gates, in order, per proposal pair (abstain on any failure — a
+//! Six gates, in order, per proposal pair (abstain on any failure — a
 //! wrong name on the wrong binding is worse than a missed inherit):
 //!  1. unique twin (1:1 statementHash join — twins.rs, before this module)
 //!  2. candidacy — the statement still contains pending work
@@ -19,7 +18,7 @@
 //!  6. per-slot owner gate — [`OwnerContext::owner_allows_transfer`]
 //!
 //! Three proposal tiers feed the ladder: the
-//! UNIQUE tier (1:1 hash join), the exp073 module tier ([`pair_by_module_context`]
+//! UNIQUE tier (1:1 hash join), the module tier ([`pair_by_module_context`]
 //! over [`crate::twins::fossil::extract_fossil_modules`]) and the bucket
 //! tier ([`pair_buckets_by_ref_key`] over matched-reference identity keys).
 //! Every pair runs the SAME ladder — the tiers widen WHAT gets proposed,
@@ -27,20 +26,16 @@
 //!
 //! The inputs ([`TwinInputs`]) have ONE owner,
 //! `crate::rename::transfer::statement_twins` — the transfer stage's own
-//! settle step, which the M1 matches dump and the transfer run both call.
-//! Until 2026-09-25 the dump re-derived them (exact-match fn-var renames
-//! only, every freeze ignored) and diverged from the TS on three
-//! constructed regimes (/work/twins-posture; the regime tests at the end
-//! of gates_test pin them); the four oracle pairs never reached either
-//! gap (old and new twin-gates.json byte-identical there).
+//! settle step, which the M1 matches dump and the transfer run both call
+//! (the regime tests at the end of gates_test pin three constructed
+//! regimes).
 //!
-//! Parity posture (reviewed 2026-09-25):
-//!  - private tokens are VERBATIM (`P=#name`), exactly the TS
-//!    `hashPathWithMapping` default the TS structural gate reads — parity,
-//!    not a divergence. The TS's masked-stream fallback is ported: a
+//! Posture:
+//!  - private tokens are VERBATIM (`P=#name`) in the hash the structural
+//!    gate reads. A masked-stream comparison is the fallback: a
 //!    private re-lettering (same-order or swapped) reconciles by blinding
 //!    `P=#` tokens (`hash::forms::MATCH_KEY_PRIVATES_BLINDED`); collected
-//!    swaps then fail the collision gate exactly as the TS's do.
+//!    swaps then fail the collision gate.
 //!  - private-node walk order is the JSON key order, not babel's
 //!    VISITOR_KEYS order. Only the ORDER of the positional pairs can differ
 //!    (both walks run over masked-equal statements), and nothing reads it:
@@ -48,18 +43,16 @@
 //!    in the statement and no target may be, so no set's target is
 //!    another's source), the render applies them as span edits, and the
 //!    dump sorts. Outcome-neutral.
-//!  - the LIBRARY freeze (plugin.ts `detectAndMarkLibraries`: functions in
-//!    a banner comment region, only for a non-wrapper input under
-//!    `skipLibraries`) IS applied since 2026-09-25 (findings #32/#33 fixed
-//!    TS-first, wired on rust/library-freeze): the settle step reads it
+//!  - the LIBRARY freeze (functions in a banner comment region, only for
+//!    a non-wrapper input under `skipLibraries`) IS applied: the settle
+//!    step reads it
 //!    from `rename::transfer::library_freeze`, whose classification is
 //!    `libdetect::function_carry::LibraryClassification` — the naming
 //!    driver, the M1 matches dump and the phase-3 transfers dump all pass
 //!    the same freeze. A frozen library fn is Settled: its declarator still
 //!    bridges the module binding, its locals abstain
-//!    (`a_library_frozen_function_bridges_its_binding_but_not_its_locals`;
-//!    gate /work/rust-port/gates/library-freeze/lf-gate.sh, twins IDENTICAL
-//!    on the 7 prior regimes). Unreachable on the bundled pairs (a wrapper
+//!    (`a_library_frozen_function_bridges_its_binding_but_not_its_locals`).
+//!    Unreachable on the bundled pairs (a wrapper
 //!    disables library detection). The wrapper and eval-taint freezes are
 //!    applied in the same step.
 
@@ -82,18 +75,16 @@ use crate::twins::role::{RoleSide, binding_roles_agree, compute_binding_role};
 
 // ---------------------------------------------------------------------------
 // Inputs — the cascade results as parameters (this module stays decoupled
-// from the cascade's internals; WP2.4's orchestration supplies them)
+// from the cascade's internals; the orchestration supplies them)
 // ---------------------------------------------------------------------------
 
-/// The lifecycle state of one graph row at twins time. The TS reads
-/// `fn.state.kind` off the babel-backed nodes; the Rust
+/// The lifecycle state of one graph row at twins time. The
 /// graph rows carry no state, so the caller supplies the two maps on
 /// [`TwinInputs`]. The ONE derivation is
 /// `crate::rename::transfer::statement_twins` (the transfer stage's own
 /// settle step): the plugin's freezes (eval taint, wrapper) first, then a
 /// still-pending exact match reads [`RowState::ExactMatched`] — a FROZEN
-/// matched fn stays [`RowState::Settled`], exactly as applyExactMatches
-/// leaves it.
+/// matched fn stays [`RowState::Settled`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowState {
     /// `state.kind === "pending"` — work the twin tier should do.
@@ -128,8 +119,8 @@ pub struct TwinInputs<'a> {
     pub claimed_old_names: &'a HashSet<String>,
     /// `bindingCascade.renames` at twins time — (fresh minified oldName,
     /// prior name): the cascade's matches, then the fn-var renames (exact
-    /// matches, then corroborated close matches — the TS pushes them into
-    /// the SAME array, :380). Identity evidence for the bucket tier and
+    /// matches, then corroborated close matches — all in the SAME
+    /// list). Identity evidence for the bucket tier and
     /// the conflict diagnostics' `cascadeNameByOld`.
     pub binding_identity_pairs: &'a [(String, String)],
     /// Fresh-side lifecycle states: fn session id → state. Missing keys
@@ -155,8 +146,8 @@ impl TwinInputs<'_> {
     }
 }
 
-/// One side's gate inputs, built once per side (statement-twin.ts reads
-/// the babel AST through NodePaths; the Rust precomputes the joins).
+/// One side's gate inputs, built once per side (the joins are
+/// precomputed).
 pub struct GateSide<'a, 's> {
     pub graph: &'a UnifiedGraph,
     pub semantic: &'a Semantic<'s>,
@@ -174,7 +165,7 @@ pub struct GateSide<'a, 's> {
     /// map and the resolved-reference table.
     pub side: &'a GraphSide<'a>,
     /// Graph-row span → session id (functions AND module bindings) — the
-    /// TS `callee.sessionId` join.
+    /// callee-to-session-id join.
     pub session_join: HashMap<(u32, u32), String>,
 }
 
@@ -212,7 +203,7 @@ impl<'a, 's> GateSide<'a, 's> {
 }
 
 // ---------------------------------------------------------------------------
-// Output shape — what the apply half (WP3.2's transfer port) consumes
+// Output shape — what the apply half (the transfer stage) consumes
 // ---------------------------------------------------------------------------
 
 /// Which tier proposed the pair.
@@ -220,7 +211,7 @@ impl<'a, 's> GateSide<'a, 's> {
 pub enum TwinTier {
     /// 1:1 statementHash join (twins.rs `unique_twin_proposals`).
     Unique,
-    /// exp073: 1:1-matched fossil-module pair, equal-hash positional.
+    /// 1:1-matched fossil-module pair, equal-hash positional.
     Module,
     /// Non-unique bucket members paired by matched-reference identity.
     Bucket,
@@ -252,8 +243,7 @@ pub enum TwinOutcome {
 }
 
 impl TwinOutcome {
-    /// The TS dump's spellings (statement-twin.ts :961-991 — the dump is the
-    /// comparison surface).
+    /// The dump's spellings (the dump is the comparison surface).
     pub fn as_str(self) -> &'static str {
         match self {
             TwinOutcome::Bridged => "bridged",
@@ -265,31 +255,27 @@ impl TwinOutcome {
     }
 }
 
-/// One gated transfer pair — TS `TransferPair` ({oldName, newName,
-/// binding}) with the binding spelled as the resolved symbol plus the two
-/// fields the apply half reads off `binding.path` (the owner registration
-/// and the declaration-form branch of applyStatementTwinTransfers).
+/// One gated transfer pair: old name, new name, and the binding spelled as
+/// the resolved symbol plus the two fields the apply half reads (the owner
+/// registration and the declaration-form branch).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TwinTransferPair {
-    /// The fresh binding's resolved symbol (the babel `Binding` OBJECT the
-    /// TS carries).
+    /// The fresh binding's resolved symbol.
     pub symbol: SymbolId,
-    /// The fresh minified name (TS `oldName`).
+    /// The fresh minified name.
     pub old_name: String,
-    /// The prior name it inherits (TS `newName`).
+    /// The prior name it inherits.
     pub new_name: String,
     /// The owning fresh function row's session id — None for module-level
     /// bindings (the apply half registers the rename with the owner's
     /// scope when present).
     pub owner_fn_session: Option<String>,
-    /// The declaration is a FunctionDeclaration (TS
-    /// `binding.path.isFunctionDeclaration()` at apply time).
+    /// The declaration is a FunctionDeclaration.
     pub is_function_declaration: bool,
 }
 
 /// One private id's transfer: every fresh PrivateIdentifier node carrying
-/// it, spans in source order (statement-twin.ts :98 — TS carries the
-/// PrivateName NODES; WP3.2 mutates them directly).
+/// it, spans in source order.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrivateRenameSet {
@@ -307,7 +293,7 @@ pub struct CascadeConflict {
     pub twin_name: String,
 }
 
-/// One twin pair's bridged slots (TS `BridgedSlots` :570).
+/// One twin pair's bridged slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BridgedSlots {
     pub pairs: Vec<TwinTransferPair>,
@@ -335,7 +321,7 @@ pub struct StatementTwinStats {
     pub unique_twins: usize,
     /// Non-unique-bucket members paired by matched-reference identity.
     pub bucket_twins: usize,
-    /// exp073: members paired by fossil-module context.
+    /// Members paired by fossil-module context.
     pub module_scoped_twins: usize,
     /// Module pairs skipped because their signature was not unique on both
     /// sides.
@@ -359,21 +345,21 @@ pub struct StatementTwinStats {
     pub pairs: usize,
 }
 
-/// The full gated output (TS `StatementTwinTransfers` :104 + the per-row
-/// provenance the dump section needs).
+/// The full gated output, plus the per-row provenance the dump section
+/// needs.
 #[derive(Debug, Default)]
 pub struct TwinGateOutput {
     pub stats: StatementTwinStats,
     /// Every proposal pair's gated row, in emission order (unique tier,
     /// then module tier, then bucket tier).
     pub gated: Vec<GatedTwin>,
-    /// Gated transfer pairs (TS `result.pairs`).
+    /// Gated transfer pairs.
     pub pairs: Vec<TwinTransferPair>,
     /// Private-name transfers from slot-equal twins.
     pub private_renames: Vec<PrivateRenameSet>,
     /// Prior names observed for OUTER bindings referenced from bridged
     /// statements — never applied directly; they feed the external-
-    /// reference vote propagation (WP3.x) with exact-grade testimony.
+    /// reference vote propagation with exact-grade testimony.
     pub outer_refs: Vec<TwinTransferPair>,
     pub conflicts: Vec<CascadeConflict>,
 }
@@ -383,7 +369,7 @@ pub struct TwinGateOutput {
 // ---------------------------------------------------------------------------
 
 /// The identity ids of a side's rows: functions `input.js:L:C`, module
-/// bindings `module:<name>` — the TS `sessionId` values.
+/// bindings `module:<name>` — the session id values.
 struct CrossPairContext {
     /// fresh fn session id → prior fn session id (inverted fnMatches).
     new_to_prior_fn_id: HashMap<String, String>,
@@ -469,8 +455,7 @@ fn needs_bridging(
 // Gate 3 — the statement callee gate
 // ---------------------------------------------------------------------------
 
-/// External function-callee evidence of one statement's contained rows
-/// (TS `CalleeEvidence` :274 / `statementCalleeEvidence` :279).
+/// External function-callee evidence of one statement's contained rows.
 struct CalleeEvidence {
     fn_callee_ids: HashSet<String>,
     has_binding_callees: bool,
@@ -559,8 +544,8 @@ fn callee_sets_agree(
 // ---------------------------------------------------------------------------
 
 /// Pairwise role corroboration for the module bindings the twin statements
-/// declare (TS `declaredRolesAgree` :340). Counts must line up and every
-/// pair must positively agree; `allowContentFreeElimination` is FALSE
+/// declare. Agreement needs counts that line up and every
+/// pair positively agreeing; `allowContentFreeElimination` is FALSE
 /// (role.rs's license note).
 fn declared_roles_agree(
     prior: &GateSide<'_, '_>,
@@ -597,16 +582,14 @@ fn declared_roles_agree(
 // Gates 5 + 6 — the structural gate and the per-slot owner gate
 // ---------------------------------------------------------------------------
 
-/// The owner gate's per-slot context (TS `OwnerGateContext` :361), built on
-/// the fresh side only.
+/// The owner gate's per-slot context, built on the fresh side only.
 struct OwnerContext<'a, 'i> {
     input: &'i TwinInputs<'a>,
-    /// The declaration node's span → the graph function row (TS
-    /// `fnByNode`, keyed by the fn NODE).
+    /// The declaration node's span → the graph function row.
     fn_idx_by_span: HashMap<(u32, u32), usize>,
-    /// Binding name → module binding row (TS `moduleNodeByName`).
+    /// Binding name → module binding row.
     binding_row_by_name: HashMap<String, usize>,
-    /// The wrapper FUNCTION's span (TS `wrapperNode`).
+    /// The wrapper FUNCTION's span.
     wrapper_span: Option<Span>,
     /// oldName (fresh) → the cascade's chosen prior name, for conflict
     /// diagnostics.
@@ -680,8 +663,8 @@ impl<'a, 'i> OwnerContext<'a, 'i> {
         true
     }
 
-    /// The per-slot owner gate (TS `ownerAllowsTransfer` :381). `decl_id`
-    /// is the slot symbol's declaration node.
+    /// The per-slot owner gate. `decl_id` is the slot symbol's declaration
+    /// node.
     fn owner_allows_transfer(
         &self,
         fresh: &GateSide<'_, '_>,
@@ -689,9 +672,8 @@ impl<'a, 'i> OwnerContext<'a, 'i> {
         old_name: &str,
     ) -> bool {
         let nodes = fresh.semantic.nodes();
-        // The nearest function-ish ancestor of the declaration: the TS
-        // `scopePath.isFunction() ? scopePath : scopePath.getFunctionParent()`
-        // (babel isFunction = FunctionDeclaration | FunctionExpression |
+        // The nearest function-ish ancestor of the declaration, itself
+        // included (babel isFunction = FunctionDeclaration | FunctionExpression |
         // ArrowFunctionExpression — oxc spells the first two as one
         // AstKind::Function; methods are NOT function-ISH for this walk,
         // matching babel's t.isFunction).
@@ -729,7 +711,7 @@ impl<'a, 'i> OwnerContext<'a, 'i> {
     }
 
     /// The module-level half of [`OwnerContext::owner_allows_transfer`]:
-    /// (statement-twin.ts :395-402): claimed names never transfer; a
+    /// claimed names are refused; a
     /// module binding row transfers when pending; a function DECLARATION
     /// without a row transfers when its fn row is pending or exact-matched.
     fn module_level_allows(
@@ -793,7 +775,7 @@ fn is_function_declaration(nodes: &AstNodes<'_>, decl_id: oxc_semantic::NodeId) 
 }
 
 /// Bridge one twin pair's slots into gated transfer pairs plus outer-
-/// reference vote material (TS `bridgeTwinSlots` :578). Returns None on
+/// reference vote material. Returns None on
 /// the structural gate's failure (the caller counts vetoedStructural).
 #[allow(clippy::too_many_arguments)]
 fn bridge_twin_slots(
@@ -808,13 +790,13 @@ fn bridge_twin_slots(
 ) -> bool {
     let fresh_stmt = &fresh.statements[fresh_idx];
     let prior_stmt = &prior.statements[prior_idx];
-    // Property names, free identifiers and (exp200: the match key slots
+    // Property names, free identifiers and (the match key slots
     // them, this form does not) private names are verbatim in this hash;
     // equal hashes also guarantee the slot walks align (same
     // serialization). Privates stay VERBATIM in the canonical stream (the
     // serializer's per-class slot map is clobbered before any private
     // token — see the report), so a private re-lettering — same order or
-    // swapped — hashes DIFFERENT here, and the TS's masked-stream
+    // swapped — hashes DIFFERENT here, and the masked-stream
     // comparison is the fallback that
     // reconciles it: privates blind to `P=#`, walks still align, and the
     // private ids themselves become transfers.
@@ -828,7 +810,7 @@ fn bridge_twin_slots(
         if fresh_masked.hash != prior_masked.hash {
             return false;
         }
-        // Private pairs — the TS collects them ONLY on this masked branch
+        // Private pairs — collected ONLY on this masked branch
         // (on the equal branch the privates are byte-identical, so there is
         // nothing to transfer).
         let mut raw_private: Vec<(String, Span, String)> = Vec::new();
@@ -856,19 +838,16 @@ fn bridge_twin_slots(
             continue;
         }
         let Some(symbol) = *symbol else {
-            continue; // TS `if (!binding) continue`
+            continue; // a slot with no resolved binding
         };
         bridge_one_slot(
             fresh, stmt_span, symbol, fresh_name, prior_name, owner, pairs, outer_refs,
         );
     }
-    // TS pair order: the TS serializer's walk enumerates Object.keys —
-    // babel's field order = SOURCE order — so the slots' first occurrences
-    // (and the pairs, which keep the mapping's relative order) come out in
-    // source order. The Rust's canonical walk is serde_json's alphabetical
-    // key order (a fixed total order by design — serialize.rs), which
-    // visits e.g. a ForOfStatement's body before its left/right, so the
-    // mapping SETS agree but the order does not. Reorder by each slot
+    // Pair order is SOURCE order: the slots by their first occurrences.
+    // The canonical walk is serde_json's alphabetical key order (a fixed
+    // total order by design — serialize.rs), which visits e.g. a
+    // ForOfStatement's body before its left/right, so reorder by each slot
     // binding's first in-statement occurrence.
     pairs.sort_by_key(|p| first_in_statement_start(fresh, stmt_span, p.symbol));
     outer_refs.sort_by_key(|p| first_in_statement_start(fresh, stmt_span, p.symbol));
@@ -876,7 +855,7 @@ fn bridge_twin_slots(
 }
 
 /// The source-order start of a symbol's FIRST identifier occurrence inside
-/// the statement span — the TS walk's slot order (see `bridge_twin_slots`).
+/// the statement span — the pairs' slot order (see `bridge_twin_slots`).
 fn first_in_statement_start(fresh: &GateSide<'_, '_>, stmt_span: Span, symbol: SymbolId) -> u32 {
     let scoping = fresh.semantic.scoping();
     let nodes = fresh.semantic.nodes();
@@ -898,7 +877,7 @@ fn first_in_statement_start(fresh: &GateSide<'_, '_>, stmt_span: Span, symbol: S
 }
 
 /// Route one aligned slot: outer-reference vote, gated transfer pair, or
-/// abstention (TS `bridgeOneSlot` :620). A conflicting cascade claim on an
+/// abstention. A conflicting cascade claim on an
 /// identity-confirmed head emits the twin's pair anyway — the twin pairing
 /// sees the literals the cascade cannot, and this tier applies first so
 /// the crossed cascade rename drops stale. An AGREEING claim still defers
@@ -1045,8 +1024,7 @@ pub(crate) fn collect_private_pairs(
 }
 
 /// Private ids declared by class members inside the statement, mapped to
-/// the set of declaring class spans (an id in >1 class is ambiguous)
-/// (TS `declaredPrivateClasses` :467).
+/// the set of declaring class spans (an id in >1 class is ambiguous).
 fn declared_private_classes(root: &Value) -> HashMap<String, HashSet<(u32, u32)>> {
     let mut by_id: HashMap<String, HashSet<(u32, u32)>> = HashMap::new();
     walk_classes(root, None, &mut by_id);
@@ -1097,9 +1075,8 @@ fn walk_classes(
 /// Gate positional private pairs into safe rename sets: consistent mapping
 /// per id, id declared by exactly ONE class in the statement, target not
 /// colliding with any surviving fresh id, and 1:1 (no two ids sharing a
-/// target). Everything else abstains (TS `gatePrivateRenames` :527).
-/// Output sorted by old name (deterministic; the TS output was in walk
-/// order — the dump is the comparison surface).
+/// target). Everything else abstains.
+/// Output sorted by old name (deterministic).
 fn gate_private_renames(
     raw: Vec<(String, Span, String)>,
     fresh_root: &Value,
@@ -1120,8 +1097,7 @@ fn gate_private_renames(
     }
     let declared = declared_private_classes(fresh_root);
     let declared_ids: HashSet<&String> = declared.keys().collect();
-    // How many fresh ids map (consistently) onto each target id
-    // (TS `privateTargetCounts` :515).
+    // How many fresh ids map (consistently) onto each target id.
     let mut target_counts: HashMap<String, usize> = HashMap::new();
     for (_, prior_names, _) in &by_id {
         if prior_names.len() != 1 {
@@ -1166,9 +1142,8 @@ fn gate_private_renames(
 // The ladder
 // ---------------------------------------------------------------------------
 
-/// Run one proposal pair through the candidacy check and the gates
-/// (TS `gateAndBridgeTwin` :932), appending the bridged slots to the
-/// caller's accumulators.
+/// Run one proposal pair through the candidacy check and the gates,
+/// appending the bridged slots to the caller's accumulators.
 #[allow(clippy::too_many_arguments)]
 fn gate_and_bridge_twin(
     tier: TwinTier,
@@ -1286,10 +1261,9 @@ fn gate_and_bridge_twin(
     }
 }
 
-/// Fold one gated row into the output (TS `takeBridged` :1180). The row's
-/// own bridged slots STAY on the row (the dump reads them — the TS records
-/// the row's `slots`/`pairs` from the same `BridgedSlots` at :994-1002), so
-/// the fold CLONES into the accumulators instead of taking.
+/// Fold one gated row into the output. The row's own bridged slots STAY on
+/// the row (the dump reads its `slots`/`pairs` from them), so the fold
+/// CLONES into the accumulators instead of taking.
 fn take_bridged(gated: GatedTwin, output: &mut TwinGateOutput, stats: &mut StatementTwinStats) {
     if let Some(bridged) = &gated.bridged {
         if !bridged.pairs.is_empty() {
@@ -1303,7 +1277,7 @@ fn take_bridged(gated: GatedTwin, output: &mut TwinGateOutput, stats: &mut State
                 .private_renames
                 .extend(bridged.private_renames.iter().cloned());
         }
-        // TS `EMIT_OUTER_REF_VOTES` is a constant true.
+        // Outer-reference votes are always emitted.
         if !bridged.outer_refs.is_empty() {
             stats.outer_refs += bridged.outer_refs.len();
             output.outer_refs.extend(bridged.outer_refs.iter().cloned());
@@ -1313,12 +1287,11 @@ fn take_bridged(gated: GatedTwin, output: &mut TwinGateOutput, stats: &mut State
 }
 
 // ---------------------------------------------------------------------------
-// The module tier (exp073)
+// The module tier
 // ---------------------------------------------------------------------------
 
 /// Signatures occurring exactly once, mapped to their module INDEX
-/// (TS `uniqueModulesBySignature` :1020; the identity comparison the TS
-/// does with `===` is an index equality here).
+/// (module identity is index equality).
 fn unique_modules_by_signature(modules: &[FossilModule]) -> HashMap<String, usize> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for m in modules {
@@ -1334,8 +1307,7 @@ fn unique_modules_by_signature(modules: &[FossilModule]) -> HashMap<String, usiz
     unique
 }
 
-/// exp073 — statement pairs licensed by fossil-module identity
-/// (TS `pairByModuleContext` :1036).
+/// Statement pairs licensed by fossil-module identity.
 fn pair_by_module_context(
     fresh: &GateSide<'_, '_>,
     prior: &GateSide<'_, '_>,
@@ -1388,8 +1360,7 @@ fn pair_by_module_context(
 }
 
 /// One positional statement pair, kept only when the tree-wide tier did
-/// NOT already own it and the per-statement hashes agree
-/// (TS `pairStatement` :1079).
+/// NOT already own it and the per-statement hashes agree.
 fn pair_statement(
     fresh: &GateSide<'_, '_>,
     prior: &GateSide<'_, '_>,
@@ -1410,15 +1381,12 @@ fn pair_statement(
 // The bucket tier
 // ---------------------------------------------------------------------------
 
-/// Identity ids for bindings on one side (TS `freshIdentityByBinding` :745
-/// / `priorIdentityByBinding` :779), keyed by the binding's SYMBOL (the
-/// babel `Binding` OBJECT the TS keys its maps by). Matched functions'
-/// holder bindings → `fn:<priorId>`; matched module bindings →
-/// `bind:<name>`. Unmatched things are absent — a reference to them
-/// contributes no identity. SYMMETRY IS LOAD-BEARING (the TS comment on
-/// :769): both sides keep only their MATCHED subset, so a fresh statement
-/// whose unmatched refs are invisible cannot uniquely claim the wrong
-/// prior member.
+/// Identity ids for bindings on one side, keyed by the binding's SYMBOL.
+/// Matched functions' holder bindings → `fn:<priorId>`; matched module
+/// bindings → `bind:<name>`. Unmatched things are absent — a reference to
+/// them contributes no identity. SYMMETRY IS LOAD-BEARING: both sides keep
+/// only their MATCHED subset, so a fresh statement whose unmatched refs are
+/// invisible cannot uniquely claim the wrong prior member.
 fn fresh_identity_by_symbol(
     fresh: &GateSide<'_, '_>,
     input: &TwinInputs<'_>,
@@ -1479,9 +1447,8 @@ fn prior_identity_by_symbol(
 
 /// A statement's reference-identity key: the sorted set of identity ids of
 /// OUTER bindings it references that have a cross-version identity. Null
-/// when it references none — no evidence, no pairing (TS
-/// `statementRefKey` :806). References to unmatched bindings are
-/// tolerated (absent from the key).
+/// when it references none — no evidence, no pairing. References to
+/// unmatched bindings are tolerated (absent from the key).
 fn statement_ref_key(
     side: &GateSide<'_, '_>,
     stmt_span: Span,
@@ -1512,7 +1479,7 @@ fn statement_ref_key(
 }
 
 /// Hashes eligible for bucket pairing: present on both sides with EQUAL
-/// counts above one (TS `sharedNonUniqueHashes` :843). Unequal counts mean
+/// counts above one. Unequal counts mean
 /// an insertion or removal landed in the bucket — a prior member whose
 /// true successor changed could then be claimed by a genuinely-new
 /// same-shape statement whose matched-ref key coincides.
@@ -1532,8 +1499,7 @@ fn shared_non_unique_hashes(fresh: &GateSide<'_, '_>, prior: &GateSide<'_, '_>) 
 }
 
 /// hash → refKey → member indices, for one side's shared bucket members
-/// (TS `collectBucketKeys` :857) — insertion order preserved (the TS
-/// Maps iterate in insertion order; the pair ORDER the bucket tier emits
+/// — insertion order preserved (the pair ORDER the bucket tier emits
 /// follows it). `index` is the hash → position lookup.
 ///
 /// The nested pair type factors out (clippy's type-complexity lint).
@@ -1585,8 +1551,7 @@ impl BucketKeyIndex {
 
 /// Pair non-unique bucket members across sides by reference-identity key:
 /// a key claimed by exactly ONE member on each side is an unambiguous
-/// correspondence. Everything else abstains (TS `pairBucketsByRefKey`
-/// :888).
+/// correspondence. Everything else abstains.
 fn pair_buckets_by_ref_key(
     fresh: &GateSide<'_, '_>,
     prior: &GateSide<'_, '_>,
@@ -1622,11 +1587,10 @@ fn pair_buckets_by_ref_key(
 // The entry point
 // ---------------------------------------------------------------------------
 
-/// Computes the gated statement-twin transfers (TS
-/// `computeStatementTwinTransfers` :1146). The two sides' inventories must
-/// already be built (twins.rs) and the cascade's results supplied on
+/// Computes the gated statement-twin transfers. The two sides' inventories
+/// are already built (twins.rs) and the cascade's results supplied on
 /// `input`; the output holds only fresh-side symbols and plain strings
-/// (WP3.2's transfer port consumes it). Errors: a fossil-map anomaly on
+/// (the transfer stage consumes it). Errors: a fossil-map anomaly on
 /// either side (the extraction refuses to guess) — nothing is proposed.
 pub fn compute_gated_statement_twins(
     prior: &GateSide<'_, '_>,
@@ -1685,7 +1649,7 @@ pub fn compute_gated_statement_twins(
         take_bridged(gated, &mut output, &mut stats);
     }
 
-    // ---- the module tier (exp073, TS :1215) ----
+    // ---- the module tier ----
     let module_pairs = pair_by_module_context(fresh, prior, &mut stats)?;
     for (fresh_idx, prior_idx) in module_pairs {
         stats.module_scoped_twins += 1;
@@ -1744,16 +1708,13 @@ pub fn compute_gated_statement_twins(
 // ---------------------------------------------------------------------------
 
 /// The gate's dump section: per-proposal rows + the stats — the shape of
-/// the TS twin-gates.json (write.ts `writeTwins`): rows are {tier, fresh,
+/// twin-gates.json: rows are {tier, fresh,
 /// prior, outcome} with `slots` + name-only `pairs` ADDED on bridged rows
-/// (:994-1002 — outerRefs/privateRenames are NOT row fields), sorted by the
-/// fresh span (the writer's `spanKeyOrder`; the emission order breaks ties —
-/// stable sort), and NO `conflicts` key ON THE ROWS (the TS writer never
-/// writes one there — the conflicts array is a section-level field the
-/// parity engine compares by length). The stats bag is
-/// [`TwinGateOutput::stats`]. Spans are raw
-/// UTF-8 byte offsets (oxc; the TS dump converts its UTF-16 spans at write
-/// time).
+/// (outerRefs/privateRenames are NOT row fields), sorted by the
+/// fresh span (the emission order breaks ties — stable sort), and NO
+/// `conflicts` key ON THE ROWS (the conflicts array is a section-level
+/// field). The stats bag is [`TwinGateOutput::stats`]. Spans are raw
+/// UTF-8 byte offsets.
 pub fn gate_dump(
     output: &TwinGateOutput,
     prior: &GateSide<'_, '_>,
@@ -1819,7 +1780,7 @@ pub fn gate_dump(
     })
 }
 
-/// The twin-gates stats bag's keys, in the TS literal's order (a
+/// The twin-gates stats bag's keys, in the dump's order (a
 /// `serde_json::Value` sorts them; the dump writer serializes this order).
 pub const TWIN_GATE_STATS_KEYS: [&str; 15] = [
     "freshStatements",

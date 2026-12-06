@@ -1,17 +1,13 @@
-//! Rename-target legality (WP3.1): `isValidRenameTarget` — a legal ASCII
-//! identifier, not a reserved word, not a global builtin. TS originals:
-//! `src/rename/validated-rename.ts` (the predicate) over
-//! `src/llm/validation.ts`'s `isValidIdentifier`, `RESERVED_WORDS` and
-//! `GLOBAL_BUILTINS` (WP4.2's module owns the rest of validation.ts; these
-//! three are the part validated rename reads, and WP4.2 must reuse them).
+//! Rename-target legality: [`is_valid_rename_target`] — a legal ASCII
+//! identifier, not a reserved word, not a global builtin — over
+//! [`is_valid_identifier`], [`RESERVED_WORDS`] and [`GLOBAL_BUILTINS`].
 //!
-//! `GLOBAL_BUILTINS` is DERIVED in the TS (the `globals` package's builtin +
-//! nodeBuiltin + shared-node-browser sets, plus a curated host list), so the
-//! lists below were GENERATED from the TS at `test/parity/wp31-names.json`
-//! (by the since-retired `wp31-name-probe.mjs`) and the unit test asserts
-//! exact equality — post-cutover the pin is ours.
+//! `GLOBAL_BUILTINS` comes from the `globals` package's builtin +
+//! nodeBuiltin + shared-node-browser sets, plus a curated host list; the
+//! lists below are frozen in `test/parity/wp31-names.json` and the unit test
+//! asserts exact equality.
 //!
-//! THE legality tables (toolchain review R25, 2026-10-04): the naming
+//! THE legality tables: the naming
 //! stage's sanitizer (`naming::validation`) held a second copy of both
 //! with the same members; it reads these now. One deliberate change with
 //! it: `Deno` joined `Bun` among the host globals a rename may never take

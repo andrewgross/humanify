@@ -26,7 +26,7 @@ fn heads_pipeline_crate_is_humanify_ag() {
     );
 }
 
-/// The crate is read from the COMMIT: before exp186 it was humanify-cli /
+/// The crate is read from the COMMIT: before the rename it was humanify-cli /
 /// humanify; before the cutover there was none (refused).
 #[test]
 fn the_pipeline_crate_follows_the_commit_across_the_rename() {

@@ -1,9 +1,7 @@
 //! `HARNESS_KEYS`: every harness setting, declared once (docs/dev-harness.md
-//! §2.2) — the four TS flag tables (`SCORE_FLAGS`, `NEUTRALITY_FLAGS`,
-//! `LIBRARY_FLAGS`, `walk.sh`'s header) and the env folklore they replaced
-//! (`BOOT_GATE_MODEL`, `JOBS`, `MERGE_JOBS`), as ONE registry in the
-//! pipeline's own format (`humanify_ag_cli::registry`). Every key is a
-//! flag; the spellings people already type are kept as overrides.
+//! §2.2), as ONE registry in the pipeline's own format
+//! (`humanify_ag_cli::registry`). Every key is a flag; the spellings people
+//! already type are kept as overrides.
 //!
 //! A default that lives in a committed file (`pairs.json`'s LLM settings
 //! and paths) or a per-host file (`.humanify.local.json`'s endpoint) is
@@ -34,7 +32,7 @@ fn rules() -> Vec<String> {
 fn efforts() -> Vec<String> {
     ["low", "medium", "high"].map(String::from).to_vec()
 }
-/// The exp096 corpora (lib096 `CORPORA`).
+/// The library scorer's corpora.
 pub const CORPORA: &[&str] = &[
     "dev",
     "test",
@@ -533,7 +531,7 @@ pub static HARNESS_KEYS: &[Key] = &[
         "<first walk>/report",
         "Where `eval walk-report` writes report.md and report.json.",
     ),
-    // [dev] — the gate, the censuses and the dev tools (lane L4).
+    // [dev] — the gate, the censuses and the dev tools.
     Key {
         section: "dev",
         name: "only",

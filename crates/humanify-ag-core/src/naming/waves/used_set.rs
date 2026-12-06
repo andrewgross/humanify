@@ -1,4 +1,4 @@
-//! A function context's `usedIdentifiers` Set (TS `buildContext`), held as
+//! A function context's used-identifiers Set, held as
 //! SHARED name layers — the one owner of that Set's order and membership.
 //!
 //! The Set is every binding name from the function's own scope outward,
@@ -8,12 +8,12 @@
 //! outer layers are huge: the module scope of a Bun CJS wrapper holds ~15k
 //! names, and a first-version run builds ~20k contexts. Copying those names
 //! into every context held ~300M strings — 62 GB peak on the smallest
-//! bundle, 175 GB and a crash on 2.1.182 (finding #56). Here a layer is an
+//! bundle, 175 GB and a crash on 2.1.182. Here a layer is an
 //! immutable snapshot of one scope's table, shared (`Arc`) by every context
 //! built while that table is unchanged; a context owns only its barrier
 //! edits (the renames applied to its own bindings).
 //!
-//! The ORDER is the build-time order (the TS reads it only before any
+//! The ORDER is the build-time order (it is read only before any
 //! barrier touches the Set — the prompt's used names, the proximity
 //! window); membership sees the barrier's `delete(old); add(new)` edits.
 
@@ -51,7 +51,7 @@ impl NameLayer {
         self.index.contains_key(name)
     }
 
-    /// The layer's estimated deep heap bytes for finding #66's gauges
+    /// The layer's estimated deep heap bytes for the owner gauges
     /// (naming::waves::processor::gauges): the order Vec plus the index
     /// HashMap, whose keys CLONE every name's bytes — deterministic
     /// lower-bound arithmetic, documented and pinned in gauges_test.
@@ -143,7 +143,7 @@ impl UsedSet {
         self.added.len() + self.removed.len()
     }
 
-    /// The Set's OWN estimated heap bytes for finding #66's gauges: the
+    /// The Set's OWN estimated heap bytes for the owner gauges: the
     /// Arc list, the per-layer shadowed Vecs and the barrier-edit sets —
     /// deliberately NOT the shared layers' contents (the gauge counts
     /// each layer once, by pointer, across every context sharing it).

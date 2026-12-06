@@ -1,9 +1,6 @@
-//! The mechanical transfer tiers (WP3.2) — TS original:
-//! `src/rename/prior-transfer.ts` (applyStatementTwinTransfers,
-//! applyMatchedRenames / applyFunctionNameTransfers / resolvePairTarget /
-//! transferOwnedPair / routeExternalPair, attachCloseMatchContext,
-//! applyModuleBindingRenames / settleSameNameMatch,
-//! suggestFromCloseMatchExternals).
+//! The mechanical transfer tiers: the statement twins, the matched renames
+//! and function-name transfers, the close-match context, the module-binding
+//! renames and the close-match external suggestions.
 
 use std::collections::HashSet;
 
@@ -34,7 +31,7 @@ impl PairTier {
     }
 }
 
-/// Where one transfer pair's rename should go (TS `PairTarget`).
+/// Where one transfer pair's rename should go.
 enum PairTarget {
     Scope(BScopeId),
     External(BindingId),
@@ -268,7 +265,7 @@ fn resolve_referenced_outer_binding(
     inside.then_some(binding)
 }
 
-/// TS `routeExternalPair`: vote testimony, never applied here.
+/// An external pair is vote testimony; this tier leaves it unapplied.
 fn route_external_pair(
     run: &mut TransferRun<'_, '_>,
     f: usize,
@@ -339,7 +336,7 @@ fn transfer_owned_pair(
 
 /// The cascade's matched module bindings
 /// and the function var-name transfers, in list order. A same-name match
-/// settles WITHOUT a rename (exp066).
+/// settles WITHOUT a rename.
 pub fn apply_module_binding_renames(run: &mut TransferRun<'_, '_>, evidence: &TransferEvidence) {
     for r in &evidence.binding_renames {
         let trail_binding = run.rename.binding_in(r.scope, &r.old_name);
@@ -403,7 +400,7 @@ fn settle_same_name_match(
 
 /// Set elimination on close-match
 /// external references — a 1:1 remainder becomes the module binding's
-/// `suggestedName` (an LLM hint, never a rename).
+/// suggested name (an LLM hint, not a rename).
 pub fn suggest_from_close_match_externals(
     run: &mut TransferRun<'_, '_>,
     evidence: &TransferEvidence,

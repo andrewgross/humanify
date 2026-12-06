@@ -1,8 +1,7 @@
-//! Bun's EMBEDDED FILES (exp217): the non-JS files a compiled app carries
+//! Bun's EMBEDDED FILES: the non-JS files a compiled app carries
 //! beside its chunks (`/$bunfs/root/<name>`), and what the linked program
 //! makes of each use. Read off Bun's source (oven-sh/bun, tags
-//! bun-v1.4.1 / bun-v1.4.4 and main; experiments/217-bun-embedded-assets
-//! has the per-loader table with file and line citations) and proved on
+//! bun-v1.4.1 / bun-v1.4.4 and main) and proved on
 //! synthetic `bun build --compile --splitting` builds.
 //!
 //! What an importer gets, per loader (`src/bundler/ParseTask.rs`, the

@@ -142,7 +142,7 @@ fn every_profile_is_registered_by_name() {
     assert!(name_profile_named("uglify").is_err());
 }
 
-/// Names every common renamer emits (measured 2026-10-03: esbuild 0.27.2,
+/// Names every common renamer emits (measured: esbuild 0.27.2,
 /// terser 5.51.2 and bun 1.3.14 on one input) — minted under every
 /// MINIFIER profile.
 const SHARED_TOKENS: &[&str] = &["e", "t", "Q", "Qe", "lR", "O8", "u0", "$E", "_R", "e_"];
@@ -173,14 +173,14 @@ fn every_minifier_profile_reads_the_shared_renamer_shapes() {
     }
 }
 
-/// Every minifier profile — Bun included since 2026-10-06 (scan B1) —
+/// Every minifier profile — Bun included —
 /// reads the ONE measured renamer shape: a whole 3-4 character renamer
 /// name with a mint head or a `$` is minted (`p5e`, `$me` are real
 /// esbuild output; `qk_`, `HO$` real Bun output), and a trailing `_` is
 /// judged by the name it decorates (`_k_`, `H2_` are minted, `fsPromises_`
-/// is not). Longer names are the author's or the model's: the shapes only
-/// the Claude Code corpus calibrated (`$` anywhere, any `_` tail, a mint
-/// head at any length) are gone — they flagged RxJS `user$`, Angular
+/// is not). Longer names are the author's or the model's: no profile
+/// reads the long shapes (`$` anywhere, any `_` tail, a mint
+/// head at any length) — they would flag RxJS `user$`, Angular
 /// `$scope`, Svelte `$store`, snake_case `to_string`.
 #[test]
 fn every_minifier_profile_reads_three_and_four_character_tokens_only() {

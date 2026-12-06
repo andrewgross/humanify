@@ -1,5 +1,5 @@
-//! TS original: `src/rename/proximity.test.ts` (its five cases), plus the
-//! inherited-record case the TS carries by accident, plus the
+//! The proximity window's cases, plus the absent-binding case for a name
+//! shared with an Object.prototype member, plus the
 //! extract-then-parallel snapshot's byte-identity pins (perf-inventory
 //! item 2: the module lanes' per-group windowing).
 
@@ -91,10 +91,8 @@ fn returns_every_preserved_name_below_the_threshold() {
 
 #[test]
 fn an_absent_binding_is_included_even_when_named_after_object_prototype() {
-    // 16-findings-queue #22, fixed TS-first: `ownEntry(scopeBindings, name)`
-    // — an absent `toString` is absent like any other name and is included
-    // "to be safe" (the TS used to read the inherited built-in and exclude
-    // it).
+    // An absent `toString` is absent like any other name and is included
+    // "to be safe".
     let b: HashMap<&str, ProximityBinding> = HashMap::new();
     let out = run(&["missingVar", "toString"], &[50], &b, 200, |_| false);
     assert_eq!(out, strings(&["missingVar", "toString"]));

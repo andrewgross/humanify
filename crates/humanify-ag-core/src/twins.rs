@@ -40,19 +40,17 @@ pub const FRESH_ANCHOR: &str = "fresh";
 /// The prior side's anchor: the from-version's humanified output.
 pub const PRIOR_ANCHOR: &str = "prior";
 
-/// One top-level statement of an inventory (TS: the statement path's node +
-/// its `statementHash`).
+/// One top-level statement of an inventory: its span and its statement hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatementRecord {
-    /// The statement's span (UTF-8 byte offsets — oxc spans need no
-    /// conversion; the TS probe converts babel's to bytes before freezing).
+    /// The statement's span (UTF-8 byte offsets).
     pub span: Span,
     /// `statementHash` — the masked,
     /// rename-invariant content key.
     pub hash: String,
 }
 
-/// One side's statement inventory (TS `SideInventory` :167-175). The hash
+/// One side's statement inventory. The hash
 /// bookkeeping is what the unique tier reads; the row assignment is what
 /// the proposal gates read downstream.
 #[derive(Debug, Default)]
@@ -61,20 +59,17 @@ pub struct SideInventory {
     pub anchor: &'static str,
     /// The wrapper-body statements in bundle order.
     pub statements: Vec<StatementRecord>,
-    /// hash → occurrence count (TS `hashCounts` :237-238).
+    /// hash → occurrence count.
     pub hash_counts: HashMap<String, u32>,
-    /// hash → statement index, only for count-1 hashes (TS `uniqueIndex`
-    /// :239-242).
+    /// hash → statement index, only for count-1 hashes.
     pub unique_index: HashMap<String, usize>,
-    /// Statement index → graph function-row indices, in row order (TS
-    /// `fnsByStatement`; `assignToStatements` :209 over `fn.path`).
+    /// Statement index → graph function-row indices, in row order.
     pub fns_by_statement: HashMap<usize, Vec<usize>>,
-    /// Statement index → graph module-binding-row indices, in row order (TS
-    /// `bindingsByStatement` over the binding's declaration path).
+    /// Statement index → graph module-binding-row indices, in row order
+    /// (assigned by the binding's declaration).
     pub bindings_by_statement: HashMap<usize, Vec<usize>>,
-    /// Rows whose enclosing statement is none of this side's (TS
-    /// `assignToStatements` skips them: the wrapper itself, and rows
-    /// declared outside the container when one exists).
+    /// Rows whose enclosing statement is none of this side's: the wrapper
+    /// itself, and rows declared outside the container when one exists.
     pub unassigned_functions: usize,
     pub unassigned_bindings: usize,
 }
@@ -96,10 +91,10 @@ impl SideInventory {
     }
 }
 
-/// The statement inventory of one bundle text (TS `buildSideInventory`).
+/// The statement inventory of one bundle text.
 ///
 /// `graph` is the side's own unified graph (fresh: the graph the cascade
-/// runs on; prior: prior-version.ts :284's build). When given, the rows are
+/// runs on; prior: the graph built over the prior text). When given, the rows are
 /// assigned to their enclosing statements; the unique-tier join needs only
 /// the hash bookkeeping and may pass `None` (e.g. a probe gate on the big
 /// bundles, where the row assignment is verified on the fixtures).
@@ -134,9 +129,8 @@ pub enum InventoryError {
     NoStatementBound(&'static str),
 }
 
-/// Statement SELECTION is the TS `topLevelStatements` semantics: the
-/// wrapper body when the wrapper gate passes (`graph.wrapperPath` —
-/// modules::wrapper's 50-binding threshold is that gate's owner), else the
+/// Statement SELECTION: the wrapper body when the wrapper gate passes
+/// (modules::wrapper's 50-binding threshold is that gate's owner), else the
 /// program body. The wrapper's body block is located in the ESTree
 /// serialization BY SPAN (the gate's `body_span`), so no second
 /// wrapper-form walk exists to fall out of date with the owner. The
@@ -182,7 +176,7 @@ fn statement_inventory_inner(
         });
     }
 
-    // The wrapper gate (TS `graph.wrapperPath`): presence decides between
+    // The wrapper gate: presence decides between
     // the wrapper body and the program body.
     let wrapper = layout.find_wrapper(ingest.program, ingest.semantic());
 
@@ -249,7 +243,7 @@ pub fn statement_inventory_from_json(
         Vec::new()
     };
 
-    // TS :237-242 — counts, then the count-1 index.
+    // Counts, then the count-1 index.
     for record in &inventory.statements {
         *inventory
             .hash_counts
@@ -262,12 +256,10 @@ pub fn statement_inventory_from_json(
         }
     }
 
-    // The graph rows' enclosing-statement assignment (TS
-    // `assignToStatements` :209-260). Span containment is the port's
-    // equivalent of the babel parent-chain walk: statements are
-    // non-overlapping siblings, so exactly one can contain a row's span —
-    // and a row whose span IS a statement's (a top-level function
-    // declaration) assigns to it, as the TS walk (ancestor-or-self) does.
+    // The graph rows' enclosing-statement assignment, by span containment:
+    // statements are non-overlapping siblings, so exactly one can contain a
+    // row's span — and a row whose span IS a statement's (a top-level
+    // function declaration) assigns to it.
     if let Some(graph) = graph {
         let spans = inventory.spans();
         for (i, f) in graph.functions.iter().enumerate() {
@@ -293,9 +285,9 @@ pub fn statement_inventory_from_json(
 
 /// The unique-tier proposal set: fresh statements whose
 /// hash is count-1 on the fresh side AND present in the prior side's
-/// count-1 index, in fresh bundle order. `unique_twins` is TS
-/// `stats.uniqueTwins` — incremented for every joined pair before the
-/// (out-of-scope) gates, so it equals `pairs.len()` by construction.
+/// count-1 index, in fresh bundle order. `unique_twins` (the stats bag's
+/// `uniqueTwins`) is incremented for every joined pair before the gates,
+/// so it equals `pairs.len()` by construction.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct UniqueTwinProposals {
     pub unique_twins: usize,

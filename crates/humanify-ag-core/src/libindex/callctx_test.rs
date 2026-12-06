@@ -181,7 +181,7 @@ fn equal_call_trees_hash_equal_whatever_the_node_ids() {
 }
 
 // ---------------------------------------------------------------------------
-// The scoped fit (exp155): which UNHELD callees may count as evidence
+// The scoped fit: which UNHELD callees may count as evidence
 // ---------------------------------------------------------------------------
 
 use crate::libindex::callctx::{FitScope, ScopedFit};

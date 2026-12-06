@@ -1,10 +1,9 @@
-//! Detection tests (WPB.1). Three layers:
+//! Detection tests. Three layers:
 //!
-//! 1. `detect.test.ts` ported fixture-for-fixture (`detect_bundle`).
-//! 2. `signals/signals.test.ts` ported fixture-for-fixture (the per-signal
-//!    detectors).
-//! 3. The JS-regex-semantics cases the TS tests never needed because the
-//!    TS gets them from V8 for free: `\s` is the ECMAScript WhiteSpace +
+//! 1. Whole-bundle fixtures (`detect_bundle`).
+//! 2. Per-signal fixtures (the per-signal detectors).
+//! 3. The JS-regex-semantics cases a JavaScript engine gets for free and
+//!    this code has to state: `\s` is the ECMAScript WhiteSpace +
 //!    LineTerminator set (NOT Unicode White_Space — U+FEFF yes, U+0085 no),
 //!    `\b` is ASCII-only, `.` stops at all four line terminators, and the
 //!    scan windows (16K, 200) count UTF-16 code units, not bytes.
@@ -19,7 +18,7 @@ use crate::detect::signals::{
 };
 use crate::detect::{detect_bundle, pick_bundler};
 
-// ---- layer 1: detect.test.ts ------------------------------------------------
+// ---- layer 1: whole-bundle fixtures -----------------------------------------
 
 const WEBPACK: &str = "
 /******/ (function(modules) { // webpackBootstrap
@@ -175,7 +174,7 @@ fn reports_no_minifier_for_non_minified_code() {
     assert_eq!(r.minifier.tier, DetectionTier::Unknown);
 }
 
-// ---- layer 2: signals.test.ts ----------------------------------------------
+// ---- layer 2: per-signal fixtures -------------------------------------------
 
 #[test]
 fn webpack_signals() {
@@ -406,7 +405,7 @@ fn result_serializes_as_the_ts_json() {
 }
 
 // ---- layer 4: the verdict is decided by strength, not list order ------------
-// (toolchain review R3/R19, 2026-10-04; the rules are on `SignalStrength`)
+// (toolchain review R3/R19; the rules are on `SignalStrength`)
 
 /// A real `bun build --target=bun --format=cjs` (Bun 1.3.14, unminified):
 /// the `// @bun @bun-cjs` banner AND esbuild's helper names, which Bun's
@@ -582,15 +581,15 @@ fn a_conflict_serializes_with_its_candidates() {
 const REAL_ESBUILD_MINIFIED: &str =
     include_str!("../../../test/e2e/fixtures/esbuild-minified/build/v1.0.0/build/index.js");
 
-/// esbuild 0.28.2 `--minify`: the guarded helper (shape lab, 2026-10-12).
+/// esbuild 0.28.2 `--minify`: the guarded helper (shape lab).
 const ESBUILD_028_MINIFIED: &str = "var r=Object.defineProperty;var g=(n,e,o)=>()=>{if(o)throw o[0];try{return n&&(e=n(n=0)),e}catch(l){throw o=[l],l}};var a=(n,e)=>()=>{try{return e||n((e={exports:{}}).exports,e),e.exports}catch(o){throw e=0,o}},h=(n,e)=>{for(var o in e)r(n,o,{get:e[o],enumerable:!0})};var u=a(c=>{c.label=\"x\"});";
 
-/// wrangler 3.114.0's cli.js re-minified by esbuild 0.28.2 (experiments/095
-/// discovery, Results §5): the indirect function form, every helper joined.
+/// wrangler 3.114.0's cli.js re-minified by esbuild 0.28.2: the indirect
+/// function form, every helper joined.
 const WRANGLER_REMINIFIED: &str = "(function(){var cye=Object.create,fp=Object.defineProperty,UD=Object.getOwnPropertyNames,a=(e,t)=>fp(e,\"name\",{value:t,configurable:!0}),q=(e,t)=>function(){return e&&(t=(0,e[UD(e)[0]])(e=0)),t},ee=(e,t)=>function(){return t||(0,e[UD(e)[0]])((t={exports:{}}).exports,t),t.exports};var x=ee((t,n)=>{n.exports=1});})();";
 
 /// Bun 1.3.14 `build --target=node --format=cjs --minify`: no banner, no
-/// `createRequire` import — only the plain helper (shape lab, 2026-10-12).
+/// `createRequire` import — only the plain helper (shape lab).
 const BUN_MINIFIED_NO_BANNER: &str = "var{defineProperty:t,getOwnPropertyNames:p,getOwnPropertyDescriptor:i}=Object,b=Object.prototype.hasOwnProperty;var s,g=(e,n)=>()=>(n||e((n={exports:{}}).exports,n),n.exports);var h=(e)=>e;var y=(e,n)=>{for(var o in n)t(e,o,{get:n[o],enumerable:!0,configurable:!0,set:q.bind(n,o)})};var a=g((r)=>{r.label=\"cjsdep\"});";
 
 #[test]
@@ -663,13 +662,13 @@ fn the_helper_shapes_leave_banner_and_unminified_verdicts_alone() {
     assert!(detect_bun_bundler(unminified).is_empty());
 }
 
-// ---- layer 6: the OUTER bundle's runtime (exp096 held-out census) ---------
+// ---- layer 6: the OUTER bundle's runtime ----------------------------------
 // A bundle's own runtime comes first; once the module helper is CALLED the
 // text is module bodies — vendored code that may itself have been built by
 // esbuild or webpack, or ship a bundle as a string. Bun writes no banner for
 // `--target node`, so on those builds a dependency's runtime used to name
 // the bundler. The fixtures are hand-written, after the shapes Bun 1.4.0
-// `--minify --target node` writes (exp096 corpus).
+// `--minify --target node` writes.
 
 /// Bun `--target node --minify`'s prologue: the plain helper and Bun's own
 /// `__export` registrar (`configurable` + a bound `set`).
@@ -748,7 +747,7 @@ fn a_webpack_bootstrap_with_a_bundled_dependency_stays_webpack() {
     assert_eq!(r.bundler.kind, BundlerType::Webpack);
 }
 
-// ---- exp105: minified webpack 5 and rollup, by SHAPE ---------------------------
+// ---- minified webpack 5 and rollup, by SHAPE -----------------------------------
 
 /// Real builds of one tiny app with the index builder's recipes
 /// (test/fixtures/bundlers/README.md).

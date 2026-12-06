@@ -1,5 +1,5 @@
 //! The gate (`cargo dev check`) and the small tools it and the commit hook
-//! run (lane L4, docs/dev-harness.md §4 d).
+//! run (docs/dev-harness.md §4 d).
 
 pub mod check;
 pub mod format_golden;

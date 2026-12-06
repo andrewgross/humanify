@@ -1,6 +1,5 @@
-//! The function↔binding alternation — TS original:
-//! `src/prior-version/prior-version.ts`'s module-binding matching block
-//! plus the reference-identity evidence builder.
+//! The function↔binding alternation: module-binding matching plus the
+//! reference-identity evidence builder.
 //!
 //! WHY IT EXISTS: binding matches give ambiguous same-hash function buckets
 //! their only remaining identity signal — WHICH matched thing a member
@@ -9,13 +8,12 @@
 //! edges never see it). Each round's new function matches then strengthen
 //! the next binding round (alias chains resolve through earlier rounds).
 //!
-//! Identity standard: the TS keys its reference-identity maps by the babel
-//! `Binding` OBJECT (the resolved symbol, not the name — shadowing-safe);
-//! the Rust equivalent is oxc's `SymbolId`, the same standard the hash
-//! placeholders use (07 §1). Neighbor ids are session-id strings
+//! Identity standard: the reference-identity maps are keyed by the
+//! resolved symbol, not the name (shadowing-safe) — oxc's `SymbolId`, the
+//! same standard the hash placeholders use. Neighbor ids are session-id strings
 //! (`input.js:L:C` / `module:<name>`), joined from the graph's spans.
 //!
-//! Babel-probed reference semantics (test/parity/wp22-ref-probe.mjs):
+//! Babel's reference semantics:
 //! `isReferencedIdentifier` is FALSE for assignment-target writes
 //! (`mb = 2`, `mb += 2`, `({x: mb} = o)`, `({mb} = o)`) and TRUE for `mb++`
 //! and `for (mb of xs)` — exactly the `binding.referencePaths` model
@@ -36,7 +34,7 @@ use super::{FingerprintIndex, IndexNode, build_binding_fingerprint_index};
 use crate::propagation::{AmbiguousMatches, ExternalRefEvidence};
 
 // ---------------------------------------------------------------------------
-// Matchability (isMatchableBinding, prior-version.ts:1437)
+// Matchability
 // ---------------------------------------------------------------------------
 
 /// A binding can participate in hash-based
@@ -55,9 +53,7 @@ pub fn is_matchable_binding(binding: &ModuleBindingNode) -> bool {
 // ---------------------------------------------------------------------------
 
 /// span → session id for every row of one graph (functions
-/// `input.js:L:C`, module bindings `module:<name>`). The TS reads
-/// `callee.sessionId` / `fn.sessionId` off the NODES it holds
-/// (calleeNeighborIds :1460, callerFnIds :1465); the Rust graph carries
+/// `input.js:L:C`, module bindings `module:<name>`). The graph carries
 /// spans, so the join is built once per side. Every internal-callee /
 /// caller span names a graph row by construction (the graph builds the
 /// edges from its own rows), so a miss cannot happen — a miss is dropped.
@@ -73,9 +69,8 @@ pub(crate) fn session_join(graph: &UnifiedGraph) -> HashMap<(u32, u32), String> 
     join
 }
 
-/// The session ids of a span list through a side's join — TS
-/// `[...binding.internalCallees].map((callee) => callee.sessionId)`
-/// (calleeNeighborIds :1460) with `callers` for callerFnIds.
+/// The session ids of a span list (a binding's internal callees, or its
+/// callers) through a side's join.
 pub(crate) fn neighbor_ids(spans: &[Span], join: &HashMap<(u32, u32), String>) -> Vec<String> {
     spans
         .iter()
@@ -84,14 +79,11 @@ pub(crate) fn neighbor_ids(spans: &[Span], join: &HashMap<(u32, u32), String>) -
 }
 
 // ---------------------------------------------------------------------------
-// The identity resolver (idsKey :1483, mapNeighborIds :1492,
-// findUniqueByKey :1507, makeBindingIdentityResolver :1534)
+// The identity resolver
 // ---------------------------------------------------------------------------
 
 /// The canonical set key for a list of session ids —
-/// deduped and sorted, `|`-joined. (The TS sorts with `.sort()`, the
-/// default JS code-unit sort; session ids are ASCII, so a byte sort
-/// agrees.)
+/// deduped and sorted (a byte sort; session ids are ASCII), `|`-joined.
 fn ids_key(ids: &[String]) -> String {
     let unique: BTreeSet<&String> = ids.iter().collect();
     unique.into_iter().cloned().collect::<Vec<_>>().join("|")
@@ -141,14 +133,13 @@ fn find_unique_by_key(
 }
 
 // ---------------------------------------------------------------------------
-// The prepared setup (BindingMatchSetup :1598, prepareBindingMatching :1609)
+// The prepared setup
 // ---------------------------------------------------------------------------
 
 /// The binding cascade's inputs, shared
-/// across alternation rounds. The TS holds the two filtered indexes and
-/// the `Map<sessionId, ModuleBindingNode>` by-id maps; the Rust adds the
-/// span→session-id joins (`neighbor_ids`' lookup) and keeps the by-id
-/// values as graph-row references.
+/// across alternation rounds: the two filtered indexes, the by-id maps
+/// (session id → graph row) and the span→session-id joins
+/// (`neighbor_ids`' lookup).
 pub struct BindingMatchSetup<'g> {
     pub prior_index: FingerprintIndex<'g>,
     pub new_index: FingerprintIndex<'g>,
@@ -164,7 +155,7 @@ impl BindingMatchSetup<'_> {
     /// prior's referenced (or referencing) neighbors map exactly onto the
     /// candidate's under `neighbor_matches` — matched functions plus
     /// bindings matched in earlier rounds. Callee neighbors first, caller
-    /// functions second (`??` order, :1546-1552).
+    /// functions second (`??` order).
     pub fn make_identity_resolver(
         &self,
         neighbor_matches: HashMap<String, String>,
@@ -186,16 +177,13 @@ impl BindingMatchSetup<'_> {
 
 /// Filters to matchable bindings and
 /// builds the cascade inputs — None when either side has nothing matchable.
-/// The TS filters the binding LIST then builds the index over the filter;
-/// (:1615-1617); the Rust builder runs over the whole graph (the WP2.1
-/// probe pins it there), so the filter lands after the build via
-/// [`FingerprintIndex::retain_entries`].
+/// The index builder runs over the whole graph, so the filter lands after
+/// the build via [`FingerprintIndex::retain_entries`].
 pub fn prepare_binding_matching<'g>(
     prior_graph: &'g UnifiedGraph,
     new_graph: &'g UnifiedGraph,
 ) -> Option<BindingMatchSetup<'g>> {
-    // TS: `if (!newModuleBindings || newModuleBindings.length === 0)` — the
-    // check is on the RAW list, before matchability.
+    // The check is on the RAW list, before matchability.
     if new_graph.module_bindings.is_empty() {
         return None;
     }
@@ -248,7 +236,7 @@ pub fn prepare_binding_matching<'g>(
 }
 
 // ---------------------------------------------------------------------------
-// Binding identity rounds (runBindingMatchRounds, prior-version.ts:1566)
+// Binding identity rounds
 // ---------------------------------------------------------------------------
 
 /// The binding cascade iterates identity
@@ -271,9 +259,8 @@ pub fn run_binding_match_rounds(
     fn_matches: &HashMap<String, String>,
 ) -> MatchResult {
     // The evidence union is rebuilt per round from the function matches
-    // plus THAT round's binding matches (TS `new Map([...fnMatches,
-    // ...result.matches])`, :1577) — never accumulated across rounds, so
-    // a hypothetical match loss cannot leak stale evidence.
+    // plus THAT round's binding matches — not accumulated across rounds,
+    // so a hypothetical match loss cannot leak stale evidence.
     let resolver = setup.make_identity_resolver(fn_matches.clone());
     let mut result = match_functions(
         prior_index,
@@ -312,25 +299,22 @@ pub fn run_binding_match_rounds(
 // Graph sides (the evidence builder's per-side inputs)
 // ---------------------------------------------------------------------------
 
-/// One side's reference-identity inputs: the TS reads `priorFnMap` /
-/// `newFunctions` (Map<sessionId, FunctionNode>) plus each side's babel
-/// AST for the reference walks; the Rust precomputes the holders and the
-/// resolved-reference table once (`build`).
+/// One side's reference-identity inputs: the holders and the
+/// resolved-reference table, computed once (`build`).
 pub struct GraphSide<'g> {
     pub graph: &'g UnifiedGraph,
-    /// session id → `graph.functions` row index (the TS map's key set).
+    /// session id → `graph.functions` row index.
     fn_by_session: HashMap<&'g str, usize>,
     /// symbol → the fn session id whose value the binding holds
-    /// (`functionIdsByBinding` :1767 over ALL of the side's functions).
+    /// (over ALL of the side's functions).
     /// BTreeMap: the merge into the identity map reads it by iteration
     /// (holder overwrites binding ids), so the order must be defined.
     holders: BTreeMap<SymbolId, String>,
     /// Every resolved reference that survives babel's referencePaths
     /// predicate ([`crate::graph::babel_reference_node_ids`]), as
-    /// (start, end, symbol), sorted by (start, end) — `fn.refs` is the
-    /// per-FUNCTION view of the same walk (`collectReferencedBindingIds`
-    /// :1814 traverses each function's subtree; a subtree IS the span
-    /// range for well-nested spans).
+    /// (start, end, symbol), sorted by (start, end) — a function's refs
+    /// are the entries inside its span (`collect_referenced_binding_ids`;
+    /// a subtree IS the span range for well-nested spans).
     refs: Vec<(u32, u32, SymbolId)>,
 }
 
@@ -410,10 +394,9 @@ impl<'g> GraphSide<'g> {
     }
 }
 
-/// TS `functionIdsByBinding` + `holdingBinding`: the
-/// binding that holds each function's value, identity-guarded — the
+/// The binding that holds each function's value, identity-guarded — the
 /// resolved binding's declaration site must be this exact function or its
-/// declarator. Arms (babel-probed, test/parity/wp22-ref-probe.mjs):
+/// declarator. Arms (each follows Babel's binding resolution):
 ///
 /// 1. FUNCTION DECLARATION (`function g(){}`): the name symbol whose
 ///    declaration is this Function node. The declaration parents are the
@@ -429,8 +412,8 @@ impl<'g> GraphSide<'g> {
 ///    the symbol's declaration being this declarator (babel's
 ///    `binding.path.node === parent.node`) and the id being a plain
 ///    identifier. Redeclared `var x; var x = () => 1` contributes NOTHING:
-///    babel resolves `x` to the FIRST declarator (probe: binding.path@4
-///    for all three), which has no init — so the thunk's guard fails; oxc
+///    babel resolves `x` to the FIRST declarator,
+///    which has no init — so the thunk's guard fails; oxc
 ///    keys the same first declarator, whose init is None, so arm 2 skips.
 ///
 /// Methods, class declarations and assignments (`x = () => 1`) have no
@@ -486,7 +469,7 @@ fn holding_session_ids(
                 // list: babel types a wrapper body BlockStatement where
                 // oxc types FunctionBody, and a case/static-block clause
                 // reaches the same way; a declarator/method parent is an
-                // EXPRESSION). The WP2.1 self-registration fns live inside
+                // EXPRESSION). The self-registration fns live inside
                 // Bun's wrapper body — WITHOUT the FunctionBody arm every
                 // wrapper-inner declaration misses the holder map and its
                 // referencing fns starve the externalRefs rung.
@@ -518,11 +501,11 @@ fn holding_session_ids(
 }
 
 // ---------------------------------------------------------------------------
-// Reference-identity evidence (buildExternalRefEvidence :1655)
+// Reference-identity evidence
 // ---------------------------------------------------------------------------
 
 /// One side's reference-identity map —
-/// module-binding ids first (the MATCHABLE by-id map, `setup?.priorById`),
+/// module-binding ids first (the MATCHABLE by-id map, `setup.prior_by_id`),
 /// function-holder ids second, the holder OVERWRITING on collision (a
 /// binding that is both — `var t = () => x` — resolves to the function
 /// id, whose match set grows through alternation). Same merge order on
@@ -571,9 +554,8 @@ pub fn build_external_ref_evidence(
         return None;
     }
 
-    // The confirmed-match union: bindings then functions (TS
-    // `[...bindingMatches, ...fnMatches]` — disjoint key namespaces, so
-    // the later insert's precedence is unobservable). BTreeMap: keyed
+    // The confirmed-match union: bindings then functions (disjoint key
+    // namespaces, so the later insert's precedence is unobservable). BTreeMap: keyed
     // lookups only.
     let mut ref_matches: BTreeMap<String, String> = binding_matches
         .iter()
@@ -613,14 +595,14 @@ pub fn build_external_ref_evidence(
 }
 
 // ---------------------------------------------------------------------------
-// The alternation loop (alternateFunctionAndBindingMatching :1639)
+// The alternation loop
 // ---------------------------------------------------------------------------
 
 /// Cap on function↔binding
 /// alternation rounds (first round included).
 pub const MAX_ALTERNATION_ROUNDS: usize = 3;
 
-/// TS's return shape `{ functionResult, bindingResult }`.
+/// The alternation's two results.
 #[derive(Debug, Clone)]
 pub struct AlternationOutcome {
     pub function_result: MatchResult,

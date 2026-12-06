@@ -1,7 +1,5 @@
-//! Vendor-naming unit tests — synthetic mirrors of the TS originals'
-//! expectations (src/unpack/adapters/bun.test.ts, src/unpack/
-//! vendor-namer.test.ts, src/unpack/manifest-order.test.ts) plus the
-//! cache replay through the real wiring.
+//! Vendor-naming unit tests — synthetic cases plus the cache replay
+//! through the real wiring.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -24,8 +22,7 @@ fn names_of(carried: &[CarriedName]) -> Vec<&str> {
     carried.iter().map(|c| c.name.as_str()).collect()
 }
 
-/// A synthetic classified factory (the TS vendor-namer.test.ts `record`
-/// helper's shape).
+/// A synthetic classified factory.
 fn rec(structural_hash: &str, name: &str, source: NameSource) -> FactoryRecord {
     FactoryRecord {
         factory_var: format!("q_{}", structural_hash),
@@ -71,10 +68,10 @@ fn fallback_rec(structural_hash: &str) -> FactoryRecord {
 }
 
 // ---------------------------------------------------------------------------
-// The filename floor (shared/cjs-factory.ts)
+// The filename floor
 // ---------------------------------------------------------------------------
 
-/// Minified residue is never vendor-worthy (the TS floor's own doc).
+/// Minified residue is not vendor-worthy.
 #[test]
 fn vendor_worthy_binding_floor() {
     assert!(is_vendor_worthy_binding("axios"));
@@ -133,7 +130,7 @@ fn sanitize_fs_name_and_path() {
     assert_eq!(sanitize_fs_path("a//b"), "a/b");
 }
 
-/// Case-folding uniquify appends -2, -3 (shared/unique-name.ts).
+/// Case-folding uniquify appends -2, -3.
 #[test]
 fn unique_case_insensitive_name_suffixes() {
     let mut used = HashSet::new();
@@ -153,7 +150,7 @@ fn unique_case_insensitive_name_suffixes() {
 }
 
 // ---------------------------------------------------------------------------
-// choose_file_names — the TS bun.test.ts naming cases
+// choose_file_names — the naming cases
 // ---------------------------------------------------------------------------
 
 /// Fallback names stay flat (vendor/lib_<hash>.js, -2 on a hash-twin).
@@ -263,8 +260,8 @@ fn names_mode_fallback_names_stay_flat() {
 }
 
 /// A carried-over HASH name stays flat, like a freshly minted one — the
-/// grouping gate is on the name, not the name source (the TS test that
-/// caught the one-hop folder flip).
+/// grouping gate is on the name, not the name source (a source gate
+/// flips the folder on the second hop).
 #[test]
 fn carried_hash_name_stays_flat() {
     let factories = vec![
@@ -276,7 +273,7 @@ fn carried_hash_name_stays_flat() {
     assert_eq!(lookups[1].file_name, "lib_aaaabbbb-2");
 }
 
-/// A content pair's carried file (finding #90) is reserved before any name
+/// A content pair's carried file is reserved before any name
 /// is chosen: a module EARLIER in bundle order that wants the same file
 /// is the one that moves aside, and an app text asset goes to its folder.
 #[test]
@@ -474,7 +471,7 @@ fn partially_annotated_group_keeps_every_member() {
     let names =
         load_prior_vendor_names(&PriorManifest::parse(manifest).unwrap().factories).expect("names");
     assert_eq!(names_of(&names["dup"]), vec!["a", "b", "fresh"]);
-    // Each carried name keeps the label its prior entry wrote (finding #71).
+    // Each carried name keeps the label its prior entry wrote.
     assert_eq!(
         names["dup"].iter().map(|c| c.origin).collect::<Vec<_>>(),
         vec![
@@ -490,7 +487,7 @@ fn partially_annotated_group_keeps_every_member() {
 // ---------------------------------------------------------------------------
 
 /// Collects export names, urls, and distinctive strings; drops too-short
-/// strings (the TS vendor-namer.test.ts case).
+/// strings.
 #[test]
 fn evidence_collects_exports_urls_strings() {
     let body = [
@@ -516,7 +513,7 @@ fn evidence_collects_exports_urls_strings() {
     assert!(evidence.ends_with(&format!("size: {} bytes", body.encode_utf16().count())));
 }
 
-/// The cap truncates to `cap` UTF-16 units (the TS `.slice(0, capChars)`).
+/// The cap truncates to `cap` UTF-16 units.
 #[test]
 fn evidence_cap_truncates() {
     let body = "exports.parse = function () {};exports.stringify = q;".repeat(50);
@@ -528,7 +525,7 @@ fn evidence_cap_truncates() {
     );
 }
 
-/// Finding #95: the string scan read code BETWEEN two strings (a closing
+/// The string scan read code BETWEEN two strings (a closing
 /// quote paired with the next opening one), so the ActionScript grammar's
 /// prompt never held "ActionScript"; the export scan looked for a literal
 /// `exports.` that minification renames.
@@ -603,7 +600,7 @@ fn rejects_shape_violations() {
 // build_prompt — the batch prompt, byte-exact
 // ---------------------------------------------------------------------------
 
-/// Locked to the TS `buildPrompt` output (the same string the cache-key
+/// Locked to the recorded prompt bytes (the same string the cache-key
 /// vector below was generated with).
 #[test]
 fn prompt_matches_the_ts_bytes() {
@@ -697,8 +694,7 @@ fn llm_pass_chunks_at_24() {
 }
 
 /// A name the model applies to more than the cap is a hallucinated default
-/// — ALL of its applications revert to the honest lib_<hash> (the TS
-/// vendor-namer.test.ts over-application case).
+/// — ALL of its applications revert to the honest lib_<hash>.
 #[test]
 fn over_applied_name_reverts_fully() {
     let mut factories: Vec<FactoryRecord> = (0..40)
@@ -740,9 +736,9 @@ fn within_cap_name_keeps() {
 }
 
 /// A declined (None) proposal keeps the lib_<hash> fallback. The PASS has
-/// no echo check — the real namer nulls echoes upstream (classifyProposal),
-/// so a package-shaped echo that leaks through the trait is applied, the
-/// TS's own behavior; this locks THAT, not a guess.
+/// no echo check — the real namer nulls echoes upstream (`classify_proposal`),
+/// so a package-shaped echo that leaks through the trait is applied; this
+/// locks THAT.
 #[test]
 fn declined_and_echoed_proposals_keep_the_fallback() {
     struct EchoNamer;
@@ -816,7 +812,7 @@ fn replay_reads_the_sharded_entry_and_counts_misses() {
 }
 
 /// The params every vendor test keys with: gpt-oss-20b, a literal
-/// temperature 0 (unified.ts buildProvider), no max tokens.
+/// temperature 0, no max tokens.
 fn key_params(reasoning_effort: Option<&str>) -> CacheKeyParams {
     CacheKeyParams {
         model: "openai/gpt-oss-20b".to_string(),
@@ -844,7 +840,7 @@ fn two_requests() -> Vec<VendorNameRequest> {
 // ---------------------------------------------------------------------------
 
 /// The carry-over plumbing: prior names keyed by structuralHash arrive in
-/// group order and land on the records positionally (the TS bun.test.ts
+/// group order and land on the records positionally (the
 /// hash-colliding-shims case).
 #[test]
 fn carry_over_honours_per_member_names() {
@@ -916,11 +912,11 @@ var main=shimOne();"#;
 }
 
 // ---------------------------------------------------------------------------
-// WPB.2 red-first additions (2026-09-24)
+// WPB.2 red-first additions
 // ---------------------------------------------------------------------------
 
 /// The identity record is written before `hashOrdinal`, which stays the
-/// entry's last scalar key (finding #95).
+/// entry's last scalar key.
 #[test]
 fn hash_ordinal_serializes_after_the_identity() {
     let mut e = entry("axios", "dup", Some(1));
@@ -945,10 +941,9 @@ fn hash_ordinal_serializes_after_the_identity() {
     );
 }
 
-/// `createVendorNamer`'s classifyProposal: an ECHO of the key and an empty
-/// answer are non-answers (null), counted apart from real names — the TS
-/// vendor-namer.test.ts "returns null per entry on decline or echo" and
-/// "separates named, declined, echoed and thrown" cases.
+/// The provider namer's `classify_proposal`: an ECHO of the key and an
+/// empty answer are non-answers (null), counted apart from real names and
+/// from failed batches.
 #[test]
 fn provider_namer_nulls_echoes_and_counts_outcomes() {
     // Every batch answered with the same fixed renames.

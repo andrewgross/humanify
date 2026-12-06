@@ -258,7 +258,7 @@ fn post_split_rows_are_keyed_in_their_split_file() {
     );
 }
 
-/// Finding #50, diag.json: the row's `declText` names its split file and
+/// diag.json: the row's `declText` names its split file and
 /// its `declSpan` is in that file's JS string units.
 #[test]
 fn post_split_trail_rows_name_their_split_file() {

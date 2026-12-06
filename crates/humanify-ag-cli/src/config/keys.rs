@@ -1,8 +1,8 @@
 //! THE key registry: every setting the run reads, declared once — section,
-//! name, type and range, compiled-in default, meaning, and (exp179) its
-//! command-line flag: EVERY key is a flag and every flag is a key, both
-//! generated from this table (`Key::flag_name`; `crate::surface` builds
-//! the clap command from it). `Config::build` reads every value through
+//! name, type and range, compiled-in default, meaning, and its
+//! command-line flag: EVERY key is a flag and every flag but `--config`
+//! is a key, both generated from this table (`Key::flag_name`;
+//! `crate::surface` builds the clap command from it). `Config::build` reads every value through
 //! it; `humanify.example.toml` and `--help` are rendered from it.
 
 use humanify_ag_core::naming::waves::batch::WaveTunables;
@@ -70,7 +70,7 @@ pub fn veto_support_name(v: VetoSupport) -> &'static str {
         VetoSupport::AllRules => "all-rules",
     }
 }
-/// `library.lookup.terser_share`'s default (exp127).
+/// `library.lookup.terser_share`'s default.
 pub const TERSER_SHARE: f64 = 0.2;
 fn terser_slices_choices() -> Vec<String> {
     humanify_ag_core::libindex::recipe::TerserSlices::NAMES
@@ -102,7 +102,7 @@ pub fn banner_names_name(v: BannerNames) -> &'static str {
         BannerNames::Known => "known",
     }
 }
-/// The shipped library tunables (exp109): the measured recommendation, not
+/// The shipped library tunables: the measured recommendation, not
 /// the engine's all-off baseline.
 fn rules() -> LookupRules {
     LookupRules::recommended()
@@ -467,8 +467,7 @@ pub static KEYS: &[Key] = &[
         unset: "an index id cannot be resolved: pass the index directory",
         doc: "Where index ids live (<index_store>/<id>/manifest.json).",
     },
-    // The run's index cache and the run-time build (exp154,
-    // docs/design/library-names-plan.md step 3).
+    // The run's index cache and the run-time build.
     Key {
         section: "library",
         name: "index_store_dir",
@@ -1059,8 +1058,7 @@ pub static KEYS: &[Key] = &[
         name: "enabled",
         kind: Kind::Bool,
         flag: Some("--split"),
-        // On by default since exp179 (Andrew, 2026-11-01): a plain run
-        // writes the tree.
+        // On by default: a plain run writes the tree.
         default: on,
         unset: "",
         doc: "Split the output into a multi-file tree (src/ + vendor/ + run scaffold); off \

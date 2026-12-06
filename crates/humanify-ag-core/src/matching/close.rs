@@ -1,56 +1,48 @@
-//! The CLOSE-match tier (WP2.2 part 1) — TS original: `src/analysis/close-match.ts`
-//! (258 LOC), ported whole: `computeFeatureVector`, `cosineSimilarity`,
-//! `findCloseMatches`, `buildVectorMap`,
-//! `CLOSE_MATCH_TOP_K`, `scorePairs`, `insertTopK`,
-//! `assignGreedy`, `tiedRival`.
+//! The CLOSE-match tier: feature vectors, cosine similarity, top-k scoring
+//! (`score_pairs`, `insert_top_k`), greedy tie-abstaining assignment
+//! (`assign_greedy`, `tied_rival`) and the pair's corroboration verdict.
 //!
-//! Where it sits (prior-version.ts :865-983 `buildCloseMatchContext`): after
-//! the cascade + alternation + tail tiers, the UNMATCHED prior/fresh ids go
-//! through this tier; every surviving pair then runs the statement alignment
-//! (`matching::statement_align`, WP2.2 part 2) whose aligned-statement count
-//! is the pair's first corroboration signal (prior-version.ts :835-852 —
-//! `recordCorroboration`, ported here as [`corroborate`]; the shingle
-//! fallback reuses the index shingle sets this module's neighbor
-//! `matching` already carries).
+//! Where it sits: after the cascade + alternation + tail tiers, the
+//! UNMATCHED prior/fresh ids go through this tier; every surviving pair
+//! then runs the statement alignment (`matching::statement_align`) whose
+//! aligned-statement count is the pair's first corroboration signal
+//! ([`corroborate`]; the shingle fallback reuses the index shingle sets
+//! this module's neighbor `matching` already carries).
 //!
 //! FLOAT DETERMINISM (the one thing this module must get exactly right).
 //! Every decision here is float-driven:
 //!
 //! - the threshold skip (`score < threshold`),
-//! - the top-k insertion (`list[i-1].score < candidate.score`),
-//! - the candidate sort (`b.score - a.score`),
-//! - the tie abstention (`candidates[j].score !== c.score` — EXACT equality).
+//! - the top-k insertion (a strict `<` on the rank),
+//! - the candidate sort (descending rank),
+//! - the tie abstention (EXACT equality of the rank).
 //!
-//! so the port must produce bit-identical f64s, not merely close ones. It
-//! can: every input is an integer count (u32, < 2^53), so `dot`, `normA`
-//! and `normB` are EXACT f64 integers accumulated in the TS's
-//! `FEATURE_KEYS` order (12 sequential `+=` of one multiplication each —
-//! no reassociation, no FMA: Rust's default is strict IEEE, never
-//! fast-math); the only inexact steps are the two `sqrt`s, their product
-//! and the final division — each correctly rounded in BOTH languages, in
-//! the same order. Same formula, same order, same bits. `Math.sqrt` and
-//! `f64::sqrt` are both correctly rounded per IEEE-754.
+//! so the scores are the exact f64s the frozen spec records, not merely
+//! close ones: every input is an integer count (u32, < 2^53), so
+//! `dot_product`, `norm_a` and `norm_b` are EXACT f64 integers accumulated
+//! in key order ([`FEATURE_KEY_COUNT`] sequential `+=` of one
+//! multiplication each — no reassociation, no FMA: Rust's default is
+//! strict IEEE, not fast-math); the only inexact steps are the two
+//! `sqrt`s, their product and the final division — each correctly rounded
+//! per IEEE-754, in a fixed order.
 //!
-//! The probe (`test/parity/wp22-probe.mjs`, frozen at
-//! `test/parity/wp22-synthetic.json`) pins the TS's scores as JSON numbers
-//! (shortest-roundtrip representation — parsing one back yields the
+//! The frozen spec (`test/parity/wp22-synthetic.json`) pins the scores as
+//! JSON numbers (shortest-roundtrip representation — parsing one back yields the
 //! identical bits) and the pinned tie cases. What "identical" vectors
 //! score is norm-dependent — `sqrt(n)*sqrt(n)` is correctly rounded and
 //! lands on exactly `n` for some norms and one ulp off for others
 //! (`1.0000000000000002` and `0.9999999999999998` both appear in the
-//! frozen JSON) — so the doc makes no general claim: both implementations
-//! compute the same bits for the same vectors, and the tie abstention
-//! keys on that exact value.
+//! frozen JSON) — so the doc makes no general claim: the same vectors
+//! always give the same bits, and the tie abstention keys on that exact
+//! value.
 //!
-//! Iteration ORDER is load-bearing and ported verbatim: `scorePairs`
-//! iterates old vectors in `unmatchedOld` order and fresh vectors in
-//! `unmatchedNew` order (the TS's Map insertion order = the
-//! `newFunctions`/`priorFnMap` key order = the graph's row order); ties
-//! inside `insertTopK` keep first-seen first, and the candidate sort is
-//! STABLE (ES2019 `Array.sort`; `Vec::sort_by` is a stable merge sort).
-//! So equal-score candidates arrive at `assignGreedy` in the same order
-//! both sides — which matters exactly because a tie ABSTAINS (the order
-//! only decides which pair enters `tiedRival` first, and the verdict is
+//! Iteration ORDER is load-bearing: `score_pairs` iterates old vectors in
+//! `unmatched_old` order and fresh vectors in `unmatched_new` order (the
+//! graph's row order); ties inside `insert_top_k` keep first-seen first,
+//! and the candidate sort is STABLE (`Vec::sort_by` is a stable merge
+//! sort). So equal-rank candidates arrive at `assign_greedy` in a defined
+//! order — which matters exactly because a tie ABSTAINS (the order only
+//! decides which pair enters `tied_rival` first, and the verdict is
 //! mutual).
 
 use std::collections::HashSet;
@@ -67,7 +59,7 @@ pub const DEFAULT_CLOSE_MATCH_THRESHOLD: f64 = 0.8;
 /// Fixed-length numeric feature vector,
 /// DECKARD-inspired — function shape without identifier sensitivity.
 /// Counts as f64 IN KEY ORDER ([`FEATURE_KEY_COUNT`]) so the cosine loop
-/// iterates the TS's `FEATURE_KEYS` order by index; the named accessors
+/// iterates the keys by index; the named accessors
 /// exist for construction only.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FeatureVector {
@@ -85,11 +77,11 @@ pub struct FeatureVector {
     pub has_rest_param: f64,
 }
 
-/// TS `FEATURE_KEYS` length — the cosine accumulation order.
+/// How many feature keys a vector has (the cosine accumulates in key order).
 pub const FEATURE_KEY_COUNT: usize = 12;
 
 impl FeatureVector {
-    /// The values in TS `FEATURE_KEYS` order — the cosine loop's input.
+    /// The values in key order — the cosine loop's input.
     fn keys(&self) -> [f64; FEATURE_KEY_COUNT] {
         [
             self.arity,
@@ -108,8 +100,8 @@ impl FeatureVector {
     }
 }
 
-/// TS `computeFeatureVector` from a fingerprint's structural features
-/// and the callee count.
+/// The feature vector of a fingerprint's structural features and the
+/// callee count.
 pub fn compute_feature_vector(features: &StructuralFeatures, callee_count: usize) -> FeatureVector {
     FeatureVector {
         arity: f64::from(features.arity),
@@ -128,7 +120,8 @@ pub fn compute_feature_vector(features: &StructuralFeatures, callee_count: usize
 }
 
 /// 0-1 similarity; 0 when either norm is 0.
-/// See the module doc: bit-exact to the TS by construction.
+/// See the module doc: bit-exact to `test/parity/wp22-synthetic.json` by
+/// construction.
 fn cosine_similarity(a: &FeatureVector, b: &FeatureVector) -> f64 {
     let ka = a.keys();
     let kb = b.keys();
@@ -148,7 +141,7 @@ fn cosine_similarity(a: &FeatureVector, b: &FeatureVector) -> f64 {
     dot_product / (norm_a.sqrt() * norm_b.sqrt())
 }
 
-/// One scored (old, fresh) candidate — TS `scorePairs`'s row shape.
+/// One scored (old, fresh) candidate — a [`score_pairs`] row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CloseCandidate {
     pub old_id: String,
@@ -181,23 +174,21 @@ fn content_tokens(features: &StructuralFeatures) -> Vec<String> {
     out
 }
 
-/// One assigned close match, in ASSIGNMENT order (the TS's `closeMatches`
-/// Map insertion order, which the context builder iterates).
+/// One assigned close match, in ASSIGNMENT order (the order the context
+/// builder iterates).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CloseMatchPair {
-    /// TS `closeMatches` key — the PRIOR session id.
+    /// The PRIOR session id.
     pub prior_id: String,
-    /// TS `closeMatches` value — the FRESH session id.
+    /// The FRESH session id.
     pub fresh_id: String,
     /// The assigned pair's cosine score.
     pub score: f64,
 }
 
-/// `pairs` replaces the two Maps
-/// (`closeMatches` + `scores` — one entry per assignment, so a Vec carries
-/// both without a second keying); the skip counters keep their TS
-/// meaning: ids that could not be scored AT ALL because their fingerprint
-/// carries no `features` — NOT ids scored and found dissimilar.
+/// `pairs` holds one entry per assignment (the match and its score); the
+/// skip counters count ids that could not be scored AT ALL because their
+/// fingerprint carries no `features` — NOT ids scored and found dissimilar.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CloseMatchResult {
     pub pairs: Vec<CloseMatchPair>,
@@ -213,8 +204,7 @@ pub struct CloseMatchResult {
 /// vectors admits a pair; among admitted pairs the one sharing more
 /// content ranks first, then the higher cosine. Each old matches at most one fresh (best above threshold);
 /// each fresh at most one old (greedy best-first, tie-abstaining).
-/// `threshold` is `options?.threshold ?? 0.8` — pass [`None`] for the
-/// default.
+/// `threshold`: pass [`None`] for [`DEFAULT_CLOSE_MATCH_THRESHOLD`].
 pub fn find_close_matches(
     unmatched_old: &[String],
     unmatched_new: &[String],
@@ -224,7 +214,7 @@ pub fn find_close_matches(
 ) -> CloseMatchResult {
     let threshold = threshold.unwrap_or(DEFAULT_CLOSE_MATCH_THRESHOLD);
     if unmatched_old.is_empty() || unmatched_new.is_empty() {
-        // The TS's early return also zeroes the skip counters.
+        // The early return also leaves the skip counters at zero.
         return CloseMatchResult::default();
     }
 
@@ -245,7 +235,7 @@ pub fn find_close_matches(
 }
 
 /// Vectors for the ids that can be scored, in
-/// id order (the TS Map's insertion order), plus the count of ids that
+/// id order, plus the count of ids that
 /// cannot — the two are not the same fact (see `CloseMatchResult`).
 fn build_vector_map(
     ids: &[String],
@@ -264,7 +254,7 @@ fn build_vector_map(
                 continue;
             }
         };
-        // (:158): the `??` arms fire only on undefined/null, which the
+        // The `??` arms fire only on undefined/null, which the
         // Rust fingerprint type cannot represent (both arrays always
         // present, possibly empty) — the first arm is the whole rule.
         let callee_count = entry.fingerprint.callee_hashes().len();
@@ -334,13 +324,12 @@ fn insert_top_k(list: &mut Vec<CloseCandidate>, candidate: CloseCandidate) {
 /// Greedy best-first assignment, each side at
 /// most once, a pair that TIES with another still-available pair sharing
 /// either endpoint ABSTAINS — every cascade tier requires best >
-/// second-best, and resolving an exact tie by Map insertion order would
+/// second-best, and resolving an exact tie by list order would
 /// cross-pair same-shaped siblings and present the coin flip as a match.
 /// Equal-score pairs with disjoint endpoints are not in contention and
 /// still match. Returns the assignments in decision order.
 fn assign_greedy(candidates: &mut [CloseCandidate]) -> Vec<CloseMatchPair> {
-    // STABLE
-    // (ES2019): equal scores keep candidate order. NaN cannot occur (the
+    // STABLE: equal ranks keep candidate order. NaN cannot occur (the
     // cosine's norms are positive by the early return), so the
     // partial_cmp fallback never fires.
     candidates.sort_by(|a, b| {
@@ -372,8 +361,8 @@ fn assign_greedy(candidates: &mut [CloseCandidate]) -> Vec<CloseMatchPair> {
 /// An UNSPENT equal-score pair sharing an endpoint
 /// with `candidates[i]`. Scanned both directions — an earlier rival that
 /// abstained because of THIS pair must make this pair abstain too
-/// (mutual). Float EXACT equality (`!==`), safe because both sides
-/// compute identical bits (module doc).
+/// (mutual). Float EXACT equality, safe because the same vectors always
+/// give identical bits (module doc).
 fn tied_rival(
     candidates: &[CloseCandidate],
     i: usize,
@@ -405,11 +394,10 @@ fn tied_rival(
 }
 
 // ---------------------------------------------------------------------------
-// Corroboration (prior-version.ts :835-852 recordCorroboration + :1090
-// shinglesCorroborate) — the verdict the WP2.2 gate compares.
+// Corroboration
 // ---------------------------------------------------------------------------
 
-/// TS `CloseMatchStats`'s three buckets, exhaustive and
+/// The close-match stats' three buckets, exhaustive and
 /// mutually exclusive per pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Corroboration {
@@ -424,8 +412,8 @@ pub enum Corroboration {
     Uncorroborated,
 }
 
-/// TS `recordCorroboration` for one close pair. The short-circuit
-/// is preserved exactly — the shingle sets are consulted only when no
+/// The corroboration verdict for one close pair. It short-circuits
+/// — the shingle sets are consulted only when no
 /// statement aligned — so the counters record which signal actually
 /// fired. `prior_fn` / `fresh_fn` are row indices into the two FUNCTION
 /// indexes (the shingle sets are the same ones the cascade's tiebreaker
@@ -455,8 +443,8 @@ pub fn corroborate(
     }
 }
 
-/// `--probe shingle-probe`'s line for one close pair (prior-version.ts
-/// `probeShingles`): the score as computed, the score with each edge
+/// `--probe shingle-probe`'s line for one close pair: the score as
+/// computed, the score with each edge
 /// n-gram's own hash prefix dropped (`edge:<callee>`), the edge and token
 /// counts, and both verdicts against the floor. It changes nothing — the
 /// corroboration verdict is [`corroborate`]'s either way.

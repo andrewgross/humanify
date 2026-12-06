@@ -222,7 +222,7 @@ fn on_disk(tag: &str, format: &str, with_edges: bool) -> Result<LibraryIndex, St
     on_disk_named(tag, format, with_edges, false)
 }
 
-/// The same, with exp159's names table (the manifest's `tables` map
+/// The same, with the names table (the manifest's `tables` map
 /// listing it — the presence signal; a run reads it through
 /// `ReferenceStore::restore_names`).
 fn on_disk_named(

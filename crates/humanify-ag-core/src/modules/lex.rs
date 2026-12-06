@@ -1,6 +1,6 @@
 //! The JS TEXT lexer — the one owner of reading a module's tokens (and so
-//! its string literals) from TEXT rather than from a parse (`lex.py`,
-//! finding #90's pairing investigation): strings, templates, regex
+//! its string literals) from TEXT rather than from a parse: strings,
+//! templates, regex
 //! literals, identifiers, numbers, punctuation; comments and whitespace
 //! dropped. Good enough for similarity and for the declared-identity
 //! readers, never for parsing.
@@ -14,7 +14,7 @@
 //! docs/responsibility.md, "Which string literals does this code hold?"):
 //! the function fingerprint's `stringLiterals` come from the AST
 //! (`matching::features`, directives excluded), and the content anchor's
-//! rare literals (`place::anchor::literals_of`) are the TS regex ported
+//! rare literals (`place::anchor::literals_of`) are a JS regex applied
 //! verbatim — it matches quotes the lexer would read as part of a template
 //! or a comment and stops at a backslash, so the two answer differently on
 //! the same text and the anchor's answer is frozen.
@@ -206,7 +206,7 @@ fn regex_end(s: &[char], i: usize) -> usize {
     j
 }
 
-/// lex.py's NUM: hex/binary/octal, decimal with fraction and exponent, or
+/// A number: hex/binary/octal, decimal with fraction and exponent, or
 /// a leading-dot fraction; an optional BigInt `n`. None when nothing
 /// matches (the char then lexes as punctuation).
 fn number_end(s: &[char], i: usize) -> Option<usize> {

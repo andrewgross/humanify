@@ -1,7 +1,6 @@
-//! The run-time index machinery (exp154, docs/design/library-names-plan.md
-//! step 3): when matching is `names` (the default) or `report` with NO
+//! The run-time index machinery: when matching is `names` (the default) or `report` with NO
 //! index passed, the run looks for the index it needs in its store
-//! (`library.index_store_dir`, under the WORKING directory since exp174),
+//! (`library.index_store_dir`, under the WORKING directory),
 //! CONCURRENT with its own ingest — started as soon as detection resolves
 //! the bundler, joined by the library load with a deadline
 //! (`library.index.wait`), never a sleep-poll.
@@ -9,8 +8,7 @@
 //! `unified::pipeline_body` reaches this module through
 //! `Config::library::runs_index_machinery`; `--library-matching off` (the
 //! opt-out) and an explicit `--library-index` never do. WHICH index the run
-//! needs is the bundle's KIND (exp175, Andrew 2026-11-01: "use our discovery
-//! of the bundle type to inform how we build our index"): its packing tool,
+//! needs is the bundle's KIND: its packing tool,
 //! read once off detection (`DetectedRecipe::kind`, `recipe::index_kind`),
 //! the key index slices are already recorded under. What the user sees:
 //!
@@ -19,13 +17,13 @@
 //! - by DEFAULT, no stored index for the kind: ONE line ([`no_index_line`]:
 //!   what is missing, where it looked, how to get one) and the run goes on
 //!   with library name matching SKIPPED — vendor code still placed and
-//!   named like app code, off's bytes. Not a failure (exp174's refusal is
-//!   gone), and recorded as `skipped` so it cannot pass for a names run.
+//!   named like app code, off's bytes. Not a failure, and recorded as
+//!   `skipped` so it cannot pass for a names run.
 //! - a kind no index recipe exists for yet (browserify, parcel, a bundle
 //!   whose bundler detection does not recognise) is skipped with a line
 //!   saying so, with or without the run-time build;
-//! - with `--library-index-from-bundle` (exp171's path, opt-in; every
-//!   recipe kind since exp181 — Bun, esbuild, webpack, rollup): a bundle
+//! - with `--library-index-from-bundle` (opt-in; every
+//!   recipe kind — Bun, esbuild, webpack, rollup): a bundle
 //!   that reveals no npm package is skipped the same way, with its own
 //!   line; otherwise [`building_line`], then the store's tool for the
 //!   recipe the bundle needs (`DetectedRecipe::needed_recipe`), fetched into
@@ -76,7 +74,7 @@ pub enum JobAnswer {
     Found(PathBuf, IndexSource),
     /// The run built one at run time (its fresh directory + trail).
     Built(PathBuf, IndexSource),
-    /// No index for the bundle's kind, and none to build (exp175): the run
+    /// No index for the bundle's kind, and none to build: the run
     /// goes on with library name matching skipped — as `off` — having
     /// printed the line (the text), and records the skip (the trail).
     Skipped(String, IndexSource),
@@ -243,7 +241,7 @@ pub fn start<'scope>(
 /// The opt-out every notice names.
 const OPT_OUT: &str = "--library-matching off";
 
-/// The flag that opts into the run-time build (exp174).
+/// The flag that opts into the run-time build.
 const FROM_BUNDLE: &str = "--library-index-from-bundle";
 
 /// What the skip lines end with: where an index for this bundle's kind
@@ -269,7 +267,7 @@ fn ways_to_an_index(detected: &DetectedRecipe, offer_from_bundle: bool) -> Strin
 }
 
 /// The ONE line a run prints when its store holds no index for the
-/// bundle's kind and nothing will be built (exp175): the run goes on with
+/// bundle's kind and nothing will be built: the run goes on with
 /// library name matching skipped. `from_bundle`: the run-time build is
 /// already on (then it is not offered again).
 pub fn no_index_line(
@@ -305,7 +303,7 @@ fn no_package_line(detected: &DetectedRecipe, root: &std::path::Path, dropped: u
 }
 
 /// The line a `--library-index-from-bundle` run prints just before it
-/// builds (exp175), then the notice. `stored`: the store holds indexes of
+/// builds, then the notice. `stored`: the store holds indexes of
 /// this kind, none built from this bundle's packages.
 pub fn building_line(kind: &str, root: &std::path::Path, stored: bool) -> String {
     if stored {
@@ -422,7 +420,7 @@ fn job(
         }
     };
     // The bundle's own packages: what a build would index, and what a
-    // found RUN-TIME index must cover to serve it (exp171 — the search
+    // found RUN-TIME index is checked to cover before it serves it (the search
     // matches on the slice alone, so app A's index would otherwise serve
     // app B forever and B's packages would never be indexed).
     let seeds = bundle_revealed_seeds(code);
@@ -585,7 +583,7 @@ fn job(
     JobAnswer::Built(built.dir.clone(), trail)
 }
 
-/// The notice a run prints BEFORE it builds an index (exp171): what is
+/// The notice a run prints BEFORE it builds an index: what is
 /// built, the estimated disk and time, where it is stored, how to opt out.
 pub(crate) fn build_notice(
     root: &std::path::Path,
@@ -710,9 +708,9 @@ fn dir_bytes(dir: &std::path::Path) -> u64 {
 /// declarations inlined app package.json-style readers report. Dedup by
 /// name; a declaration that spells the version beats a bare banner.
 ///
-/// NOT rerouted through the discovery evidence exp153 owns
-/// (crates/humanify-ag-core/src/libdetect) — reroute the seed list onto its
-/// captured evidence once that lane lands, and keep this scan answerable
+/// NOT rerouted through the discovery evidence
+/// (crates/humanify-ag-core/src/libdetect) — an open follow-up is to reroute
+/// the seed list onto its captured evidence, and keep this scan answerable
 /// in one place.
 pub(crate) fn bundle_revealed_seeds(code: &str) -> Vec<Seed> {
     let mut by_name: BTreeMap<String, Seed> = BTreeMap::new();

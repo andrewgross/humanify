@@ -1,5 +1,5 @@
 //! The generic settings-registry machinery, shared by BOTH binaries
-//! (harness lane L1, docs/dev-harness.md §2.2): the pipeline
+//! (docs/dev-harness.md §2.2): the pipeline
 //! (`humanify-ag`, its table is `crate::config::keys::PIPELINE`) and the
 //! measurement harness (`humanify-ag-dev`, its `HARNESS` table).
 //!
@@ -110,7 +110,7 @@ impl Key {
         format!("{}.{}", self.section, self.name)
     }
 
-    /// The key's flag (exp179): its override, else `--<section>-<name>`
+    /// The key's flag: its override, else `--<section>-<name>`
     /// with dots and underscores as dashes, the section's last word
     /// dropped when the name already starts with it (`naming.naming_floor`
     /// is `--naming-floor`, `llm.concurrency` is `--llm-concurrency`). A
@@ -491,7 +491,7 @@ pub fn resolve(
 
 /// The example settings file: `header`, then every key, its flag, its
 /// default and its meaning, rendered from the registry. Every key line is
-/// commented out (exp179): every key is also a flag, and a line copied
+/// commented out: every key is also a flag, and a line copied
 /// verbatim would make its flag a conflict.
 pub fn render_example(registry: &Registry, header: &str) -> String {
     let mut out = String::from(header);

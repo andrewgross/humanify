@@ -1,4 +1,4 @@
-//! Stage 2's input side (exp216): the registry of INPUT LAYOUTS — how a
+//! Stage 2's input side: the registry of INPUT LAYOUTS — how a
 //! run's input file becomes the one program every later stage reads.
 //!
 //! The same shape as the unpack-adapter and library-detector registries:

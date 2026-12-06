@@ -1,4 +1,4 @@
-//! TS original: `src/rename/function-bindings.test.ts` (its 25 cases).
+//! The owned-binding collection's cases.
 
 use oxc_allocator::Allocator;
 
@@ -11,7 +11,7 @@ use crate::rename::transfer::rows::{FnRow, Rows};
 use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
 use crate::trail::Anchor;
 
-/// Parse `code` (an ES module, as the TS fixtures), build the graph and the
+/// Parse `code` (an ES module), build the graph and the
 /// rename state, and hand over the function named `name` (the first
 /// function in source order when None).
 fn with_fn<R>(code: &str, name: Option<&str>, f: impl FnOnce(&mut RenameState, &FnRow) -> R) -> R {
@@ -64,8 +64,8 @@ fn info_names(state: &RenameState, row: &FnRow) -> Vec<String> {
         .collect()
 }
 
-/// Babel's `fnPath.scope.rename(old, new)` in the TS fixtures — an
-/// unvalidated rename there; these fixtures' renames all validate.
+/// Rename `old` to `new` in the function's scope through the validated
+/// applier; these fixtures' renames all validate.
 fn rename_in_fn(state: &mut RenameState, row: &FnRow, old: &str, new: &str) {
     let attempt = state.attempt_validated_rename(
         RenameRequest {

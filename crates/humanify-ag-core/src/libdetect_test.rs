@@ -1,8 +1,6 @@
-//! Library-detection tests (WPB.3), ported fixture-for-fixture from
-//! `src/library-detection/comment-regions.test.ts`,
-//! `adapters/default.test.ts` and `adapters/bun.test.ts`, plus the V8
-//! regex-semantics edges the TS gets for free (ECMAScript `\s`, UTF-16
-//! offsets).
+//! Library-detection tests: comment regions, the default detector and the
+//! vendor-record detector, plus the JavaScript regex-semantics edges
+//! (ECMAScript `\s`, UTF-16 offsets).
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -72,7 +70,7 @@ fn names(regions: &[CommentRegion]) -> Vec<&str> {
     regions.iter().map(|r| r.library_name.as_str()).collect()
 }
 
-// ---- comment-regions.test.ts: findCommentRegions ---------------------------
+// ---- find_comment_regions ---------------------------------------------------
 
 #[test]
 fn no_banners_no_regions() {
@@ -176,7 +174,7 @@ fn regions_are_sorted_and_may_start_after_zero() {
     assert!(r[0].start > 0);
 }
 
-// ---- comment-regions.test.ts: classifyFunctionsByRegion --------------------
+// ---- regions and the functions inside them -----------------------------------
 
 fn region(name: &str, start: usize, end: Option<usize>) -> CommentRegion {
     CommentRegion {
@@ -186,9 +184,8 @@ fn region(name: &str, start: usize, end: Option<usize>) -> CommentRegion {
     }
 }
 
-// ---- comment-regions.test.ts: libraryAtOffset (#32 replaced
-// classifyFunctionsByRegion — the rename pass classifies through the
-// ordinal carry, never with a beautified offset) ---------------------------
+// ---- library_at_offset (the rename pass classifies through the ordinal
+// carry, not with a beautified offset) ---------------------------------------
 
 #[test]
 fn library_at_offset_without_regions_is_none() {
@@ -228,7 +225,7 @@ fn library_at_offset_start_inclusive_end_exclusive() {
     assert_eq!(library_at_offset(&regions, 100), None);
 }
 
-// ---- adapters/default.test.ts ----------------------------------------------
+// ---- the default detector -----------------------------------------------------
 
 #[test]
 fn library_paths() {
@@ -372,7 +369,7 @@ fn default_path_layer_uses_webcrack_metadata() {
     assert_eq!(r.library_files[0].1.library_name.as_deref(), Some("react"));
 }
 
-// ---- adapters/bun.test.ts ---------------------------------------------------
+// ---- the vendor-record detector ----------------------------------------------
 
 #[test]
 fn bun_banner_scan_reaches_past_1kb_and_never_mixes() {
@@ -507,7 +504,7 @@ fn bun_manifest_found_from_a_nested_first_file() {
     assert_eq!(r.novel_files, vec![runtime]);
 }
 
-// exp211: names mode files library modules at their real npm paths, often
+// Names mode files library modules at their real npm paths, often
 // five or more folders deep (`vendor/ajv/dist/compile/codegen/code.js`).
 // When such a file is the FIRST unpacked file, a capped walk up from it never
 // reached the tree root, the manifest went unread, every factory body was

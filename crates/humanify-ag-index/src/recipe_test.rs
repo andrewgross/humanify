@@ -61,7 +61,7 @@ fn args_of(cmd: &std::process::Command) -> Vec<String> {
 
 #[test]
 fn a_production_recipe_defines_node_env_as_production_and_the_default_does_not() {
-    // exp135: Bun inlines an undefined process.env.NODE_ENV as "development"
+    // Bun inlines an undefined process.env.NODE_ENV as "development"
     // (react's index.js then bundles react.development.js); app bundles
     // define it as "production"
     let cmd = |recipe: &str, bin: &str| {
@@ -218,7 +218,7 @@ fn files_of(names: &[&str]) -> Vec<String> {
     names.iter().map(|s| s.to_string()).collect()
 }
 
-/// exp131: the builder never reads a map's `sourcesContent` (only `sources`
+/// The builder does not read a map's `sourcesContent` (only `sources`
 /// and `mappings`), and it was ~3/4 of every map: no recipe writes it.
 #[test]
 fn no_recipe_writes_sources_content() {

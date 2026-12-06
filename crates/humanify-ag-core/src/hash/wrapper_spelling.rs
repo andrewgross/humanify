@@ -1,4 +1,4 @@
-//! The wrapper-spelling equivalence rule (exp094) — the ONE oxc-ESTree
+//! The wrapper-spelling equivalence rule — the ONE oxc-ESTree
 //! owner of "is flipping this function's spelling semantics-preserving?".
 //!
 //! An arrow and a function expression are NOT universally interchangeable:
@@ -7,7 +7,7 @@
 //! equivalence, and the conditions are checked HERE, per node, from the
 //! node's own subtree — the hash never sees how the function value is used
 //! elsewhere, so the `.prototype`/`new`-on-the-value residual is bounded by
-//! census, not by construction (experiments/094-wrapper-spelling: every
+//! census, not by construction (every
 //! walk-tree flip is a call argument to ONE receiver that only calls it,
 //! and no arrow in the walked corpus is ever a `new` callee).
 //!
@@ -19,7 +19,7 @@
 //!   a safe arrow walks under the `FunctionExpression` TOKEN;
 //! - the statement hash (`crate::hash::statement_hash`: split inheritance,
 //!   statement twins, family permute) — there a safe arrow's node line
-//!   walks under the `FunctionExpression` token too (exp094b; every
+//!   walks under the `FunctionExpression` token too (every
 //!   [`crate::hash::forms::STATEMENT`] consumer).
 //!
 //! DIRECTION: only the ARROW's bytes change. A safe function expression's
@@ -34,11 +34,6 @@
 //! there the function-side head fields must ride as node CONTENT
 //! ([`function_head_fields`]) and a binding `id` rides as a child node, so
 //! the same conditions hold in both arms without re-implementing anything.
-//!
-//! The TS instruments' arm of the same rule is
-//! `experiments/lib/js/wrapper-spelling.ts` (babel ASTs; the 037 detector
-//! and match-truth's head erasure) — a change to one arm is a change to
-//! all of them (docs/responsibility.md's declaration row).
 
 use serde_json::Value;
 
@@ -83,7 +78,7 @@ pub fn function_expression_flip_is_semantics_preserving(
 /// scalar-free stream: `async` (condition 3 — it must MATCH, it is carried
 /// as a field) and `generator` (condition 2 — a `function*` never unifies;
 /// its MatchKey bytes carry `generator:true` for free). `""` when neither.
-/// Only the statement hash's [`node_content`] consumes this — the MatchKey
+/// Only the statement hash's `statement_hash::node_content` consumes this — the MatchKey
 /// walk serializes the scalars themselves.
 pub(crate) fn function_head_fields(map: &serde_json::Map<String, Value>) -> &'static str {
     let is_async = map.get("async").and_then(Value::as_bool).unwrap_or(false);
@@ -102,9 +97,7 @@ pub(crate) fn function_head_fields(map: &serde_json::Map<String, Value>) -> &'st
 /// Node types whose bodies run under their own `this`/`arguments` (or, for
 /// static blocks and class field initializers, the class's/instance's): an
 /// occurrence behind one of these cannot observe the flipped arrow's
-/// binding. Arrows are deliberately absent — they pass both through. (The
-/// exp037 detector's `LEXICAL_BINDERS` is the same rule; see the exp094
-/// README for the two deliberate widenings recorded here.)
+/// binding. Arrows are deliberately absent — they pass both through.
 fn is_lexical_binder(node_type: &str) -> bool {
     matches!(
         node_type,

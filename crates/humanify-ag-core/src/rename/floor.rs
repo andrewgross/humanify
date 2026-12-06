@@ -1,11 +1,9 @@
-//! The naming floor's name-shape predicates (the part of
-//! `src/rename/minted-census.ts` validated rename reads: the carried-names
-//! rule records a binding when an APPLIED name is below the floor). WP4.5
-//! owns the rest of minted-census.ts and extends this module.
+//! The naming floor's name-shape predicates (validated rename reads them:
+//! the carried-names
+//! rule records a binding when an APPLIED name is below the floor).
 //!
-//! Pinned to the TS by `test/parity/wp31-names.json` — post-cutover the
-//! pin is OURS to re-cut (the TS that froze it is deleted); the letters'
-//! rows were re-cut 2026-09-30 with the single-letter decision below. Two
+//! Pinned by `test/parity/wp31-names.json`, a spec this repo owns and
+//! re-cuts when a rule changes. Two
 //! JS-isms carried over on purpose: `name.length` counts UTF-16 code units
 //! (so `é` is a length-1 name), and `toLowerCase()` is Unicode
 //! lowercasing.
@@ -13,11 +11,11 @@
 //! TWO distinct questions live here, and every consumer must know which
 //! one it is asking (docs/responsibility.md, the `rename::floor` row):
 //!
-//! - WHO GETS ASKED — since 2026-09-30 (Andrew's provenance decision)
-//!   this is NOT a name-shape question for the coverage sweep anymore:
+//! - WHO GETS ASKED — this is NOT a name-shape question for the coverage
+//!   sweep:
 //!   the sweep targets bindings by LEDGER (renamed? asked? exhausted? —
 //!   `rename::validated`'s decision ledger, joined by name across the
-//!   text boundary), and the ONLY shape exception left in its target
+//!   text boundary), and the ONLY shape exception in its target
 //!   path is [`is_convention_carveout`] (`_`, `__`, `$`-only: deliberate
 //!   placeholders, not un-renamed code). [`is_minifier_token`] still
 //!   answers the shape question where shape IS the question: the
@@ -25,27 +23,24 @@
 //!   filter, vote candidacy, and the below-floor/carried rules.
 //! - WHAT ANSWER MAY LAND — may the model's suggestion become the new
 //!   name? ([`is_sweep_answer_acceptable`]: the sweep's answer filter.)
-//!   This stays a STRING question by nature ("is this candidate junk?"),
-//!   unchanged by the provenance decision: a single letter passes, whole
-//!   minifier-shaped tokens (`a1b`, `x_`, `Kq$`) stay refused.
-//!   Since 2026-10-03 its BORROWED-STEM half ([`borrowed_minified_stem`]:
+//!   This is a STRING question by nature ("is this candidate junk?"):
+//!   a single letter passes, whole
+//!   minifier-shaped tokens (`a1b`, `x_`, `Kq$`) are refused.
+//!   Its BORROWED-STEM half ([`borrowed_minified_stem`]:
 //!   `H6tClass` wears the program's minified `H6t`) is asked by EVERY
 //!   LLM naming site — the wave barrier and the sweep alike. The shape
 //!   half stays the sweep's alone, a declared difference: replayed over
-//!   the main pass's recorded answers it would refuse `iv`, `fd`, `x1`
-//!   (461 answers under the old Bun shapes, mostly real names; the long
-//!   ones — `is2017OrLater`, `LZ77Compressor` — pass since 2026-10-06).
-//!   Round 2 (2026-10-03) added the IDENTITY-ECHO half
-//!   ([`is_minified_echo`]: `{"yl":"yl"}`), asked by the same sites
+//!   the main pass's recorded answers it would refuse `iv`, `fd`, `x1`,
+//!   mostly real names.
+//!   The IDENTITY-ECHO half
+//!   ([`is_minified_echo`]: `{"yl":"yl"}`) is asked by the same sites
 //!   through `naming::waves::processor::answer_refusal`.
 //!
-//! WHICH MINIFIER's shapes (2026-10-03, Andrew: "loaded dynamically based
-//! on the detected minifier ... the generic ones are fine to run always"):
+//! WHICH MINIFIER's shapes:
 //! every shape predicate takes the run's [`NameProfile`], selected once
-//! from detection by `rename::name_profile::select_name_profile`. Since
-//! 2026-10-06 (scan B1) every minifier profile, Bun's included, reads the
-//! one measured renamer shape; the Bun profile's old Claude-Code-calibrated
-//! long shapes are gone, and "the answer copies a minified name" is the
+//! from detection by `rename::name_profile::select_name_profile`.
+//! Every minifier profile, Bun's included, reads the
+//! one measured renamer shape, and "the answer copies a minified name" is the
 //! program lookup's question ([`borrowed_minified_stem`]). What each
 //! profile reads, and which checks stay profile-independent, is that
 //! module's doc.
@@ -58,11 +53,9 @@ use crate::rename::name_profile::NameProfile;
 /// Short words that are real names, not mints (`SHORT_WORDS`). An OPEN
 /// list of general programming vocabulary, collected from false positives
 /// seen on Claude Code runs (the only app measured) — not app vocabulary;
-/// add a general word when another app trips on it. The ten
-/// single letters a/b/e/i/j/k/n/t/x/y left this list 2026-09-30 (Andrew:
-/// "remove the limit on single character names not being processed" —
-/// every profile treats them as minted now); the real two/three-letter
-/// words stay.
+/// add a general word when another app trips on it. Single letters are
+/// not on this list (every profile treats them as minted); the real
+/// two/three-letter words are.
 const SHORT_WORDS: &[&str] = &[
     "abs", "add", "arg", "cb", "col", "ctx", "cwd", "db", "del", "dir", "end", "env", "err", "ext",
     "fn", "fs", "get", "gid", "go", "has", "id", "idx", "io", "ip", "key", "len", "log", "map",
@@ -82,10 +75,9 @@ const DOMAIN_STEMS: &[&str] = &[
 ];
 
 /// Stems that count only with a word tail (`SUFFIX_REQUIRED_STEMS`).
-/// General vocabulary only: `it2` (iTerm2's CLI, Claude Code's own
-/// vocabulary from its 2.1.216 census) was removed 2026-10-06 — no app's
-/// words in a pipeline rule, and under the shared renamer shape the
-/// model's `it2Command` is not mint-shaped anyway.
+/// General vocabulary only: no app's own words in a pipeline rule (`it2`,
+/// iTerm2's CLI, is left out on purpose; under the shared renamer shape
+/// the model's `it2Command` is not mint-shaped anyway).
 const SUFFIX_REQUIRED_STEMS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "v1", "x0"];
 
 /// UTF-16 length (JS `name.length`).
@@ -93,8 +85,8 @@ fn js_len(name: &str) -> usize {
     name.encode_utf16().count()
 }
 
-/// `isWordTailBoundary`: the unit at `index` starts a word tail — an
-/// ASCII capital, or a `_` that something follows (since 2026-10-06: a
+/// The unit at `index` starts a word tail — an
+/// ASCII capital, or a `_` that something follows (a
 /// bare trailing `_` is the conflict ladder's, or Bun's own `v8_`/`s3_`
 /// mint, not the start of `v8_engine`).
 fn is_word_tail_boundary(name: &str, index: usize) -> bool {
@@ -106,7 +98,7 @@ fn is_word_tail_boundary(name: &str, index: usize) -> bool {
     }
 }
 
-/// `CONSTANT_CASE`: `/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/`.
+/// A constant-case name: `/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/`.
 fn is_constant_case(name: &str) -> bool {
     let parts: Vec<&str> = name.split('_').collect();
     parts.len() >= 2
@@ -118,7 +110,7 @@ fn is_constant_case(name: &str) -> bool {
         })
 }
 
-/// `hasDomainStemHead`.
+/// Whether the name starts with a domain stem.
 fn has_domain_stem_head(name: &str) -> bool {
     let lower = name.to_lowercase();
     let domain = DOMAIN_STEMS.iter().any(|stem| {
@@ -146,9 +138,9 @@ fn has_mint_head(name: &str) -> bool {
 /// The shape of a minifier-minted token under the run's
 /// [`NameProfile`] — the WHO GETS ASKED question. The census walk and the
 /// sweep's target collection read it to decide what to process (single
-/// letters included since 2026-09-30, Andrew: the old `SHORT_WORDS`
-/// exemption made never-asked letters invisible to the sweep, finding
-/// #62); the carried rule and the vote candidacy read it through
+/// letters included: exempting them would make unasked letters
+/// invisible to the sweep); the carried rule and the vote candidacy read
+/// it through
 /// [`is_below_floor_name`]. What each profile reads:
 /// `rename::name_profile`'s module doc.
 pub fn is_minifier_token(profile: NameProfile, name: &str) -> bool {
@@ -161,18 +153,18 @@ pub fn is_minifier_token(profile: NameProfile, name: &str) -> bool {
 }
 
 /// The measured renamer shape every minifier profile reads (Bun's
-/// included since 2026-10-06, scan B1): a 1-2 unit non-word, or a WHOLE
+/// included): a 1-2 unit non-word, or a WHOLE
 /// 3-4 unit name in the renamer alphabet carrying a mint head or a `$`
 /// (`p5e`, `ab_`, `id_`, `$me`) — behind the exemptions. Otherwise a
 /// trailing `_` is judged by the name it decorates: `_k_`, `H2_` are
 /// minted (Bun emits them), `fsPromises_` is a real name wearing the
 /// conflict ladder's tail.
 ///
-/// Bun's profile used to add three rules calibrated on the Claude Code
-/// corpus — `$` anywhere, any trailing `_`, a mint head at ANY length —
-/// to catch the model's half-copied answers (`do7Function`). They
-/// misfired on real names in other apps (RxJS `user$`, Angular `$scope`,
-/// Svelte `$store`, snake_case `to_string`), and what they were for is
+/// Bun's profile has no rules of its own (`$` anywhere, any trailing `_`,
+/// a mint head at ANY length): they
+/// misfire on real names in other apps (RxJS `user$`, Angular `$scope`,
+/// Svelte `$store`, snake_case `to_string`), and catching the model's
+/// half-copied answers (`do7Function`) is
 /// the program lookup's job ([`borrowed_minified_stem`]: the answer wears
 /// one of THIS program's minified names), which works for any app.
 fn is_renamer_token(name: &str) -> bool {
@@ -215,8 +207,8 @@ pub fn is_decorated_descriptive(profile: NameProfile, name: &str) -> bool {
 }
 
 /// `isBelowFloorName`: minted-shaped and not a decorated descriptive name.
-/// Since 2026-09-30 this includes single letters — so a deliberately
-/// APPLIED letter is recorded CARRIED (validated rename's exp066 rule) and
+/// This includes single letters — so a deliberately
+/// APPLIED letter is recorded CARRIED (validated rename's carried rule) and
 /// the sweep cannot re-roll it within the run.
 pub fn is_below_floor_name(profile: NameProfile, name: &str) -> bool {
     is_minifier_token(profile, name) && !is_decorated_descriptive(profile, name)
@@ -224,8 +216,8 @@ pub fn is_below_floor_name(profile: NameProfile, name: &str) -> bool {
 
 /// A single alphabetic character (UTF-16 length 1) — the one mint shape
 /// that can still be a deliberate NAME: a loop counter `i`, a coordinate
-/// `x`, a catch parameter `e`. Andrew, 2026-09-30: producing a single
-/// character output name is allowed "if necessary for a loop".
+/// `x`, a catch parameter `e`. A single-character output name is allowed
+/// where the code calls for one.
 pub fn is_single_letter(name: &str) -> bool {
     js_len(name) == 1 && name.chars().next().is_some_and(char::is_alphabetic)
 }
@@ -236,7 +228,7 @@ pub fn is_single_letter(name: &str) -> bool {
 /// junk — `$`-bearing tokens, `_`-tails, `a1b`-shaped mint heads,
 /// two-letter non-words — but accepts a single letter.
 /// The junk shapes are the run's [`NameProfile`]'s: only a whole
-/// minifier-shaped token refuses (under Bun too since 2026-10-06 — a
+/// minifier-shaped token refuses (under Bun too — a
 /// longer answer copying a minified name is refused by the program lookup,
 /// [`borrowed_minified_stem`], at every naming site).
 pub fn is_sweep_answer_acceptable(profile: NameProfile, name: &str) -> bool {
@@ -245,7 +237,7 @@ pub fn is_sweep_answer_acceptable(profile: NameProfile, name: &str) -> bool {
 
 /// Technical terms that carry a digit and look like a minifier stem but
 /// are real vocabulary (`p2sBytes`, `x5cArray`, `LZ77Worker`,
-/// `zodCidrV4` read as `CidRv4`) — the ones the 2026-10-03 replay over
+/// `zodCidrV4` read as `CidRv4`) — the ones a replay over
 /// 1.46M recorded answers found the model using legitimately, plus their
 /// obvious siblings. Those answers were all from Claude Code runs; the
 /// terms are general (JOSE, compression, codecs, CPU arches, networking),
@@ -258,7 +250,7 @@ const TECH_TERMS: &[&str] = &[
     "p2c", "p2s", "b2c", "x5c", "x5t", "lz4", "lz77", "x10", "x11", "ie9", "ie10", "ie11", "md4",
     "cidrv4", "cidrv6", "sigv4", "es256", "es384", "es512", "rs256", "hs256", "ps256", "vp8",
     "vp8l", "vp9", "mp3", "mp4", "h264", "h265", "x86", "x64", "arm64",
-    // Round 2 (2026-10-03): `isE2E` (end-to-end) beside a program `e2e`.
+    // `isE2E` (end-to-end) beside a program `e2e`.
     "e2e",
 ];
 
@@ -281,8 +273,7 @@ const TECH_TERMS: &[&str] = &[
 /// profile argument is kept so a measured per-minifier difference has
 /// somewhere to land.
 ///
-/// A name carrying a `$` or `_` (since 2026-10-06, scan B1 — the Bun
-/// profile's `$`/`_` shape rules used to catch these copies) is borrowable
+/// A name carrying a `$` or `_` is borrowable
 /// from two units when it also carries a digit or a capital (`Jw$`,
 /// `Uw_`, `$Iq`, `A$`, `$6`): no word is spelled so. All-lowercase ones
 /// (`$el`, `is_`, `w$i`) are left out — precision first — and so are
@@ -301,7 +292,7 @@ pub fn is_borrowable_stem(_profile: NameProfile, name: &str) -> bool {
 /// borrowable shape ([`is_borrowable_stem`]) — read once from the fresh
 /// (pre-rename) text, so a neighbour renamed earlier in the run still
 /// counts: the model saw its minified name in the code it was shown.
-/// Membership is CASE-INSENSITIVE (round 2, 2026-10-03 — the model
+/// Membership is CASE-INSENSITIVE (the model
 /// re-cases what it borrows: `k2hResult` for the program's `K2H`), with
 /// the exact spellings kept for the one place that needs them (a trailing
 /// numbered word, see [`borrowed_minified_stem`]). It carries the run's
@@ -378,8 +369,8 @@ fn is_numbered_word(segment: &str) -> bool {
 /// The stem CANDIDATES of a name, as byte ranges: every word segment
 /// ([`word_segments`]), plus — when a segment ends in a digit and the
 /// next starts a run of capitals — the segment continued through that
-/// run up to the capital that starts the next word (round 2, 2026-10-03:
-/// `S2KFunction` segments as `S2` + `KFunction`, and the program's `S2K`
+/// run up to the capital that starts the next word
+/// (`S2KFunction` segments as `S2` + `KFunction`, and the program's `S2K`
 /// is the candidate `S2` + `K`; `Q2KXHandler` → `Q2KX`; `valueS2K` →
 /// `S2K`). The continued candidate comes first: it is the longer stem.
 fn stem_candidates(name: &str) -> Vec<(usize, usize)> {
@@ -457,30 +448,27 @@ fn tech_term_covers(name: &str, a: usize, b: usize) -> bool {
 /// budget, then the binding stays unrenamed and EXHAUSTED; never applied,
 /// never decorated.
 ///
-/// Precision first (the 2026-10-03 replay, docs/rust-port/16-findings-
-/// queue.md): the stem must be a word segment, never the whole answer;
+/// Precision first: the stem is a word segment, not the whole answer;
 /// it must have the borrowable shape ([`is_borrowable_stem`]) AND be a
 /// binding name of this program; a CONSTANT_CASE answer and a segment a
 /// technical term covers (`p2sBytes`, `b2cLoginHosts`, `x5cArray`) are
 /// exempt. `is2017OrLater` / `sha256Hash` pass because `is2017` and
 /// `sha256` are not minified bindings.
 ///
-/// Round 2 (2026-10-03): the comparison is CASE-INSENSITIVE
+/// The comparison is CASE-INSENSITIVE
 /// ([`MinifiedStems`]; `go4Function` borrows `Go4`), and the candidates
 /// include a digit-ended segment continued through the capitals after it
 /// ([`stem_candidates`]; `S2KFunction` borrows `S2K`). The returned stem
 /// is the ANSWER's spelling — the word the re-ask tells the model to drop.
-/// One case exception, from the round-2 replay: a capitalised word plus
+/// One case exception: a capitalised word plus
 /// digits at the very END (`emptyFn3`, `noopFn3` — numbered variants; the
-/// program binds `fn3`) needs an EXACT-case match, as before round 2. And
+/// program binds `fn3`) needs an EXACT-case match. And
 /// a stem whose digits run on as `_<digit>` is a version number
-/// (`migrateSonnet1mTo4_5` — the one legitimate name main's predicate
-/// refused in the round-2 replay).
+/// (`migrateSonnet1mTo4_5`).
 ///
-/// 2026-10-06 (scan B1): a `$`/`_`-bearing piece of the answer is tested
+/// A `$`/`_`-bearing piece of the answer is tested
 /// too ([`symbol_stem_candidates`]; `initJw$` borrows `Jw$`, `assignUw_`
-/// `Uw_`, `initModule_$Iq` `$Iq`) — the copies the Bun profile's
-/// `$`-anywhere and `_`-tail shape rules used to refuse, now caught by
+/// `Uw_`, `initModule_$Iq` `$Iq`) — these copies are caught by
 /// THIS program's names instead of a shape, so it works for any app.
 pub fn borrowed_minified_stem<'a>(answer: &'a str, stems: &MinifiedStems) -> Option<&'a str> {
     if is_constant_case(answer) {
@@ -538,7 +526,7 @@ fn symbol_stem_candidates(answer: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// The word half of [`borrowed_minified_stem`] (the 2026-10-03 rules).
+/// The word half of [`borrowed_minified_stem`].
 fn borrowed_word_stem<'a>(answer: &'a str, stems: &MinifiedStems) -> Option<&'a str> {
     stem_candidates(answer).into_iter().find_map(|(a, b)| {
         let segment = &answer[a..b];
@@ -560,13 +548,13 @@ fn borrowed_word_stem<'a>(answer: &'a str, stems: &MinifiedStems) -> Option<&'a 
     })
 }
 
-/// WHAT ANSWER MAY LAND, the identity-echo half (round 2, 2026-10-03):
+/// WHAT ANSWER MAY LAND, the identity-echo half:
 /// is `answer` the asked identifier's own MINIFIED name handed back
 /// (`{"yl":"yl","zf":"zf"}`)? True when the answer equals the name and
 /// the name is a minifier token ([`is_minifier_token`], under the run's
 /// profile) of two or more UTF-16 units that is not a convention
 /// placeholder. Single letters are left
-/// out on purpose (Andrew, 2026-09-30: a loop counter `i` may stay), and
+/// out on purpose (a loop counter `i` may stay), and
 /// so are real short words (`fs`, `id` are not tokens) and every
 /// descriptive name. Every LLM naming site refuses such an echo like a
 /// borrowed answer: a disclosed re-ask ("`yl` is the minified name"),
@@ -583,7 +571,7 @@ pub fn is_minified_echo(profile: NameProfile, old: &str, answer: &str) -> bool {
 
 /// A deliberate convention placeholder: all-underscore (`_`, `__`) or
 /// `$`-only. The ONE name-shape exception that survives in the coverage
-/// sweep's target path under the 2026-09-30 provenance decision — these
+/// sweep's target path — these
 /// are intentional discards (a `_` catch, a minifier's `$` temp), never
 /// "not properly renamed", so asking the model about them would only
 /// mint noise. The list is deliberately this short; every entry is a
@@ -592,7 +580,7 @@ pub fn is_convention_carveout(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b == b'_' || b == b'$')
 }
 
-/// `isWordlessMintShape`: no 3-letter lowercase word run and not a
+/// A wordless mint shape: no 3-letter lowercase word run and not a
 /// CONSTANT_CASE constant — the reconcile's coarse mint metric (flags
 /// `iIn`, which no profile's token reads; does NOT flag the half-mint
 /// `do7Function`, which has a word run).
@@ -606,7 +594,7 @@ pub fn is_wordless_mint_shape(name: &str) -> bool {
         .any(|w| w.iter().all(u8::is_ascii_lowercase))
 }
 
-/// `isHalfMintHead`: a short mint stem wearing a capitalized word tail
+/// A half-mint head: a short mint stem wearing a capitalized word tail
 /// (`do7Function`, `T7Class`, `sm6Factory`, `h06Result`, `j3lResult`) —
 /// `/^(?:[A-Za-z][0-9]{1,2}|[A-Za-z]{2}[0-9]|[A-Za-z][0-9][a-z])[A-Z][a-z]/`
 /// behind the profile's gate. Every profile's token is a whole short name,

@@ -1,9 +1,8 @@
-//! The names pass (exp159): a minified build's unit prints get the
+//! The names pass: a minified build's unit prints get the
 //! package's ORIGINAL identifier names, recovered from the build's own
 //! sourcemap and the package's installed sources. The mechanism is
 //! positional, never a hash join (the census measured the minifier's
-//! structural rewrites at a ~20% hash-alignment cap —
-//! `experiments/159-restore-data/README.md`): Bun anchors every statement
+//! structural rewrites at a ~20% hash-alignment cap): Bun anchors every statement
 //! and declarator of the minified output to the original line it came
 //! from, so a declared identifier anchors to an original LINE, and the
 //! original file's identifiers on that line pair with it in order.

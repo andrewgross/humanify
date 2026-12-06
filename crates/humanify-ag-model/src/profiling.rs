@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::ordered::OrderedMap;
 
-/// Thread ids for trace-event grouping (TS `TRACE_TID`).
+/// Thread ids for trace-event grouping.
 pub mod trace_tid {
     /// Pipeline-level spans (parse, graph-build, generate, ...).
     pub const PIPELINE: u32 = 1;
@@ -15,7 +15,7 @@ pub mod trace_tid {
     pub const RENAME_FUNCTION: u32 = 2;
     /// Module binding rename spans.
     pub const RENAME_MODULE_BINDING: u32 = 3;
-    /// The run-time library index machinery (exp154, library-names-plan
+    /// The run-time library index machinery (library-names-plan
     /// step 3): the store search, each build stage, and the run's wait.
     pub const LIBRARY_INDEX: u32 = 5;
 }
@@ -23,7 +23,7 @@ pub mod trace_tid {
 /// A span's or event's metadata, keys in the order they were set.
 pub type Fields = OrderedMap<Value>;
 
-/// A completed timing span (TS `ProfileSpan`).
+/// A completed timing span.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileSpan {
@@ -36,8 +36,7 @@ pub struct ProfileSpan {
     pub metadata: Option<Fields>,
 }
 
-/// The three live counts a concurrency sample carries (TS
-/// `Omit<ConcurrencySnapshot, "timeMs">`).
+/// The three live counts a concurrency sample carries.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ConcurrencyCounts {
@@ -46,8 +45,7 @@ pub struct ConcurrencyCounts {
     pub blocked: u32,
 }
 
-/// TS `ConcurrencySnapshot` (`timeMs` first — the TS spreads the counts
-/// after it).
+/// One concurrency sample: `timeMs` first, then the counts.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ConcurrencySnapshot {
@@ -57,7 +55,7 @@ pub struct ConcurrencySnapshot {
     pub blocked: u32,
 }
 
-/// TS `StageSummary`.
+/// One stage's total duration and span count.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct StageSummary {
@@ -66,7 +64,7 @@ pub struct StageSummary {
     pub span_count: u32,
 }
 
-/// TS `RenameTiming`.
+/// The spread of the rename span durations.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RenameTiming {
@@ -78,7 +76,7 @@ pub struct RenameTiming {
     pub count: u32,
 }
 
-/// TS `ProfileReport["meta"]`.
+/// The profile report's `meta` block.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileMeta {
@@ -88,7 +86,7 @@ pub struct ProfileMeta {
     pub input_file: Option<String>,
 }
 
-/// TS `ProfileReport`.
+/// The whole profile report.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileReport {
@@ -100,7 +98,7 @@ pub struct ProfileReport {
     pub meta: ProfileMeta,
 }
 
-/// One Chrome trace event (TS `TraceEvent`): `ph` is `"M"` (metadata),
+/// One Chrome trace event: `ph` is `"M"` (metadata),
 /// `"X"` (complete span, with `dur`) or `"C"` (counter). Times are µs.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct TraceEvent {

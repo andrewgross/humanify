@@ -1,15 +1,10 @@
-//! The close-match tier's tests, ported from `src/analysis/close-match.test.ts`
-//! (fixture-for-fixture; see each test's doc comment).
+//! The close-match tier's tests.
 //!
-//! ADAPTATION of the TS suite's `featurelessIndex` helper: the TS builds a
-//! synthetic FingerprintIndex whose fingerprints carry no `features` (what
-//! `buildBindingFullFingerprint` produces for every module binding). The
-//! Rust type cannot lie that way — a [`FingerprintIndex`] is built from real
-//! rows — so the live-path equivalent is used: the BINDING fingerprint index
-//! (`build_binding_fingerprint_index`), whose entries are
-//! `Function::Binding` with `features() == None`. That is the exact
-//! production condition the TS test documents (a caller passing binding ids),
-//! exercised through the real builder.
+//! The cases that need fingerprints with no `features` use the BINDING
+//! fingerprint index (`build_binding_fingerprint_index`), whose entries are
+//! `Function::Binding` with `features() == None`: a [`FingerprintIndex`] is
+//! built from real rows, so this is the production condition (a caller
+//! passing binding ids), exercised through the real builder.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -66,7 +61,7 @@ impl SideRefs<'_> {
             .collect()
     }
 
-    /// TS `matchFunctions(oldIndex, newIndex)` over the function indexes.
+    /// The function cascade over the two function indexes.
     fn match_fn(&self, new: &SideRefs<'_>) -> cascade::MatchResult {
         cascade::match_functions(
             self.fn_index,
@@ -151,8 +146,7 @@ fn with_sides<T>(
     run(&old, &new)
 }
 
-/// Fresh ids not claimed by the cascade's matches (the TS
-/// `[...newIndex.fingerprints.keys()].filter(id => !claimed.has(id))`).
+/// Fresh ids not claimed by the cascade's matches.
 fn unclaimed_new(new: &SideRefs<'_>, matches: &HashMap<String, String>) -> Vec<String> {
     new.all_fn_ids()
         .into_iter()
@@ -164,9 +158,9 @@ fn unclaimed_new(new: &SideRefs<'_>, matches: &HashMap<String, String>) -> Vec<S
 // scorePairs candidate bound
 // ---------------------------------------------------------------------------
 
-/// TS "keeps at most top-K candidates per old function": 50x50 identical
-/// vectors used to materialize 2,500 pairs; on the real bundle that is
-/// ~8Kx8K unmatched functions — a memory cliff.
+/// Keeps at most top-K candidates per old function: without the bound,
+/// 50x50 identical vectors materialize 2,500 pairs; on the real bundle that
+/// is ~8Kx8K unmatched functions — a memory cliff.
 #[test]
 fn keeps_at_most_top_k_candidates_per_old_function() {
     let vector = FeatureVector {
@@ -203,7 +197,7 @@ fn keeps_at_most_top_k_candidates_per_old_function() {
 // findCloseMatches
 // ---------------------------------------------------------------------------
 
-/// TS "matches functions that differ by one statement": a function with a
+/// Matches functions that differ by one statement: a function with a
 /// minor modification (added console.log). Standard matching must not match
 /// (different structure); close matching finds the similarity.
 #[test]
@@ -253,7 +247,7 @@ fn matches_functions_that_differ_by_one_statement() {
     );
 }
 
-/// TS "does not match unrelated functions".
+/// Does not match unrelated functions.
 #[test]
 fn does_not_match_unrelated_functions() {
     with_sides(
@@ -287,10 +281,10 @@ fn does_not_match_unrelated_functions() {
     );
 }
 
-/// TS "abstains when two candidates tie exactly — an arbitrary pick is not
-/// a match": every cascade tier abstains on a tie; the close tier resolved
-/// one by Map insertion order, which cross-version can cross-pair
-/// same-shaped siblings and present the coin flip as a match. Two old and
+/// Abstains when two candidates tie exactly — an arbitrary pick is not a
+/// match: every cascade tier abstains on a tie; resolving one by insertion
+/// order can cross-pair same-shaped siblings across versions and present
+/// the coin flip as a match. Two old and
 /// two new functions with IDENTICAL feature vectors (same counts, different
 /// free callees so no hash matches) tie in all four pairings — nothing may
 /// match.
@@ -325,7 +319,7 @@ fn abstains_when_two_candidates_tie_exactly() {
     );
 }
 
-/// TS "returns empty when no unmatched functions".
+/// Returns empty when there are no unmatched functions.
 #[test]
 fn returns_empty_when_no_unmatched_functions() {
     with_sides("function a() {}", "function b() {}", |old, new| {
@@ -336,7 +330,7 @@ fn returns_empty_when_no_unmatched_functions() {
     });
 }
 
-/// TS "respects threshold parameter": functions with meaningfully different
+/// Respects the threshold parameter: functions with meaningfully different
 /// structure (different feature vectors). Very high threshold rejects; a
 /// lower one accepts.
 #[test]
@@ -377,7 +371,7 @@ fn respects_threshold_parameter() {
     );
 }
 
-/// TS "picks the best match when multiple candidates exist": one old
+/// Picks the best match when multiple candidates exist: one old
 /// function, two new candidates with different similarity.
 #[test]
 fn picks_the_best_match_when_multiple_candidates_exist() {
@@ -414,8 +408,7 @@ fn picks_the_best_match_when_multiple_candidates_exist() {
             );
             assert_eq!(close.pairs.len(), 1);
             // Should match to the similar function, not the totally
-            // different one (the TS asserts only the count; the id pin is
-            // free additional precision here).
+            // different one.
             assert_eq!(close.pairs[0].fresh_id, new.id_of("processV2"));
         },
     );
@@ -464,8 +457,8 @@ fn content_ranks_before_shape() {
 // Skip counters
 // ---------------------------------------------------------------------------
 
-/// TS "counts ids it skipped for lack of features, per side" — through the
-/// binding indexes (see the module doc for the featurelessIndex adaptation).
+/// Counts the ids it skipped for lack of features, per side — through the
+/// binding indexes (see the module doc).
 #[test]
 fn counts_ids_it_skipped_for_lack_of_features_per_side() {
     with_sides(
@@ -497,7 +490,7 @@ var helperB = require("./b");"#,
     );
 }
 
-/// TS "reports zero skips when every fingerprint carries features" — the
+/// Reports zero skips when every fingerprint carries features — the
 /// live path. If this ever reports a skip, some producer stopped populating
 /// `features` and the close-match tier is quietly shrinking.
 #[test]
@@ -519,8 +512,8 @@ fn reports_zero_skips_when_every_fingerprint_carries_features() {
     );
 }
 
-/// TS "distinguishes 'nothing eligible' from 'nothing close'" — the two
-/// cases the old signature collapsed into one empty Map.
+/// Distinguishes "nothing eligible" from "nothing close": the skip counts
+/// tell the two empty results apart.
 #[test]
 fn distinguishes_nothing_eligible_from_nothing_close() {
     with_sides(
@@ -553,8 +546,7 @@ fn distinguishes_nothing_eligible_from_nothing_close() {
 }
 
 // ---------------------------------------------------------------------------
-// Corroboration (prior-version.ts recordCorroboration — no TS unit test;
-// pinned here for the WP2.2 gate's verdict column)
+// Corroboration
 // ---------------------------------------------------------------------------
 
 /// The short-circuit: at least one aligned statement corroborates WITHOUT
@@ -629,8 +621,8 @@ fn corroboration_shingles_fallback_and_empty_refusal() {
 }
 
 // ---------------------------------------------------------------------------
-// PARITY against the frozen TS probe (`test/parity/wp22-probe.mjs`, frozen
-// at `test/parity/wp22-synthetic.json`): the cosine scores, the ordered
+// PARITY against the frozen spec `test/parity/wp22-synthetic.json`: the
+// cosine scores, the ordered
 // candidate matrix and the real-fixture assignments are asserted EXACTLY —
 // JSON numbers are shortest-roundtrip, so the frozen value IS the bit
 // pattern the Rust side must produce.
@@ -645,7 +637,7 @@ fn frozen() -> serde_json::Value {
     serde_json::from_str(&raw).expect("probe JSON parses")
 }
 
-/// The frozen f64 BIT pattern (the probe's `scoreBits` hex). The frozen
+/// The frozen f64 BIT pattern (the spec's `scoreBits` hex). The frozen
 /// DECIMAL is shortest-roundtrip and parses back to the identical bits
 /// under a correctly rounding parser, but serde_json's default float
 /// parser is up to 1 ulp off on full-precision literals — so the parity
@@ -655,7 +647,7 @@ fn frozen_bits(row: &serde_json::Value) -> u64 {
         .expect("scoreBits parses")
 }
 
-/// The probe's synthetic vectors (VEC in wp22-probe.mjs), in TS field order.
+/// The synthetic vectors the spec's cases name.
 fn probe_vector(name: &str) -> FeatureVector {
     let (
         arity,
@@ -944,7 +936,7 @@ fn parity_assignments_match_the_frozen_fixtures() {
     }
 }
 
-/// `--probe shingle-probe` (prior-version.ts `probeShingles`): per close
+/// `--probe shingle-probe`: per close
 /// pair, the shingle score as computed and with each edge n-gram's own
 /// hash prefix dropped, the edge/token counts, and the two verdicts — or
 /// the empty-set line.

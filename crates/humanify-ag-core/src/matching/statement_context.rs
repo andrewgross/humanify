@@ -1,31 +1,23 @@
-//! The enclosing-statement contexts (WP2.1 part 2) — the rung's per-node
-//! identity evidence. TS originals: `src/analysis/enclosing-statement.ts`
-//! (`MAX_ENCLOSING_STMT_LINES` :29, `statementUsability` :42,
-//! `hashStatementPath` :58, `enclosingStatementHash` :85, `spanBucket` :92)
-//! and `src/analysis/fingerprint-index.ts`'s `getEnclosingStmtHash` :349 +
-//! `bindingNeighborContextHash` :380.
+//! The enclosing-statement contexts — the rung's per-node identity
+//! evidence.
 //!
-//! THE HASH OWNER. The TS hashes the statement with
-//! `hashPathWithMapping` (:977 structural-hash.ts) — the SAME
-//! rename-invariant serializer the function structural hash runs under
-//! (`hashAndMapPath(path, false)`: binding identifiers slotted, strings
-//! blurred, numbers exact, property names and free identifiers verbatim —
-//! [`MATCH_KEY`]). The Rust
-//! equivalent is `hash::serialize::canonical_serialize` under
+//! THE HASH OWNER. The statement is hashed with the SAME rename-invariant
+//! serializer the function structural hash runs under (binding identifiers
+//! slotted, strings blurred, numbers exact, property names and free
+//! identifiers verbatim — [`MATCH_KEY`]):
+//! `hash::serialize::canonical_serialize` under
 //! `hash::forms::MATCH_KEY` over the statement's oxc ESTree JSON — NOT the
 //! split's `statement_hash` (that walk masks property names too and keeps
 //! literals verbatim, a different equivalence relation for a different
 //! consumer). Digests are never compared across sides; only equality within
-//! one side's buckets matters, so the WP1.4-gate-green class parity of the
-//! canonical serializer carries over to statement roots.
+//! one side's buckets matters, so the canonical serializer's equivalence
+//! classes carry over to statement roots.
 //!
-//! SHAPE vs the TS. The TS computes lazily and memoizes per statement NODE
-//! on the index (`enclosingStmtHashCache`); the Rust precomputes eagerly per
-//! row at build time with the memo keyed by statement SPAN — same values,
-//! one pass. The TS reads `fn.path.getStatementParent()` and the node's
-//! `loc` lines; the Rust climbs the oxc semantic parent chain and measures
-//! lines from byte offsets over the SAME text the graph's session ids were
-//! computed from (babel loc lines and newline counts agree by construction).
+//! SHAPE. The contexts are precomputed eagerly per row at build time with
+//! the memo keyed by statement SPAN, in one pass. The statement is found
+//! by climbing the oxc semantic parent chain, and lines are measured from
+//! byte offsets over the SAME text the graph's session ids were computed
+//! from (babel loc lines and newline counts agree by construction).
 
 use crate::babel_view::{line_number, line_starts, statement_parent};
 use std::collections::{HashMap, HashSet};
@@ -41,7 +33,7 @@ use crate::hash::serialize::{SymbolTables, canonical_serialize};
 
 /// Enclosing statements above this loc
 /// span carry too much unrelated code (and cost too much to hash) to serve
-/// as identity evidence. UNMEASURED WHEN CHOSEN (exp079) — see the TS doc.
+/// as identity evidence. UNMEASURED WHEN CHOSEN.
 pub const MAX_ENCLOSING_STMT_LINES: u32 = 50;
 
 /// The reporting buckets, ordered;
@@ -50,7 +42,8 @@ pub const STMT_SPAN_BUCKETS: [&str; 8] = [
     "1-9", "10-24", "25-49", "50-99", "100-199", "200-499", "500+", "unknown",
 ];
 
-/// TS `spanBucket`, as the index into [`STMT_SPAN_BUCKETS`].
+/// The reporting bucket of a line span, as the index into
+/// [`STMT_SPAN_BUCKETS`].
 pub fn span_bucket(span_lines: Option<u32>) -> usize {
     match span_lines {
         None => 7,
@@ -64,9 +57,8 @@ pub fn span_bucket(span_lines: Option<u32>) -> usize {
     }
 }
 
-/// TS `statementUsability`'s verdict. The TS's `noLoc` reason cannot
-/// occur here (oxc spans are always present), so it is folded away; `noNode`
-/// covers the absent-statement case.
+/// [`statement_usability`]'s verdict. A span is always present on an oxc
+/// node, so the only absent case is the absent statement (`NoNode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StmtUsability {
     Ok { lines: u32 },
@@ -83,9 +75,8 @@ impl StmtUsability {
 /// Is a statement usable as identity
 /// evidence, and how big is it? THE owner of the cap — the hash path and the
 /// abstain diagnostics both ask this, so a counter reporting "excluded by
-/// the cap" cannot drift from the rule that actually excluded it. The TS
-/// takes the node and reads `loc`; the Rust takes the statement's span and
-/// the line starts of the same text (same question, same answer).
+/// the cap" cannot drift from the rule that actually excluded it. Takes
+/// the statement's span and the line starts of the same text.
 pub fn statement_usability(stmt_span: Option<Span>, line_starts: &[u32]) -> StmtUsability {
     let Some(span) = stmt_span else {
         return StmtUsability::NoNode;
@@ -125,8 +116,7 @@ pub struct FnStmtContext {
     /// it, the reason does not).
     pub usability: StmtUsability,
     /// Null when the function IS its
-    /// own statement, the statement exceeds the cap, or (TS-only) hashing
-    /// threw.
+    /// own statement or the statement exceeds the cap.
     pub hash: Option<String>,
 }
 
@@ -137,9 +127,9 @@ pub struct BindingStmtContext {
     pub stmt_node_id: Option<NodeId>,
     /// The declaration statement's span.
     pub stmt_span: Option<Span>,
-    /// The previous sibling statement's span (TS `getPrevSibling`).
+    /// The previous sibling statement's span.
     pub prev_sibling: Option<Span>,
-    /// The next sibling statement's span (TS `getNextSibling`).
+    /// The next sibling statement's span.
     pub next_sibling: Option<Span>,
     /// The neighboring statements'
     /// hashes (`prev|next`, `^`/`$` for absent sides), null when neither
@@ -147,14 +137,12 @@ pub struct BindingStmtContext {
     pub hash: Option<String>,
 }
 
-/// The per-side statement contexts the cascade's rung reads — the TS's
-/// `enclosingStmtHashCache` plus the statement bookkeeping
-/// (`recordArrival`/`distinctStatements` need node identities the hash cache
-/// alone cannot answer).
+/// The per-side statement contexts the cascade's rung reads — the
+/// statement hashes plus the statement bookkeeping (the rung's arrival
+/// counters need node identities the hashes alone cannot answer).
 ///
-/// Built eagerly per side (per parsed text); the TS fills the same values
-/// lazily on first touch of a bucket. Pure memoization of deterministic
-/// questions — eagerness changes nothing observable. The build's working
+/// Built eagerly per side (per parsed text). Pure memoization of
+/// deterministic questions. The build's working
 /// state (the wanted statements' JSON nodes and their hashes) is consumed at
 /// construction and not kept.
 pub struct StatementContexts {
@@ -211,7 +199,7 @@ impl StatementContexts {
         let mut functions: Vec<FnStmtContext> = Vec::with_capacity(graph.functions.len());
         let mut wanted: HashSet<(u32, u32)> = HashSet::new();
         // The statement span each function row will hash (None when it is
-        // its own statement — TS :85 — or has no row node); hashing lands in
+        // its own statement or has no row node); hashing lands in
         // pass 2 so the program JSON is serialized once.
         let mut fn_hash_span: Vec<Option<Span>> = Vec::with_capacity(graph.functions.len());
         for f in &graph.functions {
@@ -269,12 +257,12 @@ impl StatementContexts {
         // ── pass 2: the wanted statements' JSON nodes, their hashes ──────
         let hashes = wanted_statement_hashes(estree, &wanted, tables, &line_starts);
         let hash_of = |s: Span| hashes.get(&(s.start, s.end)).cloned();
-        // Function rows: TS `enclosingStatementHash` — null when the
-        // statement is unusable, else the canonical hash of the statement.
+        // Function rows: null when the statement is unusable, else the
+        // canonical hash of the statement.
         for (ctx, hash_span) in functions.iter_mut().zip(fn_hash_span) {
             ctx.hash = hash_span.and_then(hash_of);
         }
-        // Binding rows: TS `bindingNeighborContextHash` — the neighbors, not
+        // Binding rows: the neighbor context — the neighbors, not
         // the declaration (the declaration is the clone; the statements
         // around it carry the identity).
         for (ctx, (_, prev, next)) in bindings.iter_mut().zip(binding_stmts) {
@@ -296,8 +284,8 @@ impl StatementContexts {
         }
     }
 
-    /// TS `getEnclosingStmtHash` for one index node: functions read
-    /// their enclosing statement, bindings their neighbor context.
+    /// The context hash of one index node: functions read their enclosing
+    /// statement, bindings their neighbor context.
     pub fn context_hash(&self, node: super::IndexNode) -> Option<&str> {
         match node {
             super::IndexNode::Function(i) => self.functions[i].hash.as_deref(),
@@ -306,8 +294,7 @@ impl StatementContexts {
     }
 
     /// The function row's statement bookkeeping (the rung's arrival
-    /// counters; bindings answer `NoNode` — the TS's `fnNode` is undefined
-    /// on a binding index).
+    /// counters).
     pub fn fn_context(&self, row: usize) -> Option<&FnStmtContext> {
         self.functions.get(row)
     }
@@ -328,7 +315,7 @@ impl StatementContexts {
     }
 }
 
-/// TS `hashStatementPath` for every wanted statement span: the
+/// The statement hash for every wanted statement span: the
 /// usability cap, then the canonical hash of the statement's JSON subtree.
 /// A span that is unusable or has no JSON node answers None (absent).
 /// The hashes are pure per-statement maps and run on the pool.
@@ -350,7 +337,7 @@ fn wanted_statement_hashes(
     found.into_iter().map(|(key, _)| key).zip(hashes).collect()
 }
 
-/// TS `getStatementParent` (babel `ancestry.js:37`): walk STARTING at the
+/// Babel's `getStatementParent` (`ancestry.js:37`): walk STARTING at the
 /// given node, breaking on the first babel-Statement that sits in an ARRAY
 /// container — babel's break is
 /// `!path.parentPath || (Array.isArray(path.container) && path.isStatement())`.
@@ -361,7 +348,7 @@ fn wanted_statement_hashes(
 /// IfStatement, not the ExpressionStatement) and an
 /// `export` declaration's own `declaration` field (`export function f() {}`
 /// resolves to the ExportNamedDeclaration, not the function). Probed against
-/// @babel/traverse, 2026-09-20. The rest of the alias is pinned by
+/// @babel/traverse. The rest of the alias is pinned by
 /// [`crate::babel_view::is_babel_statement`]; a top-level FunctionDeclaration/ClassDeclaration
 /// sits in `Program.body` — an array — so it IS its own statement.
 fn statement_parent_of(nodes: &AstNodes<'_>, start: NodeId) -> Option<NodeId> {

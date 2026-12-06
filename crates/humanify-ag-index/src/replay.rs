@@ -1,4 +1,4 @@
-//! `index build --replay <index-dir>` (exp204): rebuild an EXISTING
+//! `index build --replay <index-dir>`: rebuild an EXISTING
 //! index's plan — its exact package@versions, as-of, recipes and bundler
 //! pins, read from its manifest — under this binary's fingerprint forms.
 //!
@@ -9,8 +9,8 @@
 //! and re-runs only the fingerprinting and the merge, so the new index
 //! differs from the old one by the forms alone — the comparison an
 //! adoption decision needs. A spec cannot express that: an index built
-//! from pins (cb64c1f5…, exp152) has no spec, and the spec's rules are
-//! deliberately not a package list (exp184).
+//! from pins (cb64c1f5…) has no spec, and the spec's rules are
+//! deliberately not a package list.
 //!
 //! What it is not: a way to make a NEW index. The package universe is the
 //! source index's, chosen by whatever made it; the spec stays the only way

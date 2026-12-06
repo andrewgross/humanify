@@ -441,7 +441,7 @@ fn the_literal_margin_by_family_ignores_a_sibling_holding_the_same_literals() {
 
 #[test]
 fn owners_counted_by_family_let_a_family_and_one_carrier_through() {
-    // exp125: a bigger index adds carriers (a package whose dist inlines the
+    // A bigger index adds carriers (a package whose dist inlines the
     // code). Three members of one scope family plus one carrier are FOUR
     // owners but TWO families: by package the print is too common to say
     // anything; by family it still names its family.
@@ -477,7 +477,7 @@ fn write_index(dir: &std::path::Path, slices: Vec<(&str, &str, Vec<UnitRow>)>) {
 }
 
 /// [`write_index`] with edge rows per slice (an `/4` index's full table
-/// set, exp155's callee-print table included).
+/// set, the callee-print table included).
 fn write_index_with_edges(
     dir: &std::path::Path,
     slices: Vec<(&str, &str, Vec<UnitRow>)>,
@@ -528,7 +528,7 @@ fn write_index_with_edges(
     }
 }
 
-/// exp127: `terser_slices` reads the index's terser-built slices beside
+/// `terser_slices` reads the index's terser-built slices beside
 /// the chosen one — `union` always (each owner once, at its smallest
 /// module), `fallback` only for a print the chosen slice does not hold —
 /// and `off` (the default) reads the chosen slice alone.
@@ -615,7 +615,7 @@ fn the_loader_reads_the_terser_built_slices_beside_the_chosen_one() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// exp127: `terser_slices = "auto"` reads the terser-built slices only for
+/// `terser_slices = "auto"` reads the terser-built slices only for
 /// a bundle whose whole-unit prints the terser slices alone hold a share
 /// of (nodes, over the prints either side holds) at least `terser_share`:
 /// a terser-minified bundle, not a bundle the extra rows only add
@@ -684,7 +684,7 @@ fn auto_reads_the_terser_slices_only_for_a_bundle_they_hold_a_share_of() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// exp129: an index's helper table (`helpers.jsonl`, the merge's record of
+/// An index's helper table (`helpers.jsonl`, the merge's record of
 /// the prints the helper SOURCES' own builds hold) is read on load; an
 /// index without one has no helper prints.
 #[test]
@@ -750,7 +750,7 @@ fn the_loader_reads_the_helper_table_when_the_index_has_one() {
 }
 
 // ---------------------------------------------------------------------------
-// The call-context rule (exp153)
+// The call-context rule
 // ---------------------------------------------------------------------------
 
 use crate::libindex::callctx::Callee;
@@ -884,11 +884,11 @@ fn call_context_named_settings_round_trip_and_the_full_combo_turns_every_role_on
 }
 
 // ---------------------------------------------------------------------------
-// The flat callee-print table (exp155): every callee print any edge row
+// The flat callee-print table: every callee print any edge row
 // records, keyed — including one with no unit row of its own (under the
 // row floor, or dropped with its row), so a scoped fit can tell "unknown
 // to the index" from "recorded, by another family" instead of refuting
-// both alike (the exp153 census's refutation gap).
+// both alike.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -961,8 +961,8 @@ fn a_rowless_callee_print_resolves_to_its_recorders_in_memory_and_on_disk() {
 }
 
 // ---------------------------------------------------------------------------
-// The down-scoped tie-break (exp155): what the flat callee-print table
-// buys exp153's tie resolution — an unheld callee the index knows NOWHERE
+// The down-scoped tie-break: what the flat callee-print table
+// buys the tie resolution — an unheld callee the index knows NOWHERE
 // is skipped instead of counted against (the DOWN-only deviation, declared
 // in docs/responsibility.md), so the one tied family whose rows hold every
 // callee the index has ever recorded wins a tie the plain fit cannot
@@ -993,7 +993,7 @@ fn the_down_scoped_tie_break_resolves_a_tie_the_plain_fit_cannot() {
             .map(|p| index.package_name(p.package).to_string())
     };
     // both tied packages refute under the plain fit — alpha's rows hold
-    // nothing, beta's lack the unknown callee — so exp153's tie-break
+    // nothing, beta's lack the unknown callee — so the plain tie-break
     // confirms neither and the package-order fallback wins
     let plain = with_call_context(
         CallContextRules::from_name("tie-break", Default::default()).expect("a named setting"),
@@ -1015,7 +1015,7 @@ fn the_down_scoped_tie_break_resolves_a_tie_the_plain_fit_cannot() {
     assert_eq!(pick(&no_table, down).as_deref(), Some("alpha"));
 }
 
-// -- restoration capture (exp160) ------------------------------------------
+// -- restoration capture ------------------------------------------
 
 fn query<'q>(i: u32, p: &'q StatementPrints) -> UnitQuery<'q> {
     UnitQuery {
@@ -1113,7 +1113,7 @@ fn restoration_answers_covers_the_function_route_per_contributing_print() {
 
 #[test]
 fn restoration_answers_answers_the_function_prints_beside_a_whole_hit() {
-    // exp164: the capture's depth gap. A whole-print hit short-circuits
+    // The capture's depth gap. A whole-print hit short-circuits
     // the structural route before the nested functions are consulted, so
     // a wrapper's nested locals were never captured — the mint premium's
     // other half. The capture needs BOTH: the whole's answer names the

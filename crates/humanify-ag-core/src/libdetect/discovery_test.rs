@@ -513,7 +513,7 @@ struct Held<'h> {
     /// Hold the unit's function print whose span starts with this text
     /// (instead of the whole print or the largest function).
     inner: Option<&'h str>,
-    /// A row of the index's HELPER table (exp129: a helper source's own
+    /// A row of the index's HELPER table (a helper source's own
     /// print), not of its unit table.
     helper: bool,
 }
@@ -547,7 +547,7 @@ impl<'h> Held<'h> {
         }
     }
 
-    /// A helper source's own print (exp129): the index's helper table.
+    /// A helper source's own print: the index's helper table.
     fn helper(self) -> Held<'h> {
         Held {
             helper: true,
@@ -885,7 +885,7 @@ fn evidence_conflict_drops_an_index_seed_another_family_covers_more_of() {
     assert_eq!(claim_of(&rows, "var dep"), None);
 }
 
-/// exp107: webpack's module table is ONE statement holding every module
+/// Webpack's module table is ONE statement holding every module
 /// (`var e={101(e){…},202(e){…}}`). Bun's rule that the statements before a
 /// module are its hoisted declarations would put the table in its FIRST
 /// module's group, and MODULE then filled the whole table as that module's
@@ -945,7 +945,7 @@ fn a_statement_holding_several_modules_is_no_module_s_member() {
         "the module table is no module's code"
     );
 }
-// ---- exp106 matcher hygiene ----------------------------------------------
+// ---- matcher hygiene -----------------------------------------------------
 
 /// Two banners: one names `noble-curves` (npm has `@noble/curves`), one a
 /// name no index knows. `held` rows only make names known (unspecific:
@@ -1017,7 +1017,7 @@ fn helper_prints_held_by_many_families_seed_and_carry_nothing() {
 
 #[test]
 fn a_helper_source_s_own_statement_is_no_other_package_s_seed() {
-    // exp129: lib and dep are statements a helper SOURCE's own build holds
+    // Lib and dep are statements a helper SOURCE's own build holds
     // whole (tslib's `function __awaiter`, the index's helper table): P's
     // rows hold them too because P's dist inlined tslib. Under
     // helper_prints = "seed" they are no index seed of P's (DOWN from P's
@@ -1229,7 +1229,7 @@ fn specific_rivals_only_a_sponge_s_unspecific_print_is_no_conflict() {
     assert_ne!(claim_of(&rows, "var dep"), Some(("P".into(), Rule::Down)));
 }
 
-// ---- exp114 dev precision --------------------------------------------------
+// ---- dev precision ---------------------------------------------------------
 
 /// A Bun lazy module (`init_m`) whose group holds lib, dep and x: lib and
 /// dep sit in a module of the group's bytes. `UNGROUPED` is the same code
@@ -1389,7 +1389,7 @@ fn run_with_options(
 
 #[test]
 fn a_declared_seed_never_claims_a_statement_bigger_than_the_declared_cap() {
-    // exp112: a package.json literal (`{name:"P",version:...}`) inside a
+    // A package.json literal (`{name:"P",version:...}`) inside a
     // huge statement (a nested bundle's one factory holding many packages)
     // says P's manifest is somewhere in it, not that the statement is P's.
     // Under the cap the declared seed is refused, and nothing propagates
@@ -1417,7 +1417,7 @@ fn a_declared_seed_never_claims_a_statement_bigger_than_the_declared_cap() {
     assert_eq!(capped.claim("var small"), Some(("Q", Rule::Seed, 0)));
 }
 
-// ---- exp121 sponge rule ----------------------------------------------------
+// ---- sponge rule -----------------------------------------------------------
 
 /// lib holds two inner functions, a and b, that cover most of it, and calls
 /// tiny (under the row floor: DOWN takes it, and it keeps lib's seed off
@@ -1559,7 +1559,7 @@ fn copy_presence_reads_only_the_prints_the_lookup_reads() {
     assert_eq!(claim_of(&rows, "var lib"), Some(("S".into(), Rule::Seed)));
 }
 
-// ---- exp132 factory precision ------------------------------------------------
+// ---- factory precision -------------------------------------------------------
 
 /// Two bundled CommonJS modules (Bun's `__commonJS`, minified as `Q`): F
 /// holds lib and dep (lib calls dep), G holds other.
@@ -1660,7 +1660,7 @@ fn factory_whole_seed_needs_one_whole_statement_of_the_module_in_the_family_s_in
     assert_eq!(claim_of(&rows, "var dep"), Some(("P".into(), Rule::Seed)));
 }
 
-/// exp176: bundled CommonJS modules whose family's index holds their
+/// Bundled CommonJS modules whose family's index holds their
 /// FUNCTIONS but no whole statement. U is ONE statement (a UMD-style
 /// `x.alpha = function () {...}`); M is the same function plus a one-line
 /// helper it calls (which supports it against the isolation veto) and a
@@ -1773,7 +1773,7 @@ fn factory_banner_index_refuses_a_banner_the_module_s_own_code_contradicts() {
     assert_eq!(claim_of(&rows, "var lib"), Some(("R".into(), Rule::Seed)));
 }
 
-/// exp153: the isolation veto's neighbour test with call context beside
+/// The isolation veto's neighbour test with call context beside
 /// it. `lib` is a print two families hold (zod and a fork of it: the index
 /// is ambiguous), so the small table it calls, claimed only through `lib`'s
 /// own propagation, cannot support it. zod's row records that table as a
@@ -1919,7 +1919,7 @@ fn placement_groups_list_a_group_with_no_claims_at_all() {
     );
 }
 
-// ---- exp183 the bundle's own package ------------------------------------
+// ---- the bundle's own package --------------------------------------------
 
 /// A Bun build of a published CLI (`cli`) that uses `lodash`: the bundle's
 /// trailing glue runs the CLI's entry module. `tail` replaces that glue.

@@ -1,10 +1,9 @@
-//! Metrics tracking for LLM calls and function processing (llm/metrics.ts):
+//! Metrics tracking for LLM calls and function processing:
 //! counters behind one mutex, a throttled callback for the progress UI, a
 //! rolling 30 s tokens-per-second rate, and the two formatters.
 //!
-//! The TS `llmCallStart()` returns a closure to call when done; here it
-//! returns a [`CallStart`] token handed back to [`MetricsTracker::llm_call_done`].
-//! `undefined` metrics fields are `None`.
+//! [`MetricsTracker::llm_call_start`] returns a [`CallStart`] token handed
+//! back to [`MetricsTracker::llm_call_done`].
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -84,7 +83,7 @@ pub type MetricsCallback = Box<dyn Fn(&ProcessingMetrics) + Send + Sync>;
 /// Rolling window for the tokens-per-second rate.
 const TOKEN_RATE_WINDOW: Duration = Duration::from_millis(30_000);
 
-/// The start of one LLM call (the TS closure's captured `startTime`).
+/// The start of one LLM call.
 #[derive(Clone, Copy, Debug)]
 pub struct CallStart(Instant);
 
@@ -149,7 +148,7 @@ impl State {
         }
     }
 
-    /// `getTokensPerSecond`: drop entries older than the window, then
+    /// The rolling rate: drop entries older than the window, then
     /// tokens / window seconds, 0 under 100 ms of history.
     fn tokens_per_second(&mut self, now: Instant) -> f64 {
         while self
@@ -271,7 +270,7 @@ impl MetricsTracker {
         CallStart(Instant::now())
     }
 
-    /// The TS closure `llmCallStart` returned: the call completed.
+    /// The call that `start` opened completed.
     pub fn llm_call_done(&self, start: CallStart) {
         self.update(|s| {
             s.llm_in_flight -= 1;
@@ -288,7 +287,7 @@ impl MetricsTracker {
         });
     }
 
-    /// Record token usage if available (no emit, like the TS).
+    /// Record token usage if available (no emit).
     pub fn record_tokens(&self, tokens: u64, input: Option<u64>, output: Option<u64>) {
         self.with(|s| {
             s.llm_total_tokens += tokens;

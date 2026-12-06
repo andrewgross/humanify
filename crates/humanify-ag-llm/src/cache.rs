@@ -1,24 +1,24 @@
 //! The run's answer memo ([`AnswerMemo`], always on) and the disk response
-//! cache under it (llm/cached-provider.ts, optional) — the ONE owner of
+//! cache under it (optional) — the ONE owner of
 //! "which answer does a request get": one key, one answer for the whole
 //! run, with or without `--llm-cache`, and of the cache's disk side: shard
 //! layout, entry format, read, atomic write. The
 //! key is derived by `humanify_ag_model::llm::cache_key_of` (its owner; see
-//! that module for why it lives in the model crate). Since exp233 it is
+//! that module for why it lives in the model crate). It is
 //! the two prompts and the model parameters — what the endpoint receives —
 //! so the cached answer is the RAW answer to those bytes, and every check
 //! against the run's state (used names, scopes) happens in the caller,
 //! after the lookup. Key version 2 shares no key with version 1: a cache
-//! written before exp233 (or by the TS) is never hit, only refilled.
+//! written under version 1 is not hit, only refilled.
 //!
-//! Entry format (unchanged from the TS, 02 §7):
+//! Entry format:
 //! - path: `<dir>/<key[0..2]>/<key[2..]>.json`;
 //! - entry: compact `{v: 1, renames, finishReason, originalUsage}` —
 //!   absent fields left out, no trailing newline;
 //! - a read accepts `v === 1` and an object-typed `renames`; anything else
 //!   (missing, unparsable, other version) is a miss;
 //! - writes are atomic (`<target>.<pid>.tmp` + rename);
-//! - ONE KEY, ONE ANSWER (finding #57): requests with the same key are
+//! - ONE KEY, ONE ANSWER: requests with the same key are
 //!   single-flighted — the first goes to the model, every copy in flight
 //!   behind it waits and is served the recorded answer. The model answers
 //!   two copies of one prompt differently, and the cache can keep only one
@@ -50,7 +50,7 @@ use humanify_ag_model::llm::CallSite;
 use crate::debug::{LlmLogEvent, LogSink, emit};
 use crate::provider::AsyncProvider;
 
-/// One cache entry (`CacheEntry` in the TS).
+/// One cache entry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CacheEntry {
     pub renames: Renames,
@@ -82,7 +82,7 @@ impl CacheEntry {
         .expect("a cache entry serializes")
     }
 
-    /// Parse an entry file with the TS read's acceptance rule: `v === 1`
+    /// Parse an entry file. The acceptance rule, in JS terms: `v === 1`
     /// and `typeof renames === "object"`. `renames: null` passes that check
     /// in JS (typeof null is "object") and spreads to `{}`; an array spreads
     /// to its index keys. A rename value that is neither a string nor null
@@ -160,8 +160,7 @@ pub struct DiskCache {
 }
 
 impl DiskCache {
-    /// Open for read + write, creating the directory (`mkdirSync(dir,
-    /// {recursive: true})` in the TS constructor).
+    /// Open for read + write, creating the directory.
     pub fn open(dir: &Path) -> std::io::Result<Self> {
         std::fs::create_dir_all(dir)?;
         Ok(DiskCache {
@@ -207,8 +206,8 @@ impl DiskCache {
     }
 }
 
-/// The cache's counters (`stats` in the TS, plus `writes` — the rule-10
-/// proof obligation: a warm replay must write ZERO).
+/// The cache's counters. `writes` is the rule-10 proof obligation
+/// (docs/measurement-pitfalls.md): a warm replay writes ZERO.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CacheStats {
     pub hits: usize,
@@ -230,7 +229,7 @@ pub struct MemoStats {
 /// queue on (FIFO, so the first dispatched is the one that asks).
 type KeyGate = Arc<tokio::sync::Mutex<()>>;
 
-/// ONE KEY, ONE ANSWER for the whole run (finding #57): the first copy of a
+/// ONE KEY, ONE ANSWER for the whole run: the first copy of a
 /// request asks the inner provider; every later copy — queued behind it in
 /// flight, or in a later wave — is served the answer the run recorded. The
 /// memo is in memory and ALWAYS on (production, the cold eval and the walks

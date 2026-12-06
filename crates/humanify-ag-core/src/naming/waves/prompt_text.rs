@@ -1,5 +1,5 @@
-//! What text a prompt shows — the ONE owner (docs/responsibility.md,
-//! 2026-10-04). A prompt's surrounding code is chosen at graph time as
+//! What text a prompt shows — the ONE owner (docs/responsibility.md).
+//! A prompt's surrounding code is chosen at graph time as
 //! SPANS of the fresh text ([`Snippet`], [`CallSite`]) and printed at ASK
 //! time under the names CURRENT then ([`FnPrinter`] over the rename
 //! state): every name this run has already applied — waves, carries,
@@ -7,7 +7,7 @@
 //! about stay under their minified names (that is what is asked), so the
 //! printer is told to KEEP them.
 //!
-//! The refusal-outcomes investigation (2026-10-04) is why: the texts used
+//! The refusal-outcomes investigation is why: the texts used
 //! to be captured once, over the ORIGINAL names, and a module binding asked
 //! after its neighbours were named was shown `var JT8 = W(() => { PT8 =
 //! Co9; })` while the tree read `setAddPush = setDataEntry` — in 84% of the
@@ -30,7 +30,7 @@ const MAX_SNIPPET_CHARS: usize = 800;
 const MAX_SNIPPET_LINES: usize = 10;
 const MAX_DECLARATION_LINES: usize = 10;
 const MAX_DECLARATION_CHARS: usize = 1000;
-/// A call site's compact cap (`gatherCallSiteCode`).
+/// A call site's compact cap.
 const MAX_CALL_SITE_CHARS: usize = 200;
 /// Below this a call site is expanded with up to two preceding siblings.
 const CALL_SITE_EXPAND_BELOW: usize = 80;
@@ -44,7 +44,7 @@ const ELIDED: &str = "  // ...";
 /// How an excerpt is capped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cap {
-    /// `capDeclarationText`: ten lines (`  // ...` after), 1000 chars.
+    /// The declaration text's cap: ten lines (`  // ...` after), 1000 chars.
     Declaration,
     /// `truncateSnippet`: ten lines, trimmed, 800 chars.
     Snippet,
@@ -98,7 +98,7 @@ impl Snippet {
     }
 }
 
-/// One recorded call site of a function (`recordCallSite`): its statement,
+/// One recorded call site of a function: its statement,
 /// compact, expanded with up to two preceding siblings when short.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallSite {
@@ -112,7 +112,7 @@ pub struct CallSite {
 }
 
 impl CallSite {
-    /// `gatherCallSiteCode` under the current names.
+    /// The call site's code under the current names.
     pub fn render(&self, p: &FnPrinter<'_, '_>) -> String {
         let compact = |span: Span| p.view.compact_with(span, &p.edits(span));
         let mut code = compact(self.stmt);
@@ -176,7 +176,7 @@ pub fn excerpt(code: &str, mention: Option<(usize, usize)>, cap: Cap) -> String 
     window(code, at, len, max_lines, max_chars)
 }
 
-/// `capDeclarationText`, plus the byte range of `code` it keeps.
+/// The capped declaration text, plus the byte range of `code` it keeps.
 fn cap_declaration(code: &str) -> (String, std::ops::Range<usize>) {
     let lines_end = nth_newline(code, MAX_DECLARATION_LINES).unwrap_or(code.len());
     let mut text = if lines_end < code.len() {

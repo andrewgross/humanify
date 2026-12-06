@@ -2,11 +2,10 @@
 //! parse and graphs, the function and binding cascades, the close tier, and
 //! the hand-off of the finished stage to its consumer.
 
-/// Minimum prior functions before the same-program sanity floor applies
-/// (TS `SAME_PROGRAM_FLOOR_MIN_FUNCTIONS` :723).
+/// Minimum prior functions before the same-program sanity floor applies.
 pub const SAME_PROGRAM_FLOOR_MIN_FUNCTIONS: usize = 50;
 /// Minimum fraction of prior functions whose hash exists in the new
-/// version (TS `SAME_PROGRAM_PRESENCE_FLOOR` :724).
+/// version.
 pub const SAME_PROGRAM_PRESENCE_FLOOR: f64 = 0.05;
 
 /// A prior that shares
@@ -16,9 +15,8 @@ pub const SAME_PROGRAM_PRESENCE_FLOOR: f64 = 0.05;
 /// a version where nothing disambiguates passes. Fails fast instead of
 /// letting a full-cost run transfer nothing.
 ///
-/// `prior_function_count` is the prior side's function-row count; the TS
-/// passes `priorFnMap.size`. `unmatched` is the FUNCTION cascade result's
-/// `unmatched` length.
+/// `prior_function_count` is the prior side's function-row count.
+/// `unmatched` is the FUNCTION cascade result's `unmatched` length.
 pub fn assert_prior_looks_like_same_program(
     prior_function_count: usize,
     unmatched: usize,
@@ -140,8 +138,8 @@ pub struct StageSide<'a, 's> {
     pub inventory_values: &'a [Value],
 }
 
-/// Everything the TS `matchPriorVersion` computed before the prior AST
-/// dropped, up to (not including) the rename half: both sides, the two
+/// Everything the match stage computes before the prior AST
+/// drops, up to (not including) the rename half: both sides, the two
 /// cascades' final results (post alternation; the function result after
 /// the ordinal + interchangeable tail tiers), the binding cascade's setup,
 /// and the close tier's dump file + per-pair contexts (assignment order).
@@ -155,10 +153,9 @@ pub struct MatchStage<'a, 's> {
     pub close_pairs: &'a [crate::matching::close_dump::ClosePairContext],
 }
 
-/// Run the whole cold match stage over a TS dump's two texts and hand the
-/// result to `consume` — the matches dump (WP2.x gates) and the transfer
-/// dump (WP3.2's gate) share it, so the two cannot drift. The flow mirrors
-/// the TS matchAndApplyFunctions: the initial
+/// Run the whole cold match stage over the two texts and hand the
+/// result to `consume` — the matches dump and the transfer
+/// dump share it, so the two cannot drift. The flow: the initial
 /// function cascade with propagation, the alternation with the prepared
 /// binding setup, the tail tiers on the FUNCTION result only, the close
 /// tier, the same-program sanity check.
@@ -326,8 +323,7 @@ pub fn match_stage_with_prior<T, E: From<PriorMatchError>>(
 }
 
 /// The match stage's shared tail — everything after both sides are fully
-/// built (the per-side builds are [`build_side_dependents`]). The flow
-/// mirrors the TS matchAndApplyFunctions:
+/// built (the per-side builds are [`build_side_dependents`]). The flow:
 /// the initial function cascade with propagation, the alternation with
 /// the prepared binding setup, the tail tiers on the FUNCTION result
 /// only, the close tier, the same-program sanity check.
@@ -337,7 +333,7 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
     same_program_check: bool,
     consume: impl FnOnce(&MatchStage<'_, '_>) -> Result<T, E>,
 ) -> Result<T, E> {
-    // ── matchAndApplyFunctions (prior-version.ts:524-596) ────────────────
+    // ── the function and binding cascades ────────────────────────────────
     // The initial function cascade (propagation on), the alternation with
     // the prepared binding setup, then the tail tiers on the FUNCTION
     // result; both cascades' final rows are captured.
@@ -375,8 +371,8 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
     resolve_ambiguous_by_ordinal(&mut function_result, &old_side, &new_side);
     assign_interchangeable_pools(&mut function_result, &old_side, &new_side);
 
-    // ── the close-match tier (WP2.2's gate) ──────────────────────────────
-    // The TS runs buildCloseMatchContext here (:632-640, after the tail
+    // ── the close-match tier ─────────────────────────────────────────────
+    // The close tier runs here (after the tail
     // tiers) with the cascade's final matches — the close dump's rows are
     // the tier's candidates, assignment outcomes and corroboration verdicts.
     drop(ph);
@@ -398,10 +394,10 @@ fn run_match_stage<T, E: From<PriorMatchError>>(
         fresh.json,
     )
     .map_err(PriorMatchError::CloseDump)?;
-    // The TS's same-program sanity check — a prior sharing nearly no
+    // The same-program sanity check — a prior sharing nearly no
     // structural hashes with the new version is a wrong file, not an
     // aggressive refactor. Fails the dump loudly instead of transferring
-    // nothing (the pipeline throws; the dump cannot proceed past it).
+    // nothing (the dump cannot proceed past it).
     // Callers amortizing the check across many files against the SAME
     // prior (the match verb's multi-file dumps) opt out per call and run
     // the identical assert at their own granularity.
@@ -442,8 +438,8 @@ impl<'a, 's> StageSide<'a, 's> {
 }
 
 /// Parse one side's text (`name` — `input.js` / `prior.js` — names the
-/// source in errors). Babel's `sourceType: "unambiguous"`, as the TS
-/// `parseSourceAst` parses both sides: an ESM text (`import.meta`) that a
+/// source in errors). Babel's `sourceType: "unambiguous"` on both sides:
+/// an ESM text (`import.meta`) that a
 /// script parse rejects is a module (the zustand fixture's regime).
 pub fn parse_side<'a>(
     allocator: &'a Allocator,
@@ -569,7 +565,7 @@ fn stage_side<'a, 's>(
 /// the run's bundle layout (the toolchain's P9 piece): the graph's module
 /// scope. No factory scan: which code is a bundled module is the
 /// unpacker's decision, made once — what it extracted is not in this text,
-/// and a factory it kept in the app is app code (finding #80, spec I10).
+/// and a factory it kept in the app is app code (spec I10).
 pub(crate) fn build_side_parts(
     ingest: &Ingest<'_>,
     program_json: &Value,

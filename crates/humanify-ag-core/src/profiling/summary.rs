@@ -1,8 +1,7 @@
-//! The console profile summary (TS: src/profiling/summary.ts). Its JS
+//! The console profile summary. Its JS
 //! number text — `formatDuration`, `Number.prototype.toString`, `toFixed`
-//! — comes from the one owner, `humanify_ag_model::js`. (Was byte-equal to
-//! the TS on the frozen wpb5-profile vectors, retired 2026-09-28 with the
-//! other TS-capture replays; the unit tests pin the shapes.)
+//! — comes from the one owner, `humanify_ag_model::js`. The unit tests pin
+//! the shapes.
 
 use std::fmt::Write as _;
 
@@ -49,7 +48,7 @@ fn stage_lines(stages: &[StageSummary], total: f64, lines: &mut Vec<String>) {
     lines.push(String::new());
 }
 
-/// The run-time library index block (exp154, library-names-plan step 3):
+/// The run-time library index block (library-names-plan step 3):
 /// every span named `library.index.*` (any tid) renders as two small lines
 /// after the stage breakdown — what the machinery DID (found / built /
 /// failed, read from the metadata of the LAST span with an `outcome`:

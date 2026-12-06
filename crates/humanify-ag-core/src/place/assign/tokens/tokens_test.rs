@@ -1,5 +1,5 @@
-//! The TS fossil modules' graded shape tokens (test/parity/wp51-tokens.json,
-//! from test/parity/wp51-tokens-probe.ts): every module's token list —
+//! The fossil modules' graded shape tokens (test/parity/wp51-tokens.json):
+//! every module's token list —
 //! values AND first-seen order — over a synthetic program covering every
 //! node shape the ESTree→babel translation handles.
 

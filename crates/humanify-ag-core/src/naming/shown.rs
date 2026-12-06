@@ -1,5 +1,5 @@
 //! The ONE owner of "does this prompt show what it asks about"
-//! (2026-10-04, fix/sweep-sees-its-targets).
+//! (fix/sweep-sees-its-targets).
 //!
 //! Every ask names identifiers and shows the model some code. When an
 //! asked identifier is not IN the code shown, the model can only guess:

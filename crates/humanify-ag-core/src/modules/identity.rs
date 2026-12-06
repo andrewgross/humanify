@@ -1,8 +1,8 @@
-//! Declared library identity (finding #95): what a vendored module SAYS it
+//! Declared library identity: what a vendored module SAYS it
 //! is, read from what its bundler kept and what its package wrote — never
 //! guessed.
 //!
-//! Two kinds of knowledge, two kinds of piece (Andrew, 2026-10-10):
+//! Two kinds of knowledge, two kinds of piece (Andrew):
 //!
 //! - **What the bundler kept about each module** is bundler-specific: the
 //!   toolchain's `ModuleIdentitySource` piece (P17, chosen once from
@@ -306,7 +306,7 @@ pub struct AppDeclaration {
     pub evidence: String,
 }
 
-/// The library declarations in APP code (finding #95, exp095): library
+/// The library declarations in APP code: library
 /// code a bundler hoisted out of any module (Bun's lazy ES modules — the
 /// AWS SDK clients, their inlined `package.json`s) has no boundary to name
 /// or move, so what it declares is REPORTED, per top-level statement, and

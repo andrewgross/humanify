@@ -1,4 +1,4 @@
-//! Code selection for the LLM rename prompt — src/rename/code-window.ts.
+//! Code selection for the LLM rename prompt.
 //!
 //! A function over [`MAX_CODE_LINES`] is shown as declaration-anchored
 //! line windows: the header (first 30 lines) and closing line always, plus
@@ -6,22 +6,18 @@
 //! with elision markers between. Anchors are input-file lines mapped onto
 //! generated lines — exact only when the generated line count equals the
 //! function's loc span; otherwise each requested name's first occurrence
-//! in the generated code anchors its window (2026-10-04 — the legacy flat
-//! cut, which could drop a requested identifier, is left only for a
-//! selection naming none).
+//! in the generated code anchors its window (the flat cut, which could
+//! drop a requested identifier, is left only for a selection naming none).
 //!
-//! Line math is the TS's exactly: lines are `code.split("\n")` (a `\r`
+//! Line math follows JS strings: lines are `code.split("\n")` (a `\r`
 //! stays on its line; a trailing newline makes an empty last line), counts
 //! are line counts, and the identifier-rescue search is a whole-token
 //! match over UTF-16 units (the `crlf`, `trailing-newline`,
-//! `name-rescue-astral`, `empty-name` cases are pinned by the unit tests;
-//! the TS probe vectors that carried them were retired 2026-09-28).
-//! The TS's `debug.log` lines are not reproduced (log-only; no output
-//! reads them).
+//! `name-rescue-astral`, `empty-name` cases are pinned by the unit tests).
 
 /// Maximum lines of function code shown to the LLM per request — the
 /// DEFAULT of the config key `naming.code_window_lines` (config sweep step
-/// 8, 2026-10-13); the run's value reaches every selection as
+/// 8); the run's value reaches every selection as
 /// [`FunctionCodeSelection::max_lines`] / the `max_lines` arguments.
 pub const MAX_CODE_LINES: usize = 500;
 
@@ -36,8 +32,8 @@ const MIN_PAD: i64 = 2;
 /// The flat cut's tail marker (also [`cap_context_code`]'s).
 const TRUNCATED_TAIL: &str = "\n  // ... [truncated] ...\n}";
 
-/// One rename request's code selection (`FunctionCodeSelection`). Lines
-/// are 1-based input-file lines; `None` is the TS `undefined`.
+/// One rename request's code selection. Lines are 1-based input-file
+/// lines; `None` means the line is unknown.
 #[derive(Clone, Copy, Debug)]
 pub struct FunctionCodeSelection<'a> {
     /// Full generated function code.
@@ -77,8 +73,7 @@ struct Window {
     to: i64,
 }
 
-/// Merge windows that overlap or touch (a stable sort by `from`, as the
-/// TS's `Array.prototype.sort`).
+/// Merge windows that overlap or touch (a stable sort by `from`).
 fn merge_windows(mut windows: Vec<Window>) -> Vec<Window> {
     windows.sort_by_key(|w| w.from);
     let mut merged: Vec<Window> = Vec::with_capacity(windows.len());
@@ -119,7 +114,7 @@ fn build_windows(anchors: &[i64], line_count: i64, pad_before: i64, pad_after: i
 
 /// Whether windows around `anchors` (1-based lines of a `line_count`-line
 /// code) fit the code budget at the DEFAULT padding — the coverage sweep
-/// batches its targets so no batch's windows need shrinking (2026-10-04).
+/// batches its targets so no batch's windows need shrinking.
 pub fn fits_at_default_pads(anchors: &[i64], line_count: i64, max_lines: usize) -> bool {
     total_lines(&build_windows(anchors, line_count, PAD_BEFORE, PAD_AFTER)) <= max_lines as i64
 }
@@ -187,7 +182,7 @@ fn is_ident_unit(u: u16) -> bool {
 }
 
 /// 1-based line of the first whole-token occurrence of `name`, or -1:
-/// the TS regex `(?<![A-Za-z0-9_$])NAME(?![A-Za-z0-9_$])` (no `u` flag —
+/// the JS regex `(?<![A-Za-z0-9_$])NAME(?![A-Za-z0-9_$])` (no `u` flag —
 /// it scans UTF-16 code units, so an empty name matches between the two
 /// halves of a surrogate pair).
 fn first_occurrence_line(lines: &[&str], name: &str) -> i64 {
@@ -230,10 +225,10 @@ pub fn select_function_code(sel: &FunctionCodeSelection<'_>) -> String {
     if lines.len() <= sel.max_lines {
         return sel.code.to_string();
     }
-    // An untrusted loc mapping no longer means the flat head (2026-10-04,
-    // the prompt guard's audit — `naming::shown`): every requested name is
-    // located in the GENERATED code instead, so none is asked blind. Only
-    // a selection that names no identifier keeps the flat cut.
+    // An untrusted loc mapping does not mean the flat head (the prompt
+    // guard, `naming::shown`): every requested name is located in the
+    // GENERATED code instead, so none is asked blind. Only a selection
+    // that names no identifier keeps the flat cut.
     let Some(anchors) = resolve_anchors(sel, &lines).or_else(|| rescue_anchors(sel, &lines)) else {
         return flat_cut(&lines, sel.max_lines);
     };

@@ -1,10 +1,10 @@
-//! Scorer 14's truth layer `mapdefect14` (experiments/137-scorer-mapdefect
-//! /scorer14/mapdefect14.py, schema `exp137-mapdefect14/1`): a unit whose
+//! Scorer 14's truth layer `mapdefect14` (schema `exp137-mapdefect14/1`):
+//! a unit whose
 //! source-map label names a package whose installed closure does not hold
 //! the unit's name evidence, while exactly one other installed package's
-//! file does, is that package's. Byte for byte what the Python froze (see
-//! its docstring for the rule); the evidence is `tokens14`'s, read by the
-//! ported acorn tokenizer instead of Node.
+//! file does, is that package's. Byte for byte the committed frozen
+//! layer; the evidence is `tokens14`'s, read by the acorn tokenizer in
+//! `acorn`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -724,7 +724,7 @@ fn candidates<'u>(
     cands
 }
 
-/// One entry's layer document and byte counts (mapdefect14.py `entry_layer`).
+/// One entry's layer document and byte counts.
 fn entry_layer(
     corpus: &Corpus,
     entry: &CorpusEntry,

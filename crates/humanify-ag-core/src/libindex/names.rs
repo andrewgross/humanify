@@ -1,4 +1,4 @@
-//! Restoring a package's ORIGINAL identifier names (exp159): what the
+//! Restoring a package's ORIGINAL identifier names: what the
 //! index holds beside a unit row, and the join that recovers it.
 //!
 //! A minified bundle's unit prints are name-free (locals slot); the
@@ -10,7 +10,7 @@
 //! with it in order. Nothing here aligns by PRINT HASH — measured, the
 //! minifier's structural rewrites (comma sequences, dropped braces, merged
 //! declarators) make only ~20% of a build's units hash-equal their
-//! unminified build (exp159 census A); the positional join is not capped.
+//! unminified build; the positional join is not capped.
 //!
 //! Builder-only machinery until the wiring: the pipeline never has a
 //! sourcemap (`humanify-ag-index/src/sourcemap.rs`), so this module holds the

@@ -1,4 +1,4 @@
-//! The label's LLM call diagnostics (exp206): one digest per scored run,
+//! The label's LLM call diagnostics: one digest per scored run,
 //! folded without inventing numbers for runs that have none.
 
 use crate::json::js::JsValue;
@@ -37,7 +37,7 @@ fn a_run_without_a_call_ledger_has_no_digest() {
     assert_eq!(n(&d, "rTimeout"), Some(2.0));
     assert_eq!(n(&d, "taken"), Some(1.0));
     assert_eq!(n(&d, "lateRej"), Some(1.0));
-    // Backup counters a pre-exp206 reask block lacks are absent, not zero.
+    // Backup counters an older reask block lacks are absent, not zero.
     assert_eq!(n(&d, "handoff"), None);
 }
 

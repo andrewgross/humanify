@@ -1,10 +1,7 @@
-//! Wrapper IIFE detection (WP1.5) — TS original:
-//! `src/analysis/wrapper-detection.ts` (extracted from plugin.ts to break
-//! the plugin/prior-version cycle).
+//! Wrapper IIFE detection.
 //!
-//! Span-based port: the TS returns a Scope + NodePath; the Rust returns the
-//! wrapper function's span, its body block's span (the classification's
-//! container), and the binding count. The threshold guards against small
+//! Returns the wrapper function's span, its body block's span (the
+//! classification's container), and the binding count. The threshold guards against small
 //! per-module IIFEs (Webpack style).
 //!
 //! The threshold reads the text it is GIVEN, so a caller handed a
@@ -39,8 +36,7 @@ pub struct WrapperFunction {
 
 /// Detects a giant wrapper function pattern where the entire program body
 /// is a single expression statement containing a function, whose scope
-/// declares at least [`WRAPPER_IIFE_BINDING_THRESHOLD`] bindings (the TS
-/// traverse + `Object.keys(path.scope.bindings).length`).
+/// declares at least [`WRAPPER_IIFE_BINDING_THRESHOLD`] bindings.
 ///
 /// The threshold is measured on the text `program` came from. A caller
 /// handed a POST-EXTRACTION runtime reads the threshold off the run's
@@ -61,7 +57,7 @@ pub fn find_wrapper_function(
     (wrapper.binding_count >= WRAPPER_IIFE_BINDING_THRESHOLD).then_some(wrapper)
 }
 
-/// webpack's bootstrap (exp105): the program's one IIFE, whatever its
+/// webpack's bootstrap: the program's one IIFE, whatever its
 /// binding count (webpack's declares a handful: the module table, the
 /// cache, the require function), when the text opens on webpack's runtime
 /// (`detect::signals::detect_webpack` over the detection window: its
@@ -140,17 +136,16 @@ fn is_directive(expr: &Expression<'_>) -> bool {
 }
 
 /// The callee's function expression, or None: a direct function, or a
-/// member access `.call`/`.apply` on a function (the TS extractCalleeFromCall).
+/// member access `.call`/`.apply` on a function.
 fn callee_function<'a>(callee: &'a Expression<'a>) -> Option<&'a Expression<'a>> {
     let callee = unparen(callee);
     match callee {
         Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_) => Some(callee),
         Expression::StaticMemberExpression(member) => {
-            // The TS checks `t.isIdentifier(fn.property)` and the name —
-            // oxc splits computed (`f["call"]`) into ComputedMemberExpression,
-            // which the TS's `t.isIdentifier` would ALSO have matched; the
-            // static form is what real bundles emit, and the computed form
-            // of `.call` does not occur in minifier output.
+            // Only the static form is read: oxc splits computed
+            // (`f["call"]`) into ComputedMemberExpression; the static form
+            // is what real bundles emit, and the computed form of `.call`
+            // does not occur in minifier output.
             let name = member.property.name.as_str();
             if name != "call" && name != "apply" {
                 return None;
@@ -193,7 +188,7 @@ fn checked<'a>(fn_expr: &'a Expression<'a>, semantic: &'a Semantic<'a>) -> Optio
     })
 }
 
-/// The function kinds the TS `Function` path matches.
+/// The function kinds a wrapper can be.
 fn is_function_kind(kind: AstKind<'_>) -> bool {
     matches!(
         kind,
@@ -216,11 +211,11 @@ pub enum InputGateError {
 
 /// The run's input-bundle gate: is the ORIGINAL text — the input the
 /// unpack stage saw, before its vendor extraction spliced the CJS
-/// factories out — really a bundled app? The frozen WP1.5 grammar AND the
+/// factories out — really a bundled app? The wrapper grammar AND the
 /// ≥50 wrapper-binding threshold, both measured on the ORIGINAL.
 ///
 /// The split asks this instead of re-measuring the post-extraction
-/// runtime it is handed (2026-10-02): being a bundled app is a property
+/// runtime it is handed: being a bundled app is a property
 /// of the INPUT, and a mid-size app whose vendor half dominates (one
 /// wrapper-scope `var require_*` per vendored module removed by the
 /// extraction) lands UNDER the threshold on the runtime — 32 wrapper

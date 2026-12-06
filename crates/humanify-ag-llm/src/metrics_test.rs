@@ -1,5 +1,5 @@
-//! Port of src/llm/metrics.test.ts, fixture for fixture, plus the
-//! formatter vectors recorded from the TS (test/parity/wp41-js-vectors.json).
+//! The metrics tracker's tests, plus the frozen formatter vectors
+//! (`test/parity/wp41-js-vectors.json`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -432,11 +432,11 @@ fn js_vectors() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// The formatter vectors from the real TS functions, including the
+/// The frozen formatter vectors, including the JS
 /// rounding quirks: 1150 ms → "1.1s" (1.15 is 1.1499… in binary), 1250 ms →
 /// "1.3s" (an exact tie rounds UP; Rust's `{:.1}` would say "1.2s"). Two
-/// entries are deliberate departures from the TS (finding #11 FIXED):
-/// 59999 ms → "1m 0s" (TS "60.0s"), 3599999 ms → "1h 0m" (TS "59m 60s").
+/// entries carry a rounding into the next unit:
+/// 59999 ms → "1m 0s" (not "60.0s"), 3599999 ms → "1h 0m" (not "59m 60s").
 #[test]
 fn formatters_match_the_frozen_vectors() {
     let v = js_vectors();

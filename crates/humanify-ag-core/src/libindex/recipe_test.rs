@@ -8,7 +8,7 @@ use super::recipe::{
     terser_slices,
 };
 
-/// exp175: the library-index KIND a bundle needs is its packing tool — the
+/// The library-index KIND a bundle needs is its packing tool — the
 /// key slices are recorded and searched under — named for every bundler
 /// detection can answer, including the ones no index recipe exists for.
 #[test]
@@ -32,7 +32,7 @@ fn the_index_kind_is_the_bundles_packing_tool() {
     );
 }
 
-/// exp175: the recipe an index for THIS bundle would be built with (what
+/// The recipe an index for THIS bundle would be built with (what
 /// the skip line tells the user to pass the builder): its bundler and
 /// detected target and format, node / cjs where it records none, minified
 /// as detected, production for the bundlers that take it; None for a kind
@@ -85,7 +85,7 @@ fn a_recipe_is_spelled_with_every_setting_and_reads_back() {
 
 #[test]
 fn a_production_recipe_reads_back_and_keeps_its_slice() {
-    // exp135: `production` = process.env.NODE_ENV defined as "production",
+    // `production` = process.env.NODE_ENV defined as "production",
     // as app bundles are built; the SAME slice (a bundle reads it the same
     // way), a different recipe (its shards are new)
     let r = Recipe::parse("bun:target=node,format=cjs,minify,production").expect("parses");
@@ -263,7 +263,7 @@ fn webpack_and_rollup_are_recipe_bundlers_with_node_slices() {
     }
 }
 
-/// exp127: the minifier each recipe bundler's slice is built with, and the
+/// The minifier each recipe bundler's slice is built with, and the
 /// terser-built slices a run may read beside the one it chose.
 #[test]
 fn the_terser_built_slices_are_every_minified_webpack_or_rollup_slice_but_the_chosen() {

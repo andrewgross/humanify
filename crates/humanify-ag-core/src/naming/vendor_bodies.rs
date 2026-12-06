@@ -1,14 +1,14 @@
-//! The vendored factory bodies' identifiers, names mode only (exp169):
-//! "restore or ask, never freeze" (exp166) extended to the bodies the
+//! The vendored factory bodies' identifiers, names mode only:
+//! "restore or ask, never freeze" extended to the bodies the
 //! unpack extracts into `vendor/`. A body's bindings the index restored
 //! keep their names (held by the era's one hold rule); every other one is
 //! named exactly like app code — the prior release's carry first (exact,
 //! then close match), then the model.
 //!
-//! ONE path: the bodies do not get a namer of their own. They are joined
-//! into one text — each body one top-level statement `(<body>);`, in
-//! vendor-path order (paths are stable across releases, so the two sides'
-//! orders agree) — formatted, and named by [`crate::naming::driver::run_naming`]
+//! ONE path: the bodies have no namer of their own. Each is formatted
+//! on its own as one top-level statement `(<body>);`, and they are joined
+//! into one text in vendor-path order (paths are stable across releases,
+//! so the two sides' orders agree) and named by [`crate::naming::driver::run_naming`]
 //! with the prior release's joined text ([`VENDOR_NAMING_SOURCE`]) as its
 //! prior. The named text is split back into one body per file. The
 //! module identifiers, the file paths and the vendor record are not

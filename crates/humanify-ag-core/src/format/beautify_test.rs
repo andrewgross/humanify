@@ -1,7 +1,6 @@
-//! The formatter's CORRECTNESS fixes (findings #42, #44, #45, #46): since
-//! the cutover the formatter no longer reproduces the TS beautifier's
-//! bytes, so its semantic bugs are fixed here. Each case pins the exact
-//! stage-6 output for the finding's repro input and — where the program
+//! The formatter's CORRECTNESS fixes: the formatter does not reproduce
+//! the Babel beautifier plugins' bytes where they changed a program's
+//! meaning. Each case pins the exact stage-6 output for a repro input and — where the program
 //! can run on its own — runs the original and the formatted text under
 //! node and compares what they print (the formatter must never change a
 //! program's meaning).
@@ -44,7 +43,7 @@ fn same_behaviour(code: &str) -> String {
     formatted
 }
 
-// -- #42: `a ?? b;` is a NULLISH test, not a falsy one --------------------------
+// -- `a ?? b;` is a NULLISH test, not a falsy one --------------------------
 
 #[test]
 fn nullish_statement_tests_for_null_not_falsiness() {
@@ -79,7 +78,7 @@ fn and_or_statements_are_unchanged() {
     assert_eq!(full("a || b;"), "if (!a) {\n  b;\n}");
 }
 
-// -- #42: `void <n>` → `undefined` only where `undefined` is the global --------
+// -- `void <n>` → `undefined` only where `undefined` is the global --------
 
 #[test]
 fn void_number_is_kept_under_a_local_undefined() {
@@ -95,7 +94,7 @@ fn void_number_still_becomes_undefined_elsewhere() {
     assert_eq!(full("f(void 0);"), "f(undefined);");
 }
 
-// -- #45: the `.concat` fold evaluates every argument exactly once ----------------
+// -- the `.concat` fold evaluates every argument exactly once ----------------
 
 #[test]
 fn concat_fold_in_a_nullish_statement_does_not_duplicate_the_argument() {
@@ -127,7 +126,7 @@ fn concat_fold_keeps_string_escapes_in_the_template_raw() {
 
 #[test]
 fn concat_fold_escapes_a_backtick_and_dollar_brace() {
-    // #44 (a): was a throw ("Invalid raw"), failing the whole file.
+    // Was a throw ("Invalid raw"), failing the whole file.
     assert_eq!(full(r#""a`b${c}".concat(x);"#), r#"`a\`b\${c}${x}`;"#);
     same_behaviour(r#"const x = 1; console.log("a`b${c}$d\${".concat(x));"#);
 }
@@ -152,7 +151,7 @@ fn string_concat_string_folds_to_one_string() {
     assert_eq!(full(r#""a`".concat("b\\");"#), r#""a`b\\";"#);
 }
 
-// -- #44 (b): a labeled multi-declarator `var` ----------------------------------------
+// -- a labeled multi-declarator `var` ----------------------------------------
 
 #[test]
 fn labeled_var_in_a_loop_body_formats_and_keeps_its_label() {
@@ -184,7 +183,7 @@ fn unlabeled_var_in_a_loop_body_still_splits() {
     same_behaviour("let i = 0; do var a = 1, b = 2; while (i++ < 2); console.log(a, b, i);");
 }
 
-// -- #46: `@license` / `@preserve` comments are kept ----------------------------
+// -- `@license` / `@preserve` comments are kept ----------------------------
 
 #[test]
 fn license_comments_are_kept_as_a_file_header() {
@@ -202,7 +201,7 @@ fn license_comments_are_kept_as_a_file_header() {
 
 #[test]
 fn longer_numbers_keep_their_value_with_a_separator() {
-    // Was `a(NaN, 1_000, NaN)` — the TS's `Number(raw)` rejects `_`.
+    // Not `a(NaN, 1_000, NaN)`: `Number(raw)` rejects `_`.
     assert_eq!(full("a(1_0e3, 1_000, 0xe_1);"), "a(10000, 1_000, 225);");
     same_behaviour("console.log(1_0e3, 0xe_1, 5e3);");
 }

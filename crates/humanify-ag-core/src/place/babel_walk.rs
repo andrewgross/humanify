@@ -1,11 +1,11 @@
 //! The BABEL view of an oxc ESTree subtree: the node types and child order
-//! @babel/types' `traverseFast` / `VISITOR_KEYS` walk sees. The split's TS
-//! walks babel ASTs in two places this module serves — `moduleTokens`
-//! (fossil-assign.ts, tree-shape triples + literal values) and
-//! `referenceIndices` (stable-split.ts, every `Identifier` node's name) —
-//! so ONE translation owns the shape question for both.
+//! @babel/types' `traverseFast` / `VISITOR_KEYS` walk sees. Three walks
+//! need the babel shape — `module_tokens` (tree-shape triples + literal
+//! values), `reference_indices` (every `Identifier` node's name) and the
+//! library carry's `functions_in_tree_order` (`libdetect::function_carry`)
+//! — so ONE translation owns the shape question for all of them.
 //!
-//! The translation, node by node (lessons 2 and 14): `Literal` → its babel
+//! The translation, node by node: `Literal` → its babel
 //! literal class; `Property` → ObjectProperty/ObjectMethod (the method's
 //! function fields laid flat); `MethodDefinition`/`PropertyDefinition` →
 //! ClassMethod / ClassProperty (their Private* forms for a `#key`);
@@ -17,7 +17,7 @@
 //!
 //! Not `matching::statement_align`'s tokenizer: that walk follows babel's
 //! PARSED field order (`Object.keys`), this one VISITOR_KEYS — two
-//! different TS walks, declared here as such.
+//! different walks, declared here as such.
 //!
 //! Iterative (an explicit stack): statements nest thousands deep.
 
@@ -91,7 +91,7 @@ static VISITOR_KEYS: &[(&str, &[&str])] = &[
     ("ClassPrivateMethod", &["key", "params", "body"]),
     ("PrivateName", &["id"]),
     ("StaticBlock", &["body"]),
-    // Added 2026-09-25 for the library carry, which walks whole programs
+    // For the library carry, which walks whole programs
     // (function_carry.rs): the root and the module declarations. A Program
     // in ESTree holds its directives in `body` (in order, first), where
     // babel splits them out — the same sequence either way.
@@ -204,7 +204,7 @@ fn literal(map: &Map<String, Value>) -> (&'static str, Option<String>) {
         Some(Value::String(s)) => ("StringLiteral", Some(string_token(s))),
         Some(Value::Number(n)) => {
             // The value from the SOURCE spelling: the JSON `value` went
-            // through serde_json's float parser, up to 1 ulp off (lesson 8).
+            // through serde_json's float parser, up to 1 ulp off.
             let value = map
                 .get("raw")
                 .and_then(Value::as_str)
@@ -380,7 +380,7 @@ fn schedule<'a>(stack: &mut Vec<Visit<'a>>, children: Vec<Child<'a>>, parent: &s
 
 /// Pre-order walk of `root` in babel shape (`traverseFast`'s order: the
 /// node, then its children in VISITOR_KEYS order), with the parent and
-/// grandparent types (`"root"` above the root, as `moduleTokens` seeds it).
+/// grandparent types (`"root"` above the root, as `module_tokens` reads it).
 pub fn walk(root: &Value, mut visit: impl FnMut(Visited)) {
     let mut stack = vec![Visit::Node(root, false, "root".into(), "root".into())];
     while let Some(next) = stack.pop() {

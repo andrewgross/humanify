@@ -1,9 +1,8 @@
-//! The rename ledger's tests. The first ports `src/rename/rename-ledger.test.ts`
-//! against the frozen TS probe (`test/parity/wp31-ledger.json`): on plain
-//! renames the ledger's entries are still the TS's, and each replay hits
-//! the TS generated output. Since the cutover the ledger is its own format
-//! (version 2, derived from the render — findings #48/#49); the TS probe
-//! is a spec for the entries, not for the version.
+//! The rename ledger's tests. The first runs the frozen spec
+//! (`test/parity/wp31-ledger.json`): on plain renames the ledger's entries
+//! are the spec's, and each replay hits the spec's recorded output. The
+//! ledger is its own format (version 2, derived from the render); the
+//! frozen spec is a spec for the entries, not for the version.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -71,12 +70,12 @@ fn renames_of(stage: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Every rename-ledger.test.ts case (records one entry per renamed binding;
-/// captures every occurrence; skips unchanged bindings; pins the source
-/// hash; replays to the generated output exactly; chains an output-space
-/// stage) plus a destructuring/redeclaration/for-of probe: the Rust ledger
-/// equals the TS ledger entry for entry, and each stage (and the chained
-/// ledger) replays to the TS generated output.
+/// Every case of `test/parity/wp31-ledger.json` (records one entry per
+/// renamed binding; captures every occurrence; skips unchanged bindings;
+/// pins the source hash; replays to the generated output exactly; chains an
+/// output-space stage) plus a destructuring/redeclaration/for-of probe: the
+/// ledger equals the spec's ledger entry for entry, and each stage (and the
+/// chained ledger) replays to the spec's recorded output.
 #[test]
 fn ledgers_match_the_ts_probe_and_replay_to_its_output() {
     let raw = include_str!("../../../../../../test/parity/wp31-ledger.json");
@@ -131,7 +130,7 @@ fn ledgers_match_the_ts_probe_and_replay_to_its_output() {
     }
 }
 
-/// TS: "pins the source hash so a mismatched snapshot is detectable".
+/// Pins the source hash so a mismatched snapshot is detectable.
 #[test]
 fn pins_the_source_hash() {
     let (ledger, _) = rename_all("var q = 1;\n", &[("q".into(), "quantity".into())]);
@@ -141,7 +140,7 @@ fn pins_the_source_hash() {
     assert_eq!(ledger.source_sha256, sha256_hex("var q = 1;\n"));
 }
 
-/// TS: "throws when applied to a source that does not match the ledger hash".
+/// Fails when applied to a source that does not match the ledger hash.
 #[test]
 fn refuses_a_source_that_does_not_match_the_hash() {
     let (ledger, _) = rename_all("var x = 1;\n", &[("x".into(), "count".into())]);
@@ -151,7 +150,7 @@ fn refuses_a_source_that_does_not_match_the_hash() {
     );
 }
 
-/// TS: "is a no-op for an empty ledger".
+/// Is a no-op for an empty ledger.
 #[test]
 fn an_empty_ledger_is_a_no_op() {
     let source = "var unchanged = 1;\n";
@@ -166,7 +165,7 @@ fn an_empty_ledger_is_a_no_op() {
     assert_eq!(apply_rename_ledger(source, &ledger).as_deref(), Ok(source));
 }
 
-/// TS: "verifies each stage's hash — a tampered intermediate throws".
+/// Verifies each stage's hash — a tampered intermediate fails.
 #[test]
 fn a_tampered_intermediate_stage_is_refused() {
     let source = "var x = 1;\nx;\n";
@@ -182,7 +181,7 @@ fn a_tampered_intermediate_stage_is_refused() {
     );
 }
 
-/// Spans are UTF-8 byte offsets (07 §1): a non-ASCII string before the
+/// Spans are UTF-8 byte offsets: a non-ASCII string before the
 /// renamed binding shifts byte offsets, and the replay still lands.
 #[test]
 fn replay_uses_utf8_byte_offsets() {
@@ -235,10 +234,8 @@ fn the_written_ledger_is_json_in_utf16_units() {
 
 /// The entry order is the ledger walk's `Object.keys(scope.bindings)`: on a
 /// LIVE scope a rename moves the name to the end (renamed in application
-/// order), but once a big parse cleared Babel's path/scope cache (the TS
-/// `parseSourceAst` funnel, sources >= `BIG_SOURCE_BYTES`) the walk
-/// re-crawls every scope — registration (declaration) order. Found on the
-/// four pairs: the TS base stage lists `Go9, Ro9, _4H` (declaration order).
+/// order), but after a re-crawl the walk lists every scope in registration
+/// (declaration) order.
 #[test]
 fn a_recrawled_walk_lists_entries_in_declaration_order() {
     use crate::rename::validated::ledger::{BIG_SOURCE_BYTES, parse_clears_scope_cache};
@@ -287,7 +284,7 @@ fn a_recrawled_walk_lists_entries_in_declaration_order() {
     assert!(!parse_clears_scope_cache(&"é".repeat(BIG_SOURCE_BYTES - 1)));
 }
 
-/// Finding #48: the replay assembles the output from ascending slices, so
+/// The replay assembles the output from ascending slices, so
 /// a bundle-sized ledger (12 MB, 2M occurrences — the pairs' base stages
 /// carry 110K-200K entries of several occurrences each) replays in well
 /// under a second. The old right-to-left `replace_range` re-copied the
@@ -358,12 +355,11 @@ fn render_and_replay(source: &str, renames: &[(&str, &str)]) -> (String, String)
     })
 }
 
-/// Finding #49: the ledger replay IS the render. Every name-dependent form
+/// The ledger replay IS the render. Every name-dependent form
 /// the renderer prints (a shorthand property expanded, `{ key: v = d }`
 /// collapsed, the specifier forms, a renamed `export default` id) is
 /// recorded, so the replay reproduces the rendered text byte for byte.
-/// (Babel's `export const` split is gone: an export name is never renamed,
-/// finding #55.)
+/// (Babel's `export const` split is gone: an export name keeps its name.)
 #[test]
 fn the_replay_reproduces_every_rendered_form() {
     let cases: &[(&str, &[(&str, &str)])] = &[

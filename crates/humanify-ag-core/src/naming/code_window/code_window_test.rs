@@ -1,5 +1,4 @@
-//! Ported fixture-for-fixture from src/rename/code-window.test.ts (the TS
-//! probe vectors that also ran here were retired 2026-09-28).
+//! Unit tests of the code-window selection, one fixture per rule.
 
 use super::*;
 
@@ -173,7 +172,7 @@ fn shows_an_identifier_whose_declaration_loc_is_outside_the_range() {
     assert!(r.contains("qt"));
 }
 
-/// The prompt guard's audit (2026-10-04): when the loc mapping cannot be
+/// The prompt guard's audit: when the loc mapping cannot be
 /// trusted the selection USED to fall back to the flat first-500 cut, so a
 /// requested identifier declared past line 500 was asked blind. With the
 /// requested names known, every one is located in the generated code and

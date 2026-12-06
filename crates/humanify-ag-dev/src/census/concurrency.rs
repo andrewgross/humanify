@@ -1,5 +1,5 @@
-//! `cargo dev census concurrency [--files a.rs,...] [--root D] [--allowlist F]`
-//! (successor of scripts/concurrency-census.ts). PASS/FAIL.
+//! `cargo dev census concurrency [--files a.rs,...] [--root D] [--allowlist F]`.
+//! PASS/FAIL.
 //!
 //! The pipeline's concurrency approach is written down in
 //! docs/concurrency.md: a FIXED set of patterns, each with its rules. This

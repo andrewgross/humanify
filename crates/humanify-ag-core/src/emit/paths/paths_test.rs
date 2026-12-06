@@ -1,4 +1,4 @@
-//! Ported from src/split/emitter.test.ts.
+//! `compute_relative_import_path` cases.
 
 use super::compute_relative_import_path as rel;
 

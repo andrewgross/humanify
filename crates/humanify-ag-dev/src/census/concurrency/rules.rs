@@ -2,8 +2,8 @@
 //! allowlist entry may name, and the constructs that make a site — each
 //! with its docs/concurrency.md section and the rule an author must have
 //! checked. A construct is a list of alternatives matched over sanitized
-//! source (comments, literals and `use` declarations blanked) the way the
-//! TS census's regexes matched them: leftmost-first, non-overlapping, `\b`
+//! source (comments, literals and `use` declarations blanked) the way a
+//! regex would match them: leftmost-first, non-overlapping, `\b`
 //! word boundaries over ASCII `\w`.
 
 /// The documented patterns (docs/concurrency.md, "The patterns"): name and

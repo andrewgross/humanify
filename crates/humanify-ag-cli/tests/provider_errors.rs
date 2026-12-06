@@ -24,9 +24,9 @@ fn provider_errors_are_reported_at_the_default_verbosity() {
     let input = s.path().join("bundle.js");
     std::fs::write(&input, INPUT).unwrap();
     let config = s.path().join("humanify.toml");
-    // Library matching off: names (the default) needs a library index
-    // since exp174, and this test is about provider errors. Split off: on
-    // by default since exp179; this test was written for the one-file run.
+    // Library matching off: names (the default) needs a library index,
+    // and this test is about provider errors. Split off: on by default;
+    // this test was written for the one-file run.
     std::fs::write(
         &config,
         "[llm]\nconcurrency = 4\nretries = 0\n[library]\nmatching = \"off\"\n\
@@ -156,7 +156,7 @@ fn assert_counted(run: &FailedRun, namers: &[&str]) {
         total as usize, run.requests,
         "every request the endpoint failed is one counted call: {p}"
     );
-    // The call ledger (exp206) files the same failures under the same
+    // The call ledger files the same failures under the same
     // namers, by the final error's kind: every failed call here is a 503
     // the client is told not to retry — one HTTP attempt, `status`.
     let ledger = &run.llm_calls;

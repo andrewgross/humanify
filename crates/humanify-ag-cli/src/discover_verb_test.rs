@@ -19,9 +19,7 @@ fn library(toml: &str) -> Library {
 }
 
 /// The rule under REPORT matching — the library score's instrument mode
-/// (experiments/096-library-matching-score/run.py pins it since exp171,
-/// when names became the default and a names request began reading the
-/// index's module answers).
+/// (a names request also reads the index's module answers).
 fn rule(name: &str) -> Library {
     match name {
         "agreement" => {
@@ -226,8 +224,8 @@ fn the_default_settings_are_the_shipped_recommendation() {
 #[test]
 fn the_bundler_override_resolves_the_slice_and_the_verdict_is_kept() {
     // The fixture without its `// @bun` pragma (Bun writes none for
-    // --target node: the exp096 held-out apps) reads as Bun by its module
-    // helper's shape (finding #96; before it, esbuild by helper names).
+    // --target node) reads as Bun by its module
+    // helper's shape (before it, esbuild by helper names).
     // The pipeline's `--bundler` picks the toolchain against that verdict,
     // and the detector's own verdict is kept beside it.
     let full = fixture();
@@ -264,7 +262,7 @@ fn the_bundler_override_resolves_the_slice_and_the_verdict_is_kept() {
 #[test]
 fn a_bundle_no_module_helper_wraps_is_discovered_statement_by_statement() {
     // No module the unpacker recognises: the one-file floor. Its
-    // statements are still the bundle's (exp105: rollup's scope-hoisted
+    // statements are still the bundle's (rollup's scope-hoisted
     // output, a helper-less build): discovery runs over them.
     let doc = discover(
         "var a = function (e) { return e + 1; };\nvar b = a(2);\n",
@@ -317,8 +315,8 @@ fn a_bundle_that_does_not_parse_reports_that_no_discovery_ran() {
 
 #[test]
 fn webpack_and_rollup_bundles_are_discovered_with_their_own_grammar() {
-    // exp105: webpack's adapter is webcrack (a subprocess the verb never
-    // needs) and rollup has none: discovery runs on the raw bundle, cut by
+    // Webpack's adapter is webcrack (a subprocess the verb has no
+    // need of) and rollup has none: discovery runs on the raw bundle, cut by
     // the bundler's grammar — every module body's statements are units.
     for (code, bundler, body) in [
         (
@@ -388,8 +386,8 @@ fn a_bundle_whose_recipe_the_index_lacks_fails_the_instrument() {
     assert!(err.contains("no slice for recipe bun:target=node"), "{err}");
 }
 
-/// A names-mode run reads the index's whole-module answers (library-names
-/// plan step 4, exp156): the request says where they live, so the unpack
+/// A names-mode run reads the index's whole-module answers:
+/// the request says where they live, so the unpack
 /// can place wholly claimed factories at the index's vendor paths. The
 /// request is the ONE builder both the pipeline and this verb use — a
 /// names run through the verb once silently placed nothing (zero

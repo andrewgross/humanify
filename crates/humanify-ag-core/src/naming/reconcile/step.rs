@@ -1,15 +1,13 @@
-//! The pipeline step (reconcile-step.ts `runPriorDiffReconciliation`):
+//! The pipeline step:
 //! parse the GENERATED output (so positions are output coordinates, the
 //! diff's), reconcile it against the prior version's text with the
 //! pipeline's options, and re-render when a rename applied.
 //!
-//! The TS re-checks the pure-rename structural invariant after its
-//! Babel-AST mutation and discards the pass on a violation. The Rust
-//! applier writes only the name overlay (`rename::validated`), and the
-//! render rewrites only identifier occurrences and babel's name-dependent
-//! property forms — the invariant holds by construction, so there is no
-//! discard branch to port (the oracle pairs never took it either: every
-//! reconciled text is present in the dumps).
+//! The step has no re-check of the pure-rename structural invariant and
+//! no discard branch: the applier writes only the name overlay
+//! (`rename::validated`), and the render rewrites only identifier
+//! occurrences and babel's name-dependent property forms — the invariant
+//! holds by construction.
 
 use oxc_allocator::Allocator;
 
@@ -21,7 +19,7 @@ use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::RenameState;
 use crate::trail::{Anchor, StrategyTrail};
 
-/// What the step hands on (`PriorDiffReconcileOutcome` + the full result).
+/// What the step hands on (the outcome + the full result).
 pub struct PriorDiffOutcome {
     pub result: ReconcileResult,
     /// The re-rendered text — set only when a rename applied.
@@ -69,9 +67,9 @@ pub enum StepError {
     Diff(Box<super::hunks::DiffError>),
 }
 
-/// `runPriorDiffReconciliation(code, prior)`. Err when the step could not
+/// Reconcile `code` against the prior. Err when the step could not
 /// run (unparseable text, a `diff` failure) — the caller ships the
-/// pre-reconcile output, as the TS returns undefined.
+/// pre-reconcile output.
 pub fn run_prior_diff_reconciliation(
     code: &str,
     prior_text: &str,

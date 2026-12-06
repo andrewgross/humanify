@@ -1,12 +1,11 @@
-//! The per-bundler and per-minifier signal detectors (TS:
-//! src/detection/signals/*.ts, WPB.1). Each TS regex is ported as a hand
-//! matcher over `js_text`'s primitives; the TS pattern sits in each doc
-//! comment so the two can be read side by side. Every bundler signal
+//! The per-bundler and per-minifier signal detectors. Each JavaScript regex
+//! is written as a hand matcher over `js_text`'s primitives; the pattern
+//! sits in each doc comment so the two can be read side by side. Every bundler signal
 //! carries its [`SignalStrength`]: the bundler verdict is the STRONGEST
 //! signal's bundler (`detect::pick_bundler`; the ranking's rules are on
 //! `SignalStrength`), never the first one listed. Signal order is still
 //! part of the output (the `signals` list; the minifier verdict keeps the
-//! first highest-tier minifier), so every detector emits in the TS's order.
+//! first highest-tier minifier), so every detector emits in a fixed order.
 
 use humanify_ag_model::detection::{
     BundlerType, DetectionSignal, DetectionTier, MinifierType, SignalStrength,
@@ -72,11 +71,11 @@ fn match_patterns(
         .collect()
 }
 
-// ---- webpack.ts ---------------------------------------------------------------
+// ---- webpack ------------------------------------------------------------------
 
 /// `/__webpack_require__/`, `/__webpack_modules__/`, `/webpackChunk/` —
 /// webpack's own runtime names. Then the runtime's SHAPES, which survive a
-/// minifier that renames every one of those names (exp105: webpack 5's
+/// minifier that renames every one of those names (webpack 5's
 /// production build keeps none of them): the bootstrap opening on its
 /// module table ([`opens_with_module_table`]), the require function's
 /// call of a module (`M[id](module, module.exports, require)`, webpack 4's
@@ -264,7 +263,7 @@ pub fn detect_rollup(code: &str) -> Vec<DetectionSignal> {
     )
 }
 
-// ---- browserify.ts ------------------------------------------------------------
+// ---- browserify ---------------------------------------------------------------
 
 /// `/\.exports\s*\}/`.
 fn has_exports_close(code: &str) -> bool {
@@ -277,7 +276,7 @@ fn has_exports_close(code: &str) -> bool {
 /// Nothing when `__webpack_require__` appears;
 /// else `/\[0\]\.call\(/` + `/\.exports\s*\}/` (a shape), then
 /// `/installedModules/` — one common word, so a weak token: `likely`, a
-/// verdict the toolchain does not act on (review R19).
+/// verdict the toolchain does not act on.
 pub fn detect_browserify(code: &str) -> Vec<DetectionSignal> {
     if code.contains("__webpack_require__") {
         return Vec::new();
@@ -302,7 +301,7 @@ pub fn detect_browserify(code: &str) -> Vec<DetectionSignal> {
     signals
 }
 
-// ---- esbuild.ts ---------------------------------------------------------------
+// ---- esbuild ------------------------------------------------------------------
 
 /// `/\bvar\s+__export\b/`.
 fn has_var_export(code: &str) -> bool {
@@ -360,7 +359,7 @@ pub fn detect_esbuild(code: &str) -> Vec<DetectionSignal> {
     signals
 }
 
-// ---- parcel.ts ----------------------------------------------------------------
+// ---- parcel -------------------------------------------------------------------
 
 /// `/require\s*\(\s*["']_bundle_loader["']\s*\)/`.
 fn has_bundle_loader_require(code: &str) -> bool {
@@ -389,7 +388,7 @@ pub fn detect_parcel(code: &str) -> Vec<DetectionSignal> {
     )
 }
 
-// ---- bun.ts -------------------------------------------------------------------
+// ---- bun ----------------------------------------------------------------------
 
 /// `/^\s*\/\/\s*@bun\b/` — anchored at the start of the input (no `m`
 /// flag), so a stray `@bun` later never matches.
@@ -500,7 +499,7 @@ pub fn detect_bun_debug_id(code: &str) -> Vec<DetectionSignal> {
     Vec::new()
 }
 
-// ---- minifier.ts --------------------------------------------------------------
+// ---- minifier -----------------------------------------------------------------
 
 /// `/!0\b/` or `/!1\b/` (the `\b` sits after the digit, a word char, so it
 /// is "the next char is non-word or end").
@@ -588,7 +587,7 @@ pub fn detect_bun_minifier(code: &str) -> Vec<DetectionSignal> {
 /// alternation matches iff some marker occurs word-bounded on both sides.
 /// The markers are swc's helper names that Babel does not share — the
 /// one swc list's `detection_marker` entries
-/// (`rename::eligibility::SWC_HELPERS`, toolchain review R20).
+/// (`rename::eligibility::SWC_HELPERS`).
 pub fn detect_swc_minifier(code: &str) -> Vec<DetectionSignal> {
     if crate::rename::eligibility::SWC_HELPERS
         .iter()

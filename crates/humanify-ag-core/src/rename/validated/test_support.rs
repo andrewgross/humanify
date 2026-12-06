@@ -1,4 +1,4 @@
-//! Test helpers: parse a snippet the way the TS fixtures do (Babel
+//! Test helpers: parse a snippet as the fixtures mark it (Babel
 //! `sourceType: "module"` → an ES module; otherwise a sloppy script) and
 //! hand the semantic model to a closure (the arena outlives it).
 

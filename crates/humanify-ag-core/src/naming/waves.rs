@@ -1,11 +1,7 @@
-//! The LLM naming waves (WP4.3) — TS originals: `src/rename/processor.ts`
-//! (processUnified, the wave loop, batching, per-node and wave retries,
-//! the straggler pass, free retries, conflict resolution, applying LLM
-//! renames through validated rename, the `llm` trail tier),
-//! `src/rename/wave-scheduler.ts`, `coverage.ts`. (`wave-profile.ts` is
-//! designed out, 2026-09-29: its one -vv line — the wave-structure profile —
-//! answered the barrier-scheduling go/no-go and nothing reads it; see
-//! PORTING.md's row.)
+//! The LLM naming waves: the wave loop and its scheduler, batching,
+//! per-node and wave retries, the straggler pass, free retries, conflict
+//! resolution, applying LLM renames through validated rename, the `llm`
+//! trail tier and coverage.
 //!
 //! - [`generate`] — `@babel/generator` output for a node of the
 //!   beautified text (pretty and compact), under an edit list;

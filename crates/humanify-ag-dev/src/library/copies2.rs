@@ -1,9 +1,8 @@
-//! Scorer 12's truth layer `copies2` (experiments/129-helpers-copies/
-//! copies2.py, schema `exp129-copies/2`): the library units that are a
+//! Scorer 12's truth layer `copies2` (schema `exp129-copies/2`): the
+//! library units that are a
 //! COPY of another package's code, derived from the installed packages
 //! and the index's evidence over every judged unit of a corpus. Byte for
-//! byte what the Python froze (its three steps `hashes`, `rows`, `derive`
-//! in one call; see its docstring for the rule).
+//! byte the committed frozen layer.
 //!
 //! Inputs: the units of the reference run(s) (`unitsFrom`), the index's
 //! unit tables (every slice) and helper table, the frozen bundle, map and
@@ -31,7 +30,7 @@ pub const SCHEMA: &str = "exp129-copies/2";
 const COVER: f64 = 0.5;
 const MIN_NODES: i64 = 30;
 const MAX_FAMILIES: usize = 3;
-/// The manifest caches the frozen exp104 layers read: the fallback when
+/// The manifest caches the frozen layers read: the fallback when
 /// no install resolves.
 pub const REGISTRIES: [&str; 4] = [
     "/work/exp104-data/registry",
@@ -50,7 +49,7 @@ const DEP_KEYS: [&str; 6] = [
 /// Where an index named by its basename in a committed manifest lives.
 pub const INDEX_ROOT: &str = "/work/library-index";
 
-/// `judged_units`: statement units, lazy bodies and factory body
+/// The judged units: statement units, lazy bodies and factory body
 /// statements that carry prints, bundler runtime excluded.
 fn judged(units: Vec<Unit>) -> Vec<Unit> {
     units
@@ -538,7 +537,7 @@ struct MapExtra {
     source_root: Option<Value>,
 }
 
-/// One entry's layer document and stats (copies2.py `entry_copies`).
+/// One entry's layer document and stats.
 fn entry_copies(
     corpus: &Corpus,
     entry: &CorpusEntry,

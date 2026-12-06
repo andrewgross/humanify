@@ -1,8 +1,7 @@
-//! `applyPriorVersionIfPresent`'s orchestration after the match stage —
-//! TS `src/rename/plugin.ts` (markEvalWithTaintPreDone → markWrapperPreDone
-//! → detectAndMarkLibraries → applyPriorVersionIfPresent) and
-//! `prior-version.ts` (applyExactMatches' state marking, the statement
-//! twins computed over the settled states).
+//! The prior-version transfer's orchestration after the match stage: the
+//! freezes in order (eval-with taint → the wrapper → the library functions),
+//! the exact matches' state marking, the statement twins computed over the
+//! settled states, then the transfer pipeline.
 //!
 //! The settle step ([`settle`]) is the ONE owner of what the statement
 //! twins read: the M1 matches dump calls [`statement_twins`], the transfer
@@ -10,10 +9,11 @@
 //!
 //! The library freeze ([`library_freeze`]) reads the file's
 //! classification from its one owner, `libdetect::function_carry`
-//! (`LibraryClassification`: the TS's `regions.json` `libraryFunctions`
-//! while the text is TS-beautified, the Rust beautify's ordinal carry at
-//! 5b). Every caller of the settle step — the naming driver, the M1
-//! matches dump, the phase-3 transfers dump — passes the same freeze.
+//! (`LibraryClassification`: a classification given as keys, or the
+//! formatter's ordinal carry). Both callers of the settle step build their
+//! freeze with it: the naming driver from the run's classification (it adds
+//! the placed modules' spans), the matches dump with no classification,
+//! which freezes no library function.
 
 use std::collections::{HashMap, HashSet};
 
@@ -30,24 +30,24 @@ use super::lifecycle::Lifecycle;
 use super::rows::Rows;
 use super::{TransferOutcome, TransferRun, TwinTransfers, run_transfer_pipeline};
 
-/// The plugin's freezes that are not the transfer stage's own decisions:
-/// the library functions (`markLibraryFunctionsPreDone`: fn row + library,
-/// graph row order) — frozen after eval-with taint and the wrapper, and
-/// the library-prefix pass's input.
+/// The freezes that are not the transfer stage's own decisions:
+/// the library functions (fn row + library, graph row order) — frozen
+/// after eval-with taint and the wrapper, and the library-prefix pass's
+/// input.
 #[derive(Clone, Debug, Default)]
 pub struct PreFreeze {
     pub library: Vec<(usize, String)>,
-    /// Spans of the modules the names mode placed at vendor paths
-    /// (library-names plan step 4): everything inside them is library
+    /// Spans of the modules the names mode placed at vendor paths:
+    /// everything inside them is library
     /// code with a settled home, so their fn and module-binding rows are
     /// skipped below before any wave can ask for them. Empty when
     /// nothing was placed or the mode is off.
     pub library_spans: Vec<(u32, u32)>,
 }
 
-/// `detectAndMarkLibraries` over a match stage's fresh side: the file's
+/// The library freeze over a match stage's fresh side: the file's
 /// classification (None = no banner regions), consulted only when
-/// `skipLibraries` is on and no wrapper IIFE was found.
+/// `skip_libraries` is on and no wrapper IIFE was found.
 pub fn library_freeze(
     stage: &MatchStage<'_, '_>,
     source: Option<&crate::libdetect::function_carry::LibraryClassification>,
@@ -127,8 +127,8 @@ pub(super) fn apply_prior_version(
         outer_refs: &twin_output.outer_refs,
         private_renames: &twin_output.private_renames,
     };
-    // collectMatchedModuleBindings: read while the rows still carry their
-    // minified names (a later same-named row wins, the TS Map).
+    // The matched module bindings: read while the rows still carry their
+    // minified names (a later same-named row wins).
     let by_name: HashMap<&str, usize> = graph
         .module_bindings
         .iter()
@@ -174,9 +174,8 @@ pub(super) fn apply_prior_version(
 /// The statement twins alone, gated over exactly the inputs
 /// [`apply_prior_version`] gates them over — the M1 matches dump's
 /// `twin-gates.json` reads this, so the dump and the transfer run cannot
-/// answer "what do the twins see" differently (they did until 2026-09-25:
-/// the dump re-derived the inputs, missing the close half of the fn-var
-/// transfers and every freeze).
+/// answer "what do the twins see" differently (a dump that re-derives the
+/// inputs misses the close half of the fn-var transfers and every freeze).
 pub(super) fn statement_twins(
     stage: &MatchStage<'_, '_>,
     freeze: &PreFreeze,
@@ -197,13 +196,12 @@ pub(super) fn statement_twins(
     )
 }
 
-/// What `matchPriorVersion` has settled when the statement twins run:
+/// What the match has settled when the statement twins run:
 /// the transfer evidence — the binding
 /// cascade's renames with the fn-var renames appended, exact THEN
-/// corroborated close (the TS `moduleBindingRenames` ALIASES
-/// `bindingCascade.renames`, so the push lands in the array the twins
-/// read) — and the fresh rows' lifecycle states: the plugin's freezes,
-/// then applyExactMatches' `transferred` marks on still-pending matches.
+/// corroborated close (the twins read the list with the fn-var renames
+/// in it) — and the fresh rows' lifecycle states: the freezes,
+/// then the exact matches' `transferred` marks on still-pending matches.
 struct Settled {
     evidence: TransferEvidence,
     fresh_state: RenameState,
@@ -327,7 +325,7 @@ pub fn pre_transfer_states(
     (fn_state, binding_state)
 }
 
-/// `computeStatementTwinTransfers` over the settled states: the claimed
+/// The statement-twin gate over the settled states: the claimed
 /// set is the binding CASCADE's old names (snapshotted before the var-name
 /// transfers were appended), the identity pairs the whole rename list.
 fn gate_twins(

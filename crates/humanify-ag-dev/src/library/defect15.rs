@@ -1,14 +1,16 @@
-//! Scorer 15's source-map DEFECT check (exp214): a truth label is a
-//! defect when the file the corpus bundle's own source map files a unit
+//! Scorer 15's source-map DEFECT check: a truth label is a
+//! defect when the package the corpus bundle's own source map files a unit
 //! under cannot contain that unit — the unit's distinctive literals (the
 //! strings, property names and regexes no minifier renames, as the library
 //! index's literal extractor reads them) are almost all absent from that
-//! file's text. Such a unit's true package is unknown, so scorer 15 takes
+//! package's text. Such a unit's true package is unknown, so scorer 15 takes
 //! its bytes out of BOTH sides of precision and recall (`<defect>`) and
 //! lists it, instead of charging a claim against a label that is wrong.
 //!
-//! The check reads only frozen inputs: the corpus bundle, and the text
-//! of the labelled file as the corpus map's `sourcesContent` holds it.
+//! The check reads the corpus bundle, the text of the labelled package's
+//! files as the corpus map's `sourcesContent` holds it, and the package's
+//! installed copy on this host (`EntryTexts::installed_best`), which is
+//! not frozen.
 //! Both sides go through ONE extractor (`humanify_ag_core::libindex::
 //! literals`), which decodes escapes and folds constant concatenations,
 //! so a JSON table escaped in one place and raw in the other still agrees.

@@ -1,6 +1,6 @@
-//! The bundler tools a recipe runs, and where they live (exp181, Andrew
-//! 2026-11-01: "all intermediates in the store dir, easy to find and
-//! reuse"): the ONE owner of which tool builds a recipe, at which pinned
+//! The bundler tools a recipe runs, and where they live (all
+//! intermediates in the store dir, easy to find and
+//! reuse): the ONE owner of which tool builds a recipe, at which pinned
 //! version, installed where, and how it is fetched.
 //!
 //! Every tool lives in the library-index store, beside `registry/`,
@@ -20,9 +20,8 @@
 //!   script IS the recipe.
 //!
 //! The run-time build (`--library-index-from-bundle`) fetches the tool the
-//! bundle's recipe needs, once per store; the offline builder is handed
-//! its tools on the command line (`--bun`, `--esbuild`, `--webpack`,
-//! `--rollup`) and may point them here.
+//! bundle's recipe needs, once per store; the offline builder uses the
+//! tools its spec pins, installed here on first use ([`tool_at`]).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -82,7 +81,7 @@ pub const ALL_RECIPE_BUNDLERS: [RecipeBundler; 4] = [
 ];
 
 /// One bundler's pinned tool: the version a run-time build fetches, and
-/// what the fetch costs on disk (measured on linux-x64, exp181: 81, 12,
+/// what the fetch costs on disk (measured on linux-x64: 81, 12,
 /// 26 and 13 MB installed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToolPin {
@@ -98,11 +97,10 @@ pub struct ToolPin {
 }
 
 /// The pinned tool of `bundler`. Bun: the version every slice of the
-/// prebuilt full index was built with (exp152). esbuild, webpack and
-/// rollup: the versions the as-of-2026-10-15 index's slices of those
-/// bundlers were built with (`/work/library-index/current`, the F1
-/// campaign's last multi-bundler index). The rollup plugins were recorded
-/// nowhere; each is its newest release at that as-of.
+/// prebuilt full index was built with. esbuild, webpack and
+/// rollup: the versions the last multi-bundler index's slices of those
+/// bundlers were built with. The rollup plugins were recorded
+/// nowhere; each is its newest release at that index's as-of date.
 pub fn pin(bundler: RecipeBundler) -> ToolPin {
     match bundler {
         RecipeBundler::Bun => ToolPin {
@@ -144,8 +142,8 @@ pub fn pin(bundler: RecipeBundler) -> ToolPin {
 /// The registry time every tool fetch installs as of (`npm install
 /// --before`): the bundler's own dependencies resolve to what they were
 /// when the pins were taken, not to whatever is newest on the day of the
-/// fetch. Measured, exp181: webpack 5.111.1 installed undated on
-/// 2026-11-01 pulls a newer minimizer plugin and fails every build
+/// fetch. Measured: webpack 5.111.1 installed undated
+/// pulls a newer minimizer plugin and fails every build
 /// (`EMBEDDED_LANGUAGES is not iterable`); dated, it builds. Every pin
 /// above was published before it.
 pub const TOOLS_BEFORE: &str = "2026-10-16T00:00:00Z";
@@ -156,7 +154,7 @@ pub fn fetch_specs(bundler: RecipeBundler) -> Vec<String> {
     fetch_specs_at(bundler, pin(bundler).version)
 }
 
-/// [`fetch_specs`] at an explicit bundler version (exp184: a spec pins its
+/// [`fetch_specs`] at an explicit bundler version (a spec pins its
 /// own).
 pub fn fetch_specs_at(bundler: RecipeBundler, version: &str) -> Vec<String> {
     let p = pin(bundler);
@@ -302,8 +300,8 @@ pub fn recipe_build(root: &Path, recipe: Recipe) -> Result<(RecipeBuild, Tool), 
 /// over its `--version` check.
 const FETCH_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
-/// Fetch `bundler`'s pinned tool into `<root>/tools/<bundler>-<version>/`
-/// (exp171 for Bun, exp181 for every recipe bundler): `npm install` of
+/// Fetch `bundler`'s pinned tool into `<root>/tools/<bundler>-<version>/`:
+/// `npm install` of
 /// [`fetch_specs`] as of [`TOOLS_BEFORE`] with install scripts skipped, then the step a skipped
 /// postinstall would have done (Bun, esbuild: the platform binary over the
 /// package's placeholder; webpack, rollup: the recipe script beside the
@@ -313,7 +311,7 @@ pub fn fetch_tool(root: &Path, bundler: RecipeBundler) -> Result<Tool, ToolError
     fetch_tool_at(root, bundler, pin(bundler).version)
 }
 
-/// [`fetch_tool`] at an EXPLICIT version (exp184: an index spec pins its
+/// [`fetch_tool`] at an EXPLICIT version (an index spec pins its
 /// own tools; the runtime path calls this with [`pin`]'s version). The
 /// npm packages installed are still [`fetch_specs`]' (the recipe script's
 /// own plugin pins).

@@ -99,7 +99,7 @@ fn not_space(c: char) -> bool {
     !is_space(c)
 }
 
-/// origins.py `VENDOR_DIR.search(inside)`: the package directory under a
+/// The package directory under a
 /// vendored directory (`.../third_party/<pkg>/...`), leftmost match.
 pub fn vendor_dir(inside: &str) -> Option<&str> {
     const DIRS: [&str; 7] = [
@@ -150,7 +150,7 @@ fn package_dir(s: &str) -> Option<&str> {
     Some(&s[..end])
 }
 
-/// origins.py `NODE_MODULES_PKG.findall(path)`:
+/// The packages a path names:
 /// `node_modules/(@[^/\s]+/[^/\s]+|[^/@\s][^/\s]*)/`, every match.
 pub fn node_modules_pkgs(path: &str) -> Vec<&str> {
     const NM: &str = "node_modules/";
@@ -193,7 +193,7 @@ fn non_space_run(s: &str) -> usize {
     s.find(is_space).unwrap_or(s.len())
 }
 
-/// origins.py `MARKERS`: the path a module-marker line names, if it is one
+/// The path a module-marker line names, if it is one
 /// (esbuild `// p`, rolldown `//#region p`, webpack `/***/ "p"`, webpack's
 /// banner `/*!***...!*** p *`), tried in that order.
 pub fn marker_path(line: &str) -> Option<&str> {
@@ -232,7 +232,7 @@ const EXTS: [&str; 12] = [
     "js", "jsx", "ts", "tsx", "cjs", "cjsx", "cts", "ctsx", "mjs", "mjsx", "mts", "mtsx",
 ];
 
-/// origins.py `PATHLIKE.match(p)` (`patched`: scorer 12's `PATHLIKE12`,
+/// Whether `p` looks like a file path (`patched`: scorer 12's variant,
 /// which allows `=` after the first segment).
 pub fn pathlike(p: &str, patched: bool) -> bool {
     let Some((head, ext)) = p.rsplit_once('.') else {
@@ -259,7 +259,7 @@ pub fn pathlike(p: &str, patched: bool) -> bool {
     })
 }
 
-/// origins.py `LAZY.match(line)`: a rolldown lazy module body,
+/// A rolldown lazy module body at the start of the line,
 /// `\s*(?:(?:var|let|const) [\w$]+ = )?__esm(?:Min)?\(`.
 pub fn lazy_body(line: &str) -> bool {
     let rest = line.trim_start_matches(is_space);
@@ -280,13 +280,13 @@ pub fn lazy_body(line: &str) -> bool {
     esm(rest)
 }
 
-/// origins.py `EXPORT.match(line)`: `^export\b`.
+/// An export line: `^export\b`.
 pub fn export_line(line: &str) -> bool {
     line.strip_prefix("export")
         .is_some_and(|r| r.chars().next().is_none_or(|c| !is_word(c)))
 }
 
-/// origins.py `SRC_EXT.sub("", base)`: drop a JS/TS source extension.
+/// Drop a JS/TS source extension.
 pub fn strip_src_ext(base: &str) -> &str {
     match base.rsplit_once('.') {
         Some((head, ext)) if EXTS.contains(&ext) => head,
@@ -294,7 +294,7 @@ pub fn strip_src_ext(base: &str) -> &str {
     }
 }
 
-/// origins.py `PNPM_PKG.findall(path)`: every `.pnpm/<name>@<version>`
+/// Every `.pnpm/<name>@<version>`
 /// (a scope spelled `@scope+name`), as (name, version).
 pub fn pnpm_pkgs(path: &str) -> Vec<(&str, &str)> {
     const P: &str = ".pnpm/";

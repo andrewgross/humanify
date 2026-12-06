@@ -1,4 +1,4 @@
-//! App TEXT assets (finding #90): a bundled module that is nothing but a
+//! App TEXT assets: a bundled module that is nothing but a
 //! piece of the app's own text — a prompt, a bundled script, a document —
 //! is app content, not a third-party library.
 //!
@@ -22,7 +22,7 @@
 //!
 //! On the eval's versions the split is clean at every version: 3 / 5 / 29 /
 //! 29 text modules at 2.1.86 / 119 / 198 / 216, every one required only by
-//! app code (/work/vendor-mapping-2026-10-06/, `datamods.mjs` + `refs.py`).
+//! app code.
 //!
 //! Such a module is written under [`ASSETS_DIR`] and named from its own
 //! text ([`asset_stem`]), never asked of the model.

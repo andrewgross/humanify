@@ -1,5 +1,5 @@
-//! The lexer's JS semantics the TS fixtures cannot reach (their lines are
-//! ASCII): `\s` is ECMAScript WhiteSpace ∪ LineTerminator, columns are
+//! The lexer's JS semantics that ASCII fixtures cannot reach: `\s` is
+//! ECMAScript WhiteSpace ∪ LineTerminator, columns are
 //! UTF-16 units, and two different lone surrogates are different tokens.
 
 use super::*;
@@ -28,10 +28,10 @@ fn feff_is_whitespace_and_nel_is_not() {
 #[test]
 fn columns_count_utf16_units() {
     // `é` is one unit, an astral char two: the identifier after them
-    // starts at the UTF-16 column the TS reports.
+    // starts at its UTF-16 column.
     let t = toks("\"é😀\" + x").unwrap();
     let x = t.iter().find(|t| t.1 == "x").unwrap();
-    assert_eq!(x.2, 8); // TS: col 8 (probed on f7a707d)
+    assert_eq!(x.2, 8); // UTF-16 column 8
 }
 
 #[test]

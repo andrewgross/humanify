@@ -1,19 +1,18 @@
-//! Match fossil modules across releases — TS `src/split/fossil-match.ts`,
+//! Match fossil modules across releases —
 //! the OWNER of that question (docs/responsibility.md).
 //!
 //! Identity comes from WRITE-SET SHAPE (the segment's sorted rename-blind
 //! hash multiset) and IMPORT-EDGE CONTEXT mapped through already-made
-//! matches — never from position. Tiers, in the TS's order: unique
+//! matches — not from position. Tiers, in order: unique
 //! signature; edge-corroborated (iterated to fixpoint); stem-corroborated;
 //! export set; export containment; graded content; graph position.
 //!
-//! ORDER is part of the output (lesson 4): the TS returns `freshToPrior`, a
-//! `Map` in `record()` order, and `assignFossil` claims the inherited paths
-//! in that order (which fixes the `used` set's order, which fixes the mint
-//! namer's sibling lists). [`FossilMatchResult::matches`] is therefore a
-//! `Vec` in record order. Every JS `Map`/`Set` iterated here is iterated in
-//! its insertion order; the float scores are the TS's divisions, operand
-//! for operand.
+//! ORDER is part of the output: the fossil assignment claims the inherited
+//! paths in the order the matches were recorded (which fixes the `used`
+//! set's order). [`FossilMatchResult::matches`] is therefore a `Vec` in
+//! record order. Every map and set iterated here is iterated in its
+//! insertion order, the float scores keep their operand order, and
+//! `test/parity/wp51-fossil-match.json` holds the resulting matches.
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,8 +34,7 @@ pub struct FossilSignature {
 /// `FossilMatchResult`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FossilMatchResult {
-    /// (fresh index, prior index) in record order — the TS `freshToPrior`
-    /// Map's iteration order.
+    /// (fresh index, prior index) in record order.
     pub matches: Vec<(usize, usize)>,
     /// tier → pairs, in first-recorded order.
     pub tiers: Vec<(String, usize)>,
@@ -126,7 +124,7 @@ fn overlap(a: &FossilSignature, b: &FossilSignature) -> f64 {
 }
 
 /// `importersOf`: module → the modules importing it (duplicates kept, in
-/// module order — the TS pushes once per import edge).
+/// module order — one push per import edge).
 fn importers_of(mods: &[FossilSignature]) -> Vec<Vec<usize>> {
     let mut rev = vec![Vec::new(); mods.len()];
     for (i, m) in mods.iter().enumerate() {
@@ -242,7 +240,7 @@ impl MatchState<'_> {
 
     /// `exportHeirVeto`: a pair whose declared names are disjoint is
     /// refused when either side has a clear heir by names elsewhere —
-    /// the prior module's best fresh one, or (exp229) the fresh module's
+    /// the prior module's best fresh one, or the fresh module's
     /// best prior one. A fresh module that is a prior module's code and
     /// names is never handed to a different prior module of similar shape.
     fn export_heir_veto(&self, pi: usize, fi: usize) -> bool {

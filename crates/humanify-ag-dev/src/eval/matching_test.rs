@@ -1,4 +1,4 @@
-//! The matching counts (exp208): read from each scored run's stats,
+//! The matching counts: read from each scored run's stats,
 //! checked for exact equality where the pipeline is deterministic and
 //! banded where they move with the LLM's draws.
 

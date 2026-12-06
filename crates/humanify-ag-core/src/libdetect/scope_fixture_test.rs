@@ -1,5 +1,5 @@
-//! The graph-scope fixture (docs/matching-architecture.md §4, Andrew
-//! 2026-10-13): one small library bundled into two different apps that
+//! The graph-scope fixture (docs/matching-architecture.md §4): one small
+//! library bundled into two different apps that
 //! call it from different places and different numbers of times, looked up
 //! in an index built from the library ALONE. Caller evidence that crosses
 //! the app→library boundary (INTO edges) describes the app, not the

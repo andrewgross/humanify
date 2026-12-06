@@ -1,6 +1,4 @@
-//! The FRESH-grouping regime — TS `src/split/cluster-assign.ts` (exp029)
-//! plus the segment helpers it borrows from stable-split.ts
-//! (`referenceIndices`, `segmentStem`, `segmentBindings`): no prior
+//! The FRESH-grouping regime, with its segment helpers: no prior
 //! ledger, no fossils. Whole vendored libraries (Bun CJS factories) go to
 //! vendor/; the app statements are cut at their reference-graph SEAMS
 //! (valleys of an IDF-weighted crossing curve) into a size-balanced nested
@@ -10,7 +8,7 @@
 //!
 //! The curve is float arithmetic, so its inputs are reproduced bit for bit:
 //! the IDF weights use V8's `Math.log` (fdlibm — [`math_log`]) and every
-//! reference set is iterated in the TS's insertion order (the babel
+//! reference set is iterated in insertion order (the babel
 //! `traverseFast` order the references were found in), so the sums add in
 //! the same order.
 
@@ -45,10 +43,10 @@ pub struct ClusterConfig {
     pub folder_window: usize,
 }
 
-/// `DEFAULT_CLUSTER_CONFIG`: the targets exp029 tuned on ONE app — Claude
+/// `DEFAULT_CLUSTER_CONFIG`: the targets tuned on ONE app — Claude
 /// Code (the split input `claude-code-2.1.89`, the shape target its real
 /// unbundled tree `claude-code-src-2.1.88`: 1,902 files, 293 folders,
-/// median 129 lines; experiments/029-graph-clustering-split/README.md).
+/// median 129 lines).
 /// The project-size targets (`target_files`, the top-folder window
 /// `min_top`/`max_top`, `folder_window`) are therefore that app's, and
 /// the pipeline never uses them as-is: [`scaled_cluster_config`] scales
@@ -56,8 +54,9 @@ pub struct ClusterConfig {
 /// [`REFERENCE_APP_LINES`]. The per-file budgets (`window`, `min_gap`,
 /// `max_lines`, `max_seg`, `min_lines`) and per-folder sizes (`min_sub`,
 /// `max_sub`, `flat_top`) describe one file / one folder, not a project,
-/// and are kept as they are. The frozen TS split calls replay with these
-/// values verbatim ([`ClusterSizing::Fixed`]).
+/// and are kept as they are. The frozen split calls
+/// (`test/parity/wp51-split-calls.jsonl`) replay with these values
+/// verbatim ([`ClusterSizing::Fixed`]).
 pub const DEFAULT_CLUSTER_CONFIG: ClusterConfig = ClusterConfig {
     window: 40,
     min_gap: 4,
@@ -85,7 +84,7 @@ pub const REFERENCE_APP_LINES: usize = 440_850;
 pub enum ClusterSizing {
     /// Scaled to the app's size ([`scaled_cluster_config`]) — the pipeline.
     ScaledToApp,
-    /// These exact targets (the frozen TS split-call replays).
+    /// These exact targets (the frozen split-call replays).
     Fixed(ClusterConfig),
 }
 
@@ -316,7 +315,7 @@ fn build_ref_graph(body: &[Value], texts: &[&str]) -> RefGraph {
     }
 }
 
-/// `crossingCurve`: x[c] = IDF-weighted count of short edges spanning c.
+/// `crossingCurve`: `x[c]` = IDF-weighted count of short edges spanning c.
 fn crossing_curve(g: &RefGraph, window: usize) -> Vec<f64> {
     let mut diff = vec![0.0f64; g.n + 2];
     for (i, list) in g.refs.iter().enumerate() {
@@ -886,8 +885,8 @@ fn build_segment_evidence(code: &str, spans: &[(u32, u32)], s: usize, e: usize) 
     if !calls.is_empty() {
         parts.push(format!("calls: {}", calls.join(", ")));
     }
-    // `.slice(0, 500)` in UTF-16 units (a cut through a surrogate pair —
-    // a lone surrogate in the TS — drops the half char here).
+    // `.slice(0, 500)` in UTF-16 units (a cut through a surrogate pair
+    // drops the half char here).
     js_prefix(&parts.join("; "), 500).to_string()
 }
 
@@ -908,7 +907,7 @@ struct App<'a> {
     code: Option<(&'a str, &'a [(u32, u32)])>,
 }
 
-/// `PolishOpts`.
+/// One polish pass's options.
 struct Polish<'a> {
     kind: NameKind,
     level: Option<NameLevel>,
@@ -1020,7 +1019,7 @@ fn hoist_singleton_dirs(dirs: &mut [String]) {
     }
 }
 
-/// The per-top structure (`topGroupInfo`) and the keep-sub rule.
+/// The per-top structure and the keep-sub rule.
 struct TopInfo {
     files: HashMap<usize, usize>,
     subs: HashMap<usize, HashSet<usize>>,
@@ -1355,7 +1354,7 @@ fn factory_callee(stmt: &Value) -> Option<(String, String, usize)> {
 /// the grouping no longer guesses a helper by tallying the most-used
 /// higher-order callee (which took an app's own `forwardRef`/`memo`).
 /// `app_factories`: the factory statements the unpack kept as the app's
-/// OWN modules (exp172, `modules::app_factories`) — grouped with the app,
+/// OWN modules (`modules::app_factories`) — grouped with the app,
 /// never vendored.
 pub fn assign_clustered(
     body: &[Value],

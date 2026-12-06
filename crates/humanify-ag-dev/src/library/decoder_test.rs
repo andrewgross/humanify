@@ -1,4 +1,4 @@
-//! Ported from test/library-truth-decoder.test.ts (which ran decoder.py):
+//! The decoder on one line with an astral character:
 //! `a("😀");b();c()` — the emoji is 2 UTF-16 units and 4 UTF-8 bytes;
 //! col 0 -> x.js, col 8 (`b`) -> y.js, col 11 (`;`) -> nothing, col 12
 //! (`c`) -> x.js.

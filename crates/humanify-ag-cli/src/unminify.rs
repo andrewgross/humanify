@@ -1,6 +1,5 @@
-//! Stages 3-5 as the driver runs them (TS: `src/unminify.ts` unpackBundle +
-//! filterLibraries, and the unpack options `src/commands/unified.ts`
-//! builds): unpack through the core registry — the Bun adapter names its
+//! Stages 3-5 as the driver runs them: unpack through the core registry —
+//! the Bun adapter names its
 //! vendor files inside the unpack (stage 5: the deterministic cascade, the
 //! prior release's carry-over, then the LLM pass over the fallback names) —
 //! then library detection picks the files the per-file stages process.
@@ -35,8 +34,8 @@ pub fn webcrack_shim(script: &Path) -> WebcrackShim {
     }
 }
 
-/// The pipeline's shim: this checkout's `tools/webcrack-shim.ts` (the
-/// webcrack plugin is absorbed by the shim, never ported — WPB.2).
+/// The pipeline's shim: this checkout's `tools/webcrack-shim.ts` (webcrack
+/// runs inside the shim; it has no Rust implementation).
 pub fn repo_webcrack_shim() -> WebcrackShim {
     webcrack_shim(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/webcrack-shim.ts"))
 }
@@ -51,32 +50,32 @@ pub struct Unpacked {
     /// The vendor record THIS run's adapter wrote (None when it writes
     /// none, or fell back to a single file) — handed to the split and the
     /// finish in memory, so neither trusts whatever record sits in the
-    /// output folder (toolchain review R6).
+    /// output folder.
     pub vendor_record: Option<BunModulesManifest>,
-    /// The vendor content carry (finding #90), for the diagnostics.
+    /// The vendor content carry, for the diagnostics.
     pub content_carry: Option<bun::ContentCarryReport>,
-    /// Library declarations read in app code (finding #95) — report-only,
+    /// Library declarations read in app code — report-only,
     /// for the diagnostics.
     pub app_declarations: Vec<humanify_ag_core::modules::identity::AppDeclaration>,
-    /// Library discovery (exp095), when the run asked for it — report-only,
+    /// Library discovery, when the run asked for it — report-only,
     /// for the diagnostics.
     pub library_discovery: Option<humanify_ag_core::libdetect::discovery::DiscoveryReport>,
-    /// The names mode's claimed placement groups (library-names plan step
-    /// 4, exp156), already in the naming era's wrapper-body ordinals —
+    /// The names mode's claimed placement groups,
+    /// already in the naming era's wrapper-body ordinals —
     /// handed to the naming stage in memory. Empty in every other mode.
     pub claimed_module_regions: Vec<humanify_ag_core::naming::module_names::ClaimedRegion>,
-    /// The raw-to-era bridge (exp166), names mode only.
+    /// The raw-to-era bridge, names mode only.
     pub era_bridge: Option<humanify_ag_core::naming::module_names::EraBridge>,
     /// The factories the unpack kept in the app as the app's own CommonJS
-    /// modules (exp172) — the split groups them with the app; the
+    /// modules — the split groups them with the app; the
     /// diagnostics list them.
     pub app_modules: Vec<bun::AppModuleRow>,
 }
 
-/// `unpackBundle`: run the run's adapter into `tree` through the one
+/// Run the run's adapter into `tree` through the one
 /// dispatch site (`unpack::run_adapter`), handing it the vendor namer over
 /// `provider` and the prior release's vendor names + manifest order
-/// (discovered from `--prior-version`, as the TS does); an adapter that
+/// (discovered from `--prior-version`); an adapter that
 /// writes no vendor record ignores both.
 #[allow(clippy::too_many_arguments)]
 pub fn unpack_bundle(
@@ -91,7 +90,7 @@ pub fn unpack_bundle(
     profiler: &Profiler,
     renderer: &mut dyn ProgressRenderer,
 ) -> Result<Unpacked, humanify_ag_core::unpack::UnpackError> {
-    // unified.ts loads both before unminify runs, whichever adapter is
+    // Both are loaded before the unpack runs, whichever adapter is
     // selected — the carry-over line prints for any prior with a manifest.
     let prior_vendor = prior.and_then(|t| t.vendor.clone());
     if let Some(p) = &prior_vendor {

@@ -1,19 +1,16 @@
-//! The RENAME half of `matchPriorVersion` (WP3.2) — TS original:
-//! `src/prior-version/prior-version.ts` (applyExactMatches,
-//! translatePriorNames, resolveNewPlaceholders, assertPlaceholderAlignment,
-//! the close context's transfer fields, collectModuleScopeRefs,
-//! collectFunctionVarNameTransfers / extractVarNameRename,
-//! resolveBindingRenames / deriveBindingRenames, buildPriorBindingRoles /
-//! buildPriorFunctionRoles). The match EVIDENCE half (cascades, close tier,
-//! alternation) is `crate::prior::match_prior_version`; this module turns
-//! its results into the inputs the transfer tiers apply — every list in
-//! the TS iteration order the tiers consume it in.
+//! The RENAME half of the prior-version match: the exact matches' name
+//! translation, the close context's transfer fields, the module-scope
+//! references, the function var-name transfers, the binding renames and the
+//! prior binding / function roles. The match EVIDENCE half (cascades, close
+//! tier, alternation) is `crate::prior::match_prior_version`; this module
+//! turns its results into the inputs the transfer tiers apply — every list
+//! in the order the tiers consume it in.
 //!
 //! Placeholder slots are read through the babel-order token walk
-//! (`statement_align::placeholder_table`, the TS `hashAndMapPath`): the
+//! (`statement_align::placeholder_table`): the
 //! graph's own `placeholder_bindings` come from the canonical walk, whose
 //! slot ORDER differs (alphabetical keys) — the pairing is the same, but
-//! `translatePriorNames` iterates the prior table in first-occurrence
+//! `translate_prior_names` iterates the prior table in first-occurrence
 //! order and the exact-match tier applies the pairs in that order.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -112,15 +109,15 @@ impl<'a, 's> SideRows<'a, 's> {
 pub type ExactTransfer = (usize, Option<Vec<TransferPair>>);
 
 /// One corroborated-or-not close pair, as the close tier and the
-/// suggestion step read it (TS `CloseMatchInfo`'s transfer fields).
+/// suggestion step read it.
 #[derive(Debug, Clone)]
 pub struct CloseInfo {
     pub fresh_fn: usize,
     pub prior_id: String,
     pub corroborated: bool,
     pub name_transfers: Vec<TransferPair>,
-    /// TS `priorExternals` / `newExternals`: the module-scope names the
-    /// function references (insertion order).
+    /// The module-scope names the function references on each side
+    /// (insertion order).
     pub prior_externals: Vec<String>,
     pub new_externals: Vec<String>,
 }
@@ -215,7 +212,7 @@ pub fn collect_evidence(
     })
 }
 
-/// TS `applyExactMatches`' translation half: `translatePriorNames` per
+/// The exact matches' translation half: [`translate_prior_names`] per
 /// match, in match order.
 fn exact_transfers(
     stage: &MatchStage<'_, '_>,
@@ -420,8 +417,8 @@ fn close_infos(
     close
 }
 
-/// TS `resolveBindingRenames` (the cascade's matches, in match order) +
-/// `collectFunctionVarNameTransfers` (exact matches, then corroborated
+/// The binding renames (the cascade's matches, in match order) plus the
+/// function var-name transfers (exact matches, then corroborated
 /// close pairs). Returns the list, the cascade's share, and the matched
 /// prior binding ids.
 fn binding_renames(
@@ -528,7 +525,7 @@ fn prior_function_roles(
 /// onto the new function's minified ones through the shared placeholder
 /// slots, keyed by SLOT (each pair carries the new side's resolved
 /// binding — two bindings can share a minified name). Fails when the two
-/// slot sets differ (`assertPlaceholderAlignment` — equal hashes guarantee
+/// slot sets differ (equal hashes guarantee
 /// equal slot sets, so a mismatch is a stale or corrupt mapping).
 fn translate_prior_names(
     prior: &SideRows<'_, '_>,
@@ -616,7 +613,7 @@ fn class_name_pair(
 
 /// The function row's parent declarator (skipping parentheses — babel has
 /// no ParenthesizedExpression node) when its id is a plain identifier:
-/// (declarator node, id symbol, id name). TS `getVarDeclName`.
+/// (declarator node, id symbol, id name).
 fn var_declarator_of(side: &SideRows<'_, '_>, fn_row: usize) -> Option<(NodeId, SymbolId, String)> {
     let nodes = side.semantic.nodes();
     let mut cur = side.row_node(fn_row)?;
@@ -644,7 +641,7 @@ fn var_decl_name(side: &SideRows<'_, '_>, fn_row: usize) -> Option<String> {
 }
 
 /// Both functions are declarator inits — the
-/// holding var's name transfers (same-name pairs too, exp066). The scope is
+/// holding var's name transfers (same-name pairs too). The scope is
 /// the one that OWNS the binding (a block `var` hoists past the
 /// declarator's own scope).
 fn extract_var_name_rename(
@@ -666,8 +663,7 @@ fn extract_var_name_rename(
     })
 }
 
-/// A FunctionDeclaration row's id name (TS `t.isFunctionDeclaration(node)
-/// && node.id`).
+/// A FunctionDeclaration row's id name.
 fn function_declaration_name(side: &SideRows<'_, '_>, fn_row: usize) -> Option<String> {
     let span = side.graph.functions[fn_row].span;
     match side.row_nodes.get(&(span.start, span.end))?.1 {

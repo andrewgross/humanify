@@ -1,10 +1,9 @@
-//! The driver's text and JSON against the REAL TS functions
-//! (test/parity/wpb4-vectors.json, generator test/parity/wpb4-probe.ts):
+//! The driver's text and JSON against the recorded vectors
+//! (test/parity/wpb4-vectors.json):
 //! ERROR blocks, code frames, invariant messages, divergence text, stage
 //! fingerprints, selection records, flag invariants, the metadata writers,
-//! progress sessions and preserved failed output. Also carries the TS unit
-//! tests' fixtures (unified.test.ts, stage-fingerprint.test.ts,
-//! selection-record.test.ts, progress.test.ts, failed-output.test.ts).
+//! progress sessions and preserved failed output. Also carries hand-written
+//! fixtures for the same functions.
 
 use std::sync::{Arc, Mutex};
 
@@ -208,7 +207,8 @@ fn stage_fingerprints_match() {
             case["hash"].as_str().unwrap()
         );
     }
-    // stage-fingerprint.test.ts
+    // Hand-written: equal inputs agree, any byte difference shows, and the
+    // fingerprint is 16 lowercase hex digits.
     assert_eq!(
         stage_fingerprint("var a = 1;"),
         stage_fingerprint("var a = 1;")
@@ -230,13 +230,12 @@ fn stage_fingerprints_match() {
     );
 }
 
-/// The TS-captured record, with ONE declared departure (finding #81,
-/// review R19, 2026-10-04): the toolchain acts on a DEFINITIVE bundler
-/// verdict only, so a `likely` verdict with no `--bundler` flag selects
-/// as `unknown` → passthrough (the TS acted on it: webcrack / esbuild).
-/// The six affected vectors are synthetic — the TS detector never emitted
-/// a `likely` bundler verdict; the first real one is `installedModules`
-/// alone, which used to send any file containing that word to webcrack.
+/// The recorded selection, with ONE declared departure: the toolchain acts
+/// on a DEFINITIVE bundler verdict only, so a `likely` verdict with no
+/// `--bundler` flag selects as `unknown` → passthrough (the vectors record
+/// webcrack / esbuild for it). The affected vectors are synthetic; a real
+/// `likely` verdict is `installedModules` alone, and acting on it would
+/// send any file containing that word to webcrack.
 fn expected_selection(
     case: &serde_json::Value,
     detection: &humanify_ag_model::detection::BundlerDetectionResult,
@@ -316,7 +315,7 @@ fn violations(toml: &str) -> Vec<String> {
     v
 }
 
-/// A TS-era message, in today's names: the flags became keys, and an
+/// A recorded message, in today's names: the flags became keys, and an
 /// empty value is refused rather than silently "unset".
 fn renamed(m: &str) -> String {
     m.replace("--split-pure", "split.pure")
@@ -336,8 +335,8 @@ fn flag_invariants_match() {
             .filter(|m| !m.contains("--split-ledger"))
             .map(|m| renamed(m))
             .collect();
-        // One deliberate change: an EMPTY value is refused (config sweep
-        // step 4) — the TS treated an empty bundler as an unknown name.
+        // One deliberate change: an EMPTY value is refused — the vectors
+        // record an empty bundler as an unknown name.
         if case["opts"]["bundler"] == "" {
             want = vec!["unpack.bundler must not be empty".to_string()];
         }
@@ -346,7 +345,7 @@ fn flag_invariants_match() {
     }
 }
 
-// ---- unified.test.ts, fixture for fixture ---------------------------------
+// ---- flag invariants, hand-written fixtures --------------------------------
 
 #[test]
 fn unified_test_plain_run_has_no_violations() {
@@ -355,7 +354,7 @@ fn unified_test_plain_run_has_no_violations() {
 
 #[test]
 fn unified_test_split_dependents_require_split() {
-    // split.enabled is ON by default since exp179: off, explicitly.
+    // split.enabled is ON by default: off, explicitly.
     let pure = "[split]\nenabled = false\npure = true\n";
     assert_eq!(violations(pure), ["split.pure requires split.enabled"]);
     assert!(violations(&pure.replace("enabled = false", "enabled = true")).is_empty());
@@ -405,10 +404,6 @@ fn unified_test_enum_flag_values() {
         ]
     );
 }
-
-// removeConsumedSourceFile / releaseSplitSourceState (unified.test.ts):
-// both serve the split (stage 11) — the first ports with it, the second is
-// designed out (Rust drops the ASTs by ownership, no GC to feed).
 
 #[test]
 fn the_split_ledger_writer_is_compact_in_key_order() {
@@ -560,7 +555,7 @@ fn preserved_failed_output_matches() {
         .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
         .collect();
     assert_eq!(files, ts);
-    // failed-output.test.ts: an empty list writes nothing.
+    // An empty list writes nothing.
     let empty = dir.join("empty");
     crate::failed_output::preserve_failed_output(&crate::output_tree::tree_for(&empty), &[]);
     assert!(!empty.exists());

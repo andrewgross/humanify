@@ -1,13 +1,12 @@
-//! The exp096 library scorer's committed files: each corpus's frozen
-//! manifest and its truth-layer manifests (each layer's per-entry sha),
-//! and `bands.json`. One typed loader per file KIND; the corpus table
-//! replaces lib096's `CORPORA` dict; its per-host data roots moved into
-//! `data-roots.json`, overridable by `libscore.data_root`.
+//! The library scorer's committed files: each corpus's frozen
+//! manifest and its truth-layer manifests (each layer's per-entry sha).
+//! One typed loader per file KIND; the per-host data
+//! roots are in `data-roots.json`, overridable by `libscore.data_root`.
 //!
 //! The layer manifests' scorer-specific blocks (`rules`, `tables`,
 //! `npmVerdicts`, ...) are kept as opaque JSON here: their KEYS are
 //! checked (deny_unknown_fields), their contents are typed by the library
-//! scorer that reads them (lane L2b).
+//! scorer that reads them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -231,9 +230,9 @@ impl LayerKind {
 
     /// The key the library summary records this layer's sha under
     /// (`summary.json` `config.<key>`).
-    /// Scorer 12 replaced the copies layer with v2 under the SAME key
-    /// (truth_audit.py `copies_sha`), so `copies2` records as
-    /// `copiesSha256` and the retired v1 layer as `copiesV1Sha256`.
+    /// Scorer 12 replaced the copies layer with v2 under the SAME key,
+    /// so `copies2` records as `copiesSha256` and the retired v1 layer as
+    /// `copiesV1Sha256`.
     pub fn summary_key(self) -> String {
         match self {
             LayerKind::Copies => "copiesV1Sha256".to_string(),
@@ -279,8 +278,8 @@ impl LayerKind {
 }
 
 /// A truth layer's manifest: the per-entry shas, the corpus it belongs
-/// to, and the layer kind's own blocks (kept as JSON: the library scorer,
-/// lane L2b, types what it reads).
+/// to, and the layer kind's own blocks (kept as JSON: the library scorer
+/// types what it reads).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Layer {

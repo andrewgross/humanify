@@ -1,8 +1,7 @@
-//! The three hash key types (02 §2): what a correctness gate consumes is
+//! The three hash key types: what a correctness gate consumes is
 //! what it gets — a `MatchKey` passed where an `IdentityKey` is required
-//! does not compile. This is the compile-time form of exp046's near-miss
-//! (vendor byte-reuse keyed on the blurred hash would have shipped the
-//! prior release's endpoints).
+//! does not compile. The mistake this rules out: vendor byte-reuse keyed on
+//! the blurred hash would ship the prior release's endpoints.
 
 /// The literal-blurred structural hash (`structuralHash`): same-length
 /// string swaps do not move it; number magnitudes only.

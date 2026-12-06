@@ -106,7 +106,7 @@ impl JsValue {
     /// duplicate-key rules above). Numbers are parsed from their exact
     /// literal with Rust's correctly-rounded `str::parse::<f64>` — NOT
     /// serde_json's default float parser, which is up to 1 ulp off on long
-    /// literals (15-porting-lessons §8; the probe's 123456789012345680000
+    /// literals (the probe's 123456789012345680000
     /// came back as ...670000 through it).
     pub fn parse(text: &str) -> Result<JsValue, String> {
         let mut parser = Parser {
@@ -404,8 +404,8 @@ pub fn stringify(value: &JsValue) -> String {
     out
 }
 
-/// `JSON.stringify(value, null, indent)` — the pretty form every TS
-/// `--stats-json` / stage-hashes / placement-stats writer uses (indent 2).
+/// `JSON.stringify(value, null, indent)` — the pretty form the recorded
+/// `--stats-json` / stage-hashes / placement-stats files are in (indent 2).
 /// Empty arrays and objects stay `[]` / `{}`; entries are
 /// `"key": value` on their own lines, like V8's JSON.stringify.
 pub fn stringify_pretty(value: &JsValue, indent: usize) -> String {

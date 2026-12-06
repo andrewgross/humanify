@@ -1,6 +1,6 @@
-//! The name predicates validated rename reads, pinned to the TS probe
-//! (`test/parity/wp31-name-probe.mjs` → `test/parity/wp31-names.json`):
-//! every name in the probe's table, every predicate, exact.
+//! The name predicates validated rename reads, pinned to the frozen spec
+//! (`test/parity/wp31-names.json`):
+//! every name in the spec's table, every predicate, exact.
 
 use serde_json::Value;
 
@@ -8,10 +8,10 @@ use crate::rename::eligibility::is_eligible;
 use crate::rename::floor::{is_below_floor_name, is_decorated_descriptive, is_minifier_token};
 use crate::rename::name_profile::NameProfile;
 
-/// The truth table pins the BUN profile (the TS `isBunToken` it froze;
-/// its `isBunToken` / `isBelowFloorName` rows re-cut 2026-10-06 when the
-/// Bun profile became the shared measured renamer shape — 14 names whose
-/// only minted signal was a Claude-Code-calibrated long shape: `___`,
+/// The truth table pins the BUN profile (its `isBunToken` /
+/// `isBelowFloorName` rows). The
+/// Bun profile is the shared measured renamer shape, so 14 names whose
+/// only minted signal would be a long shape read as not minted: `___`,
 /// `__a$b`, `__webpack_require__`, `_foo_bar_`, `fsPromises_`,
 /// `initializeApp_`, `initializeApp__`, `T7Class`, `do7Function`,
 /// `sm6Factory`, `h06Result`, `j3lResult`, `LZ77Compressor`,
@@ -34,8 +34,8 @@ fn strings(v: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// `RESERVED_WORDS` and `GLOBAL_BUILTINS` (the latter DERIVED from the
-/// `globals` package in the TS) are the TS sets exactly.
+/// `RESERVED_WORDS` and `GLOBAL_BUILTINS` are the spec's sets exactly
+/// (`reservedWords`, `globalBuiltins` in `test/parity/wp31-names.json`).
 #[test]
 fn target_sets_match_the_ts_exactly() {
     let p = probe();
@@ -45,7 +45,7 @@ fn target_sets_match_the_ts_exactly() {
 
 /// Every probed name through every predicate: isValidIdentifier,
 /// isValidRenameTarget, isBunToken, isDecoratedDescriptive,
-/// isBelowFloorName, createIsEligible() and createIsEligible("bun","bun").
+/// isBelowFloorName, eligible and eligibleBun.
 #[test]
 fn name_predicates_match_the_ts_truth_table() {
     let p = probe();
@@ -86,15 +86,14 @@ fn name_predicates_match_the_ts_truth_table() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Andrew's 2026-09-30 decision: the single-letter exemption is GONE. The
-/// ten letters (a, b, e, i, j, k, n, t, x, y) leave `SHORT_WORDS`, so they
+/// There is no single-letter exemption: the
+/// letters (a, b, e, i, j, k, n, t, x, y) are not in `SHORT_WORDS`, so they
 /// are mint-SHAPED like every other minifier token — the census and the
-/// coverage sweep can see a never-asked `i` (the exemption made it
-/// invisible to the pass whose job is never-asked names, finding #62) —
+/// coverage sweep can see an unasked `i` (an exemption would make it
+/// invisible to the pass whose job is unasked names) —
 /// while a single letter stays an acceptable ANSWER (a loop counter may
 /// legitimately land as `i`). The letters' truth-table rows in
-/// test/parity/wp31-names.json are re-cut with this change: post-cutover
-/// the pin is ours (the TS that froze it is deleted).
+/// test/parity/wp31-names.json say the same.
 #[test]
 fn single_letters_are_minted_but_acceptable_sweep_answers() {
     use crate::rename::floor::{is_single_letter, is_sweep_answer_acceptable};
@@ -145,8 +144,8 @@ fn single_letters_are_minted_but_acceptable_sweep_answers() {
     }
 }
 
-/// A half-copied answer is the program lookup's to refuse since
-/// 2026-10-06 (`floor::borrowed_minified_stem`), not a shape's.
+/// A half-copied answer is the program lookup's to refuse
+/// (`floor::borrowed_minified_stem`), not a shape's.
 #[test]
 fn a_long_half_minted_answer_passes_the_sweep_shape_filter() {
     use crate::rename::floor::is_sweep_answer_acceptable;
@@ -156,7 +155,7 @@ fn a_long_half_minted_answer_passes_the_sweep_shape_filter() {
 #[test]
 fn wordless_mint_shape_and_half_mint_head() {
     use crate::rename::floor::{is_half_mint_head, is_wordless_mint_shape};
-    // minted-census.ts: no 3-lowercase run and not SCREAMING_CASE.
+    // No 3-lowercase run and not SCREAMING_CASE.
     assert!(is_wordless_mint_shape("iIn"));
     assert!(is_wordless_mint_shape("Ab2"));
     assert!(!is_wordless_mint_shape("do7Function"));
@@ -177,12 +176,8 @@ fn wordless_mint_shape_and_half_mint_head() {
 /// (test/parity/name-profile-bun-battery.json — 4,017 names: a sample of
 /// 2.1.119's minified bindings, every recorded 2.1.119 answer the
 /// borrowed-stem check refused, and a sample of the rest of the 991k
-/// recorded answers). First written by main's floor.rs before the
-/// 2026-10-03 profile split (the full corpus replayed with zero
-/// differences then); RE-RECORDED 2026-10-06 when the Bun profile became
-/// the shared measured renamer shape and the program lookup learned
-/// `$`/`_` names (scan B1) — every flip is listed in
-/// docs/rust-port/16-findings-queue.md #93.
+/// recorded answers). It records the Bun profile as the shared measured
+/// renamer shape, with the program lookup reading `$`/`_` names.
 #[test]
 fn the_bun_profile_reproduces_the_frozen_battery() {
     use crate::rename::floor::{

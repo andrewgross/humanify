@@ -57,7 +57,7 @@ fn an_esbuild_bundle_gets_the_esbuild_pieces_by_detection() {
     assert_eq!(t.unpack.piece.vendor_record_stamp(), Some("esbuild"));
 }
 
-/// P17 (finding #95): what the bundler kept about each module is read by
+/// P17: what the bundler kept about each module is read by
 /// that bundler's own piece; an unsure input gets Bun's, and a flag
 /// decides first.
 #[test]
@@ -517,7 +517,7 @@ fn the_module_grammar_names_the_module_helper_and_the_lazy_init_helpers() {
     assert!(lazy("var memo = (f, r) => () => r;").is_empty());
 }
 
-/// exp105: webpack and rollup have their own module grammar, and webpack
+/// Webpack and rollup have their own module grammar, and webpack
 /// its own bootstrap layout; every other input keeps the Bun/esbuild ones.
 #[test]
 fn webpack_and_rollup_get_their_own_module_grammar_and_layout() {

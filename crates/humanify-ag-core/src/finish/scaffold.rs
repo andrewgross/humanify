@@ -1,13 +1,12 @@
-//! Runnable scaffolding for a runnable split tree — TS
-//! `src/split/runnable-scaffold.ts`.
+//! Runnable scaffolding for a runnable split tree.
 //!
 //! `run.cjs` boots the entry (running `using` faithfully: natively under
 //! Bun or Node >= 24, else a re-exec under V8's flag, else a loud failure
 //! unless `HUMANIFY_STRIP_USING=1`); `package.json` lists the external
 //! packages the tree requires (pinned to the copies installed beside the
 //! input bundle, else `"*"`); `RUNNABLE.md` says how to run it. The bytes
-//! are the TS's templates: `run.cjs` is the TS output verbatim with the
-//! entry spliced in (`scaffold/run.cjs.template`).
+//! are held by `test/parity/wp54-scaffold.json`: `run.cjs` is the
+//! template (`scaffold/run.cjs.template`) with the entry spliced in.
 
 use std::path::{Path, PathBuf};
 
@@ -20,8 +19,8 @@ use crate::place::layout::METADATA_DIR;
 pub const RUNNER_FILENAME: &str = "run.cjs";
 pub const SCAFFOLD_README: &str = "RUNNABLE.md";
 
-/// Node v24.18.0's `require("node:module").builtinModules` (the TS reads
-/// it at runtime; the oracle ran on this Node — RUNBOOK §1 pins it).
+/// Node v24.18.0's `require("node:module").builtinModules`, the Node the
+/// frozen spec (`test/parity/wp54-scaffold.json`) was recorded on.
 const BUILTIN_MODULES: [&str; 72] = [
     "_http_agent",
     "_http_client",
@@ -215,7 +214,7 @@ pub fn js_files_under(tree: &OutputTree) -> Result<Vec<PathBuf>, FileError> {
 }
 
 /// `root`: `dir` is the tree root, whose `embedded/` holds a Bun app's
-/// embedded files (data, even when named `.js` — exp217), not code.
+/// embedded files (data, even when named `.js`), not code.
 fn walk(
     tree: &OutputTree,
     dir: &Path,

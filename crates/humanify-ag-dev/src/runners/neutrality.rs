@@ -1,6 +1,5 @@
 //! `eval neutrality <baseline-ref> [from:to]`: prove a change emits
-//! IDENTICAL BYTES — the right gate for a refactor (the port of
-//! `experiments/lib/neutrality.sh` + `build-bin.sh`).
+//! IDENTICAL BYTES — the right gate for a refactor.
 //!
 //! Both legs share ONE warm LLM cache and run the same input, prior and
 //! settings, so the prompts are replayed, not redrawn: any difference in
@@ -10,14 +9,14 @@
 //! THE BASELINE LEG'S CACHE-WRITE COUNT IS LOAD-BEARING: the candidate leg
 //! runs first and populates (any count is fine); if the baseline leg
 //! writes entries, the two legs asked DIFFERENT QUESTIONS and the verdict
-//! is void (a COLD run — null-control proven 2026-08-11). A pass needs
+//! is void (a COLD run — proven by a null control). A pass needs
 //! zero new prompts on the baseline leg, identical bytes and matching exit
 //! codes.
 //!
 //! Each leg runs the binary built from ITS commit: the candidate from this
 //! checkout (which must be clean: it IS the working tree), the baseline in
 //! a detached worktree (`build-bin`'s rename-aware build). A baseline
-//! whose binary takes no `--config` (before config sweep step 5) gets the
+//! whose binary takes no `--config` (an older commit) gets the
 //! same settings as the flags it had then — asked of its own `--help`;
 //! such a leg cannot take a `--pipeline-set` (nor a names-mode index), and
 //! is refused then. The neutrality launch goldens hold every launch.

@@ -1,4 +1,4 @@
-//! The inline module recognisers (exp105): what is a module body and what
+//! The inline module recognisers: what is a module body and what
 //! only looks like one.
 
 use oxc_allocator::Allocator;

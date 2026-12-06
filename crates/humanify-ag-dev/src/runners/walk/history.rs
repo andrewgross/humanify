@@ -1,5 +1,5 @@
 //! Package a finished (or partial) walk as a git history: one commit + one
-//! tag per version, in walk order (the port of `experiments/walk/history.sh`),
+//! tag per version, in walk order,
 //! so `git --git-dir <walk>/history.git diff v2.1.215 v2.1.216 -- src/`
 //! shows exactly the diff a human reviewing the release would read.
 //!

@@ -1,5 +1,4 @@
-//! Carry the post-split reconcile's renames into the bundle (exp054) — TS
-//! `src/split/bundle-carry.ts`.
+//! Carry the post-split reconcile's renames into the bundle.
 //!
 //! `.humanify/humanified.js` is the NEXT release's prior; without the carry
 //! the tree and the bundle disagree by exactly the post-split renames.
@@ -32,16 +31,15 @@ use super::vendor_inherit::file_signature;
 #[cfg(test)]
 mod carry_test;
 
-/// `BundleCarryResult`.
+/// What the carry did.
 #[derive(Clone, Debug, Default)]
 pub struct CarryResult {
     /// The rewritten bundle, or None when nothing was carried.
     pub code: Option<String>,
     pub carried: usize,
-    /// Reason → count, in first-occurrence order (a JS Map).
+    /// Reason → count, in first-occurrence order.
     pub abstained: Vec<(String, usize)>,
-    /// The validated renames' claim counters (the run-wide
-    /// `renameClaimStats`).
+    /// The validated renames' claim counters (run-wide).
     pub claims: crate::rename::validated::RenameClaimStats,
 }
 
@@ -67,12 +65,11 @@ fn set(abstained: &mut Vec<(String, usize)>, reason: &str, n: usize) {
 /// and the carry abstains rather than guess. No fallback to the program
 /// body.
 ///
-/// This replaced the TS `wrapperBody(ast, expected)` rule — "the first
-/// function (pre-order) whose block body holds exactly `expected`
-/// statements" — which agreed with the layout on Bun only because the
-/// wrapper is the outermost function, and otherwise went on to an inner
-/// function with that count and carried renames into the wrong statements
-/// (review R9, 2026-10-04).
+/// The rule "the first function (pre-order) whose block body holds
+/// exactly `expected` statements" is not used: it agrees with the layout
+/// on Bun only because the wrapper is the outermost function, and
+/// otherwise goes on to an inner function with that count and carries
+/// renames into the wrong statements.
 pub(crate) fn wrapper_body(
     layout: crate::toolchain::BundleLayout,
     program: &oxc_ast::ast::Program<'_>,
@@ -206,8 +203,8 @@ fn occurrences_of(
     Some(subs)
 }
 
-/// `carryRenamesIntoBundle(bundleCode, ledger, renames)`. An `Err` is the
-/// TS's throw (the caller logs "bundle carry skipped"). `layout` is the
+/// Carry `renames` into the bundle text. On an `Err` the caller skips
+/// the carry. `layout` is the
 /// run's bundle layout (the toolchain's P9 piece): it says where the
 /// bundle's top-level statements are.
 pub fn carry_renames_into_bundle(

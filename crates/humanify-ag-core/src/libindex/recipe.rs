@@ -1,5 +1,5 @@
-//! Index slices are BUILD RECIPES (docs/library-matching-config.md §3,
-//! Andrew 2026-10-13): the packing tool decides what gets bundled — Bun
+//! Index slices are BUILD RECIPES (docs/library-matching-config.md §3):
+//! the packing tool decides what gets bundled — Bun
 //! `--target bun` resolves a package's `module` build (`dist-es`) where
 //! `--target node` resolves `main` (`dist-cjs`), and escapes non-ASCII
 //! strings differently — so an index is a set of recipe slices, building
@@ -18,9 +18,9 @@ use humanify_ag_model::detection::{BundlerType, MinifierType};
 pub enum RecipeBundler {
     Bun,
     Esbuild,
-    /// webpack 5 + its production minifier (terser) — exp105.
+    /// webpack 5 + its production minifier (terser).
     Webpack,
-    /// rollup 4 + node-resolve + commonjs + json + terser — exp105.
+    /// rollup 4 + node-resolve + commonjs + json + terser.
     Rollup,
 }
 
@@ -119,7 +119,7 @@ pub struct Recipe {
     pub format: Format,
     pub minify: bool,
     /// `process.env.NODE_ENV` defined as "production" at build time, as app
-    /// bundles are built (exp135: Bun inlines it as "development" when it is
+    /// bundles are built (Bun inlines it as "development" when it is
     /// left undefined, so react's index.js bundles react.development.js).
     /// Bun and esbuild only (their command line); the same slice as without.
     pub production: bool,
@@ -236,14 +236,14 @@ pub struct DetectedRecipe {
     /// format, and a format changes only the entry's own wrapper.
     pub format: Option<Format>,
     pub minified: bool,
-    /// The library-index KIND this bundle needs ([`index_kind`], exp175):
+    /// The library-index KIND this bundle needs ([`index_kind`]):
     /// read here, once, off detection — every index decision a run makes
     /// (search, skip, build, the recorded outcome) names this.
     pub kind: &'static str,
 }
 
-/// The library-index KIND a bundle of `bundler` needs (exp175, Andrew
-/// 2026-11-01: the bundle's detected type decides the index): its packing
+/// The library-index KIND a bundle of `bundler` needs (the bundle's
+/// detected type decides the index): its packing
 /// tool's name — for a recipe bundler exactly [`RecipeBundler::name`], the
 /// key index slices are recorded and searched under (`SliceRecord.bundler`),
 /// never a second key. A bundler no recipe exists for still names its kind,
@@ -304,7 +304,7 @@ pub fn detect_recipe(code: &str, bundler: BundlerType, minifier: MinifierType) -
 impl DetectedRecipe {
     /// The recipe an index slice for THIS bundle would be built with — what
     /// a run that has no index for its kind tells the user to hand the
-    /// offline builder (exp175): the detected bundler, target and format
+    /// offline builder: the detected bundler, target and format
     /// (node / cjs where the bundle records none), minified as detected,
     /// `production` for the bundlers whose command line takes it. None: a
     /// kind no recipe exists for.
@@ -369,8 +369,8 @@ pub fn choose_slice<'s>(
     })
 }
 
-/// Which slices a run reads beside the one [`choose_slice`] picked (exp127,
-/// `library.lookup.terser_slices`). Code minified by terser — a package's
+/// Which slices a run reads beside the one [`choose_slice`] picked
+/// (`library.lookup.terser_slices`). Code minified by terser — a package's
 /// own published `.min` dist, or a whole bundle re-minified — matches the
 /// terser-built rows far better than its bundler's slice, and the minifier
 /// verdict cannot tell terser from esbuild, so the slice choice cannot

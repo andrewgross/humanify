@@ -1,5 +1,5 @@
 //! Where the harness's committed files live (`dev/`, docs/dev-harness.md
-//! §2.1; moved there byte for byte by lane L5). Only this module names one.
+//! §2.1). Only this module names one.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +13,7 @@ pub fn repo_root() -> PathBuf {
 pub const EVAL_DIR: &str = "dev/eval";
 /// The eval's labels (the committed references and local runs).
 pub const EVAL_RESULTS: &str = "dev/eval/results";
-/// Every launch golden (lane L0's recordings and the run-launch goldens).
+/// Every launch golden.
 pub const LAUNCH_GOLDENS: &str = "dev/eval/goldens";
 /// The library scorer's committed config (bands.json, data-roots.json).
 pub const LIBRARY_DIR: &str = "dev/library";

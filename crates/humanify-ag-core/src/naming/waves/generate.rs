@@ -22,11 +22,6 @@
 //! - **compact** — `compact: true` drops all layout whitespace and keeps
 //!   only the spaces babel's `word()` / `token()` force (word after word,
 //!   `+ +`, `- -`, `! --`, `.` after an integer, `/ /`).
-//!
-//! Every rule above is pinned against babel itself by
-//! test/parity/wp43-gen-probe.ts over the four oracle texts (every
-//! function's `generate()`, every callee body, every call site) — the
-//! `humanify-ag waves-gen` gate.
 
 use std::collections::HashMap;
 

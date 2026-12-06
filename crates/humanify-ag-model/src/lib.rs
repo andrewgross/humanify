@@ -1,9 +1,5 @@
 //! Pure data: version-record tables, dump schemas, hash newtypes, the
-//! `NameProvider` trait. No oxc, no rayon, no tokio — ever
-//! (docs/rust-port/02-rust-target-architecture.md §2).
-//!
-//! WP0.3 lands the dump schemas here first so that `humanify-parity` can
-//! build against TS dumps before any pipeline Rust exists.
+//! `NameProvider` trait. No oxc, no rayon, no tokio — ever.
 // Effects and swallowed errors (see clippy.toml beside this crate): an
 // error mapped away with `map_err(|_| ..)` or discarded with `let _ =`
 // needs an allow tagged `// default: <reason>` (enforced: census:effects).

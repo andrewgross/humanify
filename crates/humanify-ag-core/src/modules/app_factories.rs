@@ -1,9 +1,9 @@
-//! Which extracted CommonJS factories are the APP's own modules (exp172).
+//! Which extracted CommonJS factories are the APP's own modules.
 //!
 //! Bun and esbuild wrap every CommonJS module as `var X = HELPER(fn)`,
 //! app or library, and the unpack used to write every one under
 //! `vendor/`. An app written in CommonJS therefore landed wholly in
-//! `vendor/` (exp169 phase 0: six bun-dev apps, 388 KB of their own code).
+//! `vendor/` (measured: six bun-dev apps, 388 KB of their own code).
 //! This module is the ONE owner of the question "is this factory the
 //! app's own module?". The unpack asks it once, before any name is chosen,
 //! and keeps every factory it accepts in the app text, where the naming,
@@ -30,8 +30,7 @@
 //!   vendored dependencies in as local `src/vendor/*.cjs` files, and the
 //!   key is recorded metadata, never a behavioural switch on its own.
 //! - **The own package**: asked of the ONE owner,
-//!   [`super::own_package`] (exp183; the manifest and mutual-require rules
-//!   began here in exp172), over this view of the factories: the
+//!   [`super::own_package`], over this view of the factories: the
 //!   entry's package when the index claims most of every entry, a
 //!   package whose inlined `package.json` the entry's unattributed
 //!   modules require, or one whose modules and theirs require each other.
@@ -41,7 +40,7 @@
 //! - **Upward closure**: a factory reachable from the seeds that requires
 //!   an accepted module is accepted (libraries never require app code).
 //!   Nothing is accepted DOWNWARD: an unattributed module the app
-//!   requires may be an unindexed library (exp172 phase 0: 45 KB of them
+//!   requires may be an unindexed library (measured: 45 KB of them
 //!   on bun-dev against 37 KB of app), so it stays in `vendor/`.
 //! - **Placement soundness**: an accepted module required by a factory
 //!   that stays in `vendor/` is refused, to a fixpoint — a vendor file

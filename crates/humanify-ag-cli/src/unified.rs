@@ -1,10 +1,9 @@
-//! The pipeline command's action (TS: `src/commands/unified.ts`
-//! configureUnifiedCommand's action + runPipeline + the report tail).
+//! The pipeline command's action: the checks before the pipeline, the
+//! pipeline, and the report tail.
 //!
-//! Order is the TS order, because each step's failure mode is contract
-//! (14 §2) — the messages and their ORDER are the surface (the recorded
-//! scenario corpus that asserted them end to end was retired 2026-09-28;
-//! the e2e drives the real invocations):
+//! The order is fixed, because each step's failure mode is contract
+//! — the messages and their ORDER are the surface (the e2e drives the real
+//! invocations):
 //!
 //! 1. the configuration — resolved and validated BEFORE this action runs
 //!    (`crate::config`, the one parse point): every refusal `Error: <msg>`
@@ -12,21 +11,16 @@
 //! 2. the input files: a missing input exits 1 with the red
 //!    `File <x> not found`, a missing `--prior-version`
 //!    with `Error: <flag> file not found: <path>` — before anything is
-//!    created (config sweep step 4: the input used to be checked after
-//!    the log file and the cache directory were made);
+//!    created;
 //! 3. verbosity and `--log-file` (implies -vv, appends);
 //! 4. the renderer (TTY dashboard only when stderr is a terminal and not
 //!    `-vv` without a log file);
-//! 5. the provider: `--llm-cache` is created here (CachedLLMProvider's
-//!    constructor);
-//! 6. the pipeline, whose `finally` writes the profile and finishes the
-//!    renderer: every failure below runs the finally, then prints
-//!    `Error: <msg>` and exits 1 — where the TS dies with an uncaught
-//!    exception and a stack trace, the Rust binary prints that exception's
-//!    own `Error:` line (the declared normalization of the TS crash class,
-//!    14 §2).
+//! 5. the provider: `--llm-cache` is created here;
+//! 6. the pipeline, then the closing step that writes the profile and
+//!    finishes the renderer: every failure below runs the closing step,
+//!    then prints `Error: <msg>` and exits 1.
 //!
-//! Every stage runs natively (stage 6, the formatter, since WP5.6d).
+//! Every stage runs natively.
 
 use humanify_ag_core::place::assign::namer::SplitNamerBudget;
 use std::io::{IsTerminal, Write};
@@ -52,7 +46,7 @@ use crate::unminify::{filter_libraries, report_vendor_naming, unpack_bundle};
 use crate::util::node_fs_error;
 
 /// A failure below the configuration: `Error: <message>` after the
-/// finally (the TS uncaught-exception class, its headline only).
+/// closing step.
 struct Crash(String);
 
 impl From<String> for Crash {
@@ -122,7 +116,7 @@ pub fn run(config: &Config) -> i32 {
         );
     }
 
-    // The run's call ledger (exp206): every LLM call's fate, per namer.
+    // The run's call ledger: every LLM call's fate, per namer.
     let ledger = Arc::new(CallLedger::new(
         humanify_ag_core::rename::validated::target::is_valid_rename_target,
     ));
@@ -133,7 +127,7 @@ pub fn run(config: &Config) -> i32 {
 
     let ended = run_pipeline(config, &provider, &ledger, &profiler, &mut *renderer);
     report_memo(&provider, &mut *renderer);
-    // The TS `finally`.
+    // The closing step: it runs however the pipeline ended.
     finalize_profile(config, &profiler, &mut *renderer);
     renderer.finish();
     if log_file.is_some() {
@@ -150,7 +144,7 @@ pub fn run(config: &Config) -> i32 {
 }
 
 /// One line per run: how many requests reached the model and how many
-/// identical copies were served an earlier answer instead (finding #57's
+/// identical copies were served an earlier answer instead (the
 /// one-key-one-answer memo, which holds with or without `--llm-cache`).
 fn report_memo(provider: &LlmClient<LiveStack>, renderer: &mut dyn ProgressRenderer) {
     let memo = provider.memo_stats();
@@ -176,8 +170,7 @@ fn crash(renderer: &mut dyn ProgressRenderer, message: &str, had_log: bool) -> i
 type SharedFile = Arc<Mutex<std::fs::File>>;
 
 /// `--log-file`: append the debug AND verbose streams, raise the level to
-/// at least 2. (The TS opens its stream lazily and an open failure
-/// surfaces asynchronously later; the Rust binary reports it here.)
+/// at least 2. An open failure is reported here.
 fn open_log_file(path: Option<&str>) -> Result<Option<SharedFile>, crate::util::NodeFsError> {
     let Some(path) = path else {
         return Ok(None);
@@ -224,7 +217,7 @@ fn finalize_profile(
     renderer.message(&format!("Profile written to {path}"));
 }
 
-/// runPipeline, through the ported stages.
+/// The pipeline, stage by stage.
 fn run_pipeline(
     config: &Config,
     provider: &dyn NameProvider,
@@ -258,20 +251,20 @@ fn run_pipeline(
 }
 
 /// How much backfill headroom the prompt window keeps beyond the outer
-/// concurrency bound (finding #65): enough that a slow request never
+/// concurrency bound: enough that no slow request
 /// starves the rate limiter.
 const PROMPT_WINDOW_HEADROOM: usize = 16;
 
 /// The split namer's prompt budget: the model context less the
-/// completion reserve (finding #39).
+/// completion reserve.
 fn split_namer_budget(llm: &crate::config::Llm) -> SplitNamerBudget {
     SplitNamerBudget::for_model(llm.context_tokens, llm.completion_tokens())
 }
 
-/// `buildProvider`: cache OUTERMOST (hits bypass the limiter and the debug
+/// The provider stack: cache OUTERMOST (hits bypass the limiter and the debug
 /// wrapper), then the rate limiter sized over both lanes, the debug
 /// wrapper, the HTTP client. A miss goes to the endpoint and a non-empty
-/// answer is written to the cache, exactly as the TS provider stack does.
+/// answer is written to the cache.
 fn build_provider(
     llm: &crate::config::Llm,
     ledger: &Arc<CallLedger>,
@@ -299,8 +292,8 @@ fn build_provider(
     })
 }
 
-/// What an LLM cache entry is keyed by beyond the prompt. The TS passes a
-/// literal temperature 0 (unified.ts buildProvider).
+/// What an LLM cache entry is keyed by beyond the prompt. The temperature
+/// is always a literal 0.
 fn cache_key_params(llm: &crate::config::Llm) -> CacheKeyParams {
     CacheKeyParams {
         model: llm.model.clone(),
@@ -323,7 +316,7 @@ fn pipeline_body(
     let outputs = &config.diagnostics;
     let ph = phase("read+detect");
     // The one reader of the input file: a Bun code-split entry comes back
-    // linked into one program (exp216), anything else as read.
+    // linked into one program, anything else as read.
     let input_bundle = humanify_ag_core::unpack::input::input_from_text(
         Path::new(input),
         read_utf8(input)?,
@@ -343,7 +336,7 @@ fn pipeline_body(
     }
     let bundled_code = input_bundle.text;
     let (toolchain, markers) = detect_stage(&bundled_code, config, profiler);
-    // The run-time index machinery (exp154, `runtime_index`): the moment
+    // The run-time index machinery (`runtime_index`): the moment
     // detection resolves the bundler the store search — and, on a miss, the
     // build — starts on its own thread. The prior load, the dispatch setup
     // and the naming config overlap it; the library load takes its answer
@@ -352,7 +345,7 @@ fn pipeline_body(
     // and the join IS the wait.
     //
     // The recipe — and with it the library-index KIND the run needs
-    // (exp175) — is read off the bundle ONCE, here, and handed to both the
+    // — is read off the bundle ONCE, here, and handed to both the
     // machinery and the library load.
     let recipe = humanify_ag_core::libindex::recipe::detect_recipe(
         &bundled_code,
@@ -389,7 +382,7 @@ fn pipeline_body(
             // as the split does).
             naming_config.module_naming =
                 (markers == MarkerOffer::Offered).then(|| split_namer_budget(&config.llm));
-            // The run's per-dispatch recorder (finding #65): `--dump-artifacts`
+            // The run's per-dispatch recorder: `--dump-artifacts`
             // streams prompts.jsonl + cache-keys.jsonl rows to part files as
             // the dispatches commit; `--dump-asks` retains the small ask
             // rows; WITHOUT either flag nothing per ask survives its
@@ -549,16 +542,16 @@ fn pipeline_body(
                 renderer,
             )?;
         }
-        // The naming waves' memory gauges. Finding #65's: the peak count of
+        // The naming waves' memory gauges. First: the peak count of
         // rendered prompts alive at once over the run, against its bound.
-        // Finding #66's (docs/perf-inventory.md item 1), in the same print
+        // Second (docs/perf-inventory.md item 1), in the same print
         // path: what the wave era RETAINED until it ended, per owner, in
         // estimated deep heap bytes — the split of the fresh run's ~58 GB.
         // The two spans that are bounded or transient (the window above, a
         // round's lanes, the barrier's per-round entries) are not owners;
         // everything here lives until the era drops.
         // The pipeline-named library imports and the collisions handed to
-        // a disclosed re-ask instead of a suffix ladder (2026-10-06).
+        // a disclosed re-ask instead of a suffix ladder.
         renderer.message(&format!(
             "Retry hand-offs: {} lane-end, {} cut-off; library imports named: {} ({} left to the model)",
             outcome.processor.lane_end_handoffs,
@@ -589,7 +582,7 @@ prior, {} calls ({} failed), {} named, {} retried as duplicates, {} disclosed re
                 m.fallback.len(),
                 m.left.len(),
             ));
-            // exp232: wrappers named after the prior module they are by
+            // Wrappers named after the prior module they are by
             // content, before the plan.
             let id = &m.identity;
             renderer.message(&format!(
@@ -724,7 +717,7 @@ fn build_tree(
         switches.switch_on(Switch::ManifestPriorOrder),
         // `--library-matching report`: discovery runs, its rows go to the
         // library report (and the diagnostics), nowhere else. `names`
-        // (plan step 4; the default since exp171) asks for the same report and
+        // (the default) asks for the same report and
         // reads the index's whole-module answers — the unpack places
         // wholly claimed factories at the index's vendor paths, and
         // nothing else reads them. The request builder attaches the
@@ -798,7 +791,7 @@ fn build_tree(
         renderer,
     )?;
     drop(ph);
-    // exp169 (names mode only — the bridge exists only there): the
+    // Names mode only (the bridge exists only there): the
     // vendored factory bodies' unrestored identifiers, named like app
     // code — the prior's carry first, then the model.
     if let Some(bridge) = unpacked.era_bridge.as_ref() {
@@ -880,7 +873,7 @@ fn build_tree(
             log: &mut *dispatch_log,
             namer_budget: split_namer_budget(&config.llm),
             prompt_window,
-            // Finding #60: the vendor bridge resolves the manifest's raw
+            // The vendor bridge resolves the manifest's raw
             // capture names against this PRE-RENAME text.
             fresh: Some(fresh),
             // The ≥50 wrapper-binding gate reads the run's ORIGINAL input
@@ -888,11 +881,11 @@ fn build_tree(
             // runtime the split is handed — being a bundled app is a
             // property of the input.
             input_bundle: Some(bundled_code),
-            // exp156: the naming stage's layout — which modules the names
+            // The naming stage's layout — which modules the names
             // mode placed at the index's vendor paths.
             library: &outcome.library_layout.moved,
             library_statements: &outcome.library_layout.moved_statements,
-            // exp172: the app's own CommonJS modules, by raw name.
+            // The app's own CommonJS modules, by raw name.
             app_modules: &app_module_vars,
         };
         let _ph = phase("split");
@@ -931,9 +924,9 @@ fn build_tree(
     })
 }
 
-/// The run's recorded reports, written after the split in the TS order
-/// (unified.ts runPipeline: diagnostics, eval stats, the artifact dump,
-/// the rename ledger).
+/// The run's recorded reports, written after the split in a fixed order
+/// (diagnostics, the library report, eval stats, the artifact dump, the
+/// rename ledger).
 struct RunReports<'a> {
     config: &'a Config,
     outcome: &'a NamingOutcome,
@@ -945,16 +938,16 @@ struct RunReports<'a> {
     split: Option<&'a humanify_ag_core::artifact_dump::SplitSections>,
     /// The finishing passes' trail rows and claims.
     post_split: &'a crate::split_stage::PostSplitRecords,
-    /// The vendor content carry (finding #90): every module carried from a
+    /// The vendor content carry: every module carried from a
     /// prior module by content, with its score.
     content_carry: Option<&'a humanify_ag_core::unpack::bun::ContentCarryReport>,
-    /// Library declarations read in APP code (finding #95): report-only —
+    /// Library declarations read in APP code: report-only —
     /// byte ranges of the input bundle and what each declares.
     app_declarations: &'a [humanify_ag_core::modules::identity::AppDeclaration],
-    /// The factories kept in the app as its own CommonJS modules (exp172):
+    /// The factories kept in the app as its own CommonJS modules:
     /// raw spans, factory var and the reason.
     app_modules: &'a [humanify_ag_core::unpack::bun::AppModuleRow],
-    /// Library discovery (exp095): report-only — claimed statements by
+    /// Library discovery: report-only — claimed statements by
     /// rule, round and evidence, the vetoed seeds, library class, the
     /// candidate queue.
     library_discovery: Option<&'a humanify_ag_core::libdetect::discovery::DiscoveryReport>,
@@ -990,9 +983,9 @@ struct LibraryLoad {
     index_id: Option<String>,
     recipe_missing: Option<String>,
     /// The machinery's answer (`indexSource` in the library report): set
-    /// only when the run searched its store (exp154).
+    /// only when the run searched its store.
     source: Option<crate::runtime_index::IndexSource>,
-    /// No index for the bundle's kind and none to build (exp175): the run
+    /// No index for the bundle's kind and none to build: the run
     /// goes on with library name matching skipped, as `off` — discovery
     /// never runs — and this is the line it printed.
     skipped: Option<String>,
@@ -1001,7 +994,7 @@ struct LibraryLoad {
 }
 
 impl LibraryLoad {
-    /// What the library decision came to (exp175), recorded in the stats'
+    /// What the library decision came to, recorded in the stats'
     /// `libraryMatching` and the library report's `outcome`, so a run that
     /// skipped library names can never pass for a names run: `used` (an
     /// index, `indexFrom` explicit or store), `built` (at run time),
@@ -1038,13 +1031,13 @@ impl LibraryLoad {
 /// refusal — report changes no output byte, so a run that cannot look up
 /// has lost only its report.
 ///
-/// The index itself comes one of two ways (exp154): as given
+/// The index itself comes one of two ways: as given
 /// (`--library-index <dir|id>` — an explicit index wins, the machinery
 /// stays off; one that does not fit the bundle's kind fails a names run
 /// loudly), or from the machinery — `index_job` is the handle to the
 /// store search / run-time build `pipeline_body` started beside the run;
 /// taking its answer here is the joint. A machinery failure fails the run
-/// loudly; no index for the kind (`Skipped`, exp175) runs as `off`.
+/// loudly; no index for the kind (`Skipped`) runs as `off`.
 fn load_library_index(
     recipe: &humanify_ag_core::libindex::recipe::DetectedRecipe,
     config: &Config,
@@ -1141,7 +1134,7 @@ impl RunReports<'_> {
         });
         doc["outcome"] = self.library.outcome(self.config.library.matching);
         // The machinery's usage trail — only when it ran (the explicit
-        // index path records nothing new, exp154).
+        // index path records nothing new).
         if let Some(source) = &self.library.source {
             doc["indexSource"] = serde_json::to_value(source).expect("serializable");
         }
@@ -1234,7 +1227,7 @@ impl RunReports<'_> {
             extra.insert("libraryDiscovery".into(), to_json(report));
         }
         if let Some(dump) = out.era_dump.as_ref() {
-            // exp164: the restoration's measurement evidence — the era's
+            // The restoration's measurement evidence — the era's
             // statement coordinates, the library freeze's bindings, the
             // converted claimed regions and Site A's per-statement rows.
             // Diagnostics only; no decision reads it.
@@ -1245,7 +1238,7 @@ impl RunReports<'_> {
                 "regions": dump.regions,
                 "sites": dump.sites,
                 "permuteMoves": out.permute.as_ref().map_or(0, |p| p.moves.len()),
-                // exp166: the exact raw-to-era bridge's placement inputs.
+                // The exact raw-to-era bridge's placement inputs.
                 "bodyRawSpans": dump.body_raw_spans,
                 "movedSpans": dump.moved_spans,
                 "factoryFiles": dump.factory_files,
@@ -1393,7 +1386,7 @@ fn detect_stage(
     (toolchain, markers)
 }
 
-/// exp169: name the vendored factory bodies (names mode), write them
+/// Name the vendored factory bodies (names mode), write them
 /// back and the joined text the next release reads. Returns the pass's
 /// failed calls. One progress line with its size and time (its requests
 /// are in the run's one `LLM requests:` line).
@@ -1474,7 +1467,7 @@ struct NamingRun<'a> {
     /// `--split`: the tree is written by the split, not file by file.
     split: bool,
     config: NamingConfig,
-    /// The run's per-dispatch recorder (finding #65).
+    /// The run's per-dispatch recorder.
     log: &'a mut humanify_ag_core::artifact_dump::DispatchLog,
     prior: Option<&'a str>,
     provider: &'a dyn NameProvider,
@@ -1487,19 +1480,19 @@ struct NamingRun<'a> {
     /// The naming stage's failed calls over every file (the waves and
     /// sweeps, the module namer) — the run's `providerErrors`.
     failed_calls: crate::provider_failures::ProviderFailures,
-    /// The names mode's claimed placement groups (library-names plan step
-    /// 4, exp156): the unpack already converted them into the naming
+    /// The names mode's claimed placement groups:
+    /// the unpack already converted them into the naming
     /// era's wrapper-body ordinals for the bundle's runtime file. Empty
     /// in every other mode.
     claimed_regions: &'a [humanify_ag_core::naming::module_names::ClaimedRegion],
     /// The prior release's modules from its split ledger: the library
-    /// placement by content key (exp211, only with claimed regions) and
-    /// the app modules' init names by content (exp232).
+    /// placement by content key (only with claimed regions) and
+    /// the app modules' init names by content.
     prior_modules: &'a humanify_ag_core::naming::module_names::PriorModuleCarry,
-    /// The raw-to-era bridge (exp166): the file it names is formatted
+    /// The raw-to-era bridge: the file it names is formatted
     /// with statement provenance and handed both.
     era_bridge: Option<&'a humanify_ag_core::naming::module_names::EraBridge>,
-    /// The claimed units' captured restoration answers (exp160), keyed by
+    /// The claimed units' captured restoration answers, keyed by
     /// unit print hash — the discovery capture's map, empty for an index
     /// without names tables.
     restorations:
@@ -1531,7 +1524,7 @@ impl NamingRun<'_> {
                 continue;
             }
             // Stage 6, the formatter (createBabelPlugin), with the library
-            // carry when the file has banner regions (finding #32).
+            // carry when the file has banner regions.
             let bridge = self
                 .era_bridge
                 .filter(|b| file.path.ends_with(&b.runtime_file));
@@ -1569,10 +1562,9 @@ impl NamingRun<'_> {
         Ok(last)
     }
 
-    /// Stage 6 for one file: `createBabelPlugin()(code, context)` — the
-    /// native formatter (core::format), carrying the library classification
-    /// when stage 4 found banner regions in this file. A formatter error is
-    /// the TS's transform throw: the run crashes.
+    /// Stage 6 for one file: the native formatter (core::format), carrying
+    /// the library classification when stage 4 found banner regions in this
+    /// file. A formatter error crashes the run.
     fn format_one(
         &self,
         code: &str,
@@ -1607,8 +1599,8 @@ impl NamingRun<'_> {
         era_bridge: Option<humanify_ag_core::naming::driver::EraBridgeInput<'_>>,
         renderer: &mut dyn ProgressRenderer,
     ) -> Result<NamingOutcome, Crash> {
-        // Every file's naming rows start a fresh dump section (the TS
-        // dump's last-file rule — finding #65).
+        // Every file's naming rows start a fresh dump section (the dump's
+        // last-file rule).
         self.log.begin_named_file();
         let outcome = run_naming(
             &NamingInput {
@@ -1643,8 +1635,8 @@ impl NamingRun<'_> {
                 );
             }
         }
-        // `--probe shingle-probe`: the close tier's per-pair census (the TS
-        // logs it inside the match; here after the stage, same lines).
+        // `--probe shingle-probe`: the close tier's per-pair census, logged
+        // after the stage.
         for line in &outcome.probe_lines {
             crate::log::debug_log("prior-version", line);
         }
@@ -1664,8 +1656,8 @@ impl NamingRun<'_> {
             renderer.message(&warning);
         }
         // A failed call is a hole in the output (the run is fail-soft and
-        // still exits 0), so it is never only a `-v` line (concurrency
-        // audit 2026-10, R2): tallied here, WARNED once for every namer
+        // still exits 0), so it is more than a `-v` line (docs/concurrency.md
+        // pattern 7): tallied here, WARNED once for every namer
         // after the split (crate::provider_failures).
         self.failed_calls.naming += outcome.errors;
         self.failed_calls.modules += outcome.module_names.failed_calls;
@@ -1702,7 +1694,7 @@ fn log_input_output(input: &str, output: &str) {
 struct RunLevelStats<'a> {
     split_method: Option<humanify_ag_model::stats::SplitMethodStats>,
     failed_calls: &'a crate::provider_failures::ProviderFailures,
-    /// Every LLM call's fate (exp206): the `llmCalls` block and the
+    /// Every LLM call's fate: the `llmCalls` block and the
     /// coverage block's LLM fields.
     ledger: &'a CallLedger,
     /// The run's configuration: the stats file's `config` block.
@@ -1710,7 +1702,7 @@ struct RunLevelStats<'a> {
     /// What the library decision came to: the `libraryMatching` block.
     library: &'a LibraryLoad,
     /// The chunk link, when the input was a Bun code-split layout: the
-    /// `inputLink` block (exp216).
+    /// `inputLink` block.
     input_link: Option<&'a humanify_ag_core::unpack::chunk_link::LinkReport>,
 }
 
@@ -1751,8 +1743,7 @@ fn write_stats_json(
     if let Some(cov) = stats.coverage.as_mut()
         && let Some(llm) = cov.llm.as_mut()
     {
-        // Were hard-coded 0 / None until exp206 (the MetricsTracker that
-        // should have filled them was never wired).
+        // The call ledger fills these.
         let l = run.ledger.coverage_llm();
         llm.retries = l.retries;
         llm.avg_response_time_ms = l.avg_response_time_ms;
@@ -1769,8 +1760,7 @@ fn write_stats_json(
     Ok(())
 }
 
-/// The per-file failures the closing reports read (unified.ts
-/// `parseFailures`, `semanticFailures`, `totalInternalErrors`).
+/// The per-file failures the closing reports read.
 #[derive(Default)]
 struct Failures {
     parse: Vec<(String, crate::output_validation::OutputParseFailure)>,
@@ -1781,15 +1771,16 @@ struct Failures {
     runnable_declined: Option<String>,
 }
 
-/// `checkStructuralInvariant`'s headline; the first diverging token window
-/// (`describeStructuralDivergence`) follows it on indented lines — over
-/// the Rust serializer's token stream, so its index and token texts are
-/// the Rust's own (the blessed serializer exemption; finding #41).
+/// The structural failure's headline; the first diverging token window
+/// (`describe_structural_divergence`) follows it on INDENTED lines, because
+/// the harness keeps an `ERROR:` headline's indented continuation and ends
+/// the block at an unindented line. The window is over the serializer's
+/// token stream, so its index and token texts are the serializer's own.
 const STRUCTURAL_FAILURE: &str = "Rename changed program structure beyond identifier names \
 (structural signature mismatch): the output is not a pure rename of the input — a statement, \
 literal, operator, or property access differs.";
 
-/// `checkStructuralInvariant`'s message: the headline + `divergenceSuffix`.
+/// The structural failure's message: the headline + the divergence detail.
 fn structural_failure_message(original: &str, generated: &str) -> String {
     use humanify_ag_core::naming::driver::validate::describe_structural_divergence;
     match describe_structural_divergence(original, generated) {
@@ -1903,7 +1894,7 @@ fn naming_config(config: &Config, toolchain: &Toolchain) -> NamingConfig {
         params: cache_key_params(&config.llm),
         capture_dump: config.diagnostics.dump_artifacts.is_some(),
         shingle_probe: config.switches.switch_on(Switch::ShingleProbe),
-        // The rendered-prompt window (finding #65): every in-flight call
+        // The rendered-prompt window: every in-flight call
         // plus a backfill headroom over the provider stack's outer
         // concurrency bound (build_provider's), never the whole round.
         prompt_window: DEFAULT_PROMPT_WINDOW
@@ -1944,7 +1935,7 @@ fn prior_module_carry(
     carry
 }
 
-/// `loadPriorVersionCode`, now the whole prior read once
+/// The whole prior, read once
 /// (`crate::prior_tree`): an empty prior is an error, not a silent
 /// zero-transfer run.
 fn load_prior_inputs(

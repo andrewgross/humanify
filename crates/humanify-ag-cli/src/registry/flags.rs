@@ -1,5 +1,4 @@
-//! A registry's flags for clap (exp179's one-to-one rule, generic since
-//! harness lane L1): one flag per key, named by [`Key::flag_name`], taking
+//! A registry's flags for clap, one-to-one: one flag per key, named by [`Key::flag_name`], taking
 //! the value the key's kind implies (a boolean is `--x` / `--no-x`, a list
 //! is comma-separated or — for a [`Registry::repeatable`] key — repeated,
 //! the counted flag is `-vv`), with the key's doc as its help, grouped by

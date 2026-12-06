@@ -1,10 +1,10 @@
 //! WHICH BINARY a run launches, and which commit it was built from: the
-//! label binary of `eval score` and `eval walk` (the port of
-//! `experiments/lib/pipeline-bin.ts`) and `build-bin <ref>` (any commit,
+//! label binary of `eval score` and `eval walk`, and `build-bin <ref>`
+//! (any commit,
 //! in a detached worktree — the neutrality baseline, a walk at a ref).
 //! Every build goes through `crate::bin_build` (the package and binary
-//! name read from the checkout being built: `humanify-ag` since exp186,
-//! `humanify` before, refused before the cutover).
+//! name read from the checkout being built: `humanify-ag`, or `humanify`
+//! in an older checkout; a checkout with no pipeline crate is refused).
 //!
 //! WHY THE HARNESS BUILDS IT. A binary is a file, and a file carries no
 //! commit. A label records `commit.txt` = the repo's HEAD; a leftover

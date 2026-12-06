@@ -272,7 +272,7 @@ fn missing_input_files_are_named() {
     let c = with_file(
         &["in.js", "--prior-version", "/nonexistent/prior.js"],
         // library off: names (the default) would add its own refusal for
-        // the empty store (exp174, library_config_test.rs).
+        // the empty store (library_config_test.rs).
         "[split]\nenabled = true\n\
          [library]\nmatching = \"off\"\n",
     );
@@ -290,7 +290,7 @@ fn a_zero_code_window_is_refused() {
     assert!(err[0].contains("naming.code_window_lines"), "{err:?}");
 }
 
-/// `--prior-version` takes the prior run's OUTPUT FOLDER (exp179): a
+/// `--prior-version` takes the prior run's OUTPUT FOLDER: a
 /// directory resolves to its `.humanify/humanified.js`, the file every
 /// sibling the prior side reads (the vendor manifest, the vendor prior,
 /// the split ledger) is found next to. The file path keeps working.
@@ -323,7 +323,7 @@ fn the_prior_version_accepts_the_prior_output_folder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The split is ON by default (exp179, Andrew 2026-11-01): a plain run
+/// The split is ON by default: a plain run
 /// writes the src/ + vendor/ + runnable scaffold tree; `--no-split` (or
 /// `split.enabled = false`) writes one humanified file.
 #[test]

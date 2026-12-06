@@ -1,11 +1,10 @@
-//! Every `stableSplitFromCode` call the TS split's own test suite makes
-//! (src/split/stable-split.test.ts, split-boots.test.ts,
-//! fossil-split-integration.test.ts), replayed through the Rust placement:
+//! Every split call recorded in `test/parity/wp51-split-calls.jsonl`,
+//! replayed through the placement:
 //! all three regimes, the kill-switch ablations, the namer/reviser
 //! exchanges (requests compared field for field, answers replayed), and
 //! the result compared EXACTLY — the per-statement assignment and every
-//! placement-trail row. Captured by test/parity/wp51-capture-hook.mjs; the
-//! TS statement hashes ride along (the hash-byte seam, lesson 16).
+//! placement-trail row. The recorded statement hashes ride along: each
+//! call runs on the hashes it was recorded with.
 
 use std::collections::HashMap;
 
@@ -25,7 +24,7 @@ use super::trail::PlacementTrail;
 
 const CALLS: &str = include_str!("../../../../test/parity/wp51-split-calls.jsonl");
 
-/// A captured TS ledger in the shape this binary writes: the reader refuses
+/// A recorded ledger in the shape this binary writes: the reader refuses
 /// a ledger without `hashVersion` or a fossil module without its
 /// `mechanicalStem`, so the capture's are filled in with what the reader
 /// used to assume — a version that is not current, and the file's stem.
@@ -50,7 +49,7 @@ fn as_written(prior: &Value) -> Value {
     prior
 }
 
-/// The TS request object (`undefined` fields omitted, as JSON.stringify).
+/// The request in the recorded JSON shape (absent fields omitted).
 fn request_json(r: &SplitNameRequest) -> Value {
     let mut m = Map::new();
     m.insert(
@@ -83,7 +82,7 @@ fn request_json(r: &SplitNameRequest) -> Value {
 }
 
 /// Replays the captured namer/reviser exchanges in order, recording any
-/// request that differs from the TS's.
+/// request that differs from the recorded one.
 struct ReplayState {
     log: Vec<Value>,
     at: usize,
@@ -192,7 +191,7 @@ fn cluster_config(overrides: &Value) -> ClusterConfig {
     c
 }
 
-/// A Rust trail row in the TS entry's JSON shape.
+/// A trail row in the recorded entry's JSON shape.
 fn trail_json(trail: &PlacementTrail) -> Vec<Value> {
     trail
         .rows
@@ -229,7 +228,7 @@ fn trail_json(trail: &PlacementTrail) -> Vec<Value> {
 }
 
 /// Run one captured call through the Rust regime; `Err` = the regime
-/// failed (the TS threw).
+/// failed (the recording holds an error for it).
 fn run(row: &Value, replay: &Replay) -> Result<(Vec<String>, Vec<Value>), String> {
     let code = row["code"].as_str().unwrap();
     let mut input = split_input(code, crate::toolchain::BundleLayout::SingleWrapperFunction)
@@ -244,9 +243,9 @@ fn run(row: &Value, replay: &Replay) -> Result<(Vec<String>, Vec<Value>), String
     input.hashes = ts_hashes;
     let mut prior: Option<StableSplitLedger> = (!row["prior"].is_null())
         .then(|| serde_json::from_value(as_written(&row["prior"])).unwrap());
-    // The capture is ONE hash universe: the fresh side replays the TS bytes
-    // too, so a TS ledger's `hashVersion: 1` names the bytes this call
-    // really uses — stamp it current. (Other versions stay: a capture that
+    // The capture is ONE hash universe: the fresh side replays the recorded
+    // bytes too, so a recorded ledger's `hashVersion: 1` names the bytes this
+    // call really uses — stamp it current. (Other versions stay: a capture that
     // exercises a stale ledger keeps exercising it.)
     if let Some(p) = prior.as_mut().filter(|p| p.hash_version == 1) {
         p.hash_version = crate::hash::forms::STATEMENT.version;
@@ -325,7 +324,7 @@ fn every_captured_ts_split_call_replays_exactly() {
             mismatches: Vec::new(),
         }));
         if row["hashes"].is_null() {
-            // Not wrapper-shaped: the TS returned null.
+            // Not wrapper-shaped: the recording holds no result.
             if split_input(
                 row["code"].as_str().unwrap(),
                 crate::toolchain::BundleLayout::SingleWrapperFunction,

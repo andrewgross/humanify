@@ -387,7 +387,7 @@ impl<'t> Engine<'t> {
         self.set_key(p, key);
     }
 
-    /// `setKey(key)`: key, node = container[key], type.
+    /// `setKey(key)`: key, node = `container[key]`, type.
     fn set_key(&mut self, p: PathId, key: Key) {
         let node = self.container_get(self.paths[p as usize].container, key);
         let d = &mut self.paths[p as usize];
@@ -986,8 +986,7 @@ impl<'t> Engine<'t> {
     /// `_replaceWith(node)`: `validate(this.parent, this.key, node)`, the
     /// cache move, the container write. The validation reads the path's
     /// RESYNCED parent, which after a wrap is the new block while the
-    /// container is still the wrapped statement — a write Babel rejects
-    /// (and so the TS stage throws).
+    /// container is still the wrapped statement — a write Babel rejects.
     fn replace_with_raw(&mut self, p: PathId, node: Option<NodeId>) -> R<()> {
         let d = self.paths[p as usize].clone();
         let container = d

@@ -1,22 +1,20 @@
-//! The Bun module fossils — TS original: `src/split/fossil-map.ts` (324
-//! LOC), ported here because WP2.3's module-scoped tier (`pairByModuleContext`,
-//! statement-twin.ts :988-1088) reads the extraction while the split's
-//! assignment half (WP5.2) reads the whole `FossilExtract`. The grammar is
-//! OWNER-documented in `experiments/068-module-fossils/SPEC.md`: every
+//! The Bun module fossils. The twins' module-scoped tier
+//! (`gates::pair_by_module_context`) reads the extraction while the split's
+//! assignment half reads the whole `FossilExtract`. The grammar: every
 //! lazily-forceable source file compiles to a CONTIGUOUS wrapper segment
 //! terminated by its `__esm` init definition; the init's leading zero-arg
 //! init calls are that file's imports.
 //!
 //! Substrate: the statements' ESTree JSON (the inventory's retained
-//! values — the same subtrees the statement hashes were computed from),
-//! not a babel AST; the walk reads node types the JSON carries verbatim.
+//! values — the same subtrees the statement hashes were computed from);
+//! the walk reads node types the JSON carries verbatim.
 
 use crate::ingest::{node_type, unparen_json};
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-/// One fossil module (TS `FossilModule` :26).
+/// One fossil module.
 #[derive(Debug, Clone)]
 pub struct FossilModule {
     /// Wrapper index of the init def — the segment terminator.
@@ -35,7 +33,7 @@ pub struct FossilModule {
     /// Names the segment declares (post-rename; same-version use only).
     pub declared: Vec<String>,
     /// The module's ORIGINAL source path, when the bundler kept it —
-    /// esbuild's unminified form uses it as the init object's key (exp075).
+    /// esbuild's unminified form uses it as the init object's key.
     /// Absent for bun and for any minified build, so nothing may depend on
     /// it; recorded metadata, a gift when present.
     pub source_path: Option<String>,
@@ -164,7 +162,7 @@ fn ident_name(v: Option<&Value>) -> Option<&str> {
 
 /// The `__esm` helper SHAPE: a two-parameter arrow whose body is a
 /// zero-arg thunk ending in an identifier — the RAW form's sequence
-/// (bun's and esbuild's, exp075-verified against real 0.27.2 output), or
+/// (bun's and esbuild's, verified against real esbuild 0.27.2 output), or
 /// the statement form (esbuild's beautified on the SHIPPED text the split
 /// reads; Bun's error-keeping helper, raw and formatted): an
 /// if-guard on the FIRST parameter and a bare `return <second parameter>`.
@@ -284,9 +282,8 @@ fn init_function_of(arg: Option<&Value>) -> (Option<&Value>, Option<String>) {
     }
     let prop = &properties[0];
     let prop_type = node_type(prop);
-    // The ESTree JSON's spelling is `Property` (the oxc-native
-    // `ObjectProperty`/`ObjectMethod` names are the babel spellings the TS
-    // original walked — both accepted here for the port's clarity).
+    // The ESTree JSON's spelling is `Property`; Babel's spellings
+    // `ObjectProperty`/`ObjectMethod` are accepted too.
     let key = if matches!(prop_type, "Property" | "ObjectProperty" | "ObjectMethod") {
         prop.get("key")
     } else {
@@ -524,8 +521,7 @@ pub fn extract_fossil_modules(
 
 /// How much of a bundle's top-level APP code the module markers describe
 /// — the measure the split method is chosen by
-/// ([`crate::place::method`], findings C1/C2 of the 2026-10-05
-/// app-specific scan).
+/// ([`crate::place::method`]).
 ///
 /// The marker grammar ([`extract_fossil_modules`]) reads every statement
 /// up to an init as that init's module and everything after the last init

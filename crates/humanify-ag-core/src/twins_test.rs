@@ -1,10 +1,7 @@
-//! Statement-twin tests (WP2.3): UNIT tests on synthetic bundles — the
+//! Statement-twin tests: UNIT tests on synthetic bundles — the
 //! wrapper-body selection, the count-1 join's collision behavior, and the
-//! graph-row → enclosing-statement assignment. (The frozen wp23 probe —
-//! the TS's recorded inventories over the `<fixture>/ts/text` corpora —
-//! was retired 2026-09-28 with the other TS-capture replays; the inventory
-//! shape it pinned is exercised live by these tests and, at scale, by the
-//! eval.)
+//! graph-row → enclosing-statement assignment. The inventory shape is
+//! exercised live by these tests and, at scale, by the eval.
 
 use crate::graph::build_unified_graph;
 use crate::ingest::Ingest;
@@ -136,7 +133,7 @@ fn renamed_reordered_statements_join_one_to_one() {
 
 /// A statement whose hash is unique on the prior side but occurs TWICE on
 /// the fresh side is not a proposal (the join is 1:1 by count on BOTH
-/// sides — TS :1137 `hashCounts.get(hash) !== 1` continue).
+/// sides).
 #[test]
 fn a_duplicated_fresh_statement_stays_unjoined() {
     let mut fresh = wrapper_bundle(&["var a7 = 42;", "var c1 = \"alpha\", c2 = c1;"], "q");
@@ -167,7 +164,7 @@ fn a_duplicated_fresh_statement_stays_unjoined() {
 }
 
 /// An empty hash CANNOT alias the hole-free spelling: an array hole
-/// ([1, , 2]) is an explicit marker (statement-hash.ts :77-86).
+/// ([1, , 2]) is an explicit marker.
 #[test]
 fn array_holes_do_not_alias_hash_free_spelling() {
     let prior = inventory_of(&prior_bundle(), PRIOR_ANCHOR, None);
@@ -180,10 +177,10 @@ fn array_holes_do_not_alias_hash_free_spelling() {
     assert!(unique_twin_proposals(&prior, &fresh).pairs.is_empty());
 }
 
-// ── statement selection (TS topLevelStatements :151-164) ─────────────────
+// ── statement selection ──────────────────────────────────────────────────
 
-/// A sub-threshold IIFE has NO wrapper (the 50-binding gate) — the TS falls
-/// back to the Program body, so the unit is the WHOLE IIFE expression
+/// A sub-threshold IIFE has NO wrapper (the 50-binding gate) — selection
+/// falls back to the Program body, so the unit is the WHOLE IIFE expression
 /// statement, and two renamed copies still join as that one statement.
 #[test]
 fn a_sub_threshold_iife_falls_back_to_the_program_body() {
@@ -214,7 +211,7 @@ fn an_unwrapped_bundle_uses_the_program_body() {
 
 // ── the graph rows' enclosing-statement assignment ───────────────────────
 
-/// The row assignment (TS `assignToStatements` :209): every row lands on
+/// The row assignment: every row lands on
 /// the top-level statement containing its span; a row that is no
 /// statement's child (the wrapper itself) counts unassigned. The expected
 /// unassigned set is computed by an independent brute-force containment

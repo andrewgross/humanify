@@ -1,11 +1,10 @@
-//! Snap LLM name suggestions to prior-version names — TS original:
-//! `src/rename/prior-name-snap.ts` (ledger row WP4.5; the waves are its
+//! Snap LLM name suggestions to prior-version names (the waves are the
 //! first consumer, the prior-name-snap pass reuses it).
 //!
 //! A close-matched function's suggestion that shares its STEM (the name
 //! minus trailing decorations, lowercased) with exactly ONE prior name is
-//! snapped to that prior name; an exact-slot snap (`priorNameSnaps`, the
-//! content-gated channel) wins over both the LLM's pick and the stem.
+//! snapped to that prior name; an exact-slot snap (the content-gated
+//! channel) wins over both the LLM's pick and the stem.
 
 use std::collections::HashMap;
 

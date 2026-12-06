@@ -1,11 +1,9 @@
-//! `eval vendor-precision` (experiments/166-restore-or-ask
-//! `vendor_precision.py` + `aggregate_precision.py`): what names mode puts
+//! `eval vendor-precision`: what names mode puts
 //! under `vendor/`, judged against source-map truth whether or not it was
 //! claimed, from ONE run's diagnostics file — in two worlds over the same
 //! era body: `exact` (the binary's raw-to-era bridge) and `ordinal` (the
-//! retired `i - removed_before` conversion). The card is the JSON
-//! vendor_precision.py prints, byte for byte; the aggregate is
-//! aggregate_precision.py's.
+//! retired `i - removed_before` conversion). The card is printed as JSON
+//! ([`card_text`]); [`aggregate`] sums one label's cards.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -67,8 +65,8 @@ struct RawTruth {
     sources: Vec<Vec<Value>>,
 }
 
-/// vendor_precision.py `truth_bundev`: the entry's raw truth (no
-/// scorer corrections; the file is read without its sha check, as there).
+/// The bun-dev entry's raw truth (no
+/// scorer corrections; the file is read without its sha check).
 pub fn truth_bundev(repo: &Path, entry_id: &str) -> Result<TruthAt, String> {
     let corpus = Corpus::open(repo, "bun-dev", None)?;
     let entry = corpus
@@ -88,7 +86,7 @@ pub fn truth_bundev(repo: &Path, entry_id: &str) -> Result<TruthAt, String> {
     })
 }
 
-/// vendor_precision.py `truth_cc`: the 620-unit labelled sample.
+/// The Claude Code truth: the 620-unit labelled sample.
 pub fn truth_cc(labels_jsonl: &Path) -> Result<TruthAt, String> {
     let text = std::fs::read_to_string(labels_jsonl)
         .map_err(|e| format!("{}: {e}", labels_jsonl.display()))?;
@@ -342,7 +340,7 @@ impl Check<'_> {
     }
 }
 
-/// vendor_precision.py `run`: the card for one diagnostics file.
+/// The card for one diagnostics file.
 pub fn check(
     diag: &Value,
     truth: Option<&TruthAt>,
@@ -425,12 +423,12 @@ pub fn check(
     ]))
 }
 
-/// The card's text as vendor_precision.py prints it.
+/// The card's text as it is printed.
 pub fn card_text(card: &Value) -> String {
     crate::json::text(card)
 }
 
-/// aggregate_precision.py: sum one label's cards per world.
+/// Sum one label's cards per world.
 pub fn aggregate(dir: &Path) -> Result<String, String> {
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?

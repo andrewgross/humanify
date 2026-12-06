@@ -2,12 +2,12 @@
 //!
 //! `--as-of D` admits a version only when its registry publish time
 //! (`time[version]` in the packument) is ≤ D. Among the admitted,
-//! non-prerelease versions, the lab's policy (exp095 `scale/scripts/
-//! pick.mjs`) picks `latest` (the highest — never `dist-tags.latest`,
-//! which is TODAY's tag), `patch` (the highest earlier patch of that
-//! major.minor) and `major-1` / `major-2` (the highest of each of the two
-//! previous majors; for 0.x the minor plays the major). A pinned
-//! `name@version` is indexed as `pinned` if it was published by D.
+//! non-prerelease versions, the default policy picks `latest` (the highest
+//! — not `dist-tags.latest`, which is TODAY's tag), `patch` (the highest
+//! earlier patch of that major.minor) and `major-1` / `major-2` (the
+//! highest of each of the two previous majors; for 0.x the minor plays the
+//! major). A pinned `name@version` is indexed as `pinned` if it was
+//! published by D.
 //!
 //! Every time is compared in one normalised spelling,
 //! `YYYY-MM-DDTHH:MM:SS.mmmZ`, so text order is time order.
@@ -42,7 +42,7 @@ pub struct Packument {
     /// The versions installable today.
     pub versions: Vec<String>,
     /// version → the per-version metadata the spec's dependency rules
-    /// read (fetched with the time map since exp184). Absent in a
+    /// read (fetched with the time map). Absent in a
     /// snapshot taken before it: [`Packument::has_deps`] is the check,
     /// and a spec that needs the data fails loud on one without it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -116,7 +116,7 @@ impl Packument {
     /// multi-version output omits sizes and os/cpu and drops versions
     /// that define none of the fields asked for, which left the
     /// platform and size rules dead (found on the first default-spec
-    /// fetch, exp184).
+    /// fetch).
     pub fn from_doc(
         doc: &serde_json::Value,
         fetched_at: Option<String>,
@@ -276,7 +276,7 @@ pub fn normalize_time(s: &str) -> Option<String> {
 /// been published and still install: the fallback cutoff when the exact
 /// one resolves nothing (a monorepo release publishes its packages seconds
 /// to minutes apart, so an exact pin on a sibling is often LATER than the
-/// pinning package; 2026-11-04 default-spec build: ~5,450 of ~5,550
+/// pinning package; in one default-spec build ~5,450 of ~5,550
 /// date-blocked installs were within the hour, 98% within 10 minutes).
 pub const GRACE_SECS: i64 = 3600;
 
@@ -411,8 +411,8 @@ pub enum VersionPolicy {
     #[default]
     AsOf,
     /// Every release of the 12 months before the as-of date (`recent`),
-    /// plus the latest patch of every older minor (`minor`) — exp095
-    /// density lab: 83.0% of every-release recall for 43% of the releases.
+    /// plus the latest patch of every older minor (`minor`) — measured:
+    /// 83.0% of every-release recall for 43% of the releases.
     YearAllMinor,
     /// Every release of the 12 months before the as-of date (`recent`),
     /// plus the newest release of every older line (a major; a 0.x
@@ -435,13 +435,13 @@ pub enum VersionPolicy {
     Recent { months: u32 },
     /// Every `k`-th stable release counting back from the newest
     /// (`every-<K>`): depth spread evenly over the whole history, so no
-    /// release is more than `k - 1` releases from an indexed one (exp184
+    /// release is more than `k - 1` releases from an indexed one (measured
     /// drift: a release keeps ~70% of its units 5 releases apart, ~10–90%
     /// at 20). With `max`, the newest `max` of them.
     Every(usize),
     /// Every stable release NOT replaced by a higher release of its own
     /// major line within `days` of its publish (`min-dwell-<N>d`): a
-    /// release fixed by a fast follow-up was barely installed (exp184:
+    /// release fixed by a fast follow-up was barely installed (measured:
     /// such versions draw ~1-5% of the downloads of the others), so the
     /// rest carry most of the real use. Each major's newest always stays.
     /// For packages that release on a schedule (the AWS SDKs) nearly
@@ -592,8 +592,7 @@ fn year_before(as_of: &str) -> String {
 /// Every release of the last year plus the newest of every older line
 /// (`line` = major, or a 0.x minor), the year's releases capped at
 /// `recent_cap` (None: unlimited) and the lines at `lines_cap` (None:
-/// unlimited): (role, version), highest first. The density policy
-/// tail_pins.py measured (experiments/101-index-coverage).
+/// unlimited): (role, version), highest first.
 fn year_plus_lines(
     stable: &[(Semver, &str)],
     as_of: &str,

@@ -1,12 +1,12 @@
 //! The babel text the naming waves read, under the CURRENT names — what
-//! `generate(node)` prints in the TS once the rename overlay's renames
-//! have landed on the AST: a function's code, its body and non-simple
+//! `generate(node)` prints once the rename overlay's renames
+//! have landed: a function's code, its body and non-simple
 //! params (callee signatures), a callee's display name, a parent-scope
 //! declaration.
 //!
 //! [`Occurrences`] maps every identifier occurrence a rename writes (the
 //! binding's declaration identifier, its identifier references, the
-//! identifiers its constant violations write — `fastRenameBinding`'s set)
+//! identifiers its constant violations write)
 //! to its binding; [`FnPrinter::edits`] turns the overlay into
 //! [`Replacement`]s for a span, including babel's two name-dependent
 //! ObjectProperty forms (a shorthand whose value no longer equals its key
@@ -285,7 +285,7 @@ pub fn span_in_generated_text(edits: &[Replacement], start: u32, end: u32) -> (u
 }
 
 /// The statement-twin tier's private-name rewrites as edits of `text`
-/// (TS `applyTwinPrivateRenames`: each set in order renames every one of
+/// (each set in order renames every one of
 /// its `#name` nodes that STILL carries the set's old name). Private names
 /// are not scope bindings, so the rename state never sees them; the
 /// generate of the naming-era AST prints them.
@@ -449,7 +449,7 @@ impl<'a, 's> FnPrinter<'a, 's> {
         self.view.pretty(n.body, &edits, false)
     }
 
-    /// The params as `getCalleeSignatures` classifies them.
+    /// The params as the callee signatures classify them.
     pub fn params(&self, f: usize) -> Vec<ParamView> {
         let n = self.node(f);
         let Some(params) = params_of(self.semantic, n.func_node) else {
@@ -495,7 +495,7 @@ impl<'a, 's> FnPrinter<'a, 's> {
         self.current_at(start).unwrap_or(original).to_string()
     }
 
-    /// The callee view `getCalleeSignatures` reads.
+    /// The callee view the callee signatures read.
     pub fn callee_view(&self, f: usize) -> CalleeView {
         let n = self.node(f);
         let nodes = self.semantic.nodes();
@@ -542,7 +542,7 @@ impl<'a, 's> FnPrinter<'a, 's> {
         }
     }
 
-    /// `getBindingDeclCode`'s view of a binding.
+    /// The declaration-code view of a binding.
     pub fn decl_view(&self, binding: BindingId) -> DeclView {
         let nodes = self.semantic.nodes();
         let path = self.state.view().binding(binding).path_node;

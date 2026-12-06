@@ -175,8 +175,8 @@ fn check_one(
     Ok((dotted.to_string(), val))
 }
 
-/// HEAD's compiled-in default of a PIPELINE key (the linked registry —
-/// never a hand copy like eval.ts's `BINARY_DEFAULT_MATCHING`).
+/// HEAD's compiled-in default of a PIPELINE key, read from the linked
+/// registry rather than a hand copy.
 pub fn pipeline_default(dotted: &str) -> Option<Val> {
     (PIPELINE.key(dotted).default)()
 }

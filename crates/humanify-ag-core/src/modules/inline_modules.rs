@@ -1,6 +1,6 @@
 //! Module bodies a bundler writes INLINE — not behind a module helper
 //! (`var X = __commonJS(fn)`, which `classify_bun_modules` reads) but as
-//! functions inside the bundle's own statements (exp105). One recogniser
+//! functions inside the bundle's own statements. One recogniser
 //! per bundler grammar (`toolchain::ModuleWrapperGrammar`); the statement
 //! cut (`cut::units`) asks the run's grammar and gives each body found a
 //! lazy-module container whose statements are units of their own — the
@@ -19,7 +19,7 @@
 //!   of a CommonJS module (`function requireX(){if(h)return m;h=1;…}`), as
 //!   a declaration or inlined by the minifier as an IIFE
 //!   (`var a=function(){if(t)return r;t=1;…}()`, also as the one argument
-//!   of a call: `getDefaultExportFromCjs(requireX())`).
+//!   of a call: `getDefaultExportFromCjs(function(){…}())`).
 //!
 //! The Bun/esbuild grammar finds none of these: its modules are the
 //! helper's factories and `__esm` inits.
@@ -144,7 +144,7 @@ fn arrow_body<'a>(a: &'a ArrowFunctionExpression<'a>) -> Option<&'a [Statement<'
 /// a module call, `M[id](m, m.exports, r)`) and each table module's third
 /// parameter. webpack's ids hash the module's path into a range sized by
 /// the build's module count, so the same module has another id in an app
-/// than in an index build of its package (exp105): the unit prints read
+/// than in an index build of its package: the unit prints read
 /// these as one number (`libindex::units::unit_prints`).
 pub fn webpack_module_id_literals(
     statements: &[Statement<'_>],

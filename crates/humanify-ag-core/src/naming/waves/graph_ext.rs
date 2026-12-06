@@ -1,18 +1,15 @@
-//! The naming graph: what the TS `UnifiedGraph` carries for the LLM waves
-//! beyond the rows the functions gate compares — TS original:
-//! `src/analysis/function-graph.ts` (the `nodes` Map order, the
-//! `dependencies` sets incl. the function → class edges, `scopeParentEdges`,
-//! `internalCallees` in Set INSERTION order, `callSites`) and
-//! `src/rename/plugin.ts` (a module binding's `declaration`,
-//! `assignments`, `usages`, `declarationLine` — collectAssignmentContext,
-//! collectUsageExamples, getDeclarationText).
+//! The naming graph: what the LLM waves need beyond the rows the functions
+//! gate compares — the node order, the dependency sets incl. the
+//! function → class edges, the scope-parent edges, the internal callees in
+//! Set INSERTION order, the call sites, and a module binding's declaration,
+//! assignments, usages and declaration line.
 //!
 //! The structure here is computed at GRAPH-BUILD time over the ORIGINAL
 //! (minified) names. The prompt TEXTS are not: the graph records WHICH
 //! code a prompt shows (spans — [`super::prompt_text`]) and the prompt
-//! prints it at ask time under the names current then (2026-10-04).
+//! prints it at ask time under the names current then.
 //!
-//! ORDER is decision input (15-porting-lessons §4): the wave membership
+//! ORDER is decision input: the wave membership
 //! iterates the node order, the prompt's "This function calls:" list is
 //! the callee Set's insertion order (the Rust graph stores the callee SET
 //! sorted by span), and call sites keep their first five distinct codes in
@@ -200,7 +197,7 @@ struct CallTarget {
 }
 
 /// Every call babel's `CallExpression` visitor sees inside a graph
-/// function (optional calls included — finding #1), in pre-order, with an
+/// function (optional calls included), in pre-order, with an
 /// internal target.
 fn call_targets(
     semantic: &Semantic<'_>,
@@ -290,7 +287,7 @@ fn callee_insertion_order(
         .collect()
 }
 
-/// `recordCallSite` over every visited identifier-callee call, in visit
+/// The call sites of every visited identifier-callee call, in visit
 /// order (the first visit of a call is its outermost function's
 /// traversal — document pre-order).
 fn call_sites(
@@ -326,7 +323,7 @@ fn inside_graph_function(nodes: &AstNodes<'_>, node: NodeId, fn_nodes: &HashSet<
     nodes.ancestor_ids(node).any(|a| fn_nodes.contains(&a))
 }
 
-/// `gatherCallSiteCode`: the statement parent's compact code, expanded
+/// One call site's code: the statement parent's compact code, expanded
 /// with up to two preceding siblings when short, capped at 200 units —
 /// over the ORIGINAL names (the distinctness key), with the site's spans
 /// for the ask-time print.
@@ -378,7 +375,7 @@ fn needs_standalone_semicolon(nodes: &AstNodes<'_>, stmt: NodeId) -> bool {
         )
 }
 
-/// `tryExpandWithSiblings`: the statement plus up to two preceding
+/// The sibling expansion: the statement plus up to two preceding
 /// siblings of its BLOCK (a function body is babel's BlockStatement),
 /// compact, newline-joined, when that fits 200 units.
 fn expand_with_siblings(nodes: &AstNodes<'_>, view: &TextView<'_>, stmt: NodeId) -> Option<String> {
@@ -504,7 +501,7 @@ fn module_binding_texts(
     texts
 }
 
-/// `getDeclarationText`'s node: a declarator prints its whole declaration
+/// The declaration text's node: a declarator prints its whole declaration
 /// (capped), an import specifier its whole import declaration (UNCAPPED),
 /// anything else itself (capped).
 fn declaration_snippet(nodes: &AstNodes<'_>, decl: NodeId, id: (u32, u32)) -> Snippet {
@@ -588,7 +585,7 @@ fn module_binding_of(
 
 /// The module binding an assignment WRITES — the binding itself, or the
 /// object of a member write (`x.p = …`, drilling through one level for
-/// `x.prototype.m = …`). Resolved through the scope (2026-10-04: by NAME
+/// `x.prototype.m = …`). Resolved through the scope (by NAME
 /// it also caught every same-named local of an inner scope).
 fn assignment_target(
     scoping: &oxc_semantic::Scoping,
@@ -677,8 +674,8 @@ fn push_distinct(view: &TextView<'_>, seen: &mut Vec<String>, out: &mut Vec<Snip
 
 /// `collectUsageExamples`: the statement (or declaration) around each READ
 /// of a module binding, in source order, distinct, capped so assignments +
-/// usages stay within ten. Reads are the binding's resolved references
-/// (2026-10-04): by NAME the walk also took property keys, member names
+/// usages stay within ten. Reads are the binding's resolved references:
+/// by NAME the walk also took property keys, member names
 /// and same-named inner locals — lines that never mention the binding.
 fn collect_usage_examples(
     semantic: &Semantic<'_>,

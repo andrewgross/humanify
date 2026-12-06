@@ -1,6 +1,5 @@
 //! The library fingerprint index: what the pipeline and the offline index
-//! builder (`crates/humanify-ag-index`) share (docs/design/library-index.md,
-//! exp095, finding #98).
+//! builder (`crates/humanify-ag-index`) share (docs/design/library-index.md).
 //!
 //! The builder runs outside a humanify run — it installs and bundles npm
 //! packages — but every fingerprint it writes is computed HERE, by the
@@ -12,7 +11,7 @@
 //! - the literal set is [`literals`] (`Source` mode for npm files,
 //!   `Bundled` mode for a module of a bundle);
 //! - the on-disk shapes, the version order and the version ranges are
-//!   [`format`]; the tables a run looks up in (read on demand, never
+//!   [`mod@format`]; the tables a run looks up in (read on demand, not
 //!   parsed on load) are [`table`].
 //!
 //! Which part of the index a bundle is looked up in is its build

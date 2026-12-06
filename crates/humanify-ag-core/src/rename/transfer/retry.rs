@@ -1,6 +1,4 @@
-//! The deferred retry of collision-rejected renames (WP3.2) — TS original:
-//! `prior-transfer.ts` `queueRetry` / `retryRejectedTransfers` /
-//! `restoreStrandedTemps` / `findRetryCycleEntry`.
+//! The deferred retry of collision-rejected renames.
 //!
 //! Phase order makes swaps and chains self-block (G→R and R→G in one scope
 //! reject each other, and a token can be freed by a LATER phase), so every
@@ -11,9 +9,8 @@
 //! positional reason is restored to its original name, or to the wanted
 //! name decorated — never left as a temp silently.
 //!
-//! The TS entries are objects mutated in place and shared by the pending
-//! list and the temped list; here they live in one arena, addressed by
-//! index.
+//! The pending list and the temped list share their entries: they live in
+//! one arena, addressed by index.
 
 use crate::naming::validation::DECORATION_WORDS;
 use crate::rename::validated::scopes::{BScopeId, BindingId};
@@ -22,7 +19,7 @@ use crate::trail::{Attempt, Outcome, Tier};
 
 use super::{TransferRun, TransferStats};
 
-/// What an applied retry must still book (the TS `onApplied` closures).
+/// What is still booked when a retry applies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OnApplied {
     /// `fn.priorVersionTransferred.add(name)`.
@@ -96,7 +93,7 @@ impl TransferRun<'_, '_> {
     }
 
     /// True while the entry's binding still lives under its current old
-    /// name (TS `entryStillPending`).
+    /// name.
     fn still_pending(&self, entry: &RejectedTransfer) -> bool {
         self.rename.binding_in(entry.scope, &entry.old_name) == Some(entry.binding)
     }

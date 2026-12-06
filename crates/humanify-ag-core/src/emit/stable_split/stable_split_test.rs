@@ -1,5 +1,5 @@
-//! The split stage end to end on a regime the four oracle pairs never
-//! reach (lesson 17): a runnable-emit DECLINE.
+//! The split stage end to end on a regime the recorded version pairs
+//! leave unreached: a runnable-emit DECLINE.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -168,7 +168,7 @@ fn a_fossil_module_row_is_written_in_the_ledger_key_order() {
     );
 }
 
-/// A wrapper bundle for the vendor-bridge tests (finding #60): statements
+/// A wrapper bundle for the vendor-bridge tests: statements
 /// 0-1 declare the ESM init/namespace pair a vendored body reads. The
 /// padding clears the wrapper's 50-binding recognition gate.
 const BRIDGE_BUNDLE: &str = concat!(
@@ -226,7 +226,7 @@ fn capture(name: &str) -> crate::modules::vendor_names::ManifestCapture {
     }
 }
 
-/// Finding #60: the unpack's capture records — raw names a vendored body
+/// The unpack's capture records — raw names a vendored body
 /// READS — resolve against the FRESH text (still raw-named, aligned
 /// statement-for-statement with the shipped one) and the split's placement:
 /// (raw name → owner file + post-rename accessor). The owner file EXPORTS
@@ -285,7 +285,7 @@ fn vendor_captures_resolve_to_owner_files_with_forced_accessors() {
 // spliced out one wrapper-scope declaration per vendored module, so a
 // mid-size app whose vendor half dominates (the esbuild lane's real test
 // app: semver+ms+mitt, 32 bindings left after extraction) falls under the
-// frozen WP1.5 threshold although its input clears it comfortably. The
+// frozen wrapper threshold although its input clears it comfortably. The
 // threshold reads the ORIGINAL text the unpack stage saw; the WRAPPER
 // GRAMMAR still reads the text at hand (a non-bundle cannot mint phantom
 // modules — pinned below).
@@ -413,7 +413,7 @@ fn a_mid_size_bundle_whose_vendor_half_dominates_splits() {
 
 #[test]
 fn a_non_bundled_input_still_fails_the_split_loudly() {
-    // A plain script: no wrapper anywhere — the tight WP1.5 grammar, with
+    // A plain script: no wrapper anywhere — the tight wrapper grammar, with
     // or without an input gate. The gate must not become pass-always.
     let plain = "var a = 1;\nvar b = 2;\nconsole.log(a + b);\n";
     for original in [None, Some(plain)] {
@@ -458,7 +458,7 @@ fn the_wrapper_grammar_still_reads_the_runtime_even_with_an_input_gate() {
 }
 
 /// A capture the split cannot resolve would leave a free name in a vendor
-/// file — the exact hole finding #51 closed — so it fails the split
+/// file, so it fails the split
 /// loudly, never silently: an unknown raw name, a name the fresh text
 /// declares twice, a fresh text that no longer aligns with the shipped
 /// one, or no fresh text at all.
@@ -618,7 +618,7 @@ fn an_all_lazy_bundle_keeps_the_marker_method() {
     assert_eq!(outcome.method.coverage.map(|c| c.modules), Some(30));
 }
 
-// ---- names mode: library placement reaches the fossil split (exp156) --------
+// ---- names mode: library placement reaches the fossil split --------
 
 /// A moved module's vendor path is pre-filled: its statements land in
 /// `vendor/<package>/<file>.js`, the prior-match and fresh-naming loops
@@ -705,8 +705,8 @@ fn a_non_fossil_bundle_with_a_library_layout_fails_loud() {
     );
 }
 
-/// exp172: a wrapper bundle holding a library factory the unpack KEPT in
-/// the app (finding #51's case: vendored by the fresh grouping) and the
+/// A wrapper bundle holding a library factory the unpack KEPT in
+/// the app (vendored by the fresh grouping) and the
 /// app's own CommonJS module (`appMod`), plus app code to clear the gate.
 fn app_factory_bundle(app: &str) -> String {
     let mut s = String::from("(function () {\n");
@@ -752,7 +752,7 @@ fn the_apps_own_factory_statements_are_grouped_with_the_app() {
     );
 }
 
-// ---- a split module keeps its prior file through the runnable emit (exp215)
+// ---- a split module keeps its prior file through the runnable emit
 
 /// An all-lazy bundle whose first module, in v1, glues an init-less group
 /// to the line module; v2 gives the group its own init. `readNN` modules
@@ -818,7 +818,7 @@ fn an_unchanged_module_split_out_of_its_prior_module_keeps_the_file_in_the_runna
 }
 
 // ---- an unchanged run glued to another module keeps its file through the
-// ---- runnable emit (exp226)
+// ---- runnable emit
 
 /// v1: two init-less helpers are glued to the image module; the limits
 /// module comes later. v2: the bundler emits the limits module between

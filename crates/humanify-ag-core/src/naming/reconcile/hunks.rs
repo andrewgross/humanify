@@ -1,8 +1,7 @@
-//! The system diff and its hunk analysis — diff-reconcile.ts
-//! `computeNormalDiff`, `parseNormalDiff`, `analyzeHunks` and the exp088
-//! skeleton-vote pool.
+//! The system diff and its hunk analysis — the normal diff, its parse
+//! ([`parse_normal_diff`]), [`analyze_hunks`] and the skeleton-vote pool.
 //!
-//! `computeNormalDiff` is the system `diff` (normal format, CRLF-normalized
+//! The normal diff is the system `diff` (normal format, CRLF-normalized
 //! temp files): the alignment IS GNU diff's. The shell runs it
 //! (`humanify_ag_io::diff`) and core receives it as a [`Differ`].
 
@@ -23,7 +22,7 @@ pub struct DiffHunk {
 }
 
 /// How the reconcile gets a normal-format diff of two texts: GNU `diff`'s
-/// alignment over CRLF-normalized copies (`computeNormalDiff`). Core runs
+/// alignment over CRLF-normalized copies. Core runs
 /// no process; the shell hands in `humanify_ag_io::diff::compute_normal_diff`
 /// (a test may hand in a failing one). Err on a real `diff` failure — each
 /// caller reports it: the pre-split step as a WARNING, the post-split pass
@@ -48,7 +47,7 @@ where
     }
 }
 
-/// `HUNK_HEADER`: `^(\d+)(?:,\d+)?([acd])(\d+)(?:,\d+)?$`.
+/// A hunk header: `^(\d+)(?:,\d+)?([acd])(\d+)(?:,\d+)?$`.
 // default: legacy, untriaged: a Result error becomes a value here
 #[allow(clippy::disallowed_methods)]
 fn parse_hunk_header(line: &str) -> Option<DiffHunk> {
@@ -330,9 +329,8 @@ struct PoolLine {
     line: usize,
 }
 
-/// `addSkeletonVoteCandidates` (exp088): pair residual changed lines by
-/// unique skeleton across the whole diff. The TS iterates its `newAt` Map
-/// in INSERTION order (first occurrence of each skeleton) — kept here.
+/// Pair residual changed lines by unique skeleton across the whole
+/// diff, in order of each skeleton's first occurrence.
 fn add_skeleton_vote_candidates(analysis: &mut HunkAnalysis, hunks: &[DiffHunk]) {
     let mut prior_at: HashMap<Vec<u16>, Vec<Vec<u16>>> = HashMap::new();
     let mut new_order: Vec<Vec<u16>> = Vec::new();

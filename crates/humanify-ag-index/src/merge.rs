@@ -5,17 +5,17 @@
 //! appears in (over the owner's indexed versions, semver order); a key
 //! held by two owners stays two rows (collisions are lookup evidence).
 //! The stop-listed helper packages are dropped; the prints of the helper
-//! SOURCES among them go to the helper table instead (exp129,
-//! `helpers.jsonl`). Every table is sorted and
+//! SOURCES among them go to the helper table instead
+//! (`helpers.jsonl`). Every table is sorted and
 //! the manifest's maps are ordered, so the same shards give the same
 //! bytes in any order; the INDEX ID is the manifest's sha256.
 //!
-//! **Streaming (exp103).** A [`Merger`] takes shards ONE AT A TIME, in
+//! **Streaming.** A [`Merger`] takes shards ONE AT A TIME, in
 //! label order, and keeps only the merged groups, every string interned
 //! once (an owner, version, file, module key or literal is a `u32`; a unit
 //! hash a `u64`); a shard is dropped as soon as it is added. The merge
 //! used to hold every shard of the build at once, and a copy of them:
-//! 112 GB on the 134,000 shards of exp101's 1.8 GB index.
+//! 112 GB on the 134,000 shards of a 1.8 GB index.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -81,7 +81,7 @@ pub const FAMILIES_JSON: &str = humanify_ag_core::libindex::families::FAMILIES_J
 /// and versions, row for row with `literals.bin`'s files.
 pub const LITERAL_FILES: &str = "literals.files.jsonl";
 
-/// The part of the KEY space a merge retains (exp162): everything — the
+/// The part of the KEY space a merge retains: everything — the
 /// streaming merge — or one contiguous range of it, a parallel merge's
 /// worker's share. A key is a unit hash's u64 where the row has one
 /// (units, edges, names, helper prints) and, for the tables without one,
@@ -155,7 +155,7 @@ pub struct MergeMeta {
     pub slices: Vec<SliceRecord>,
     pub packages: Vec<PackageRecord>,
     pub refused: Vec<RefusedRecord>,
-    /// exp161, generalized by exp162: when set (a build's `--out` dir),
+    /// When set (a build's `--out` dir),
     /// EVERY table the finish produces is STREAMED into it as its rows
     /// finish, recorded by sha256 in the manifest's `tables`, and never
     /// held whole — only one table's bytes are alive at a time. None — the
@@ -192,7 +192,7 @@ fn is_helper(owner: &str, stop: &serde_json::Value) -> bool {
             .any(|p| owner.starts_with(p.as_str()))
 }
 
-/// Is `owner` a helper SOURCE (exp129): a stop-listed package whose own
+/// Is `owner` a helper SOURCE: a stop-listed package whose own
 /// code is canonical transpiler helper code, its prints kept in the helper
 /// table?
 fn is_helper_source(owner: &str, stop: &serde_json::Value) -> bool {
@@ -233,7 +233,7 @@ impl JsonlStream {
         }
     }
 
-    /// One row: serde's writer path — the bytes [`jsonl`] would build.
+    /// One row: serde's writer path — the bytes `jsonl` would build.
     fn row<T: Serialize>(&mut self, r: &T) -> Result<(), MergeError> {
         let mut line = Vec::new();
         serde_json::to_writer(&mut line, r)?;
@@ -390,10 +390,10 @@ impl Interner {
 
 /// An owner's versions as the row's version ranges (the owner's indexed
 /// versions with the row's own seen ones marked) — a row's and a
-/// segment's (exp162: the segment's own interner resolves the ids, the
+/// segment's (the segment's own interner resolves the ids, the
 /// owner's indexed versions are the merge's global map).
 /// Per slice kind: unit group key -> that group's unit rows' name lists, by
-/// row. `exp161`'s names shape, carried per segment by the parallel merge.
+/// row. The names shape, carried per segment by the parallel merge.
 type NamesGroups = BTreeMap<String, HashMap<(u64, u32, u32), BTreeMap<NameList, Vec<u32>>>>;
 
 fn ranges(
@@ -405,7 +405,7 @@ fn ranges(
     version_ranges(&indexed[strings.get(owner)], &strings.owned(versions))
 }
 
-/// A restored names list, interned (exp161): (slot, name string id, kind
+/// A restored names list, interned: (slot, name string id, kind
 /// ordinal). The full merge holds millions of distinct lists, so the
 /// spellings live once in [`Merger`]'s interner, never per list; the
 /// restored-name order (slot, name STRING, kind —
@@ -426,7 +426,7 @@ struct UnitGroup {
     inside: BTreeSet<u64>,
     /// (owner, print) of each OUT-OF callee.
     out_of: BTreeSet<(u32, u64)>,
-    /// exp159: the restored names lists the group's versions were recovered
+    /// The restored names lists the group's versions were recovered
     /// with, each with the version ids that named it (the sources disagree
     /// across versions: several lists, an ambiguous answer).
     names: BTreeMap<NameList, Vec<u32>>,
@@ -445,7 +445,7 @@ struct SliceGroups {
 type LiteralGroup = (u32, u32, Box<[u32]>);
 
 /// The streaming merge (module doc). With a [`KeyFilter::Range`] it
-/// retains only its range's rows — a parallel merge's worker (exp162) —
+/// retains only its range's rows — a parallel merge's worker —
 /// while still SEEING every row: each row's owner and version reach the
 /// versions map (so a worker's `indexed` — its ranges' basis — is
 /// complete) and every row's unit hash and callees are still validated,
@@ -462,7 +462,7 @@ pub struct Merger {
     /// label → shard key, every shard added
     shard_keys: BTreeMap<String, String>,
     last: Option<(String, String)>,
-    /// The helper table (exp129): a helper source's unit hash → the helper
+    /// The helper table: a helper source's unit hash → the helper
     /// packages holding it, over every slice.
     helpers: BTreeMap<u64, BTreeSet<String>>,
 }
@@ -474,8 +474,8 @@ impl Default for Merger {
 }
 
 impl Merger {
-    /// A merge retaining only `range`'s keys (a parallel merge's worker,
-    /// exp162); [`Merger::default`] retains everything.
+    /// A merge retaining only `range`'s keys (a parallel merge's
+    /// worker); [`Merger::default`] retains everything.
     pub fn filtered(range: KeyFilter) -> Self {
         Merger {
             stop: serde_json::from_str(STOPLISTS_JSON).unwrap_or_default(),
@@ -569,7 +569,7 @@ impl Merger {
             for c in u.out_of.iter().filter(|c| !is_helper(&c.owner, &self.stop)) {
                 out_of.push((self.strings.id(&c.owner), callee(&c.hash)?));
             }
-            // a parallel worker (exp162) keeps only its range's rows —
+            // a parallel worker keeps only its range's rows —
             // AFTER the whole row is validated (a hash or callee the
             // streaming merge refuses, it refuses too)
             if !self.range.holds(hash) {
@@ -742,7 +742,7 @@ impl Merger {
             .collect()
     }
 
-    /// What this merge retained, EMITTED (exp162): its rows per slice,
+    /// What this merge retained, EMITTED: its rows per slice,
     /// sorted; its literal and helper rows; and the per-merge GLOBAL state
     /// every worker of a parallel merge recomputes from the whole stream —
     /// the owners' indexed versions and the shard keys, identical in every
@@ -759,7 +759,7 @@ impl Merger {
             units.insert(kind.clone(), self.unit_rows(g, &indexed));
             edges.insert(kind.clone(), self.edge_rows(g));
         }
-        // exp161's names state, carried per segment (exp162): the drained
+        // The names state, carried per segment: the drained
         // name lists of every name-bearing unit group, in the segment's
         // OWN string ids, with the interner that resolves them —
         // finish_segments interns the names globally (string order) and
@@ -814,7 +814,7 @@ impl Merger {
     }
 }
 
-/// `names.<slice>.jsonl` (exp159), both forms at once (exp161): the
+/// `names.<slice>.jsonl`, both forms at once: the
 /// unit rows' restored names, in unit row order and, within a row, the
 /// restored-name order — one row per distinct list over the group's
 /// versions; a unit whose rows recovered nothing has none. The row's
@@ -886,7 +886,7 @@ fn name_rows_into(
     Ok(compact)
 }
 
-/// One merge's (or one parallel worker's range's, exp162) rows: the
+/// One merge's (or one parallel worker's range's) rows: the
 /// per-slice tables, the literal and helper rows, and the global state
 /// (`indexed` versions, `shard_keys`) every worker recomputes. `found`
 /// (a store stream only) records, per task, whether any of its shards
@@ -896,7 +896,7 @@ pub struct Segment {
     pub found: Vec<bool>,
     indexed: BTreeMap<String, Vec<String>>,
     shard_keys: BTreeMap<String, String>,
-    /// exp161's names state, per segment: the interner that resolves the
+    /// The names state, per segment: the interner that resolves the
     /// drained name lists' ids ([`name_rows_into`]).
     strings: Interner,
     /// Per slice, the name-bearing unit groups' name lists (the group key
@@ -910,7 +910,7 @@ pub struct Segment {
     helpers: Vec<HelperRow>,
 }
 
-/// The index's files from the workers' segments (exp162). The segments'
+/// The index's files from the workers' segments. The segments'
 /// rows concatenate in range order — each segment's rows are sorted and
 /// the ranges are order-preserving ([`key_prefix`]), so the concatenation
 /// IS the sorted table the streaming merge built, byte for byte. The
@@ -1230,7 +1230,7 @@ fn stream_row_tables(
     Ok((units, edges, unit_counts))
 }
 
-/// The names tables (exp159, exp161; exp162 carries them per segment):
+/// The names tables (carried per segment):
 /// the DISTINCT names first — the segments' own interners k-way-merged by
 /// string, the strings file's ids its positions, the serial merge's exact
 /// assignment — then each segment's rows in range order, every name id
@@ -1296,7 +1296,7 @@ pub fn merge(meta: MergeMeta, mut shards: Vec<Shard>) -> Result<IndexFiles, Merg
     m.finish(meta)
 }
 
-// ------------------------------------------------------------------ exp162
+// --------------------------------------------------------- parallel merge
 
 /// What one worker streamed: its [`Segment`], and (a store stream) the
 /// tasks it saw a shard of — identical in every worker, the build's
@@ -1329,7 +1329,7 @@ pub enum ShardFlow<'a> {
 
 /// A shard this size or bigger goes through [`GIANT_GATE`] one worker at
 /// a time: every worker streams every shard in the same order, so on
-/// exp152's store (4 react-icons shards of 7.7-7.8GB, ~25GB of parse
+/// the full store (4 react-icons shards of 7.7-7.8GB, ~25GB of parse
 /// each) all N workers would parse the same giant together — an OOM at
 /// any real job count. One at a time: the peak is the workers' rows plus
 /// ONE giant.
@@ -1436,7 +1436,7 @@ impl ShardFlow<'_> {
     }
 }
 
-/// Stream every shard into [`key_ranges`]`(jobs)` workers (exp162): each
+/// Stream every shard into [`key_ranges`]`(jobs)` workers: each
 /// worker streams ALL shards in label order and keeps only its range's
 /// rows ([`Merger::filtered`]), then emits its [`Segment`]. The workers
 /// run on `crate::par` (rule 1, docs/concurrency.md): pure per-range

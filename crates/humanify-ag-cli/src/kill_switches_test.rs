@@ -1,5 +1,5 @@
-//! The switch registry's contract tests (the TS kill-switches.test.ts
-//! analog): validation errors list the valid names; the state is a value;
+//! The switch registry's contract tests: validation errors list the valid
+//! names; the state is a value;
 //! blank segments are skipped; the census cannot typo.
 
 use crate::kill_switches::{Switch, SwitchKind, SwitchState, valid_names};
@@ -68,7 +68,7 @@ fn active_reports_sorted_applied_switches() {
 #[test]
 fn registry_names_are_the_wire_names() {
     // The registry IS the single source of truth: the flag names on the
-    // wire are the TS registry's keys, and every one must be reachable
+    // wire are the registry's own, and this test holds every one reachable
     // through by_name (a gap here is a switch --disable cannot reach).
     for s in Switch::ALL {
         let found = Switch::by_name(s.name());

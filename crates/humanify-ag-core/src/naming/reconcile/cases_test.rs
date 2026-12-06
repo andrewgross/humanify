@@ -1,9 +1,8 @@
-//! The reconcile's decisions against the real TS's on constructed cases
-//! (test/parity/wp54-reconcile-cases.json, written by
-//! test/parity/wp54-reconcile-cases-probe.ts): renames with kind/votes/
+//! The reconcile's decisions against the recorded ones on constructed
+//! cases (test/parity/wp54-reconcile-cases.json): renames with kind/votes/
 //! declLine/applied, skips with their reasons in order, the hunk stats —
 //! under the option presets its two callers use (the pipeline step, the
-//! post-split TEXT form) plus the TS defaults and a dry run.
+//! post-split TEXT form) plus the defaults and a dry run.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -86,7 +85,7 @@ fn run_case(preset: &str, prior: &str, next: &str) -> Value {
     })
 }
 
-/// Finding #26: the reconcile keys its candidates by `diff`'s lines (`\n`
+/// The reconcile keys its candidates by `diff`'s lines (`\n`
 /// only), so it must resolve positions by the same lines. A raw U+2028 in
 /// a string or a raw `\r` in a template ahead of a name-only hunk used to
 /// shift every later Babel line by one: the hunk's candidates missed their

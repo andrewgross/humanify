@@ -610,7 +610,7 @@ fn comparison_table(walks: &[(String, Vec<Row>)]) -> Vec<String> {
     out
 }
 
-// ── hops to look at (exp198) ────────────────────────────────────────────
+// ── hops to look at ────────────────────────────────────────────
 
 fn median(mut xs: Vec<f64>) -> f64 {
     if xs.is_empty() {

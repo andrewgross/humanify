@@ -1,10 +1,9 @@
-//! The `humanify-ag` binary — the one product command (exp186).
+//! The `humanify-ag` binary — the one product command.
 //!
 //! Three surfaces share the binary:
 //! - the PIPELINE program (`humanify-ag <input> [options]`) — the surface the
-//!   harness drives, declared for clap in `humanify_ag_cli::surface` (the
-//!   commander-13 port it used to be parsed by was deleted in config sweep
-//!   step 3, 2026-10-13; usage errors still exit 1 there);
+//!   harness drives, declared for clap in `humanify_ag_cli::surface` (usage
+//!   errors exit 1 there);
 //! - the stage VERBS below (`detect`, `unpack`, `discover`, `format`,
 //!   `format-check`, `match`) — one pipeline stage run on its own, for
 //!   inspection and for the gate (`format-check` replays the committed
@@ -15,18 +14,15 @@
 //!   passed as `./<name>`).
 //! - the INDEX builder (`humanify-ag index build --spec …`,
 //!   `humanify-ag index slim-cache …`): the offline library fingerprint
-//!   index builder, `humanify_ag_index::cli` (exp186: it was the separate
+//!   index builder, `humanify_ag_index::cli` (it was the separate
 //!   `humanify-index` binary; same flags, same output, one binary).
 //!
-//! The migration verbs that rebuilt one stage's rows from a TS dump for the
-//! parity gates were deleted at the cutover (docs/rust-port/19-cutover.md);
-//! `libdetect` (no caller) went in the config sweep, 2026-10-13. A renamed
-//! or deleted verb flag is simply unknown to clap.
+//! A renamed or deleted verb flag is simply unknown to clap.
 
 /// mimalloc, not glibc malloc: the parallel stages allocate from many
-/// threads at once and glibc's arenas contend (00-control §3, 2026-09-24),
+/// threads at once and glibc's arenas contend,
 /// and the index builder's workers would otherwise keep the peak of every
-/// large bundle they fingerprinted (exp111; allocator_test.rs).
+/// large bundle they fingerprinted (allocator_test.rs).
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -274,7 +270,7 @@ fn main() {
                 llm_cache,
                 key_params: humanify_ag_model::llm::CacheKeyParams {
                     model,
-                    // The TS passes a literal 0 (unified.ts buildProvider).
+                    // Always a literal 0.
                     temperature: Some(0.0),
                     max_tokens,
                     reasoning_effort: reasoning_effort.map(|e| e.name().to_string()),
@@ -407,7 +403,7 @@ fn run_unpack(input: &str, out_dir: &str, args: UnpackArgs) -> Result<(), VerbEr
         humanify_ag_llm::LlmClient::replay_only(Path::new(dir), args.key_params.clone())
     });
     // The unpack subcommand records no dump: an off log retains nothing
-    // per dispatch (finding #65).
+    // per dispatch.
     let mut vendor_log = humanify_ag_core::artifact_dump::DispatchLog::off(args.key_params.clone());
     let mut provider_namer = client
         .as_ref()
@@ -461,7 +457,7 @@ fn run_unpack(input: &str, out_dir: &str, args: UnpackArgs) -> Result<(), VerbEr
     };
     let mut sources: Vec<(String, usize)> = Vec::new();
     // How THIS run named each module (a carry counts as carry-over) — the
-    // run-state source, not the manifest's origin label (finding #71).
+    // run-state source, not the manifest's origin label.
     for f in outcome.manifest.iter().flat_map(|m| &m.factories) {
         let source = f.run_source.as_str();
         match sources.iter_mut().find(|(k, _)| k == source) {
@@ -562,12 +558,10 @@ fn run_unpack(input: &str, out_dir: &str, args: UnpackArgs) -> Result<(), VerbEr
     Ok(())
 }
 
-/// `humanify-ag detect`: read like the TS pipeline (lossy UTF-8, BOM kept),
-/// classify, print one JSON line. With `--perf-trace`, the read and the
-/// detection run inside spans shaped like the TS pipeline's
-/// (`file-io:read` {path, bytes} and `detection` {bundler}; the TS
-/// detection span's `adapter` key arrives with the unpack adapter
-/// registry, WPB.2). With `--toolchain`, a second line: the toolchain
+/// `humanify-ag detect`: read the input as the pipeline does (lossy UTF-8,
+/// BOM kept), classify, print one JSON line. With `--perf-trace`, the read
+/// and the detection run inside spans (`file-io:read` {path, bytes} and
+/// `detection` {bundler}). With `--toolchain`, a second line: the toolchain
 /// resolved from the verdict (no flags), as the stats file records it.
 fn run_detect(input: &str, profile: Option<&str>, toolchain: bool, split_method: bool) {
     use humanify_ag_core::profiling::{Profiler, format_profile_summary, to_trace_events};
@@ -585,7 +579,7 @@ fn run_detect(input: &str, profile: Option<&str>, toolchain: bool, split_method:
             std::process::exit(1);
         }
     };
-    // `bytes: code.length` — UTF-16 code units, as the TS records it.
+    // `bytes` is the text's length in UTF-16 code units.
     read.end(Some(
         Fields::new()
             .with("path", input)
@@ -787,7 +781,7 @@ mod verb_parse_test {
         );
     }
 
-    /// exp186: the index builder is the `index` subcommand of the one
+    /// The index builder is the `index` subcommand of the one
     /// binary (it was the separate `humanify-index`), its flags unchanged.
     #[test]
     fn the_index_builder_is_a_subcommand() {
@@ -834,7 +828,7 @@ mod verb_parse_test {
         );
     }
 
-    /// `libdetect` had no caller (config sweep 2026-10-13): no longer a verb.
+    /// `libdetect` is not a verb.
     #[test]
     fn libdetect_is_not_a_verb() {
         assert!(!is_stage_verb("libdetect"));

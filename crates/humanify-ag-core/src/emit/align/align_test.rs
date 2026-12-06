@@ -1,5 +1,5 @@
-//! `alignFileStatements` / `alignEmissionOrder` semantics
-//! (src/split/stable-split.test.ts's emission-order cases, in miniature).
+//! `align_file_statements` / `align_emission_order` semantics (the
+//! emission-order cases, in miniature).
 
 use super::{AlignSwitches, align_emission_order, align_file_statements, alignment_key};
 use crate::emit::load_order::LoadOrderFacts;
@@ -112,8 +112,8 @@ fn emission_order_is_identity_without_a_usable_prior() {
         AlignSwitches::default(),
     );
     assert_eq!(perm, vec![0, 1]);
-    // A TS-era ledger (hashVersion 1: the TS statement-hash bytes) is not
-    // a usable prior for the Rust's own hashes (WP5.6e).
+    // A ledger of another hash version (hashVersion 1) is not a usable
+    // prior for the current hashes.
     let ts_era = StableSplitLedger {
         hash_version: 1,
         ..prior.clone()
@@ -142,7 +142,7 @@ fn emission_order_is_identity_without_a_usable_prior() {
     assert_eq!(perm, vec![1, 0]);
 }
 
-/// exp227: an EDITED statement (its hash changed) keeps its prior place
+/// An EDITED statement (its hash changed) keeps its prior place
 /// through a name only it binds, on both sides — it used to follow its
 /// bundle predecessor, and moved whenever the prior order and bundle
 /// order disagreed around it.

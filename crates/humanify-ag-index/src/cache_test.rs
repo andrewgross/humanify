@@ -1,4 +1,4 @@
-//! The run-time index cache's tests (exp154, library-names-plan step 3).
+//! The run-time index cache's tests (library-names-plan step 3).
 //!
 //! WHAT IS STUBBED, and what is not, in the run-time plan tests: the Bun
 //! binary is a stub `sh` script printing "1.4.0" (the real one is a large
@@ -56,7 +56,7 @@ fn detected(target: Option<Target>) -> DetectedRecipe {
     }
 }
 
-/// A bun slice, as the exp152-built index spells it: the slice NAME
+/// A bun slice, as a built index spells it: the slice NAME
 /// derives from the recipe's target, the SLICE's `version` is the npm
 /// package's.
 fn bun_slice(target: &str, version: &str, default: bool) -> SliceRecord {
@@ -432,7 +432,7 @@ fn an_unknown_seed_fails_the_plan_loudly() {
     assert!(err.contains("no-such-package"), "{err}");
 }
 
-/// exp171: the seed scan reads banners, so it offers URLs and prose; a name
+/// The seed scan reads banners, so it offers URLs and prose; a name
 /// that cannot be an npm package is DROPPED with its reason, before any
 /// registry is asked — never a failed run (a bun-dev bundle's banner
 /// offered `http://mths.be/fromcodepoint`, and the plan died on it).
@@ -520,7 +520,7 @@ fn the_estimate_scales_with_the_versions_to_build() {
     assert_eq!(with_tool.bytes_low, ten.bytes_low + 11_000_000);
 }
 
-/// exp171: the store search matches on the bundle's SLICE only, so a store
+/// The store search matches on the bundle's SLICE only, so a store
 /// that holds app A's run-time index would serve app B forever — and B's
 /// packages would never be indexed. A run-time index covers a bundle when
 /// every package name the bundle reveals is one its build planned or
@@ -584,7 +584,7 @@ fn only_id_named_directories_are_candidates() {
     );
 }
 
-/// exp181: the estimate is the kind's own — each recipe bundler's measured
+/// The estimate is the kind's own — each recipe bundler's measured
 /// per-version cost (webpack builds slower than esbuild on the same 30
 /// versions; esbuild and rollup builds take less disk than Bun's).
 #[test]

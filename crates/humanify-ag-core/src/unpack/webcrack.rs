@@ -1,8 +1,6 @@
-//! The webcrack adapter (`src/unpack/adapters/webcrack.ts`) as a
-//! SUBPROCESS: webpack/browserify bundles go through `scripts/webcrack-
-//! shim.ts`, which runs the pipeline's own `webcrack()` (plugins/
-//! webcrack.ts — absorbed by the shim, never ported; 10-work-breakdown
-//! WPB.2). The bundle goes in on stdin; one JSON line comes back:
+//! The webcrack adapter as a SUBPROCESS: webpack/browserify bundles go
+//! through `tools/webcrack-shim.ts`, which runs `webcrack()`. The bundle
+//! goes in on stdin; one JSON line comes back:
 //! `{"files":[{"path","metadata"?}],"bundleType"?}`.
 //!
 //! The shell runs the shim (cli `webcrack`, through the one subprocess
@@ -73,8 +71,7 @@ struct ShimOutput {
 /// its files in the order it listed them — every one inside the
 /// directory the shim wrote into, or the unpack fails naming the one
 /// outside. A failed run (non-zero exit, a shim past its deadline) or
-/// unparseable output is an error — the TS adapter throws the same way
-/// when webcrack does.
+/// unparseable output is an error.
 pub fn unpack_webcrack(
     code: &str,
     out_dir: &Path,

@@ -1,28 +1,27 @@
-//! Progress rendering (TS: `src/ui/progress.ts`).
+//! Progress rendering.
 //!
 //! `TtyRenderer`: the in-place dashboard redrawn every 250 ms on stderr;
 //! `LineRenderer`: one line per stage change or 5 s, for piped output (what
 //! the harness sees — its `.stdout` merges stderr). `message()` is how the
 //! driver prints prose AND its `ERROR:` blocks, so the line renderer's
-//! `message` writing `text\n` to stderr is contract surface (14 §3).
+//! `message` writing `text\n` to stderr is contract surface.
 //!
-//! Every byte a scripted session writes is gated against the TS renderers
-//! (test/parity/wpb4-vectors.json `progress`, Date.now and the column count
+//! Every byte a scripted session writes is held to the recorded sessions
+//! (test/parity/wpb4-vectors.json `progress`, the clock and the column count
 //! stubbed). The clock, the column count and the sink are injected for
 //! that; production uses the wall clock, 80 columns (Rust std cannot ask
-//! the terminal; TS reads `process.stderr.columns` — dashboard layout only,
+//! the terminal — dashboard layout only,
 //! not contract) and stderr.
 //!
-//! One deliberate departure (finding #21, fixed): the TS dashboard printed
-//! its percent column as `(  34.4)`, the `%` only in the zero case; it now
-//! prints `( 34.4%)`, and the recorded vectors carry the corrected bytes.
+//! The dashboard prints its percent column as `( 34.4%)`; the recorded
+//! vectors carry those bytes.
 
 use std::sync::{Arc, Mutex};
 
 use humanify_ag_llm::metrics::{PipelineStage, ProcessingMetrics, format_duration, format_tokens};
 use humanify_ag_model::js::{math_round, number_to_string, to_fixed, utf16_len};
 
-/// Where renderer bytes go, one call per TS `process.stderr.write`.
+/// Where renderer bytes go, one call per write.
 pub type Sink = Box<dyn FnMut(&str) + Send>;
 /// `Date.now()`.
 pub type Clock = Box<dyn Fn() -> u64 + Send>;
@@ -136,7 +135,7 @@ fn llm_metric_lines(m: &ProcessingMetrics) -> Vec<String> {
     lines
 }
 
-/// The renderer interface (TS `ProgressRenderer`).
+/// The renderer interface.
 pub trait ProgressRenderer: Send {
     fn update(&mut self, metrics: &ProcessingMetrics);
     fn message(&mut self, text: &str);
@@ -375,8 +374,7 @@ impl TtyRenderer {
         }
     }
 
-    /// With the TS `setInterval(redraw, 250)`: a thread that redraws until
-    /// `finish()`.
+    /// A thread that redraws every 250 ms until `finish()`.
     // concurrency: the TTY redraw thread's 250 ms tick: an observer thread, never the runtime thread; it exits when the renderer drops (audit O19)
     #[allow(clippy::disallowed_methods)]
     pub fn start(sink: Sink, clock: Clock, columns: usize) -> Self {
@@ -427,7 +425,7 @@ impl ProgressRenderer for TtyRenderer {
 }
 
 impl Drop for TtyRenderer {
-    /// The TS `process.once("exit", finish)`.
+    /// Finish when the renderer is dropped.
     fn drop(&mut self) {
         if let Ok(mut s) = self.state.lock() {
             s.finish();

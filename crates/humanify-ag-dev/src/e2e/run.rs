@@ -1,4 +1,4 @@
-//! `cargo dev e2e [--out D]` (successor of scripts/e2e.ts): the RELEASE
+//! `cargo dev e2e [--out D]`: the RELEASE
 //! BINARY run end to end on the committed e2e fixtures, and its output
 //! booted. Per fixture with a committed build
 //! (`test/e2e/fixtures/<name>/build/v<ver>/build/index.js`) and per
@@ -14,7 +14,7 @@
 //!    harness keeps node: running outputs); each must export the SAME
 //!    names with the same types, and each exported function called with
 //!    no arguments must return a value of the same shape. STRICT: an
-//!    export name is the module's API (finding #55; the `esm-exports`
+//!    export name is the module's API (the `esm-exports`
 //!    fixture holds every export form). A BUNDLE fixture (`"bundle":
 //!    true`) runs split, and its boot compares BEHAVIOUR (stdout + exit of
 //!    `node <input>` vs `node run.cjs`; a Bun CJS build runs through
@@ -27,8 +27,8 @@
 //! the fixture's `expect` block is checked LAST (`super::expect`). KNOWN
 //! GAPS (`super::expect::KNOWN_GAPS`) must fail exactly as declared.
 //! Every launch is logged and the log held to the e2e LAUNCH GOLDEN
-//! (`launch-goldens/e2e.golden.txt`, recorded by lane L0 from the TS
-//! stage), with this run's scratch dir, repo and port normalised.
+//! (`dev/eval/goldens/e2e.golden.txt`), with this run's scratch dir, repo
+//! and port normalised.
 //! Library names: the committed tiny store `test/e2e/library-index` is
 //! named explicitly; a Bun fixture must FIND it, any other must print the
 //! skip line, and a run-time index build fails the stage (hermeticity).
@@ -402,7 +402,7 @@ impl Stage {
     }
 
     /// `humanify-ag detect --toolchain` on one input. Detection asks no
-    /// model, so it is handed an empty API key (the TS removed it).
+    /// model, so it is handed an empty API key.
     fn detection_of(&mut self, file: &Path, label: &str) -> Step<Detection> {
         let argv = vec![
             "detect".to_string(),
@@ -680,8 +680,8 @@ impl Stage {
     /// The run steps of one pair, then the boot step.
     fn run_pair(&mut self, fp: &FixturePair, root: &Path, bundler: &str) -> Step<()> {
         let fresh = root.join("fresh");
-        // Said EXPLICITLY both ways: the split is on by default since
-        // exp179, and a library fixture keeps its one-file run.
+        // Said EXPLICITLY both ways: the split is on by default, and a
+        // library fixture keeps its one-file run.
         let split = vec![setting("split.enabled", JsValue::Bool(fp.bundle))];
         let prior_ref = self.fresh_leg(fp, &fresh, &split, bundler)?;
         self.prior_leg(fp, &prior_ref, root, &split)?;
@@ -790,7 +790,7 @@ impl Stage {
 }
 
 /// The log with the run's scratch dir, repo and port replaced, as the
-/// golden stores them (scripts/e2e.ts `normalizedLaunches`).
+/// golden stores them.
 fn normalize_launches(log: &LaunchLog, scratch: &Path, repo: &Path, port: &str) -> String {
     let text = log.normalized(&[
         (scratch.display().to_string(), SCRATCH_TOKEN.to_string()),

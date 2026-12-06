@@ -1,5 +1,5 @@
-//! The pipeline library: every stage from detect through emit
-//! (docs/rust-port/02-rust-target-architecture.md §2). Receives switches as
+//! The pipeline library: every stage from detect through emit.
+//! Receives switches as
 //! config and never reads the process environment.
 #![forbid(unsafe_code)]
 // Effects and swallowed errors (see clippy.toml beside this crate): an

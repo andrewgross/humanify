@@ -1,4 +1,4 @@
-//! An init's name follows its module (exp232): before the module step
+//! An init's name follows its module: before the module step
 //! plans which wrappers to ask, every recorded module that is the same
 //! module as one of the prior release's app modules BY CONTENT takes that
 //! module's init name.
@@ -44,7 +44,7 @@ use crate::twins::fossil::FossilModule;
 mod init_identity_test;
 
 /// The lowest multiset Jaccard at which two modules are the same module.
-/// Measured on 2.1.238 -> 2.1.239 (exp232): at 0.5 every pairing whose
+/// Measured on 2.1.238 -> 2.1.239: at 0.5 every pairing whose
 /// init name differed was a module the split kept in its prior file.
 pub const CONTENT_PAIR_FLOOR: f64 = 0.5;
 

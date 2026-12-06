@@ -1,11 +1,10 @@
 //! The pipeline program's command surface: `humanify-ag <input> [options]`,
 //! built for clap — the parser the stage verbs (main.rs) already use, so
-//! the binary has ONE argument parser (config sweep step 3, 2026-10-13).
+//! the binary has ONE argument parser.
 //!
-//! It replaced a port of the npm `commander` 13 package, kept after the
-//! cutover only because the TS harness used to spawn the TS pipeline with
-//! commander's grammar. Its accidents are now refused, loudly, with exit 1
-//! (surface_test.rs holds one test per accident):
+//! It replaced a port of the npm `commander` 13 package, whose accidents are
+//! refused, loudly, with exit 1 (surface_test.rs holds one test per
+//! accident):
 //!
 //! - a value option no longer swallows the next flag (`--model --split`
 //!   set the model to "--split"); a value never starts with `-`;
@@ -15,7 +14,7 @@
 //! - numbers are typed: a non-negative integer or a refusal (commander:
 //!   JavaScript `parseInt`, so `-c 12abc` ran at 12).
 //!
-//! exp179 (Andrew, 2026-11-01): FLAGS AND CONFIG KEYS ARE ONE-TO-ONE.
+//! FLAGS AND CONFIG KEYS ARE ONE-TO-ONE.
 //! Every key in the registry (`crate::config::keys::KEYS`) is a flag and
 //! every flag but `--config` is a key, GENERATED here from the registry —
 //! the name ([`crate::config::file::Key::flag_name`]: short for the

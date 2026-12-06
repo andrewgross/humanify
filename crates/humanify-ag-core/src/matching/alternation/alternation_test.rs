@@ -1,13 +1,10 @@
 //! Tests for the function↔binding alternation ([`super`]). Two layers:
-//! unit tests for the pure helpers (each TS behavior cited from the port
-//! source) and harness tests whose subtle babel semantics were probed with
-//! test/parity/wp22-ref-probe.mjs (its findings are cited per assertion).
+//! unit tests for the pure helpers and harness tests for the subtle babel
+//! reference semantics the module copies (cited per assertion).
 //!
-//! The end-to-end tests port prior-version.test.ts:905-1035's
-//! ambiguous-bucket-cracking cases at the MATCH level (the TS asserts
-//! through matchPriorVersion's rename records; the Rust asserts the
-//! MatchResult's session-id pairs — the rename derivation is the apply
-//! site's job, not this module's).
+//! The end-to-end tests hold the ambiguous-bucket-cracking cases at the
+//! MATCH level: they assert the MatchResult's session-id pairs — the
+//! rename derivation is the apply site's job, not this module's.
 
 use std::collections::BTreeMap;
 use std::collections::HashSet;
@@ -47,9 +44,9 @@ fn map_neighbor_ids_contract() {
         [(String::from("input.js:1:1"), String::from("fresh.js:1:1"))]
             .into_iter()
             .collect();
-    // No neighbors — no identity evidence (:1495).
+    // No neighbors — no identity evidence.
     assert_eq!(map_neighbor_ids(&[], &matches), None);
-    // Any unmatched neighbor → null (:1500).
+    // Any unmatched neighbor → null.
     assert_eq!(map_neighbor_ids(&["input.js:2:2".into()], &matches), None);
     // Every neighbor matched → the canonical key of the MAPPED ids.
     assert_eq!(
@@ -99,12 +96,12 @@ fn find_unique_by_key_uniqueness_contract() {
     twin_of.insert("newC", "k2".into());
     let ids_of = |node: &crate::graph::ModuleBindingNode| vec![twin_of[node.name.as_str()].clone()];
 
-    // Exactly one fit → it (:1515-1523).
+    // Exactly one fit → it.
     assert_eq!(
         find_unique_by_key("k2", &["newA".into(), "newC".into()], &by_id, ids_of),
         Some("newC".into())
     );
-    // MORE than one fit → null (:1520).
+    // MORE than one fit → null.
     assert_eq!(
         find_unique_by_key("k1", &["newA".into(), "newB".into()], &by_id, ids_of),
         None
@@ -114,7 +111,7 @@ fn find_unique_by_key_uniqueness_contract() {
         find_unique_by_key("k1", &["newC".into()], &by_id, ids_of),
         None
     );
-    // A candidate absent from by_id is skipped, not a miss (:1513).
+    // A candidate absent from by_id is skipped, not a miss.
     assert_eq!(
         find_unique_by_key("k2", &["ghost".into(), "newC".into()], &by_id, ids_of),
         Some("newC".into())
@@ -170,9 +167,8 @@ fn fn_row_with<'g>(
 
 #[test]
 fn matchability_by_declarator_init() {
-    // TS isMatchableBinding (:1437): fingerprint present AND the
-    // declarator init not a function/arrow/class expression. The TS
-    // probes its own branches (:1444-1453); every arm is exercised here.
+    // is_matchable_binding: fingerprint present AND the declarator init
+    // not a function/arrow/class expression; every arm is exercised here.
     with_harness(
         r#"
         var arrow = () => 1;
@@ -212,11 +208,11 @@ fn matchability_by_declarator_init() {
 
 #[test]
 fn callers_are_the_referencing_graph_functions() {
-    // Edge builder 4d (function-graph.ts:689): every resolved reference's
+    // Edge builder 4d: every resolved reference's
     // nearest enclosing GRAPH function. An assignment write (`target.v =
     // 2`) still reads `target` — only the assignment TARGET position is a
     // violation, so beta counts; a top-level reference adds nothing
-    // (findEnclosingFunction answers null).
+    // (it has no enclosing graph function).
     with_harness(
         r#"
         var target = { v: 1 };
@@ -247,12 +243,13 @@ fn callers_are_the_referencing_graph_functions() {
 
 #[test]
 fn holding_symbol_arms() {
-    // TS holdingBinding (:1779) with the wp22-ref-probe findings:
+    // The holding binding, following babel's binding resolution:
     // declarations hold through their name binding; a declarator holds the
-    // function EXPRESSION it inits (named or not — the named-expression
-    // probe: holding === DECLARATOR, self-name in its own scope); methods,
+    // function EXPRESSION it inits (named or not — the holder is the
+    // DECLARATOR, the self-name lives in its own scope); methods,
     // class declarations and redeclared `var x; var x = () => 1` hold
-    // NOTHING (probe: binding.path@first-declarator for all redeclarations).
+    // NOTHING (babel's binding.path is the first declarator for every
+    // redeclaration).
     with_harness(
         r#"
         function decl() { return 1; }
@@ -313,9 +310,9 @@ fn fn_row_innermost<'g>(
 
 #[test]
 fn holding_symbol_arms_inner_declarations() {
-    // TS holdingBinding arm 1 has NO parent-type restriction — every
-    // `isFunctionDeclaration` holds through its name binding, wherever it
-    // sits (the WP2.1 self-registration fns: Bun's wrapper body holds the
+    // Holding arm 1 has NO parent-type restriction — every function
+    // declaration holds through its name binding, wherever it
+    // sits (the self-registration fns: Bun's wrapper body holds the
     // whole bundle, so a wrapper-inner declaration is the NORMAL shape).
     // oxc types a wrapper body FunctionBody where babel types
     // BlockStatement — the parent list must reach it (and the other babel
@@ -367,7 +364,7 @@ fn holding_symbol_arms_inner_declarations() {
 
 #[test]
 fn referenced_binding_ids_are_per_occurrence_and_reference_shaped() {
-    // TS collectReferencedBindingIds (:1814). Probe (wp22-ref-probe):
+    // collect_referenced_binding_ids. Babel's
     // isReferencedIdentifier is FALSE for assignment-target writes
     // (`mb = 1`) and TRUE for updates (`mb++`) — the babel referencePaths
     // model babel_reference_node_ids implements; a shadowing occurrence
@@ -429,7 +426,7 @@ fn referenced_binding_ids_are_per_occurrence_and_reference_shaped() {
 }
 
 // ---------------------------------------------------------------------------
-// Harness: two-side alternation (the TS tests' cases)
+// Harness: two-side alternation
 // ---------------------------------------------------------------------------
 
 /// One side of the two-side harness: what the assertions need to name
@@ -446,8 +443,7 @@ struct TwoSides<'a> {
     setup_present: bool,
 }
 
-/// Both sides parsed and alternated, exactly as the pipeline's
-/// matchAndApplyFunctions drives it (prior-version.ts:546-566): the
+/// Both sides parsed and alternated, in the pipeline's order: the
 /// initial function cascade with propagation, then the alternation with
 /// the prepared binding setup. The assertion closure runs inside the
 /// scope that owns both arenas.
@@ -556,8 +552,8 @@ fn assert_fn_match(sides: &TwoSides<'_>, prior_needle: &str, fresh_needle: &str)
     );
 }
 
-/// prior-version.test.ts:905 — "cracks a same-hash function bucket by
-/// which matched module binding each member references". The two arrows
+/// Cracks a same-hash function bucket by which matched module binding
+/// each member references. The two arrows
 /// are structurally identical (an outer-binding reference is a slot), no
 /// callees, no callers, no matched scope parent — the binding
 /// correspondence is their only identity.
@@ -628,8 +624,8 @@ fn alternation_cracks_bucket_via_matched_bindings() {
     });
 }
 
-/// prior-version.test.ts:956 — "cracks a same-hash bucket by which matched
-/// FUNCTION each member references". Bun's export thunks REFERENCE a
+/// Cracks a same-hash bucket by which matched FUNCTION each member
+/// references. Bun's export thunks REFERENCE a
 /// function without calling it — no callee edge — and the referenced value
 /// is a function, not a hashable binding, so `setup` is None: the
 /// matched-function references alone crack the bucket.
@@ -700,8 +696,8 @@ fn alternation_cracks_bucket_via_matched_functions_without_bindings() {
 
 /// No evidence, no growth: when the bindings do not match either
 /// (literal-preserving fingerprints diverge) and nothing else matched,
-/// buildExternalRefEvidence answers null and the alternation returns the
-/// initial function result untouched (:1649 `if (!evidence) break`).
+/// build_external_ref_evidence answers None and the alternation returns
+/// the initial function result untouched.
 #[test]
 fn alternation_without_evidence_returns_initial_result() {
     // The third prior arrow keeps the enclosing-statement rung out of the

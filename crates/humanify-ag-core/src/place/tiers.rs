@@ -1,5 +1,5 @@
-//! The PRIOR-CARRIED placement regime — TS `assignWithPrior` and the
-//! `PLACEMENT_TIERS` registry (src/split/stable-split.ts :404-1067): each
+//! The PRIOR-CARRIED placement regime — [`assign_with_prior`] and the
+//! [`PLACEMENT_TIERS`] registry: each
 //! statement inherits the file its evidence names, strongest evidence
 //! first, and the first tier that claims it wins:
 //!
@@ -9,9 +9,9 @@
 //! Every tier abstains rather than guesses (a statement in the WRONG file
 //! churns two files plus every importer); the last two place by locality
 //! (the preceding statement's file) and the last never abstains. The order
-//! and the refusals are the TS's, measured decisions (exp041–043 content
-//! anchor / anchor preempt / near-identical, exp058 shapeless refusal) —
-//! reproduced, not improved.
+//! and the refusals are measured decisions (content anchor, anchor preempt,
+//! near-identical, shapeless refusal), held by the recorded calls in
+//! `test/parity/wp51-split-calls.jsonl`.
 //!
 //! Decision code is sequential in bundle order: the per-name ordinal
 //! cursors advance for EVERY statement (hash-inherited ones included), and
@@ -47,7 +47,7 @@ pub struct PriorCarry {
     pub match_map: HashMap<String, String>,
 }
 
-/// `PlacementTierName`, in the registry's evidence order.
+/// The placement tiers, in the registry's evidence order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
     Hash,
@@ -108,13 +108,13 @@ impl Tier {
         }
     }
 
-    /// `LOCALITY_TIERS`: placed by locality rather than evidence.
+    /// The locality tiers: placed by locality rather than evidence.
     pub fn is_locality(self) -> bool {
         matches!(self, Tier::Conflict | Tier::NoVote)
     }
 }
 
-/// `StableSplitStats`' placement counters.
+/// The placement counters.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TierStats {
     pub inherited: usize,
@@ -172,7 +172,7 @@ enum HashMiss {
 }
 
 /// `carriesNoContent`: a declaration with no initializers masks to a
-/// declarator count and nothing else (exp058).
+/// declarator count and nothing else.
 fn carries_no_content(stmt: &Value) -> bool {
     stmt.get("type").and_then(Value::as_str) == Some("VariableDeclaration")
         && stmt
@@ -346,7 +346,7 @@ struct VoteOutcome {
     votes_size: usize,
 }
 
-/// `PlacementContext`.
+/// The placement context the tiers read for statement `i`.
 struct Ctx<'a> {
     i: usize,
     tiers: &'a PriorTiers,
@@ -394,7 +394,7 @@ fn decide(tier: Tier, c: &Ctx) -> Option<String> {
     }
 }
 
-/// `tierVerdicts`: what every non-winning, non-locality tier would claim.
+/// What every non-winning, non-locality tier would claim.
 fn tier_verdicts(c: &Ctx, winner: Tier) -> Vec<(String, String)> {
     PLACEMENT_TIERS
         .iter()
@@ -422,7 +422,7 @@ struct Voter<'a> {
 }
 
 impl Voter<'_> {
-    /// `statementVotes` for one statement's declared names: the vote set,
+    /// The votes for one statement's declared names: the vote set,
     /// the all-same subset (names with ONE prior home), whether an ordinal
     /// vote was used. Sets in insertion order.
     fn votes(&mut self, names: &[String]) -> (Vec<String>, Vec<String>, bool) {

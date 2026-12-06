@@ -1,5 +1,5 @@
-//! The lane loop's decisions (processor.ts runBatchRenameLoop and its
-//! helpers; the processor.test.ts batch-loop cases in miniature).
+//! The lane loop's decisions (the batch loop and its helpers, in
+//! miniature).
 
 use crate::rename::validated::RejectionReason;
 use humanify_ag_model::llm::Renames;
@@ -138,7 +138,7 @@ fn a_missing_answer_goes_to_the_straggler_pass_then_identity() {
 
 /// `--rename-retries 0`: no disclosed re-ask exists, so a lone window's
 /// colliding answer is settled by the tail's ladder on the spot (the
-/// pre-2026-10-04 behavior, kept as the disabled-budget path).
+/// disabled-budget path).
 fn no_reasks() -> super::WaveTunables {
     super::WaveTunables {
         reask_limit: 0,
@@ -146,10 +146,10 @@ fn no_reasks() -> super::WaveTunables {
     }
 }
 
-/// Finding #74's open item (2026-10-04): a ONE-id window whose answer
+/// The lone-collision gap: a ONE-id window whose answer
 /// collides with a name already in use dies under the all-failed rule
-/// before any disclosed round-2 — and the tail used to decorate it on the
-/// spot (`w` → `error`, held by a sibling → `errorVal`). With a re-ask
+/// before any disclosed round-2 — and without a budget the tail decorates
+/// it on the spot (`w` → `error`, held by a sibling → `errorVal`). With a re-ask
 /// budget the lane hands the model's OWN answer to the barrier instead,
 /// undecorated: the barrier sees the collision and gives it the same
 /// disclosed re-ask every other conflict gets; the ladder is the last
@@ -182,7 +182,7 @@ fn a_lone_colliding_answer_goes_to_the_barrier_undecorated() {
     );
 }
 
-/// 2026-10-06 (Andrew, the silent `validatePathVal`): an id whose lane
+/// The silent `validatePathVal` case: an id whose lane
 /// round-2 collided AGAIN goes to the barrier's disclosed re-ask
 /// undecorated, like the cut-off hand-off — the lane's earlier refused
 /// answer travels with it, and its round-2 carried the history.
@@ -279,7 +279,7 @@ fn a_used_suggestion_resolves_through_the_conflict_ladder() {
     );
 }
 
-/// Finding #74: the ladder's first decoration is SCOPE-unsafe (a child
+/// The ladder's first decoration is SCOPE-unsafe (a child
 /// scope that reads `a` already binds `takenVal`). The tail used to give
 /// up and record identity — the answer dropped, never re-asked. It steps
 /// past the unsafe decoration like a taken one and lands the next.
@@ -342,9 +342,7 @@ fn an_unescapable_rejection_stays_identity_without_laddering() {
     );
 }
 
-/// `--batch-size` / `--max-retries` (processor.ts runBatchRenameLoop's
-/// `options.batchSize ?? DEFAULT_BATCH_SIZE` and
-/// `options.maxRetriesPerIdentifier ?? DEFAULT_MAX_RETRIES_PER_ID`): the
+/// `--batch-size` / `--max-retries`: the
 /// window is the configured size, and an identifier gets exactly the
 /// configured number of calls.
 #[test]
@@ -377,7 +375,7 @@ fn the_configured_batch_size_and_retry_limit_shape_the_loop() {
     assert_eq!(WaveTunables::default().reask_limit, 2);
 }
 
-/// The `late` drop (2026-09-28, log-proven 4/18 in the walk survivors): a
+/// The `late` drop (log-proven 4/18 in the walk survivors): a
 /// suggestion the scope-safety check rejects at claim time used to stay in
 /// `valid`, so `classify`'s success short-circuit skipped it — no retry,
 /// no exhaustion, no last suggestion — and the id settled as identity,
@@ -413,13 +411,11 @@ fn a_scope_rejected_suggestion_is_retried_not_dropped() {
     );
 }
 
-/// The reason thread (2026-09-29, the 2026-09-28 audit's bool-only
-/// `would_reject`): the scope check's WHY reaches the retry CALL — the
+/// The reason thread: the scope check's WHY reaches the retry CALL — the
 /// reason is recorded per id at claim time and carried on the round-2
 /// LaneCall for the ask trace — while the retry FLOW is byte-unchanged:
 /// the id still rides the duplicate failure preamble, so no prompt or ask
-/// sequence moves (output-neutral; the lane's wording fix awaits its cold
-/// eval).
+/// sequence moves.
 #[test]
 fn a_scope_rejected_suggestion_carries_its_reason_into_the_retry_call() {
     let used = |_: &str| false;
@@ -539,11 +535,10 @@ fn an_all_failed_window_with_invalid_answers_gets_one_feedback_straggler() {
     );
 }
 
-/// Finding #73's module-lane leftover (rep73.py, 17/26/24 per run): the
-/// lane's round-2 disclosed the PRIOR-VERSION name the module transform
-/// snapped the model's word to — the model said `setupApplication`, the
-/// snap made it the prior `setupApplication12` (taken), and the re-ask
-/// showed `setupApplication12`. It must disclose the model's own word.
+/// The module lanes' disclosure: the model said `setupApplication`, the
+/// module transform snapped it to the PRIOR-VERSION name
+/// `setupApplication12` (taken). The lane's round-2 discloses the model's
+/// own word, not the snapped name.
 #[test]
 fn a_lane_round_two_discloses_the_models_word_not_the_prior_snap() {
     let used = |n: &str| n == "setupApplication12";
@@ -646,8 +641,8 @@ fn an_invalid_id_exhausted_through_round_two_gets_no_straggler() {
     );
 }
 
-/// Finding #85, the module lanes' case: the model keyed `y$_` as `y$$_`.
-/// On main the lane read it as MISSING; through the answer-key owner it
+/// A mis-keyed answer, the module lanes' case: the model keyed `y$_` as
+/// `y$$_`. Read literally the id is MISSING; through the answer-key owner it
 /// is `y$_`'s answer, claimed in the same call, with the model's key kept
 /// for the trail.
 #[test]

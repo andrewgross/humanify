@@ -1,9 +1,9 @@
 //! Which asked identifier does an answer key belong to — the ONE owner
-//! (docs/responsibility.md; finding #85).
+//! (docs/responsibility.md).
 //!
 //! The model answers a JSON object keyed by the identifiers it was asked
-//! about. It usually copies the keys verbatim, but not always: in the
-//! 2026-10-05 census over five labels' logs (40 runs, ~1.2M answers) it
+//! about. It usually copies the keys verbatim, but not always: in a
+//! census over five labels' logs (40 runs, ~1.2M answers) it
 //! keyed `y$_` as `y$` or `y$$_` 185 times — every one a Bun mint ending
 //! in `$_`, in the module lanes, their retries and the coverage sweep. A
 //! site that looks the asked id up verbatim reads those answers as

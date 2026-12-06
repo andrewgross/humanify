@@ -77,7 +77,7 @@ pub fn locale_compare(a: &str, b: &str) -> Ordering {
 /// NaN and the infinities included: `dragonbox_ecma`, whose shortest digits
 /// break an exact tie to the EVEN digit as the spec (and V8) do — Rust's
 /// `{:e}` picks the upper one (`1658206780088562.25` → "…62.2", not
-/// "…62.3"; finding #47). Checked against V8's `String(x)` on 3.5 M
+/// "…62.3"). Checked against V8's `String(x)` on 3.5 M
 /// doubles, ties included: 0 differences.
 pub fn number_to_string(x: f64) -> String {
     if x == 0.0 {
@@ -175,7 +175,7 @@ pub fn math_log(x: f64) -> f64 {
 /// The value of a JS numeric literal from its SOURCE spelling (`raw`) —
 /// what Babel's `NumericLiteral.value` holds. Read the raw text, never a
 /// JSON-parsed `value`: serde_json's default float parser is up to 1 ulp
-/// off (lesson 8; the 2.1.216 FLT_MAX literal `340282346638528860000…`
+/// off (the 2.1.216 FLT_MAX literal `340282346638528860000…`
 /// parsed one ulp high). Handles `_` separators, hex/octal/binary radix
 /// prefixes, and sloppy-mode legacy octal (`017` = 15, `019` = 19).
 /// `None` for a BigInt (`…n`) or anything that is not a numeric literal.
@@ -251,12 +251,11 @@ pub fn to_fixed(x: f64, digits: usize) -> String {
     format!("{}.{}", &text[..split], &text[split..])
 }
 
-/// `formatDuration` (from src/llm/metrics.ts): 500ms / 5.0s / 2m 5s /
+/// A duration for display: 500ms / 5.0s / 2m 5s /
 /// 2h 5m. The one owner: the LLM metrics and the profile summary both
 /// print through it. Seconds are rounded and hours-tier minutes truncated,
-/// as in the TS, except that a rounding which reaches the next unit now
-/// carries into it: the TS printed 59,999 ms as "60.0s" and 3,599,999 ms
-/// as "59m 60s" (finding #11, fixed: "1m 0s" and "1h 0m").
+/// and a rounding which reaches the next unit carries into it: 59,999 ms
+/// prints as "1m 0s" and 3,599,999 ms as "1h 0m".
 pub fn format_duration(ms: f64) -> String {
     if ms < 1000.0 {
         return format!("{}ms", number_to_string(ms));
@@ -287,12 +286,10 @@ pub fn format_duration(ms: f64) -> String {
 }
 
 /// JS WhiteSpace + LineTerminator — the set `String.prototype.trim`
-/// strips (ECMA-262 §12.2/§12.3: TAB VT FF SP NBSP ZWNBSP, category Zs,
-/// LF CR LS PS). NOT `char::is_whitespace`: Unicode White_Space includes
-/// U+0085 (JS keeps it) and excludes U+FEFF (JS strips it). The set was
-/// verified against every code point of the TS's when ported (WP4.2); the
-/// per-code-point fixture went with the retired probe vectors (2026-09-28)
-/// and the edge cases are pinned by js_test.
+/// strips (ECMA-262 sections 12.2 and 12.3: TAB VT FF SP NBSP ZWNBSP,
+/// category Zs, LF CR LS PS). NOT `char::is_whitespace`: Unicode White_Space includes
+/// U+0085 (JS keeps it) and excludes U+FEFF (JS strips it). The edge cases
+/// are pinned by js_test.
 pub fn is_js_whitespace(c: char) -> bool {
     matches!(
         c,
@@ -339,7 +336,7 @@ pub fn utf16_len(s: &str) -> usize {
 
 /// UTF-8 byte offset → UTF-16 code-unit offset (a JS string index) for
 /// every char boundary of one text — the one owner for writers that
-/// reproduce a TS artifact's raw offsets from Rust byte spans (the rename
+/// record UTF-16 offsets from Rust byte spans (the rename
 /// ledger, the diagnostics' placement trail, the scope dump). An ASCII
 /// text is the identity and allocates nothing.
 pub struct Utf16Offsets(Option<Vec<u32>>);
@@ -370,8 +367,7 @@ impl Utf16Offsets {
 
 /// `s.slice(0, n)`: the first `n` UTF-16 code units. A cut inside a
 /// surrogate pair would leave JS a lone high surrogate, which a Rust
-/// `String` cannot hold — the prefix then stops before the pair (never
-/// observed in the oracle texts; 07 OQ3).
+/// `String` cannot hold — the prefix then stops before the pair.
 pub fn utf16_prefix(s: &str, n: usize) -> &str {
     let mut units = 0usize;
     for (byte, ch) in s.char_indices() {

@@ -1,4 +1,4 @@
-//! Stages 1-2's records (TS: `src/pipeline/selection-record.ts`). The
+//! Stages 1-2's records. The
 //! selection itself is the run's toolchain (`humanify_ag_core::toolchain::
 //! resolve_toolchain`, the one place a run's plugin pieces are chosen);
 //! this module only writes down what it chose.
@@ -6,7 +6,7 @@
 use humanify_ag_core::toolchain::Toolchain;
 use humanify_ag_model::pipeline::{PipelineSelectionRecord, ToolchainPieceRecord};
 
-/// The TS string literal of a serde-lowercase enum.
+/// The string literal of a serde-lowercase enum.
 pub fn enum_name<T: serde::Serialize>(v: T) -> String {
     serde_json::to_value(v)
         .ok()
@@ -14,8 +14,8 @@ pub fn enum_name<T: serde::Serialize>(v: T) -> String {
         .expect("a unit enum serializes to its string literal")
 }
 
-/// `pipelineSelectionRecord(config)`: the four TS fields (frozen by the
-/// TS vectors).
+/// The selection record's four fields (held by
+/// test/parity/wpb4-vectors.json `selection`).
 pub fn pipeline_selection_record(toolchain: &Toolchain) -> PipelineSelectionRecord {
     PipelineSelectionRecord {
         bundler: enum_name(toolchain.bundler),

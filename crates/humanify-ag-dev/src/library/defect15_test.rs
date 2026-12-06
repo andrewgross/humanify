@@ -9,7 +9,7 @@ fn file(path: &str, text: &str) -> Lits {
     file_literals(path, text).expect("the file parses")
 }
 
-/// The cp950 shape (exp210): a JSON table module filed under node-fetch's
+/// The cp950 shape: a JSON table module filed under node-fetch's
 /// index.js. node-fetch's own text holds none of the table's strings.
 const TABLE_UNIT: &str = r#"yWe.exports=[["a140","　，、。"],["a180","～…‥"],["a1c0","abécd"],["a240","←↑→"],["a280","table-row-one"],["a2ab","table-row-two"],["a2e3","table-row-three"],["a2ef","table-row-four"],["a340","table-row-five"]];"#;
 const NODE_FETCH: &str = r#"

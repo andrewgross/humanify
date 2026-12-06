@@ -1,7 +1,6 @@
 //! Which split method a bundle gets — the ONE owner of that question
 //! (docs/responsibility.md). Chosen from what the bundle CONTAINS, never
-//! from which bundler wrote it (findings C1/C2 of the 2026-10-05
-//! app-specific scan; Andrew's rule: bundler-specific code is fine as a
+//! from which bundler wrote it (bundler-specific code is fine as a
 //! plugin piece, app-specific code is not).
 //!
 //! - MODULE MARKERS ([`Regime::Fossil`]) — the bundle's own lazy-init
@@ -27,7 +26,7 @@ use crate::toolchain::{ModuleWrapperGrammar, Toolchain};
 use crate::twins::fossil::{MarkerCoverage, marker_coverage};
 
 /// The share of the app code the markers must describe for the marker
-/// method. Measured 2026-10-05 with this module's own measure on the
+/// method. Measured with this module's own measure on the
 /// eight Claude Code versions the eval walks, on the text a run splits
 /// (unpacked, formatted): 2.1.85 99.963%, .86 99.963%, .118 99.959%, .119
 /// 99.925%, .197 99.900%, .198 99.902%, .215 99.907%, .216 99.908% — the

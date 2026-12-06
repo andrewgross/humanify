@@ -1,8 +1,6 @@
-//! The unified function graph (WP1.4) — TS original:
-//! `src/analysis/function-graph.ts` (buildFunctionGraph +
-//! buildUnifiedGraph's function half).
+//! The unified function graph.
 //!
-//! Three passes carried over exactly:
+//! Three passes:
 //! 1. collect every function-like node (babel's `Function` visitor set =
 //!    declarations, expressions, arrows, object/class/private methods)
 //!    with its fingerprint hash (the canonical serializer's MatchKey) and
@@ -17,7 +15,7 @@
 //!    order, never fingerprint callee shapes).
 //!
 //! Identity: oxc spans ARE UTF-8 byte offsets, so a node's span indexes
-//! the shipped text directly (07 §1's payoff). Session ids are
+//! the shipped text directly. Session ids are
 //! `input.js:LINE:COL` (babel's loc convention: 1-based lines, 0-based
 //! columns), computed from the byte offset.
 //!
@@ -48,8 +46,8 @@ use serde_json::Value;
 use crate::hash::forms::{IDENTITY_KEY, MATCH_KEY};
 use crate::hash::serialize::{SymbolTables, canonical_serialize};
 
-/// A function node in the graph (the FunctionNode's ported fields — the
-/// matching/naming phases add the rest).
+/// A function node in the graph (the matching/naming phases add the
+/// rest).
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphFunction {
@@ -74,9 +72,8 @@ pub struct GraphFunction {
     /// the artifact dump's row key; the decl span above is what the
     /// decisions read). Default for a slot without a symbol.
     pub placeholder_id_spans: Vec<Span>,
-    /// The fingerprint's structural features (the TS computes them at
-    /// graph build — computeFingerprintAndPlaceholders), from the same row
-    /// JSON the hash walks. NOT dumped.
+    /// The fingerprint's structural features, computed at graph build from
+    /// the same row JSON the hash walks. NOT dumped.
     #[serde(skip)]
     pub features: crate::matching::StructuralFeatures,
 }
@@ -97,11 +94,9 @@ pub struct FunctionGraph {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeclaratorInit {
     /// The declaration is not a variable declarator — a class declaration
-    /// hashes itself and stays matchable (:1446 `!isVariableDeclarator()
-    /// → true`).
+    /// hashes itself and stays matchable.
     NotDeclarator,
-    /// A variable declarator with no initializer (:1448 `if (!init)
-    /// return true`).
+    /// A variable declarator with no initializer — matchable.
     NoInit,
     /// A variable declarator whose init is a function or arrow expression
     /// — NOT matchable.
@@ -114,7 +109,7 @@ pub enum DeclaratorInit {
 }
 
 impl DeclaratorInit {
-    /// TS `isMatchableBinding`'s init verdict.
+    /// Whether a binding with this declaration shape is matchable.
     pub fn is_matchable(self) -> bool {
         !matches!(
             self,
@@ -133,20 +128,17 @@ pub struct ModuleBindingNode {
     /// The binding identifier's span (the row key + nameBinding).
     pub span: Span,
     pub name: String,
-    /// The binding's resolved symbol — the babel `Binding` OBJECT the TS
-    /// keys its reference-identity maps by;
-    /// oxc's SymbolId is the same resolved-identity standard the hash
-    /// placeholders use (07 §1). NOT dumped.
+    /// The binding's resolved symbol — the key of the reference-identity
+    /// maps; oxc's SymbolId is the same resolved-identity standard the hash
+    /// placeholders use. NOT dumped.
     #[serde(skip)]
     pub symbol: SymbolId,
     /// Spans of the dependency nodes — other module bindings' identifiers
-    /// and functions (wireModuleBindingCallees copies the dependency set).
+    /// and functions (a copy of the dependency set).
     pub internal_callees: Vec<Span>,
-    /// The functions that REFERENCE the binding — edge builder 4d
-    /// (addFunctionToBindingReferenceEdges, function-graph.ts:689): every
+    /// The functions that REFERENCE the binding — edge builder 4d: every
     /// resolved reference's nearest enclosing graph function's span.
-    /// `callerFnIds` and the binding fingerprint's
-    /// callerShapes both read it. NOT dumped (the moduleBindingRow carries
+    /// NOT dumped (the moduleBindingRow carries
     /// internalCallees only).
     pub callers: Vec<Span>,
     /// The declaration shape (see [`DeclaratorInit`]) — NOT dumped.
@@ -157,20 +149,19 @@ pub struct ModuleBindingNode {
     /// declaration, sorted + deduped) — the content resolver's
     /// first-violation rule reads them. NOT dumped.
     pub redeclared_spans: Vec<u32>,
-    /// The binding-match fingerprint's hash (chunk 2 — the literal-preserving
-    /// computeBindingFingerprint; None until that port lands).
+    /// The binding-match fingerprint's hash (literal-preserving); None when
+    /// the binding has no hashable content.
     pub fingerprint_hash: Option<String>,
 }
 
-/// The unified graph: functions + module-level bindings (the TS
-/// buildUnifiedGraph's two node kinds).
+/// The unified graph: functions + module-level bindings.
 #[derive(Debug)]
 pub struct UnifiedGraph {
     pub functions: Vec<GraphFunction>,
     pub module_bindings: Vec<ModuleBindingNode>,
     /// The call analysis' symbol -> function row map (a function's own
-    /// binding, or the var declarator whose init is the function — the TS
-    /// `handleIdentifierCallee` shapes). The naming graph's call-site pass
+    /// binding, or the var declarator whose init is the function). The
+    /// naming graph's call-site pass
     /// resolves callees through the SAME map (one owner of the question).
     pub function_by_symbol: HashMap<SymbolId, usize>,
 }
@@ -459,9 +450,7 @@ fn analyze_call_edges(
         };
         // Optional calls (`x?.()`, `a?.b()`) are calls: oxc folds them into
         // CallExpression (`call.optional` / an enclosing ChainExpression),
-        // and they edge exactly like plain calls. (The TS's Babel visitor
-        // never saw OptionalCallExpression and dropped them — finding #1,
-        // fixed after the cutover.)
+        // and they edge exactly like plain calls.
         //
         // THE EDGE SEMANTICS (babel's analyzeCallees is a RECURSIVE
         // traverse of each function's subtree): every ANCESTOR function of
@@ -531,7 +520,7 @@ fn analyze_call_edges(
 
 /// Build the function graph over the semantic: every function in the text
 /// is a row. Which code is a bundled third-party module is the UNPACKER's
-/// decision, made once (finding #80): the modules it extracted are vendor
+/// decision, made once: the modules it extracted are vendor
 /// files of their own, and a factory it kept in the app is app code — the
 /// graph never re-detects factories to skip.
 pub fn build_function_graph(
@@ -622,7 +611,7 @@ fn build_function_graph_with_json(
     // --- pass 2: call edges --------------------------------------------
     // The symbol -> function entry map: the symbol's DECLARATION resolves
     // to a function (its own node), or to a var declarator whose INIT is
-    // the function (the TS isFunctionBinding + declarator-init path).
+    // the function.
     let mut function_by_symbol: HashMap<SymbolId, usize> = HashMap::new();
     for (i, entry) in entries.iter().enumerate() {
         let node = nodes.get_node(entry.node_id);
@@ -675,9 +664,7 @@ fn build_function_graph_with_json(
 }
 
 /// Build the UNIFIED graph: the function half plus the module-level
-/// bindings with their dependency edges (the TS buildUnifiedGraph's
-/// module half — getModuleLevelBindings' node set, edge builders 4a/4b,
-/// wireModuleBindingCallees).
+/// bindings with their dependency edges (edge builders 4a/4b).
 ///
 /// `never_rename` is the run's never-rename lists (the toolchain's P7
 /// piece) and `layout` its bundle layout (P9 — which scope is "module
@@ -698,10 +685,9 @@ pub fn build_unified_graph(
     )
 }
 
-/// The module-binding eligibility (the TS's IsEligibleFn): the skip-set
-/// filter, or ALL-TRUE — the prior side's graph (prior-version.ts:284-288:
-/// prior binding names are all humanified, so every binding is a valid
-/// name source).
+/// The module-binding eligibility: the skip-set filter, or ALL-TRUE — the
+/// prior side's graph (prior binding names are all humanified, so every
+/// binding is a valid name source).
 #[derive(Clone, Copy, Debug)]
 pub enum Eligibility {
     SkipSet(crate::rename::eligibility::NeverRename),
@@ -890,8 +876,7 @@ fn binding_edges(
     function_by_symbol: &HashMap<SymbolId, usize>,
     functions: &[GraphFunction],
 ) {
-    // The declarator's init span (the TS: bindingPath.isVariableDeclarator()
-    // → init) — other declaration shapes earn no edges.
+    // The declarator's init span — other declaration shapes earn no edges.
     let init_span = {
         let decl_node = nodes.get_node(scoping.symbol_declaration(owner_symbol));
         let AstKind::VariableDeclarator(decl) = decl_node.kind() else {
@@ -960,15 +945,14 @@ fn in_span_run<T>(sorted: &[T], span: Span, start_of: impl Fn(&T) -> u32) -> &[T
     &sorted[lo..hi.max(lo)]
 }
 
-/// The binding-match fingerprint (buildBindingMatchFingerprint): the
+/// The binding-match fingerprint: the
 /// binding's CONTENT hashed LITERAL-PRESERVING (Verbatim — `var a = 4` and
 /// `var a = 2` must differ when comparing binding content). Content:
 /// a class declaration hashes ITSELF; a declarator's init; a bare declarator
-/// hashes the FIRST assignment's right side (the TS constantViolations[0]);
+/// hashes the FIRST assignment's right side (babel's `constantViolations[0]`);
 /// otherwise no fingerprint (the row omits the hash, the family skips it).
-/// The ESTree JSON of a module binding's hashable content — the TS
-/// `resolveBindingContentPath` + the
-/// constantViolations[0] rule. ONE owner for the content-subtree decision:
+/// The ESTree JSON of a module binding's hashable content. ONE owner for
+/// the content-subtree decision:
 /// [`binding_fingerprint_hash`] hashes it and `twins/role.rs` shingles it,
 /// and the two consumers MUST walk the same subtree (role.rs's former
 /// private copy re-scanned for redeclarations by `symbol_id.is_none()`,
@@ -1007,7 +991,7 @@ pub(crate) fn binding_content_estree(
                 // REDECLARATIONS (the other declarators of the same name)
                 // and the assignments, in source order. `var x, K5, K5`
                 // puts a redeclaration FIRST, which is not an
-                // AssignmentExpression — the TS's check aborts and the
+                // AssignmentExpression — there is no content and the
                 // fingerprint stays absent (the K5 zlib-counter case).
                 // (start, the AssignmentExpression's node) — None for a
                 // redeclaration marker, which never yields content.
@@ -1121,14 +1105,14 @@ fn build_module_bindings(
     let scoping = semantic.scoping();
 
     // The container scope: the layout's wrapper's own scope when a wrapper
-    // exists, else the program's (the TS targetScope).
+    // exists, else the program's.
     let wrapper = layout.find_wrapper(program, semantic);
     let Some(container_scope) = crate::cut::container_scope(semantic, wrapper.as_ref()) else {
         return Vec::new();
     };
 
-    // The eligible bindings, in symbol order (the TS's Object.entries is
-    // insertion order; the rows sort by key at write time anyway).
+    // The eligible bindings, in symbol order (the rows sort by key at
+    // write time anyway).
     let mut bindings: Vec<(SymbolId, String, Span)> = Vec::new();
     for symbol in scoping.iter_bindings_in(container_scope) {
         let name = scoping.symbol_name(symbol).to_string();
@@ -1149,7 +1133,7 @@ fn build_module_bindings(
         bindings.push((symbol, name, span));
     }
 
-    // The module-binding name set (the TS moduleBindingSet).
+    // The module bindings' symbols, each with its index in `bindings`.
     let binding_symbols: HashMap<SymbolId, usize> = bindings
         .iter()
         .enumerate()
@@ -1158,7 +1142,7 @@ fn build_module_bindings(
 
     // The resolved-reference table, span-start -> symbol (the same table
     // the hashes use). References inside an initializer are exactly the
-    // identifiers the TS's init.traverse visits that are NOT binding
+    // identifiers of the init's subtree that are NOT binding
     // identifiers (declarations are never references).
     let tables = crate::hash::serialize::SymbolTables::build(semantic);
     let write_ref_starts = excluded_ref_starts(nodes, scoping);
@@ -1279,8 +1263,8 @@ fn build_module_bindings(
         );
     }
     // Dedupe + sort (no Set iteration may leak); the rows themselves sort
-    // by span — oxc's symbol registration order is hoisting order, not
-    // the TS's insertion order, and the dump keys on spans anyway.
+    // by span — oxc's symbol registration order is hoisting order, and
+    // the dump keys on spans anyway.
     for r in &mut rows {
         r.internal_callees.sort_by_key(|s| (s.start, s.end));
         r.internal_callees.dedup();
@@ -1290,12 +1274,11 @@ fn build_module_bindings(
     rows
 }
 
-/// Edge builder 4d (addFunctionToBindingReferenceEdges,
-/// function-graph.ts:689): binding.callers — for each module binding,
+/// Edge builder 4d: binding.callers — for each module binding,
 /// every resolved reference's nearest enclosing GRAPH function. The
 /// babel `referencePaths` model is the oxc resolved references minus the
 /// positions babel records as constantViolations (see
-/// [`babel_reference_node_ids`]); `findEnclosingFunction` walks
+/// [`babel_reference_node_ids`]); [`nearest_row_function_from_ref`] walks
 /// the parent chain to the first Function ancestor — one that is not a
 /// graph row answers null, so a top-level
 /// reference adds nothing.
@@ -1326,10 +1309,9 @@ fn apply_binding_caller_edges(
 }
 
 /// The binding's declaration shape ([`DeclaratorInit`]) from the symbol's
-/// declaration node (the TS reads `binding.scope.bindings[binding.name]`
-/// .path — prior-version.ts:1444). The init is unparenthesized first:
-/// babel has no paren nodes, so `var x = (function(){})`'s init IS the
-/// function expression for the TS.
+/// declaration node. The init is unparenthesized first: babel has no
+/// paren nodes, so `var x = (function(){})`'s init IS the function
+/// expression.
 fn declarator_init_of(
     nodes: &AstNodes<'_>,
     scoping: &oxc_semantic::Scoping,
@@ -1358,7 +1340,7 @@ fn declarator_init_of(
 /// The oxc resolved references of `symbol` that correspond to babel's
 /// `binding.referencePaths` (see `binding_caller_indices` for the probe).
 /// Used by the binding-caller walk AND the member-key through-variable walk
-/// (both TS walks read `binding.referencePaths`).
+/// (both walks follow babel's `binding.referencePaths` model).
 pub fn babel_reference_node_ids(semantic: &Semantic<'_>, symbol: SymbolId) -> Vec<NodeId> {
     let scoping = semantic.scoping();
     scoping
@@ -1385,7 +1367,7 @@ pub fn babel_reference_node_ids(semantic: &Semantic<'_>, symbol: SymbolId) -> Ve
 ///
 /// Only a TARGET SLOT counts: the walk climbs through destructuring
 /// structure alone, so an identifier evaluated inside the left — a default
-/// value (`[a = mb++] = c`, finding #17), a computed key (`{[mb]: a}`), a
+/// value (`[a = mb++] = c`), a computed key (`{[mb]: a}`), a
 /// member object (`mb.x = c`) — is a reference, as is every update
 /// (`mb++`) and for-of/for-in target.
 pub(crate) fn is_babel_assignment_target(
@@ -1418,13 +1400,13 @@ pub(crate) fn is_babel_assignment_target(
     false
 }
 
-/// TS `findEnclosingFunction` from a reference NODE: walk the parent
+/// The enclosing graph function of a reference NODE: walk the parent
 /// chain; the first babel-Function ancestor decides. The oxc wrinkle is
 /// that a method's body sits under an inner Function node BELOW the
 /// MethodDefinition row (babel has ONE ClassMethod node) — so an unrowed
 /// Function whose parent is a method row continues through it, and any
-/// other unrowed Function/Arrow answers None (defensive since finding #80
-/// made every function a row; babel's `fnByNode.get(...) ?? null`).
+/// other unrowed Function/Arrow answers None (defensive: every function
+/// is a row).
 pub(crate) fn nearest_row_function_from_ref(
     nodes: &oxc_semantic::AstNodes<'_>,
     reference: NodeId,
@@ -1474,7 +1456,7 @@ pub(crate) fn nearest_row_function_from_ref(
 }
 
 /// The shouldSkipBinding skips (the third-party factory-body skip went
-/// with the naming-time factory scan, finding #80).
+/// with the naming-time factory scan).
 fn should_skip_binding(kind: &AstKind<'_>) -> bool {
     // Function declarations are processed as FunctionNodes.
     if matches!(kind, AstKind::Function(_)) {
@@ -1532,16 +1514,10 @@ fn function_node_for_symbol(
     symbol: SymbolId,
     function_by_symbol: &HashMap<SymbolId, usize>,
 ) -> Option<usize> {
-    // The graph registered exactly the shapes findFnForBinding edges —
-    // but the TS's findFnForBinding ALSO walks referencePaths for
-    // assignments (`x = function(){}`); the declarator/declaration shapes
-    // are the ones the wrapper scope's module bindings hit. Registered
-    // map first (declarator-inits + named functions).
-    // The graph registered exactly the shapes findFnForBinding edges:
-    // the function's own name binding (declarations / named expressions)
-    // and the declarator's binding when the init is the function. Any
-    // other symbol (e.g. `var x = someOtherFn`) finds no function in the
-    // TS either — findFnForBinding returns null there.
+    // The graph registered the function's own name binding (declarations /
+    // named expressions) and the declarator's binding when the init is the
+    // function: the shapes the wrapper scope's module bindings hit. Any
+    // other symbol (e.g. `var x = someOtherFn`) finds no function.
     function_by_symbol.get(&symbol).copied()
 }
 

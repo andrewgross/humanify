@@ -1,19 +1,15 @@
 //! `library corpus build <corpus>`: build a corpus's bundles from its
-//! apps' installs — the step before `freeze`. Ported from
-//! experiments/181 `kind_corpus.py build` (esbuild with exp100's recipe,
-//! webpack / rollup with the index's own recipe scripts, the store's
-//! pinned tools), experiments/150 `bun_corpus.py build` (Bun 1.4.0, both
-//! targets) and the helpers both import: experiments/100 `build.py`
-//! (`build_esbuild`, `build_bun`, `done`, `record`) and experiments/095
-//! `closure.py` (`run`, `bundle`'s retry loop, `install`, `entry`).
+//! apps' installs — the step before `freeze`. The kind corpora are built
+//! by esbuild, and by webpack / rollup with the index's own recipe
+//! scripts, all the store's pinned tools; the Bun corpora by Bun 1.4.0,
+//! for both targets.
 //!
-//! A build that already has its `build.json` is kept (the Python's
-//! `done`). An app that is not installed is installed (npm, `--before`
+//! A build that already has its `build.json` is kept ([`done`]). An app
+//! that is not installed is installed (npm, `--before`
 //! the index's as-of) when it is a CLI; an Electron app or VS Code
-//! extension reads its dependencies from GitHub through exp108's rule,
-//! which is not ported: such an app must already be installed. The DRAW
-//! (bun_corpus.py `plan` / `replace`, Python's seeded RNG) is not ported:
-//! its `plan.json` is the input.
+//! extension reads its dependencies from GitHub by a rule this crate
+//! does not have: such an app is refused unless already installed. The DRAW of the
+//! Bun apps is not made here either: its `plan.json` is the input.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -30,7 +26,7 @@ pub const KIND_ESBUILD: &str =
 pub const KIND_WEBPACK: &str = "/work/exp181-data/store/tools/webpack-5.111.1/webpack-build.cjs";
 pub const KIND_ROLLUP: &str = "/work/exp181-data/store/tools/rollup-4.64.5/rollup-build.mjs";
 pub const BUN: &str = "/work/tools/bun-1.4.0/node_modules/.bin/bun";
-/// bun_corpus.py `BEFORE`: the index's as-of, so no version it could not hold is installed.
+/// The index's as-of, so no version it could not hold is installed.
 pub const NPM_BEFORE: &str = "2026-10-15T23:59:59.999Z";
 const NPM_FLAGS: [&str; 7] = [
     "install",
@@ -42,7 +38,7 @@ const NPM_FLAGS: [&str; 7] = [
     "--loglevel=error",
 ];
 
-/// closure.py `run`: (exit code, stdout + stderr); 124 "timeout".
+/// Run one command: (exit code, stdout + stderr); 124 "timeout".
 fn run(cmd: &[String], cwd: &Path, timeout_s: u64) -> (i32, String) {
     let args: Vec<&str> = cmd[1..].iter().map(String::as_str).collect();
     let spawn = Spawn::new(&cmd[0], &args, Duration::from_secs(timeout_s))
@@ -76,14 +72,15 @@ pub struct Built {
     pub record: Value,
 }
 
-/// build.py `done`.
+/// Whether the build in `o` is recorded as ok; None when it has no
+/// readable `build.json`.
 fn done(o: &Path) -> Option<bool> {
     let text = std::fs::read_to_string(o.join("build.json")).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
     Some(v["ok"].as_bool() == Some(true))
 }
 
-/// The Bun node build's externals / loaders / format (exp150 recorded them).
+/// The Bun node build's recorded externals / loaders / format.
 struct Closure {
     externals: Vec<String>,
     loaders: Vec<String>,
@@ -111,7 +108,7 @@ fn bun_closure(slug: &str) -> Result<Closure, String> {
     })
 }
 
-/// build.py `build_esbuild` (the store's esbuild).
+/// The esbuild build (the store's esbuild).
 fn build_esbuild(d: &Path, o: &Path, cl: &Closure) -> Built {
     let fmt = if cl.esm { "esm" } else { "cjs" };
     let mut cmd: Vec<String> = [
@@ -139,7 +136,7 @@ fn build_esbuild(d: &Path, o: &Path, cl: &Closure) -> Built {
     }
 }
 
-/// kind_corpus.py `recipe_script`: the index's recipe script, renamed entry.js.
+/// A build by the index's recipe script, renamed entry.js.
 fn recipe_script(script: &str, d: &Path, o: &Path, cl: &Closure) -> Built {
     let fmt = if cl.esm { "esm" } else { "cjs" };
     let mut cmd: Vec<String> = vec![
@@ -259,7 +256,7 @@ fn node_module_pkgs(text: &str) -> Vec<String> {
     out
 }
 
-/// closure.py `bundle(d, tool=BUN, ...)`: Bun with the retry loop that
+/// Bun with the retry loop that
 /// finds the externals / loaders / ESM switch; (ok, externals, loaders, esm, log).
 fn bundle_bun(
     d: &Path,
@@ -342,7 +339,7 @@ fn bundle_bun(
     (false, externals, loaders, esm, tail(&last, 1500))
 }
 
-/// build.py `build_bun`, the top-level-await fallback to an ESM entry included.
+/// The Bun build, the top-level-await fallback to an ESM entry included.
 fn build_bun(d: &Path, o: &Path, target: &str) -> Built {
     let (mut ok, mut ext, mut ld, mut esm, mut log) = bundle_bun(d, o, "entry.cjs", target);
     if !ok && log.contains("top-level await") {
@@ -393,7 +390,7 @@ fn build_once(o: &Path, build: impl FnOnce() -> Built) -> Result<bool, String> {
 
 // ---------------------------------------------------------------- installs
 
-/// closure.py `install` + `entry` for a CLI app (its published version,
+/// Install a CLI app and write its entry (its published version,
 /// npm `--before` the index's as-of); a non-CLI app must be installed.
 fn ensure_installed(a: &Value, d: &Path) -> Result<(), String> {
     if d.join("entry.cjs").exists() && d.join(".installed").exists() {
@@ -427,7 +424,7 @@ fn ensure_installed(a: &Value, d: &Path) -> Result<(), String> {
         return Err(format!("install failed: {}", tail(&out, 600)));
     }
     std::fs::write(d.join(".installed"), "").map_err(|e| e.to_string())?;
-    // closure.py `entry` for a CLI: require its bin file(s) by path
+    // the entry of a CLI: require its bin file(s) by path
     let root = d.join("node_modules").join(name);
     let pkg: Value = std::fs::read_to_string(root.join("package.json"))
         .ok()
@@ -488,7 +485,7 @@ fn plan_apps() -> Result<(Vec<Value>, BTreeMap<String, Value>), String> {
 }
 
 /// Build `corpus`'s bundles under `root` (the bundler outputs' data dir:
-/// exp181's for the kind corpora, exp150's for Bun), `jobs` at a time;
+/// `KIND_DATA` for the kind corpora, `BUN_APPS` for Bun), `jobs` at a time;
 /// `only` limits the apps by slug. Writes / merges `<root>/built.json`.
 pub fn build(
     corpus: &str,
@@ -584,8 +581,8 @@ pub fn build(
     Ok(text)
 }
 
-/// Merge one kind's results into `<root>/built.json` (kind_corpus.py
-/// writes every kind of an app in one row; a row keeps its other kinds).
+/// Merge one kind's results into `<root>/built.json` (every kind of an
+/// app is in one row; a row keeps its other kinds).
 fn merge_built(root: &Path, kind: &str, results: &[(String, String, bool)]) -> Result<(), String> {
     let p = root.join("built.json");
     let mut rows: Vec<Map<String, Value>> = Vec::new();

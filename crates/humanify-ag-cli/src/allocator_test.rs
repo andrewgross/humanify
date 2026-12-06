@@ -1,11 +1,10 @@
-//! The builder's allocator (exp111). A build runs four workers, and each
+//! The builder's allocator. A build runs four workers, and each
 //! fingerprints bundles of up to tens of MB (an oxc AST, unit prints, a
 //! decoded sourcemap: ~1.5 GB at peak for the largest). Under glibc malloc
 //! every worker's arena kept the high-water mark of the biggest version it
 //! had met, so a long build's RSS ratcheted up with the versions it built
-//! (exp108: 31–35 GB per process after ~800 versions, one OOM-killed).
-//! mimalloc returns that memory between versions; the RSS curves are in
-//! experiments/111-builder-memory/README.md.
+//! (31–35 GB per process after ~800 versions, one OOM-killed).
+//! mimalloc returns that memory between versions.
 
 /// mimalloc's committed bytes right now, from its own statistics.
 fn mimalloc_committed() -> i64 {

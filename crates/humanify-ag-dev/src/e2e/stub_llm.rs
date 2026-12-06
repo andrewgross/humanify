@@ -1,7 +1,6 @@
 //! `cargo dev stub-llm serve [--port N]`: the ONE stub LLM
 //! (humanify-ag-testkit, answering `<id>Renamed` and module-file names)
-//! as a process, for by-hand runs (successor of running
-//! scripts/lib/stub-llm.ts by hand). Prints the `--endpoint` base URL,
+//! as a process, for by-hand runs. Prints the `--endpoint` base URL,
 //! then serves until its stdin closes or it is killed — blocking on the
 //! stdin read, never a sleep loop.
 

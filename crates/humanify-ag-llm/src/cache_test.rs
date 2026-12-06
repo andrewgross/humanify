@@ -1,7 +1,7 @@
-//! Port of src/llm/cached-provider.test.ts, fixture for fixture, plus the
-//! byte-format pins. The TS file's header: identical runs agree to ~±115
-//! noise lines within a serving session but drift by ±2.7k across
-//! sessions — caching by request makes repeated prompts deterministic.
+//! Tests of the response cache, plus the byte-format pins. Why it exists:
+//! identical runs agree to ~±115 noise lines within a serving session but
+//! drift by ±2.7k across sessions — caching by request makes repeated
+//! prompts deterministic.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -87,7 +87,7 @@ fn request(code: &str) -> LlmCall {
     }
 }
 
-/// exp233: the key is what the model sees. Two calls whose prompts are
+/// The key is what the model sees. Two calls whose prompts are
 /// byte-identical share one answer even when the request behind them
 /// differs in a field the prompts do not show (here the used-name set;
 /// the prompt shows at most its first 50 entries).
@@ -106,7 +106,7 @@ fn keys_on_the_prompts_not_on_fields_the_model_cannot_see() {
     assert_eq!(provider.key_of(&first), provider.key_of(&second));
 }
 
-/// exp233: and the other direction: two calls with the SAME request but
+/// And the other direction: two calls with the SAME request but
 /// different prompt bytes (a different name profile, or the used names in
 /// another order, both change the rendered text) are two questions.
 #[test]
@@ -210,7 +210,7 @@ fn zeroes_usage_on_hits_and_reports_counters() {
     assert_eq!((stats.hits, stats.misses, stats.writes), (1, 1, 1));
 }
 
-/// Errors are never cached; an EMPTY answer is (finding #57: it is the
+/// Errors are not cached; an EMPTY answer is (it is the
 /// answer the run acted on, and a replay must take the same path).
 #[test]
 fn caches_empty_responses_but_never_errors() {
@@ -237,7 +237,7 @@ fn caches_empty_responses_but_never_errors() {
     assert_eq!(after.renames, renames(&[("a", "beta")]));
 }
 
-/// The entry file is exactly what the TS writes: key order v, renames,
+/// The entry file's bytes: key order v, renames,
 /// finishReason, originalUsage; the shard is key[0..2]/key[2..].json.
 #[test]
 fn writes_the_entry_bytes_at_its_shard_path() {

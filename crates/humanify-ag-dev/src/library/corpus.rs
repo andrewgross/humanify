@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::committed::library::{self, CorpusEntry, LayerKind, LoadedCorpus};
 use crate::committed::sha256_hex;
 
-/// Scorer 7's origin-layer rules (origins.py `RULES7`), and scorers 10 and
+/// Scorer 7's origin-layer rules, and scorers 10 and
 /// 12's additions: a frozen origin layer must have been built with them.
 pub const RULES7: &[(&str, bool)] = &[("lazybody", true), ("chunk", true)];
 pub const RULES10: &[(&str, bool)] = &[("lazybody", true), ("chunk", true), ("via", true)];
@@ -245,7 +245,7 @@ pub fn rules_are(layer: &library::Layer, want: &[(&str, bool)]) -> bool {
     layer.blocks.get("rules") == Some(&Value::Object(want.into_iter().collect()))
 }
 
-/// `library corpus verify` (corpus.py `verify`): every frozen file, truth
+/// `library corpus verify`: every frozen file, truth
 /// and origin layer file against its manifest's sha. The lines name each
 /// file that moved; empty when the corpus is intact.
 pub fn verify(corpus: &Corpus) -> Vec<String> {

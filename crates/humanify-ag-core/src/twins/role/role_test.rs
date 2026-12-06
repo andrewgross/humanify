@@ -1,6 +1,5 @@
-//! Tests for the binding-role port ([`super`]) — TS original:
-//! `src/prior-version/binding-role.test.ts` (its 15 cases). The shingle
-//! walk is `matching::statement_align`'s babel-order walk (one owner).
+//! Tests for the binding role ([`super`]). The shingle walk is
+//! `matching::statement_align`'s babel-order walk (one owner).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -55,7 +54,7 @@ fn role_of(
 }
 
 // ---------------------------------------------------------------------------
-// computeBindingRole (TS describe #1)
+// compute_binding_role
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -214,7 +213,7 @@ fn scores_unrelated_contents_low() {
 }
 
 // ---------------------------------------------------------------------------
-// bindingRolesAgree (TS describe #2) — hand-built roles, no AST needed
+// binding_roles_agree — hand-built roles, no AST needed
 // ---------------------------------------------------------------------------
 
 fn role_with(hash: Option<&str>, shingles: &[&str], callee_ids: &[&str]) -> BindingRole {
@@ -260,7 +259,7 @@ fn agrees_on_shingle_overlap_at_or_above_the_floor() {
 
 #[test]
 fn content_free_elimination_is_opt_in() {
-    // exp066: symmetric content absence agrees by elimination, but ONLY for
+    // Symmetric content absence agrees by elimination, but ONLY for
     // callers whose own gates prove exclusivity — the twin tier's pairwise
     // comparison must NOT get it (the license is the CALLER's).
     let with_flag = binding_roles_agree(&content_free(), &content_free(), &HashMap::new(), true);

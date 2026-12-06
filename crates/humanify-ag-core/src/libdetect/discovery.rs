@@ -1,4 +1,4 @@
-//! Library discovery, report-only (exp095; docs/design/library-discovery.md
+//! Library discovery, report-only (docs/design/library-discovery.md
 //! §5–§7): which app statements are library code the bundler hoisted out of
 //! every module boundary. It reads the statement reference graph
 //! ([`crate::graph::references`]) and claims; it names, moves and renames
@@ -120,21 +120,21 @@ pub struct Claim {
 /// Which claims may support an index seed against the isolation veto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VetoSupport {
-    /// Claims after a fixpoint WITHOUT the MODULE rule (the default until
-    /// exp192). A module whose only claims are a fork's kept tables would otherwise
+    /// Claims after a fixpoint WITHOUT the MODULE rule. A module whose only
+    /// claims are a fork's kept tables would otherwise
     /// fill the app code around them and count the fill as the tables'
     /// support: on Claude Code 2.1.86 that kept 4.5 KB of the app's own
     /// keypress parser claimed as `ink`. Costs ~2.5 KB of real library
     /// claims per release (lab, 2.1.86–2.1.216).
     WithoutModule,
-    /// Every claim after the full fixpoint: the lab prototype's rule, the
-    /// recommended default since exp192 (experiments/192-veto-all-rules:
-    /// exp189 scored it on the cb64 index, recall +1.3..+2.8 points on the
-    /// Bun sets with precision held or up and app 0).
+    /// Every claim after the full fixpoint: the lab prototype's rule and
+    /// the recommended setting, though the default is still
+    /// [`VetoSupport::WithoutModule`] (scored on the cb64 index: recall +1.3..+2.8
+    /// points on the Bun sets with precision held or up and app 0).
     AllRules,
 }
 
-/// Which names a kept `/*!` banner may seed (exp106).
+/// Which names a kept `/*!` banner may seed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BannerNames {
     /// Any name the banner reader reads (the default).
@@ -146,8 +146,8 @@ pub enum BannerNames {
     Known,
 }
 
-/// What a helper source's own print says about an index seed (exp129,
-/// [`DiscoveryOptions::helper_prints`]).
+/// What a helper source's own print says about an index seed
+/// ([`DiscoveryOptions::helper_prints`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HelperPrints {
     /// The helper table is not read (the default).
@@ -186,7 +186,7 @@ impl HelperPrints {
     }
 }
 
-/// The tunables (design §5): the content floor a DOWN-CLASS start needs,
+/// The tunables (docs/design/library-discovery.md §5): the content floor a DOWN-CLASS start needs,
 /// the largest region queued for an index lookup, and what may support a
 /// seed against the isolation veto.
 #[derive(Clone, Copy, Debug)]
@@ -195,54 +195,54 @@ pub struct DiscoveryOptions {
     pub queue_cap: u32,
     pub max_rounds: u32,
     pub veto_support: VetoSupport,
-    /// The evidence-conflict guard (exp102; default off): an index seed or
+    /// The evidence-conflict guard (default off): an index seed or
     /// a propagated unit another family's index prints cover more of than
     /// the claimed family's is refused ([`Containment::outweighed`]).
     pub evidence_conflict: bool,
-    /// The literal-conflict guard (exp102; default off): a propagated
+    /// The literal-conflict guard (default off): a propagated
     /// unit carrying a long literal the index's literal table ties only to
     /// other families is refused ([`Containment::literal_contradicts`]).
     pub literal_conflict: bool,
-    /// The contested-cover floor (exp102; 0 = off): a propagated unit
+    /// The contested-cover floor (0 = off): a propagated unit
     /// another family's prints also speak for, of which the claimed
     /// family's prints cover less than this share, is refused
     /// ([`Containment::contested_thin`]).
     pub contested_cover: f64,
-    /// Which banner names seed (exp106; default [`BannerNames::Any`]).
+    /// Which banner names seed (default [`BannerNames::Any`]).
     pub banner_names: BannerNames,
-    /// The helper floor (exp106; 0 = off): an index print held by at least
+    /// The helper floor (0 = off): an index print held by at least
     /// this many package families is emitted helper code (a tsc / Babel /
     /// bundler helper every package that needs it inlines), no package's
     /// identity. A unit such prints cover at least half of is no seed and
     /// is refused to propagation ([`Containment::helper_dominated`]).
     pub helper_families: u32,
-    /// Helper-source prints (exp129; default off): an index seed whose
+    /// Helper-source prints (default off): an index seed whose
     /// unit's whole print the index's helper table holds is dropped
     /// ([`HelperPrints::Seed`]) or becomes the helper package's
     /// ([`HelperPrints::Credit`]). Unlike `helper_families`, commonness is
     /// not inferred: the helper table is the helper packages' own code.
     pub helper_prints: HelperPrints,
-    /// The payload floor (exp106; 0 = off): a propagated unit of at least
-    /// this many OWN bytes (exp113: a module wrapper is not its body), nine
+    /// The payload floor (0 = off): a propagated unit of at least
+    /// this many OWN bytes (a module wrapper is not its body), nine
     /// tenths of them inside string literals (a base64 wasm blob, an
     /// embedded data table), is refused unless the claimed family's own
     /// index evidence holds it (a print of it, or its long literal in the
-    /// family's files) or the payload names it (exp113: a base64 script
+    /// family's files) or the payload names it (a base64 script
     /// opening with the package's banner): the call that reaches a payload
     /// says nothing about whose payload it is
     /// ([`Containment::unbacked_payload`]).
     pub payload_min_bytes: u32,
     /// Read another family's evidence in the conflict guards
     /// (`evidence_conflict`, `contested_cover`) under the lookup's
-    /// specificity rule (exp106; default off): a print another family holds
+    /// specificity rule (default off): a print another family holds
     /// only in a module far bigger than the query's (a sponge package
     /// bundling the claimed package's code) is no rival.
     pub specific_rivals: bool,
     /// Join the package families by the metadata-derived links
     /// (`libindex/families-derived.json`, restricted to the index's
-    /// packages) wherever discovery asks "one family?" (exp106).
+    /// packages) wherever discovery asks "one family?".
     pub derived_families: bool,
-    /// The context-presence factor (exp114; 0 = off): a package every one
+    /// The context-presence factor (0 = off): a package every one
     /// of whose index seeds sits in a module group the package's index
     /// holds that unit's prints only in modules at least `factor` x the
     /// group's bytes + [`Self::context_presence_slack`] is no seed. A
@@ -252,9 +252,9 @@ pub struct DiscoveryOptions {
     /// package at its own size, the code came from the dependency, not the
     /// package ([`presence`]). Units in no module group are not judged.
     pub context_presence: f64,
-    /// The context-presence slack in bytes (exp114).
+    /// The context-presence slack in bytes.
     pub context_presence_slack: u64,
-    /// Shadow ties (exp114; default off): a package whose every index seed
+    /// Shadow ties (default off): a package whose every index seed
     /// is a TIE the structural rule would accept for another family too,
     /// while some such rival has a seed of its own (one only its family is
     /// accepted for) in the bundle, is the rival's shadow — a package
@@ -264,19 +264,19 @@ pub struct DiscoveryOptions {
     /// bigger than the package's own (the origin is the smaller context: a
     /// sponge with its own seeds must not absorb a real origin's ties).
     pub shadow_ties: bool,
-    /// Fence what the presence rules drop (exp114; default off): a dropped
+    /// Fence what the presence rules drop (default off): a dropped
     /// seed's unit is claimed by no one — neither the package nor a rival
     /// propagating into it — instead of left open (the code is ambiguous
     /// between a shipper and its origin; name neither).
     pub presence_fence: bool,
-    /// The declared-seed cap (exp112; 0 = off): a declared seed (a package
+    /// The declared-seed cap (0 = off): a declared seed (a package
     /// reader's text: an inlined `package.json`, a scoped error prefix)
     /// whose statement is bigger than this many bytes is no seed. A
     /// manifest literal inside a huge statement (a nested bundle's one
     /// factory holding many packages) says that package is somewhere in
     /// it, not that the statement is that package's.
     pub declared_max_bytes: u32,
-    /// The copy-presence share (exp121; 0 = off): an index seed of P is a
+    /// The copy-presence share (0 = off): an index seed of P is a
     /// COPY seed when another family Q holds at least this share of the
     /// nodes P's own prints cover there, each in an index module at most
     /// 1/[`Self::copy_presence_factor`] of P's module for the same print —
@@ -287,27 +287,27 @@ pub struct DiscoveryOptions {
     /// code ([`presence`]; fenced with [`Self::presence_fence`]). Judged per
     /// package: a scope sibling's own seeds do not vouch for P's copies.
     pub copy_presence: f64,
-    /// The copy-presence factor (exp121): how much smaller the origin's
+    /// The copy-presence factor: how much smaller the origin's
     /// module must be than the sponge's.
     pub copy_presence_factor: u64,
-    /// Prefer the origin (exp121): what [`Self::copy_presence`] drops
+    /// Prefer the origin: what [`Self::copy_presence`] drops
     /// becomes the seed of the owner co-holding the most of it in the
     /// smaller context (the code's origin), instead of no one's.
     pub copy_presence_origin: bool,
-    /// The copy-presence own share (exp121; 0 = any): a package shows in
+    /// The copy-presence own share (0 = any): a package shows in
     /// the bundle only when its NON-copy index seeds hold at least this
     /// share of its index seed bytes there; otherwise its copy seeds go
     /// (its own seeds stay). A sponge's one stray seed on its own code
     /// does not vouch for megabytes of inlined dependencies.
     pub copy_presence_own: f64,
-    /// Cut bundled CommonJS modules into their body statements (exp128;
-    /// default off): each statement of a factory body is a unit with its
+    /// Cut bundled CommonJS modules into their body statements (default
+    /// off): each statement of a factory body is a unit with its
     /// own prints, judged and propagated as a lazy module's body is, the
     /// factory a wrapper (the index side has always cut them so: its rows
     /// hold factory bodies). Off, a factory is one external unit the index
     /// cannot speak for.
     pub factory_bodies: bool,
-    /// The factory tie fence (exp132; default off; reads cut factories,
+    /// The factory tie fence (default off; reads cut factories,
     /// [`Self::factory_bodies`]): a bundled CommonJS module is ONE file of
     /// one package. When every index seed on its body statements is a TIE
     /// (the structural rule accepts another family for it too: a fork, a
@@ -318,7 +318,7 @@ pub struct DiscoveryOptions {
     /// One untied seed, or a declared or banner seed, keeps the module as it
     /// is.
     pub factory_tie_fence: bool,
-    /// The factory whole-print floor (exp132; default off; reads cut
+    /// The factory whole-print floor (default off; reads cut
     /// factories): a package names a bundled CommonJS module's statements
     /// only when at least one of its index seeds in that module is a WHOLE
     /// statement its family's index holds (or it has a declared or banner
@@ -327,7 +327,7 @@ pub struct DiscoveryOptions {
     /// module's file: they are dropped, and a module left with no seed is
     /// claimed by no one ([`factory_whole`]).
     pub factory_whole_seed: bool,
-    /// The whole-seed rule's cover exception (exp176; 0 = none; reads
+    /// The whole-seed rule's cover exception (0 = none; reads
     /// [`Self::factory_whole_seed`]): a bundled CommonJS module is backed
     /// for a family whose index prints cover at least this share of the
     /// module's nodes (summed over its body statements; per statement the
@@ -339,7 +339,7 @@ pub struct DiscoveryOptions {
     /// copy covers a part of a module, and a carrier holds the code only in
     /// a far bigger file: those keep the rule.
     pub factory_whole_cover: f64,
-    /// The factory banner check (exp132; default off; reads cut factories):
+    /// The factory banner check (default off; reads cut factories):
     /// a `/*!` banner seed on a body statement of a bundled CommonJS module
     /// is refused when another family's index prints cover more of that
     /// statement than the banner family's ([`Containment::outweighed`]: a
@@ -384,25 +384,22 @@ impl Default for DiscoveryOptions {
 }
 
 impl DiscoveryOptions {
-    /// The SHIPPED options: what `[library.discovery]` defaults to (exp109,
-    /// from experiments/106-matcher-hygiene's measured recommendation) —
-    /// exp102's three guards, read under `specific_rivals`, banner names the
-    /// index knows, metadata-derived families and the payload guard; since
-    /// exp117 (experiments/117-default-flip) also exp114's context presence
-    /// with its fence and exp112's declared cap, measured together on every
-    /// corpus on k2-all; and since 2026-10-15 (Andrew's call) `shadow_ties`,
+    /// The SHIPPED options: what `[library.discovery]` defaults to —
+    /// the guards, read under `specific_rivals`, banner names the
+    /// index knows, metadata-derived families and the payload guard; the
+    /// context presence with its fence and the declared cap, measured
+    /// together on every corpus on k2-all; `shadow_ties`,
     /// which removes fork claims on every webpack/rollup set for 1,035 wrong
-    /// bytes on test2-esbuild; and since 2026-10-16 exp121's copy presence at
+    /// bytes on test2-esbuild; the copy presence at
     /// its measured "v2" setting (0.1 / factor 4 / origin / own 0.1), clean
-    /// on all 19 sets on k2-all; and since 2026-10-21 exp128/exp132's
+    /// on all 19 sets on k2-all;
     /// factory_bodies with its tie fence, banner-index and whole-seed keys
     /// (precision at or above the previous default on every set, F0.5
-    /// +29..62 over both scopes); and since 2026-10-22 exp129's
-    /// `helper_prints = seed` (experiments/138-helpers-terser-flip:
-    /// precision at or above the previous default on all 21 sets); and
-    /// since exp176 (experiments/176-whole-seed) `factory_whole_cover =
+    /// +29..62 over both scopes);
+    /// `helper_prints = seed` (precision at or above the previous default
+    /// on all 21 sets); `factory_whole_cover =
     /// 0.95` (bun-dev +2.95 MB named, bun-held +0.79 MB, 0 wrong-family or
-    /// app bytes added on any set); and since exp192 `veto_support =
+    /// app bytes added on any set); and `veto_support =
     /// all-rules` ([`VetoSupport::AllRules`]).
     /// `helper_families` stays off.
     /// `Default` stays the engine's baseline (every guard off), which the
@@ -470,15 +467,15 @@ pub struct Discovery {
     /// DOWN-CLASS: unit → the package whose claim's closure reached it.
     pub library_class: BTreeMap<u32, String>,
     pub queue: Vec<QueueEntry>,
-    /// The claimed units' restoration answers (exp160), keyed by unit
+    /// The claimed units' restoration answers, keyed by unit
     /// print hash: the index's own claims only (evidence `Index` /
     /// `QueueIndex`), each hash's answer under the package that claimed
     /// it — a hash two different packages claim is contested evidence and
     /// carries nothing. Empty unless the lookup asked for it, and empty
     /// for an index without names tables (absence, never a guess).
     pub restorations: BTreeMap<String, crate::libindex::table::RestorationRow>,
-    /// The same answers with their application coordinates (exp160 Site
-    /// B): the bundle span of the print whose hash was captured and its
+    /// The same answers with their application coordinates:
+    /// the bundle span of the print whose hash was captured and its
     /// slots' symbols — the unpack applies these to the vendored bodies.
     /// One row per (unit, captured print); empty whenever [`Self::restorations`]
     /// is.
@@ -491,7 +488,7 @@ pub struct Discovery {
     /// The call-context census, when the lookup asked for it
     /// ([`IndexLookup::census`]).
     pub call_context: Vec<CallContextRow>,
-    /// The bundle's own packages ([`crate::modules::own_package`], exp183).
+    /// The bundle's own packages ([`crate::modules::own_package`]).
     pub own_packages: BTreeSet<String>,
     /// The own packages' claims, set apart from [`Self::claims`]: the
     /// app's code, which the index knows as a package (`own_fence`).
@@ -871,7 +868,7 @@ fn propose_down(v: &RoundView<'_, '_>, out: &mut Vec<(u32, u32)>) {
 /// unidentified units stay inside the group's statements? A member is
 /// LEAKY when it calls an unidentified unit outside the group, or an
 /// unidentified member that is leaky; one reverse pass over the group's
-/// edges answers every member (exp128: a per-member search was quadratic
+/// edges answers every member (a per-member search was quadratic
 /// in a large CommonJS module cut into its body statements).
 fn closed_members(v: &RoundView<'_, '_>, g: u32, members: &[u32]) -> Vec<bool> {
     let inside = |w: u32| v.group_of(w) == Some(g) && v.is_statement(w);
@@ -1038,7 +1035,7 @@ pub struct Containment<'c> {
     /// Rivals' prints count only under the specificity rule
     /// ([`DiscoveryOptions::specific_rivals`]).
     specific_rivals: bool,
-    /// Per unit, its own callees (the call-context rule, exp153; empty:
+    /// Per unit, its own callees (the call-context rule; empty:
     /// none known, so call context confirms nothing).
     callees: Vec<Vec<crate::libindex::callctx::Callee>>,
 }
@@ -1078,7 +1075,7 @@ impl<'c> Containment<'c> {
         }
     }
 
-    /// With each unit's own callees (exp153: the call-context rule reads
+    /// With each unit's own callees (the call-context rule reads
     /// them).
     pub fn with_callees(mut self, callees: Vec<Vec<crate::libindex::callctx::Callee>>) -> Self {
         self.callees = callees;
@@ -1201,8 +1198,8 @@ impl<'c> Containment<'c> {
             .min()
     }
 
-    /// The copy share of unit `u` as `package`'s (exp121,
-    /// [`DiscoveryOptions::copy_presence`]): over the prints `package`'s
+    /// The copy share of unit `u` as `package`'s
+    /// ([`DiscoveryOptions::copy_presence`]): over the prints `package`'s
     /// family covers `u` with (the whole print when the lookup reads it
     /// for the package, else its largest non-overlapping such function
     /// prints, at the row floor), the largest share of those nodes ONE other
@@ -1544,7 +1541,7 @@ impl<'c> Containment<'c> {
     }
 
     /// The helper packages whose own build holds unit `u`'s WHOLE print
-    /// (exp129; at or over the row floor), empty when none does.
+    /// (at or over the row floor), empty when none does.
     fn helper_source_owners(&self, u: u32) -> &[String] {
         use crate::libindex::units::UNIT_ROW_MIN_NODES;
         match self.prints.get(u as usize) {
@@ -1847,7 +1844,7 @@ fn isolated(
                 !(ambiguous && view.derives_only_from(w, seed.unit)) && same(p, q)
             })
         };
-        // exp153: the seed's own calls, read against the index's record
+        // The seed's own calls, read against the index's record
         let calls = || containment.is_some_and(|c| c.call_confirms(seed.unit, &seed.package));
         let supported = match containment.map_or(CallSupport::Off, |c| c.rules.call_context.veto) {
             CallSupport::Off => neighbour(),
@@ -1861,8 +1858,8 @@ fn isolated(
     out
 }
 
-/// The bundle-level presence rules on the index seeds (exp114;
-/// [`DiscoveryOptions::context_presence`], [`DiscoveryOptions::shadow_ties`]):
+/// The bundle-level presence rules on the index seeds
+/// ([`DiscoveryOptions::context_presence`], [`DiscoveryOptions::shadow_ties`]):
 /// a package's index seeds answer "is this code P's?" one unit at a time;
 /// these ask whether the bundle shows P AT ALL. Declarations and banners
 /// pass untouched, and a package with one keeps its index seeds.
@@ -2335,7 +2332,7 @@ fn candidate_queue(st: &State<'_>, groups: &Groups, cap: u32) -> Vec<QueueEntry>
     let mut queue = Vec::new();
     // Units whose closure is already known to pass the cap: a closure
     // reaching one passes it too (it holds that closure), so the search
-    // stops there (exp128: the same answers, without re-walking a large
+    // stops there (the same answers, without re-walking a large
     // CommonJS module's body for every statement that reaches it).
     let mut memo = ClosureMemo {
         too_big: vec![false; view.units() as usize],
@@ -2377,7 +2374,7 @@ struct ClosureMemo {
     /// Units whose closure passed the cap: a closure reaching one passes
     /// it too (it holds that closure).
     too_big: Vec<bool>,
-    /// Only with cut CommonJS modules (exp128; None otherwise, so a run
+    /// Only with cut CommonJS modules (None otherwise, so a run
     /// without them takes exactly the plain search): each candidate's
     /// region (search order, sorted, bytes). A candidate reaching a unit
     /// whose region holds the candidate has that very region (each reaches
@@ -2406,7 +2403,7 @@ fn bounded_closure(
     // The verdict is the closure's total, whatever the visiting order: a
     // unit's bytes count when it is first reached, so a unit calling
     // thousands (a cut CommonJS module's wrapper) stops the search as soon
-    // as the cap is passed (exp128).
+    // as the cap is passed.
     let size = |u: u32| u64::from(view.st.graph.units[u as usize].bytes);
     let mut seen = BTreeSet::from([v]);
     let mut order = vec![v];
@@ -2704,13 +2701,13 @@ pub struct DiscoveryRequest<'x> {
     /// The fixpoint's tunables.
     pub options: DiscoveryOptions,
     /// Every unit with its fingerprints in the report (`unitRows`): the
-    /// `discover` verb's scorer input (exp096). The pipeline never asks.
+    /// `discover` verb's scorer input. The pipeline does not ask.
     pub unit_prints: bool,
-    /// The call-context census in the report (`callContext`, exp153): the
+    /// The call-context census in the report (`callContext`): the
     /// `discover` verb's `--call-context`. The pipeline never asks.
     pub call_context: bool,
     /// The names-mode placement groups in the report
-    /// (`placementGroups`, library-names plan step 4, exp156). The FIRST
+    /// (`placementGroups`). The FIRST
     /// thing the pipeline asks for — a names-mode run only.
     pub placement_groups: bool,
     /// Where each byte of the bundle text came from, when the input was
@@ -2720,11 +2717,10 @@ pub struct DiscoveryRequest<'x> {
     /// The packages the run declares as the app's own
     /// (`library.own_packages`): they claim nothing ([`set_own_apart`]).
     pub own_packages: &'x [String],
-    /// The claimed units' restoration answers (exp160,
-    /// [`Discovery::restorations`]) — a names-mode run only.
+    /// The claimed units' restoration answers
+    /// ([`Discovery::restorations`]) — a names-mode run only.
     pub restoration: bool,
-    /// Where the index's whole-module answers live (library-names plan
-    /// step 4): a names-mode run reads `modules.<slice>.jsonl` out of the
+    /// Where the index's whole-module answers live: a names-mode run reads `modules.<slice>.jsonl` out of the
     /// loaded index's files and lets the placement planner move wholly
     /// claimed factories to `vendor/<package>/<file>`. None: no names mode.
     pub module_answers: Option<ModuleAnswersSource<'x>>,
@@ -2775,7 +2771,7 @@ pub struct IndexLookup<'x> {
     /// an instrument, the `discover` verb's `--call-context`).
     pub census: bool,
     /// Also capture the claimed units' restoration answers
-    /// ([`Discovery::restorations`], exp160) — a names-mode run only.
+    /// ([`Discovery::restorations`]) — a names-mode run only.
     pub restoration: bool,
 }
 
@@ -2887,7 +2883,7 @@ pub struct PlacementStatementRow {
     pub package: Option<String>,
 }
 
-/// One names-mode placement group (library-names plan step 4, exp156): a
+/// One names-mode placement group: a
 /// LAZY module's top-level statements in bundle order — the hoisted
 /// statements first, the module's wrapper statement LAST, its row folding
 /// the claims of the wrapper and its body. The head-last convention is
@@ -3005,7 +3001,7 @@ fn discover_unscoped(
     if options.banner_names == BannerNames::Known {
         seeds = known_banner_names(seeds, lookup.index);
     }
-    // exp160: the restoration capture keeps each matched print's slot
+    // The restoration capture keeps each matched print's slot
     // mapping beside it (Site B's application coordinates) — built only
     // in names mode (`restoration`); every other mode drops the mappings
     // exactly as before.
@@ -3019,7 +3015,7 @@ fn discover_unscoped(
             .collect(),
         None => crate::libindex::units::unit_prints(&units, &tables, &blurred),
     };
-    // exp127: `terser_slices = "auto"` reads the bundle's prints once,
+    // `terser_slices = "auto"` reads the bundle's prints once,
     // before any lookup
     lookup.index.decide_terser_slices(&prints, &lookup.rules);
     let looker = Looker {
@@ -3077,7 +3073,7 @@ fn discover_unscoped(
         profile,
         Some(&containment),
     ));
-    // exp183: the bundle's own package, decided once from the first
+    // The bundle's own package, decided once from the first
     // fixpoint's claims, is set apart from both passes.
     let own = own_fence::own_packages_of(ingest, &graph, statements, &found);
     let found = own_fence::set_apart(found, &own);
@@ -3152,7 +3148,7 @@ fn known_banner_names(
         .collect()
 }
 
-/// The restoration capture (exp160, library-names plan step 7): per unit
+/// The restoration capture: per unit
 /// the index ITSELF claimed (a seed with evidence `Index` or
 /// `QueueIndex`), the structural route's matched rows' restore answers,
 /// folded by print hash. Two rules of the fold:
@@ -3417,7 +3413,7 @@ struct Looker<'l> {
     graph: &'l ReferenceGraph,
     prints: &'l [Option<crate::libindex::units::StatementPrints>],
     /// The same prints with the slot mappings kept — names mode only
-    /// (exp160: the restoration capture's application coordinates).
+    /// (the restoration capture's application coordinates).
     named: &'l [Option<crate::libindex::units::NamedStatementPrints>],
     module_bytes: Vec<u64>,
     /// Per unit, its own callees ([`crate::libindex::callctx::bundle_callees`]).
@@ -3466,11 +3462,11 @@ impl Looker<'_> {
             .collect()
     }
 
-    /// The call-context census (exp153, an instrument: decides nothing):
+    /// The call-context census (an instrument: decides nothing):
     /// per statement unit any index row holds a print of, the structural
     /// rule's pick and every family holding it, each with how the unit's
     /// own callees sit in what the index records ([`CallContextRow`]) —
-    /// and, since exp155, the scoped fits and the flat `edges/2`
+    /// and the scoped fits and the flat `edges/2`
     /// recorders: which missing callees the index knows nowhere (silence)
     /// and which only another family records (the veto's evidence).
     fn call_context_rows(
@@ -3733,7 +3729,7 @@ pub struct PickRow {
     pub rowed_fit: Option<crate::libindex::callctx::Fit>,
     pub family_fit: Option<crate::libindex::callctx::Fit>,
     pub family_rowed_fit: Option<crate::libindex::callctx::Fit>,
-    /// The exp155 scoped fits (DOWN-only evidence, the flat `edges/2`
+    /// The scoped fits (DOWN-only evidence, the flat `edges/2`
     /// callee-print table): the pick's own owners under
     /// [`crate::libindex::callctx::FitScope::Known`] and its family under
     /// [`crate::libindex::callctx::FitScope::Family`] — an unheld callee
@@ -3761,8 +3757,8 @@ pub struct MissingCallee {
     pub nodes: u32,
     pub indexed: bool,
     pub in_family: bool,
-    /// The packages whose edges flat-record this print (exp155,
-    /// `edges/2`): a print below the row floor or inside another
+    /// The packages whose edges flat-record this print
+    /// (`edges/2`): a print below the row floor or inside another
     /// package's OUT-OF list owns no row of its own, and this is the only
     /// place it answers — `indexed` stays false while `recorded_by` names
     /// its recorders.
@@ -3791,7 +3787,7 @@ pub struct FamilyFit {
     pub specific: bool,
     pub fit: Option<crate::libindex::callctx::Fit>,
     pub rowed_fit: Option<crate::libindex::callctx::Fit>,
-    /// The exp155 scoped fits: this family's owners under
+    /// The scoped fits: this family's owners under
     /// [`crate::libindex::callctx::FitScope::Known`] and
     /// [`crate::libindex::callctx::FitScope::Family`] (None on an index
     /// without the flat table).
@@ -3904,7 +3900,7 @@ pub struct DiscoveryReport {
     pub packages: Vec<PackageRow>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub claims: Vec<ClaimRow>,
-    /// The bundle's own packages (exp183): never claimed, their rows are
+    /// The bundle's own packages: not claimed, their rows are
     /// [`Self::self_claims`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub own_packages: Vec<String>,
@@ -3926,8 +3922,8 @@ pub struct DiscoveryReport {
     /// ([`DiscoveryRequest::call_context`]; the `discover` verb).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub call_context: Vec<CallContextRow>,
-    /// The names-mode placement groups (library-names plan step 4,
-    /// exp156): one per lazy module, only when asked for
+    /// The names-mode placement groups: one per lazy module, only when
+    /// asked for
     /// ([`DiscoveryRequest::placement_groups`]; matching level `names`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub placement_groups: Vec<PlacementGroupRow>,
@@ -3935,19 +3931,19 @@ pub struct DiscoveryReport {
     /// for with the placement groups.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub placement_runs: Vec<super::runs::PlacementRunRow>,
-    /// The captured restoration answers (exp160), one per print hash in
+    /// The captured restoration answers, one per print hash in
     /// hash order, only when the lookup asked for them
     /// ([`IndexLookup::restoration`]; matching level `names`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub restorations: Vec<RestorationRowReport>,
-    /// The same answers with their application coordinates (exp160 Site
-    /// B): the unpack applies these to the vendored bodies — empty for a
+    /// The same answers with their application coordinates:
+    /// the unpack applies these to the vendored bodies — empty for a
     /// run that captured none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub restoration_applications: Vec<RestorationApplication>,
 }
 
-/// One captured restoration row (exp160): the print hash, the package
+/// One captured restoration row: the print hash, the package
 /// that claimed it, and the index's answer for it (`Absent` never
 /// appears — absence carries no row).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -3958,7 +3954,7 @@ pub struct RestorationRowReport {
     pub answer: crate::libindex::table::RestoreAnswer,
 }
 
-/// One captured answer's application coordinates (exp160 Site B): the
+/// One captured answer's application coordinates: the
 /// bundle span of the print whose hash was captured (the run's own whole
 /// or function print — every captured key is one) and its slots' symbols,
 /// slot ordinal → symbol id (`None` = a free identifier, never renamed).
@@ -4048,7 +4044,7 @@ impl DiscoveryReport {
         r
     }
 
-    /// The captured answers as the application's lookup map (exp160):
+    /// The captured answers as the application's lookup map:
     /// the report's rows are the single carried artifact — both readers
     /// (the naming era's CLI thread and the vendored bodies) rebuild this.
     pub fn restoration_map(&self) -> BTreeMap<String, crate::libindex::table::RestorationRow> {

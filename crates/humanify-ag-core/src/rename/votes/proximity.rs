@@ -1,15 +1,12 @@
-//! Proximity windowing for usedNames in large scopes (WP3.3) — TS
-//! original: `src/rename/proximity.ts`.
+//! Proximity windowing for usedNames in large scopes.
 //!
 //! When a scope has many bindings, module-level prompts only carry the
 //! PRESERVED (non-eligible) names declared or referenced near the batch's
-//! lines, plus the well-known globals. Ported here with WP3.3 (the doc-10
-//! placement); its consumer is the wave processor's prompt assembly
-//! (WP4.3), which supplies the per-name line data.
+//! lines, plus the well-known globals. Its consumer is the wave processor's
+//! prompt assembly, which supplies the per-name line data.
 
 /// A name's binding as the window reads it: the declaration line and the
-/// reference lines (TS `ProximityBinding` — both optional there, `None` /
-/// empty here).
+/// reference lines (`None` / empty when absent).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProximityBinding {
     pub decl_line: Option<u32>,
@@ -71,13 +68,13 @@ fn in_window(binding: Option<&ProximityBinding>, min_line: f64, max_line: f64) -
     binding.decl_line.is_some_and(within) || binding.ref_lines.iter().any(|&l| within(l))
 }
 
-/// The windowed usedNames, in insertion order
-/// (the TS returns a Set — well-known names first, then the preserved
+/// The windowed usedNames, in insertion order, each name once
+/// (well-known names first, then the preserved
 /// names in `all_used_names` order).
 ///
-/// `is_droppable` keeps the TS's `isEligible` reading — a name the ask
+/// `is_droppable` reads as "eligible for renaming" — a name the ask
 /// could itself rename is not worth the model's avoid-attention — with ONE
-/// extension (2026-09-28, the collision fix): the caller must NOT drop a
+/// extension (the collision fix): the caller KEEPS a
 /// name this run already APPLIED to a binding of the covered scopes
 /// (the caller combines eligibility with `RenameState::renamed_names_in`).
 /// An eligible-looking word that is taken is not "about to be renamed";
@@ -125,10 +122,9 @@ pub fn get_proximate_used_names<'a, S: AsRef<str>>(
         .fold(f64::NEG_INFINITY, f64::max)
         + PROXIMITY_RADIUS;
     for name in preserved {
-        // (a member already in the result is skipped — `alreadyIncluded`)
-        // `ownEntry(scopeBindings, name)`: an absent name — including one
-        // named after an Object.prototype member — is absent, so it is
-        // included "to be safe" (16-findings-queue #22, fixed TS-first).
+        // (a member already in the result is skipped)
+        // An absent name — including one named after an Object.prototype
+        // member — is absent, so it is included "to be safe".
         let binding = scope_binding(name);
         if in_window(binding.as_ref(), min_line, max_line) {
             push(&mut result, name);

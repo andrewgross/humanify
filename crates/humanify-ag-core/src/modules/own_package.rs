@@ -1,8 +1,8 @@
-//! What is this bundle's OWN package? (exp183; exp172's rules moved here.)
+//! What is this bundle's OWN package?
 //!
 //! A bundle can be a published package itself: a CLI the corpus installs
 //! and bundles from `node_modules/<cli>/bin/…`, an app the index also
-//! knows because some other indexed package depends on it (exp177: the
+//! knows because some other indexed package depends on it (the
 //! `agents` SDK depends on `just-bash`, so the index records just-bash's
 //! code as `just-bash`, and the just-bash CLI's own code was claimed as a
 //! library). The app's own package is never a library of the app. This
@@ -13,12 +13,12 @@
 //!   reference graph's module groups and the claims, once the fixpoint
 //!   has run. Claims of an own package are set apart (`selfClaims`), never
 //!   claims: the code is app code, named like app code.
-//! - the CommonJS app-module decision (`modules::app_factories`, exp172):
+//! - the CommonJS app-module decision (`modules::app_factories`):
 //!   the extracted factories, which it keeps in the app.
 //!
 //! The evidence, each read from what the run sees (never a file name):
 //!
-//! - **The entry** (exp183): the modules the bundle RUNS (its trailing
+//! - **The entry**: the modules the bundle RUNS (its trailing
 //!   glue calls them: `X();`, `module.exports = X();`, `export default
 //!   X();`). When the index claims MOST of every entry module's bytes as
 //!   one package P, the bundle is P — a library is never the program
@@ -27,16 +27,16 @@
 //!   the rule the fence asks
 //!   ([`own_packages_from_entries`]): at discovery scope the front rules
 //!   are unsound — an unclaimed module is no proof of app code there.
-//! - **The front's manifest** (exp172): the entry's unattributed modules
+//! - **The front's manifest**: the entry's unattributed modules
 //!   require P's inlined `package.json` (a CLI reading its own version).
-//! - **Mutual require** (exp172): P's modules and the entry's
+//! - **Mutual require**: P's modules and the entry's
 //!   unattributed modules require each other (the app calls into P and P
 //!   calls back; a library never calls app code).
 //!
 //! The front rules are refused when any module of another package
 //! requires one of P's (a library depends on P, so P is a dependency).
 //! The entry rule is not: the entry is the app by construction. The
-//! front rules answer the app-module decision's question (exp172, where
+//! front rules answer the app-module decision's question (where
 //! their census validated them) and only that asker uses them.
 //!
 //! Name-blind on purpose: a package is own only through the bundle's
@@ -61,7 +61,7 @@ pub struct ModuleEvidence {
     /// The module's original source path, when the bundler kept it.
     pub source_path: Option<String>,
     /// Never the app's: an app text asset, or a factory whose references
-    /// cannot be planned (exp172).
+    /// cannot be planned.
     pub excluded: bool,
     /// The modules this module's code requires (indices into the same
     /// list).
@@ -215,7 +215,7 @@ fn entry_package(evidence: &[ModuleEvidence], entries: &[usize]) -> Option<Strin
     agreed.cloned()
 }
 
-/// The front rules (exp172): manifest and mutual require, refused when
+/// The front rules: manifest and mutual require, refused when
 /// another package depends on the candidate.
 fn front_packages(evidence: &[ModuleEvidence], entries: &[usize]) -> BTreeSet<String> {
     let required_by = required_by(evidence);

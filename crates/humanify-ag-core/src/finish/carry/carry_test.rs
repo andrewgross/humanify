@@ -1,5 +1,5 @@
 //! The bundle carry finds the wrapper body through the run's bundle
-//! layout (review R9, 2026-10-04) — never by "the first function whose
+//! layout (review R9) — not by "the first function whose
 //! body has exactly N statements", the rule it used to carry its own.
 
 use oxc_allocator::Allocator;

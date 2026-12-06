@@ -1,14 +1,14 @@
-//! The graph-row lifecycle (WP3.2) — TS original: `src/rename/lifecycle.ts`.
+//! The graph-row lifecycle.
 //!
 //! A node is handled exactly once, so every legal transition is
-//! pending → settled; a second write is a double-handling bug and panics
-//! (the TS throws). The Rust graph rows carry no state, so the transfer
+//! pending → settled; a second write is a double-handling bug and panics.
+//! The graph rows carry no state, so the transfer
 //! stage keeps one [`Lifecycle`] per function row and per module-binding
 //! row (parallel to `UnifiedGraph::functions` / `module_bindings`).
 
 use crate::rename::validated::scopes::BindingId;
 
-/// One prior-version name transfer (TS `TransferPair`): `old_name` is the
+/// One prior-version name transfer: `old_name` is the
 /// fresh (minified) name, `new_name` the prior name it inherits, `binding`
 /// the exact binding the pair targets (resolved through the placeholder
 /// slot at match time) — None for a POSITIONAL pair (close-match signature

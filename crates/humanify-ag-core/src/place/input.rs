@@ -1,11 +1,11 @@
-//! The split's input: the shipped text's wrapper-body statements — TS
-//! `stableSplitFromCode`'s prologue (parse, `findWrapperFunction`, the body
-//! block, `body.length < 2 → null`, `body.map(statementHash)`).
+//! The split's input: the shipped text's wrapper-body statements (parse,
+//! find the wrapper function, take its body block, refuse fewer than two
+//! statements, hash each statement).
 //!
 //! The statements come from the SAME inventory the twins gate uses
 //! ([`crate::twins::statement_inventory_from_json`]) with the wrapper gate
-//! REQUIRED: the TS returns null (and the pipeline fails loud) when the
-//! code is not one wrapper IIFE, so there is no program-body fallback here.
+//! REQUIRED: a text that is not one wrapper IIFE gives no split input (and
+//! the pipeline fails loud), so there is no program-body fallback here.
 //!
 //! The ≥50-binding half of the gate reads the text at hand by default
 //! ([`split_input`]); a split that knows the run's ORIGINAL input bundle
@@ -28,8 +28,7 @@ pub struct SplitInput {
     pub body: Vec<Value>,
     /// Each statement's `[start, end)` in the shipped text (UTF-8 bytes).
     pub spans: Vec<(u32, u32)>,
-    /// The rename-invariant statement hash per statement (the Rust bytes;
-    /// a gate may substitute the TS's — see `placement_dump`).
+    /// The rename-invariant statement hash per statement.
     pub hashes: Vec<String>,
 }
 
@@ -44,8 +43,7 @@ pub enum SplitInputError {
     NotSplittable(&'static str),
 }
 
-/// The prior release's top-level statement TEXTS — prior-version.ts's
-/// `MatcherCarry.statementTexts` (`topLevelStatements(priorGraph)`): the
+/// The prior release's top-level statement TEXTS: the
 /// wrapper body's statements when the wrapper gate passes, else the
 /// program's, each sliced from the text. The wrapper is the one the run's
 /// bundle `layout` finds.
@@ -77,8 +75,8 @@ pub fn top_level_statement_texts(
         .collect())
 }
 
-/// Parse `text` and take its wrapper body. `Err` wherever the TS returns
-/// null: a parse failure, no wrapper, or fewer than two statements. The
+/// Parse `text` and take its wrapper body. `Err` on a parse failure, no
+/// wrapper, or fewer than two statements. The
 /// ≥50 wrapper-binding threshold is measured on `text` itself — the right
 /// default for every text that has no recorded ORIGINAL (prior releases,
 /// the standalone owners, the tests). The wrapper is the one the run's
@@ -116,7 +114,7 @@ pub fn split_input_with_original_bundle(
     }
     let wrapper = match original_binding_count {
         // The input settled "is this really a bundled app?"; the text at
-        // hand only owes the GRAMMAR (the tight WP1.5 recognition — a
+        // hand only owes the GRAMMAR (the tight recognition — a
         // non-bundle stays unsplittable however bundled its input was).
         Some(_) => layout.recognize_wrapper(ingest.program, ingest.semantic()),
         None => layout.find_wrapper(ingest.program, ingest.semantic()),

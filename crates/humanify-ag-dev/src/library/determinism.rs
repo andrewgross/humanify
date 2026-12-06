@@ -1,4 +1,4 @@
-//! `library determinism` (experiments/096 `determinism.py`): are two runs
+//! `library determinism`: are two runs
 //! of one configuration byte-identical? Compares the two labels' raw
 //! discovery reports (they carry no label name), then their cards and
 //! summaries with the `label` key aside. On success writes `bands.json`:

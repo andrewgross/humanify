@@ -1,7 +1,5 @@
-//! The runnable scaffold against the real TS's outputs
-//! (test/parity/wp54-scaffold.json, written by
-//! test/parity/wp54-scaffold-probe.ts), plus the ported unit cases of
-//! src/split/runnable-scaffold.test.ts.
+//! The runnable scaffold against the frozen spec
+//! (test/parity/wp54-scaffold.json), plus unit cases.
 // io: test code reads fixtures and writes scratch trees; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -90,8 +88,8 @@ fn resolved_versions_match_the_ts() {
 #[test]
 fn the_walk_up_starts_from_the_resolved_directory() {
     // `path.resolve` normalizes `..` LEXICALLY before the walk: from
-    // `<root>/x/../a/b` the walk visits a/b, a, root — never `x`. The
-    // oracle runs pass `$REPO/../claude-code-versions/...`, and a raw
+    // `<root>/x/../a/b` the walk visits a/b, a, root — not `x`. A
+    // run may pass `$REPO/../claude-code-versions/...`, and a raw
     // parent walk from there visits `$REPO` (which HAS node_modules).
     let fx = fixture();
     let (root, _deep) = installed_tree(&fx, "dotdot");

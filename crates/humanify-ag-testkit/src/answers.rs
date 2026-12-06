@@ -1,7 +1,6 @@
-//! The deterministic answer policies of the one stub LLM (ported from
-//! `scripts/lib/stub-llm.ts`). Each derives its answer ONLY from the
-//! request bytes — never randomness, never the clock — so a pipeline run
-//! against the stub is reproducible end to end.
+//! The deterministic answer policies of the one stub LLM. Each derives its
+//! answer ONLY from the request bytes — no randomness, no clock —
+//! so a pipeline run against the stub is reproducible end to end.
 
 use sha2::{Digest, Sha256};
 

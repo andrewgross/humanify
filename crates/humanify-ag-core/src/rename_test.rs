@@ -1,11 +1,11 @@
-//! Eligibility tests — fixture generated from the TS (test/parity/skip-list.json)
-//! plus the two pattern rules' TS-derived cases.
+//! Eligibility tests — the frozen fixture (`test/parity/skip-list.json`)
+//! plus the two pattern rules' cases.
 
 use crate::rename::eligibility::{NeverRename, create_skip_set, is_eligible};
 use humanify_ag_model::detection::{BundlerType, MinifierType};
 
-/// The skip-sets are a VERBATIM port — the committed fixture (generated
-/// from src/rename/skip-list.js over all six bundler+minifier combos) is
+/// The skip-sets are held to the committed fixture
+/// (`test/parity/skip-list.json`, all six bundler+minifier combos): it is
 /// the exact-equality oracle.
 #[test]
 fn skip_sets_match_the_ts_fixture_exactly() {
@@ -34,7 +34,7 @@ fn skip_sets_match_the_ts_fixture_exactly() {
     }
 }
 
-/// TS-derived pattern cases: rename-eligibility.test.ts's shapes.
+/// The pattern rules' cases.
 #[test]
 fn pattern_rules_match_the_ts() {
     // hard skip-set
@@ -71,7 +71,7 @@ fn pattern_rules_match_the_ts() {
     assert!(!is_eligible("", NeverRename::UNIVERSAL));
 }
 
-/// Toolchain review R20: swc's helper names are ONE list. The never-rename
+/// swc's helper names are ONE list. The `NeverRename`
 /// set holds all of them; minifier DETECTION fires only on the ones marked
 /// as markers — `_inherits` and `_extends` are Babel's helper names too
 /// (`_extends({}, y)` is Babel output), so seeing one says nothing about
