@@ -22,6 +22,10 @@ pub struct Pairs {
     #[serde(rename = "_libraryIndex")]
     pub _library_index_note: String,
     pub library_index: String,
+    #[serde(rename = "_ownPackages")]
+    pub _own_packages_note: String,
+    /// The index packages that ship the app's own code.
+    pub own_packages: Vec<String>,
     pub llm: PairsLlm,
     pub pairs: Vec<Pair>,
 }

@@ -9,6 +9,7 @@ humanify-config| [split]
 humanify-config| enabled = true
 humanify-config| [library]
 humanify-config| index = "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84"
+humanify-config| own_packages = ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"]
 cargo :: build --release --locked -p humanify-cli (in <TMP>/work/neutrality-baseline-src)
 <TMP>/work/neutrality-baseline-src/target/release/humanify (in <REPO>) :: --help
 <TMP>/work/neutrality-baseline-src/target/release/humanify (in <REPO>) HUMANIFY_API_KEY=local :: <TMP>/inputs/claude-code-2.1.86/binary-decompiled/src/entrypoints/index.js --config <TMP>/work/neutrality-baseline.toml --endpoint http://127.0.0.1:9/v1 --model openai/gpt-oss-20b -o <TMP>/work/neutrality-baseline --prior-version <TMP>/priors/2.1.85-rebased/.humanify/humanified.js 
@@ -20,6 +21,7 @@ humanify-config| [split]
 humanify-config| enabled = true
 humanify-config| [library]
 humanify-config| index = "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84"
+humanify-config| own_packages = ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"]
 run-config| {
 run-config|   "kind": "neutrality",
 run-config|   "baseline": "baseline",

@@ -54,3 +54,32 @@ fn a_launch_argv_keeps_the_golden_order() {
         "in.js --config c.toml --endpoint http://e/v1 --model m -o o --prior-version p.js -vv"
     );
 }
+
+#[test]
+fn library_settings_are_the_index_the_own_packages_then_the_run_s_sets() {
+    let own = s(&["@acme/cli", "@acme/sdk"]);
+    let sets = s(&[
+        "naming.batch_size=10",
+        "library.own_packages=@acme/cli,@acme/sdk",
+    ]);
+    assert_eq!(
+        library_settings(Some("/ix"), &own, &sets),
+        s(&[
+            "library.index=/ix",
+            "library.own_packages=[\"@acme/cli\",\"@acme/sdk\"]",
+            "naming.batch_size=10",
+        ])
+    );
+    assert_eq!(
+        render_config(&library_settings(Some("/ix"), &own, &[])).unwrap(),
+        "[library]\nindex = \"/ix\"\nown_packages = [\"@acme/cli\", \"@acme/sdk\"]\n"
+    );
+    assert_eq!(
+        library_settings(
+            None,
+            &[],
+            &s(&["library.matching=off", "library.own_packages="])
+        ),
+        s(&["library.matching=off"])
+    );
+}

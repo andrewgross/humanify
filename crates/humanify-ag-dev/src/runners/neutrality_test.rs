@@ -230,6 +230,7 @@ fn the_legacy_leg_takes_its_settings_as_the_flags_it_had() {
         pipeline_sets: Vec::new(),
         naming_mode: "off".into(),
         library_index: None,
+        own_packages: Vec::new(),
     };
     let pairs = crate::committed::eval::pairs(&repo).unwrap().value;
     let status = run(&ctx, &cfg, &pairs, &JsValue::Null);

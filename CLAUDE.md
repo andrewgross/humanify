@@ -364,7 +364,11 @@ opt-out. Which index a names run needs is the bundle's KIND, its detected packin
 writes off mode's bytes (recorded as `libraryMatching` `outcome: skipped`, which
 the eval refuses to score). An explicit `--library-index` that does not fit the
 kind fails. `cargo dev eval score` always hands names launches the prebuilt full index
-(pairs.json `libraryIndex`) and never a run-time build. **Every label has a
+(pairs.json `libraryIndex`) and never a run-time build. Every launch that
+reads that index (`eval score`, `eval walk`, `eval neutrality`, `run stub`)
+is also handed pairs.json `ownPackages` as `library.own_packages`;
+`--pipeline-set library.own_packages=a,b` replaces the list and an empty
+value hands none. **Every label has a
 NAMING MODE** (`pipeline.json` `namingMode`; labels before exp171 read as
 `off`). Neutrality across the flip must run in off mode.
 
