@@ -26,7 +26,14 @@ fn absent_blocks_are_omitted_and_the_always_written_ones_are_present() {
             .contains_key("bindingResolutionStats")
     );
     assert!(v["renameClaims"].is_object());
-    for absent in ["vendorNaming", "coverage", "reask", "llmCalls", "inputLink"] {
+    for absent in [
+        "vendorNaming",
+        "coverage",
+        "reask",
+        "llmCalls",
+        "inputLink",
+        "unboundNames",
+    ] {
         assert!(v.get(absent).is_none(), "{absent} is omitted when absent");
     }
 }

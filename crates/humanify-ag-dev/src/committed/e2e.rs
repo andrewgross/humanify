@@ -52,6 +52,8 @@ pub struct Expect {
     pub assets: Option<Vec<String>>,
     /// Strings that must stay in the output.
     pub stays: Option<Vec<String>>,
+    /// Markers whose lines the next release's tree must hold unchanged.
+    pub same_lines: Option<Vec<String>>,
     /// Markers by the top-level folder they must land in (`src`, `vendor`).
     pub placement: Option<BTreeMap<String, Vec<String>>>,
 }

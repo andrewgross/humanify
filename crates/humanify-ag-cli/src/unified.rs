@@ -479,6 +479,7 @@ fn pipeline_body(
         outcome,
         fresh,
         path,
+        unbound,
         ..
     }) = &last
     {
@@ -512,6 +513,7 @@ fn pipeline_body(
                     config,
                     library: &library,
                     input_link: input_link.as_ref(),
+                    unbound,
                 },
                 renderer,
             )?;
@@ -1456,6 +1458,8 @@ struct NamedFile {
     outcome: NamingOutcome,
     path: std::path::PathBuf,
     fresh: String,
+    /// The unbound names the file's formatted text had, renamed or left.
+    unbound: humanify_ag_core::unbound::UnboundReport,
     marks: crate::layout_stage::FormatMarks,
 }
 
@@ -1528,7 +1532,16 @@ impl NamingRun<'_> {
             let bridge = self
                 .era_bridge
                 .filter(|b| file.path.ends_with(&b.runtime_file));
-            let formatted = self.format_one(&code, &file.path, true)?;
+            let mut formatted = self.format_one(&code, &file.path, true)?;
+            // Unbound renamer names get their fixed names here, before the
+            // graph reads the text.
+            let unbound = humanify_ag_core::unbound::name_unbound_in(
+                &mut formatted,
+                self.config.name_profile,
+            );
+            if let Some(line) = unbound.summary() {
+                renderer.message(&line);
+            }
             let library = formatted
                 .library_carry
                 .map(humanify_ag_core::libdetect::function_carry::LibraryClassification::Carried);
@@ -1551,6 +1564,7 @@ impl NamingRun<'_> {
                     outcome,
                     path: file.path.clone(),
                     fresh: formatted.text,
+                    unbound,
                     marks: crate::layout_stage::FormatMarks {
                         statements: formatted.statement_origins,
                         depths: formatted.statement_depths,
@@ -1704,6 +1718,8 @@ struct RunLevelStats<'a> {
     /// The chunk link, when the input was a Bun code-split layout: the
     /// `inputLink` block.
     input_link: Option<&'a humanify_ag_core::unpack::chunk_link::LinkReport>,
+    /// The unbound names of the named file: the `unboundNames` block.
+    unbound: &'a humanify_ag_core::unbound::UnboundReport,
 }
 
 /// A record as a JSON value (the diagnostics' run-level blocks).
@@ -1754,6 +1770,7 @@ fn write_stats_json(
     stats.config = Some(run.config.record());
     stats.library_matching = Some(run.library.outcome(run.config.library.matching));
     stats.input_link = run.input_link.map(|link| link.to_json());
+    stats.unbound_names = run.unbound.summary().map(|_| to_json(run.unbound));
     crate::writers::write_eval_stats(Path::new(dest), &stats)
         .map_err(|e| Crash(node_fs_error(&e, "open", dest)))?;
     renderer.message(&format!("Eval stats written to {dest}"));

@@ -972,6 +972,7 @@ impl NamingOutcome {
             library_matching: None,
             llm_calls: None,
             input_link: None,
+            unbound_names: None,
             prompt_guard: Some(prompt_guard_stats(
                 &self.processor,
                 self.pre_sweep.as_ref(),

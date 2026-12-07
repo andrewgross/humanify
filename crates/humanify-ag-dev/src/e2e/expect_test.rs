@@ -105,6 +105,7 @@ fn expect() -> Expect {
         apart: None,
         assets: None,
         stays: None,
+        same_lines: None,
         placement: None,
     }
 }
@@ -252,5 +253,24 @@ fn stays_passes_a_vendor_file_that_kept_its_path_and_names_one_that_moved() {
     assert_eq!(
         stays_failures(&marks, &fresh, &Files::new()),
         vec!["unpack: no vendor file holds \"YAML-MARK\" in both releases"]
+    );
+}
+
+#[test]
+fn same_lines_passes_lines_the_next_release_holds_unchanged_and_names_one_that_differs() {
+    let fresh = files(&[("src/a.js", "x = typeof unbound1 == 1;\ny = 2;")]);
+    let same = files(&[("src/b.js", "z = 3;\nx = typeof unbound1 == 1;")]);
+    let other = files(&[("src/a.js", "q = typeof unbound1 == 1;")]);
+    let marks = ["typeof unbound1".to_string()];
+    assert!(same_lines_failures(&marks, &fresh, &same).is_empty());
+    assert_eq!(
+        same_lines_failures(&marks, &fresh, &other),
+        vec![
+            "hop: the line(s) holding \"typeof unbound1\" differ across the release: [\"x = typeof unbound1 == 1;\"] became [\"q = typeof unbound1 == 1;\"]"
+        ]
+    );
+    assert_eq!(
+        same_lines_failures(&marks, &Files::new(), &same),
+        vec!["hop: no line holds \"typeof unbound1\" in the fresh tree"]
     );
 }
