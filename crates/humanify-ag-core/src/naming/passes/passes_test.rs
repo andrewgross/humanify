@@ -1009,3 +1009,46 @@ fn a_sweep_target_past_line_500_is_shown_in_its_window() {
     assert_eq!(r.not_shown, 0, "nothing needed refusing");
     assert_eq!(r.targets_asked, r.targets_shown);
 }
+
+/// The class-id floor over `text`, rendered.
+fn floor_derived(text: &str, profile: crate::rename::name_profile::NameProfile) -> (String, usize) {
+    let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
+    let allocator = Allocator::default();
+    let ingest = Ingest::parse_unambiguous(&allocator, text);
+    let semantic = ingest.semantic();
+    let taint = collect_eval_with_taint(semantic);
+    let mut state = RenameState::new(semantic, Anchor::Fresh, profile);
+    let result =
+        super::floor_passes::derive_expression_inner_names(semantic, &mut state, &eligible, &taint);
+    (render_program(semantic, &state), result.derived)
+}
+
+#[test]
+fn a_class_expression_with_a_three_letter_renamer_name_takes_its_owners_name() {
+    use crate::rename::name_profile::NameProfile;
+    // Digitless three-letter names are not minted by shape (they read like
+    // words): the owner's descriptive name is what makes them candidates.
+    let text = "var CliUserError, registry = {};\nCliUserError = class Fcn extends Error {};\nregistry.JwtInvalidError = class nJe extends Error {\n  static make() {\n    return new nJe();\n  }\n};\n";
+    let (out, derived) = floor_derived(text, NameProfile::Bun);
+    assert_eq!(derived, 2, "{out}");
+    assert!(
+        out.contains("CliUserError = class CliUserError extends Error"),
+        "{out}"
+    );
+    assert!(
+        out.contains("registry.JwtInvalidError = class JwtInvalidError extends Error"),
+        "{out}"
+    );
+    assert!(out.contains("return new JwtInvalidError();"), "{out}");
+}
+
+#[test]
+fn a_class_expression_named_with_a_word_or_in_unminified_code_keeps_its_name() {
+    use crate::rename::name_profile::NameProfile;
+    let words = "var registry = {}, module = {};\nregistry.KeyStore = class Map extends Object {};\nregistry.Parser = class Parser {};\nmodule.exports = class Doc {};\n";
+    let (out, derived) = floor_derived(words, NameProfile::Bun);
+    assert_eq!((out.as_str(), derived), (words, 0));
+    let text = "var registry = {};\nregistry.JwtInvalidError = class nJe extends Error {};\n";
+    let (out, derived) = floor_derived(text, NameProfile::NotMinified);
+    assert_eq!((out.as_str(), derived), (text, 0));
+}

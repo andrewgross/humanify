@@ -184,13 +184,17 @@ fn bodies_are_joined_in_path_order_and_returned_in_input_order() {
 }
 
 #[test]
-fn a_body_with_a_lone_surrogate_ships_as_extracted_and_the_rest_still_carry() {
-    let surrogate = "function(e,t){var r=\"\\uD800-\\uDFFF\";t.exports=r}";
+fn a_body_with_lone_surrogates_is_named_and_carries_like_any_other() {
+    // Every literal form a lone surrogate reaches the ESTree JSON through:
+    // a string, a template (cooked text), a regex class and a tagged
+    // template, beside a well-formed pair.
+    let surrogate = "function(e,t){var r=\"\\uD800-\\uDFFF\",n=`\\uDC00`,i=/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])/,o=\"\\uD83D\\uDE00\",a=String.raw`\\uD800`;t.exports=[r,n,i,o,a]}";
+    let bodies = [
+        body("vendor/semver/functions/coerce.js", SEMVER_LIKE, &[]),
+        body("vendor/xml/chars.js", surrogate, &[]),
+    ];
     let first = name_vendor_bodies(
-        &[
-            body("vendor/semver/functions/coerce.js", SEMVER_LIKE, &[]),
-            body("vendor/xml/chars.js", surrogate, &[]),
-        ],
+        &bodies,
         None,
         &config(),
         &namer("prior"),
@@ -199,20 +203,22 @@ fn a_body_with_a_lone_surrogate_ships_as_extracted_and_the_rest_still_carry() {
     )
     .expect("runs")
     .expect("named");
-    assert_eq!(first.texts[1], surrogate, "shipped as extracted");
-    assert_eq!(
-        first.skipped,
-        vec![(
-            "vendor/xml/chars.js".to_string(),
-            super::Skip::LoneSurrogate
-        )]
+    assert!(first.skipped.is_empty(), "{:?}", first.skipped);
+    assert!(first.outcome.output_valid);
+    let named = &first.texts[1];
+    assert!(
+        named.contains("var priorR = \"\\uD800-\\uDFFF\""),
+        "{named}"
     );
+    assert!(named.contains("priorN = `\\uDC00`"), "{named}");
+    assert!(
+        named.contains("/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])/"),
+        "{named}"
+    );
+    assert!(named.contains("String.raw`\\uD800`"), "{named}");
     let namer = namer("fresh");
     let out = name_vendor_bodies(
-        &[
-            body("vendor/semver/functions/coerce.js", SEMVER_LIKE, &[]),
-            body("vendor/xml/chars.js", surrogate, &[]),
-        ],
+        &bodies,
         Some(&first.joined),
         &config(),
         &namer,
@@ -223,14 +229,15 @@ fn a_body_with_a_lone_surrogate_ships_as_extracted_and_the_rest_still_carry() {
     .expect("named");
     assert!(out.prior_used, "the prior is read");
     assert!(asked(&namer).is_empty(), "asked {:?}", asked(&namer));
-    assert_eq!(out.texts[0], first.texts[0]);
+    assert_eq!(out.texts, first.texts);
 }
 
 #[test]
-fn a_body_with_a_line_too_long_for_a_prompt_ships_as_extracted() {
+fn a_body_with_a_line_too_long_for_a_prompt_is_formatted_and_named_from_a_cut_line() {
+    use crate::naming::code_window::MAX_PROMPT_LINE_CHARS;
     let long = format!(
         "function(e,t){{var r=\"{}\";t.exports=r}}",
-        "x".repeat(super::MAX_LINE_CHARS + 1)
+        "x".repeat(MAX_PROMPT_LINE_CHARS + 1)
     );
     let namer = namer("asked");
     let out = name_vendor_bodies(
@@ -246,15 +253,38 @@ fn a_body_with_a_line_too_long_for_a_prompt_ships_as_extracted() {
     )
     .expect("runs")
     .expect("named");
-    assert_eq!(out.texts[0], long);
-    assert!(out.texts[1].contains("askedQ"), "{}", out.texts[1]);
+    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
     assert!(
-        !asked(&namer).iter().any(|a| a == "r"),
-        "{:?}",
-        asked(&namer)
+        out.texts[0].starts_with("function (askedE, askedT) {\n  var askedR = \"xxx"),
+        "{}",
+        &out.texts[0][..80]
     );
-    assert_eq!(
-        out.skipped,
-        vec![("vendor/hl/lang.js".to_string(), super::Skip::LongLine)]
+    assert!(
+        out.texts[0].contains(&"x".repeat(MAX_PROMPT_LINE_CHARS + 1)),
+        "the code keeps the whole line"
     );
+    assert!(out.texts[1].contains("askedQ"), "{}", out.texts[1]);
+    let calls = namer.calls();
+    let about_r: Vec<_> = calls
+        .iter()
+        .filter(|c| c.request.identifiers.iter().any(|i| i == "r"))
+        .collect();
+    assert!(!about_r.is_empty(), "r is asked");
+    for call in &calls {
+        let longest = call
+            .user_prompt
+            .lines()
+            .map(|l| l.chars().count())
+            .max()
+            .unwrap_or(0);
+        assert!(
+            longest <= MAX_PROMPT_LINE_CHARS,
+            "a prompt line of {longest} characters"
+        );
+    }
+    assert!(
+        about_r[0].user_prompt.contains("var r = \"xxx"),
+        "the declaration is shown"
+    );
+    assert!(about_r[0].user_prompt.contains("characters omitted"));
 }

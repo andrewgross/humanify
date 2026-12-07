@@ -36,9 +36,20 @@ use crate::babel_view::unparen;
 /// Where app text assets are written (the layout owns the folder names).
 pub use crate::place::layout::ASSETS_DIR;
 
-/// The text a factory function exports when its WHOLE body is
-/// `<module>.exports = <text>`, `<module>` being its second parameter.
-pub fn exported_text(function: &Expression<'_>) -> Option<String> {
+/// A factory whose WHOLE body is `<module>.exports = <value>`, `<module>`
+/// being its second parameter.
+struct ModuleExport {
+    /// Each parameter's span when it is a plain identifier.
+    params: Vec<Option<oxc_span::Span>>,
+    has_rest: bool,
+    /// The `<module>` reference of the assignment.
+    object: oxc_span::Span,
+    /// The value when it is a text: a string literal, or a template
+    /// literal with no `${}`.
+    text: Option<String>,
+}
+
+fn module_export(function: &Expression<'_>) -> Option<ModuleExport> {
     let (params, assignment) = match unparen(function) {
         Expression::ArrowFunctionExpression(a) => (
             &a.params,
@@ -62,12 +73,13 @@ pub fn exported_text(function: &Expression<'_>) -> Option<String> {
     let AssignmentTarget::StaticMemberExpression(target) = &assign.left else {
         return None;
     };
-    let target_is_module_exports = target.property.name == "exports"
-        && matches!(&target.object, Expression::Identifier(o) if o.name == module.name);
-    if !target_is_module_exports {
+    let Expression::Identifier(object) = &target.object else {
+        return None;
+    };
+    if target.property.name != "exports" || object.name != module.name {
         return None;
     }
-    match unparen(&assign.right) {
+    let text = match unparen(&assign.right) {
         Expression::StringLiteral(s) => Some(s.value.to_string()),
         Expression::TemplateLiteral(t) if t.expressions.is_empty() => Some(
             t.quasis
@@ -76,7 +88,70 @@ pub fn exported_text(function: &Expression<'_>) -> Option<String> {
                 .collect(),
         ),
         _ => None,
+    };
+    Some(ModuleExport {
+        params: params
+            .items
+            .iter()
+            .map(|p| match &p.pattern {
+                BindingPattern::BindingIdentifier(id) => Some(id.span),
+                _ => None,
+            })
+            .collect(),
+        has_rest: params.rest.is_some(),
+        object: object.span,
+        text,
+    })
+}
+
+/// The text a factory function exports when its WHOLE body is
+/// `<module>.exports = <text>`, `<module>` being its second parameter.
+pub fn exported_text(function: &Expression<'_>) -> Option<String> {
+    module_export(function)?.text
+}
+
+/// An asset factory's text with its two parameters named `exports` and
+/// `module` and the wrapper formatted. None when it is not exactly a
+/// two-identifier-parameter factory whose body exports a text. The body
+/// holds no other identifier, so the two names bind nothing else.
+pub fn named_factory(body: &str) -> Option<String> {
+    use crate::naming::vendor_bodies::{join_bodies, split_bodies};
+    let source = join_bodies([body]);
+    let export = {
+        let allocator = oxc_allocator::Allocator::default();
+        let ingest = crate::ingest::Ingest::parse_unambiguous(&allocator, &source);
+        let [Statement::ExpressionStatement(statement)] = ingest.program.body.as_slice() else {
+            return None;
+        };
+        if !ingest.errors.is_empty() {
+            return None;
+        }
+        module_export(&statement.expression)?
+    };
+    export.text.as_ref()?;
+    let [Some(first), Some(second)] = export.params.as_slice() else {
+        return None;
+    };
+    if export.has_rest {
+        return None;
     }
+    let mut renamed = source;
+    // Last span first, so earlier offsets stay valid.
+    for (span, name) in [
+        (export.object, "module"),
+        (*second, "module"),
+        (*first, "exports"),
+    ] {
+        renamed.replace_range(span.start as usize..span.end as usize, name);
+    }
+    // A text the formatter or the split refuses is left as written.
+    let Ok(formatted) = crate::format::format_file(&renamed, &Default::default(), &[]) else {
+        return None;
+    };
+    let Ok(mut bodies) = split_bodies(&formatted.text, 1) else {
+        return None;
+    };
+    bodies.pop()
 }
 
 /// The one expression a block body consists of: exactly one expression

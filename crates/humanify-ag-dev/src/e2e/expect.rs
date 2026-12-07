@@ -11,6 +11,10 @@
 //! - `assets` — app text asset files expected in the fresh tree;
 //! - `stays` — markers whose file (under `src/` or `vendor/`) keeps its
 //!   path across the release, and the name other files require it under;
+//! - `sameLines` — markers whose lines in `src/` read the same in the fresh
+//!   tree and in the next release's tree;
+//! - `notRenamedLeftovers` — the fresh run's count of identifiers that
+//!   still wear the minifier's name with no declared reason;
 //! - `placement` — markers that must sit in `src/` or `vendor/` and NOT on
 //!   the other side.
 
@@ -314,6 +318,57 @@ pub fn stays_failures(markers: &[String], fresh: &Files, prior: &Files) -> Vec<S
                 }
             }
             _ => out.push(format!("unpack: no file holds \"{m}\" in both releases")),
+        }
+    }
+    out
+}
+
+/// The `notRenamedLeftovers` expectation against the fresh run's stats
+/// file text (None: not written or not read).
+pub fn leftover_failures(expected: Option<u64>, stats: Option<&str>) -> Vec<String> {
+    let Some(expected) = expected else {
+        return Vec::new();
+    };
+    let block = stats
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        .map(|v| v["minifiedLeftovers"].clone())
+        .unwrap_or_default();
+    let Some(found) = block["reasons"]["notRenamed"].as_u64() else {
+        return vec!["leftovers: the fresh run's stats file has no minifiedLeftovers block".into()];
+    };
+    if found == expected {
+        return Vec::new();
+    }
+    vec![format!(
+        "leftovers: {found} identifier(s) still wear the minifier's name with no declared reason, \
+         expected {expected} (first: {})",
+        block["examples"]
+    )]
+}
+
+/// The trimmed lines holding `marker`, sorted.
+fn lines_holding(files: &Files, marker: &str) -> Vec<String> {
+    let mut out: Vec<String> = files
+        .iter()
+        .flat_map(|(_, text)| text.lines())
+        .filter(|l| l.contains(marker))
+        .map(|l| l.trim().to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+/// Each `sameLines` marker whose lines differ between the two releases.
+pub fn same_lines_failures(markers: &[String], fresh: &Files, prior: &Files) -> Vec<String> {
+    let mut out = Vec::new();
+    for m in markers {
+        let (a, b) = (lines_holding(fresh, m), lines_holding(prior, m));
+        if a.is_empty() {
+            out.push(format!("hop: no line holds \"{m}\" in the fresh tree"));
+        } else if a != b {
+            out.push(format!(
+                "hop: the line(s) holding \"{m}\" differ across the release: {a:?} became {b:?}"
+            ));
         }
     }
     out

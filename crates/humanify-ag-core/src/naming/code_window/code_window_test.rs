@@ -222,3 +222,54 @@ fn the_code_window_size_is_the_selections_own() {
     assert!(fits_at_default_pads(&[50, 150, 250], 300, MAX_CODE_LINES));
     assert!(!fits_at_default_pads(&[50, 150, 250], 300, 100));
 }
+
+#[test]
+fn a_text_with_no_over_long_line_is_shown_as_it_is() {
+    let line = "x".repeat(MAX_PROMPT_LINE_CHARS);
+    let text = format!("var a = 1;\n{line}\nvar b = 2;");
+    let shown = clip_long_lines(&text, &[]);
+    assert!(matches!(shown, std::borrow::Cow::Borrowed(_)));
+    assert_eq!(shown, text);
+}
+
+#[test]
+fn an_over_long_line_keeps_its_head_its_tail_and_says_what_it_left_out() {
+    let line = format!("var r = \"{}\";", "x".repeat(MAX_PROMPT_LINE_CHARS));
+    let text = format!("function f() {{\n{line}\n}}");
+    let shown = clip_long_lines(&text, &[]).into_owned();
+    let lines: Vec<&str> = shown.split('\n').collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!((lines[0], lines[2]), ("function f() {", "}"));
+    assert!(lines[1].starts_with("var r = \"xxxx"));
+    assert!(lines[1].ends_with("xxxx\";"));
+    assert!(lines[1].contains(" … ["));
+    assert!(lines[1].contains(" characters omitted] … "));
+    assert!(
+        lines[1].chars().count() < 4_000,
+        "{}",
+        lines[1].chars().count()
+    );
+}
+
+#[test]
+fn a_name_asked_about_stays_visible_in_the_middle_of_an_over_long_line() {
+    let pad = "y".repeat(MAX_PROMPT_LINE_CHARS / 2);
+    let line = format!("var s = `{pad}${{q1 + 1}}{pad}`;");
+    let hidden = clip_long_lines(&line, &[]).into_owned();
+    assert!(!crate::naming::shown::shows(&hidden, "q1"));
+    let shown = clip_long_lines(&line, &["q1".to_string()]).into_owned();
+    assert!(crate::naming::shown::shows(&shown, "q1"), "{shown}");
+    assert!(shown.contains("${q1 + 1}"));
+    assert_eq!(shown.matches("characters omitted").count(), 2);
+}
+
+#[test]
+fn an_over_long_line_is_counted_in_characters_not_bytes() {
+    let line = "é".repeat(MAX_PROMPT_LINE_CHARS);
+    assert!(matches!(
+        clip_long_lines(&line, &[]),
+        std::borrow::Cow::Borrowed(_)
+    ));
+    let over = "é".repeat(MAX_PROMPT_LINE_CHARS + 1);
+    assert!(clip_long_lines(&over, &[]).chars().count() < 4_000);
+}

@@ -592,6 +592,16 @@ pub struct EvalStats {
     /// ONLY when the input was such a layout; absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_link: Option<serde_json::Value>,
+    /// The `unboundNames` block: every unbound renamer name the run gave
+    /// a fixed name, with the evidence, and every one it left, with why.
+    /// Written only when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unbound_names: Option<serde_json::Value>,
+    /// The `minifiedLeftovers` block: how many identifiers of the output
+    /// still wear the minifier's name, by reason (the app text, the vendor
+    /// bodies, the unbound names left, the vendor bodies left unformatted).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minified_leftovers: Option<serde_json::Value>,
 }
 
 impl EvalStats {

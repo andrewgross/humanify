@@ -14,10 +14,12 @@
 //! changes a global lookup, and `typeof Bun !== "undefined"` is a feature
 //! check whose answer flips if the name is rewritten. So this drives
 //! the reports and the vendor content key's choice of slots
-//! (`super::vendor_content`), and no rename. If something ever wants to
-//! rename on the strength of it,
-//! that caller needs a different and much stronger justification than "not
-//! in our list".
+//! (`super::vendor_content`), and no rename on its own strength: a caller
+//! that renames needs a different and much stronger justification than
+//! "not in our list". The one such caller is `crate::unbound`, which reads
+//! this list only to drop candidates and renames on other evidence (a
+//! renamer-shaped name whose every use is unreachable or behind a
+//! `typeof` test of itself).
 //!
 //! The module also owns the function fingerprint's frozen globals
 //! vocabulary ([`is_fingerprint_global`], at the end) — a different

@@ -37,6 +37,7 @@ pub mod similarity;
 pub mod toolchain;
 pub mod trail;
 pub mod twins;
+pub mod unbound;
 pub mod unpack;
 
 #[cfg(test)]

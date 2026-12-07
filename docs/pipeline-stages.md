@@ -65,6 +65,17 @@ stage places beside the scaffold (`finish::scaffold::write_embedded_files`).
 Every stage builds the output tree in memory (`core::output_tree`); the
 shell writes it once, after the finish (cli `output_tree::write_tree`).
 
+Between stages 6 and 7 the shell gives every UNBOUND renamer name a fixed
+one (`unbound::name_unbound_in`): a short name no scope of the program
+declares and no host defines, such as Bun's rewrite of an ES module's free
+`module` (`typeof R4_ == "object" && R4_ && !R4_.nodeType && R4_`) or a
+variable of unreachable code whose declaration the minifier dropped. The
+renamer draws another name every build and no later stage renames a
+reference without a binding; the match key keeps free names as written, so
+the fixed name (`unbound1`, numbered innermost function first) has to be in
+the text before the graph is built. A name the evidence does not cover is
+left and counted; the stats file's `unboundNames` block lists both.
+
 Stage 9 has a step that decides stage 11's FILE names (2026-10-06,
 docs/design/module-naming.md): when the bundle's module markers describe
 it (the rule the split method reads, `place::method::markers_describe_bundle`),

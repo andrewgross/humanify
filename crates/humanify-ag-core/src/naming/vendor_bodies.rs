@@ -60,28 +60,15 @@ pub struct VendorNaming {
 pub enum Skip {
     /// The formatter's strict parse refused it.
     Unformattable,
-    /// It holds a lone UTF-16 surrogate escape (`"\uD800"`): the ESTree
-    /// serialization every side of the match reads cannot carry one, so
-    /// one such body would cost every OTHER body its prior.
-    LoneSurrogate,
-    /// A formatted line longer than [`MAX_LINE_CHARS`]: no prompt window
-    /// can show it inside the model's context (highlight.js keyword
-    /// tables, symbol lists — 7 calls refused at 33–84k tokens).
-    LongLine,
 }
 
 impl Skip {
     pub fn as_str(self) -> &'static str {
         match self {
             Skip::Unformattable => "unformattable",
-            Skip::LoneSurrogate => "lone-surrogate",
-            Skip::LongLine => "long-line",
         }
     }
 }
-
-/// The longest formatted line a named body may hold (chars).
-pub const MAX_LINE_CHARS: usize = 20_000;
 
 /// The joined text: one `(<body>);` statement per body, in the given order.
 pub fn join_bodies<'b>(bodies: impl IntoIterator<Item = &'b str>) -> String {
@@ -227,48 +214,9 @@ pub fn name_vendor_bodies<P: NameProvider>(
 // default: legacy, untriaged: a Result error becomes a value here
 #[allow(clippy::map_err_ignore)]
 fn format_body(text: &str) -> Result<String, Skip> {
-    if has_lone_surrogate_escape(text) {
-        return Err(Skip::LoneSurrogate);
-    }
-    let formatted = crate::format::format_file(&join_bodies([text]), &Default::default(), &[])
-        .map_err(|_| Skip::Unformattable)?
-        .text;
-    if formatted
-        .lines()
-        .any(|l| l.chars().count() > MAX_LINE_CHARS)
-    {
-        return Err(Skip::LongLine);
-    }
-    Ok(formatted)
-}
-
-/// A `\uXXXX` escape of a UTF-16 surrogate that is not one half of a
-/// high-low pair. Conservative: an escaped backslash before `u` counts too.
-// default: legacy, untriaged: a Result error becomes a value here
-#[allow(clippy::disallowed_methods)]
-fn has_lone_surrogate_escape(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let unit_at = |at: usize| -> Option<u16> {
-        if bytes.get(at) != Some(&b'\\') || bytes.get(at + 1) != Some(&b'u') {
-            return None;
-        }
-        let hex = text.get(at + 2..at + 6)?;
-        u16::from_str_radix(hex, 16).ok()
-    };
-    let mut i = 0;
-    while i + 6 <= bytes.len() {
-        match unit_at(i) {
-            Some(0xD800..=0xDBFF) => {
-                if !matches!(unit_at(i + 6), Some(0xDC00..=0xDFFF)) {
-                    return true;
-                }
-                i += 12;
-            }
-            Some(0xDC00..=0xDFFF) => return true,
-            _ => i += 1,
-        }
-    }
-    false
+    crate::format::format_file(&join_bodies([text]), &Default::default(), &[])
+        .map(|formatted| formatted.text)
+        .map_err(|_| Skip::Unformattable)
 }
 
 /// The vendored factory bodies the unpack wrote under `vendor/` (the

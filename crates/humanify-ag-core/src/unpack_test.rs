@@ -1795,6 +1795,41 @@ fn an_unchanged_app_text_asset_keeps_the_identifier_an_earlier_pair_carried() {
     assert!(runtime.contains(&format!("{kept}()")), "{runtime}");
 }
 
+#[test]
+fn an_app_text_asset_is_written_with_named_parameters_whatever_the_minifier_drew() {
+    let bundle = |exports: &str, module: &str| {
+        TEXT_ASSETS_BUNDLE.replacen(
+            "(exports,module)=>{module.exports=\"## Environment",
+            &format!("({exports},{module})=>{{{module}.exports=\"## Environment"),
+            1,
+        )
+    };
+    let first = TempDir::new("asset-params1");
+    hop_with(&bundle("TW3", "dA1"), &first.0, None, |_| {
+        Some("react".into())
+    });
+    let written = fs::read_to_string(first.0.join("src/_assets/environment.js")).unwrap();
+    assert!(
+        written.starts_with("(exports, module) => {\n  module.exports = \"## Environment"),
+        "{written}"
+    );
+    let second = TempDir::new("asset-params2");
+    hop_with(&bundle("m2J", "bJT"), &second.0, Some(&first.0), |_| {
+        Some("react".into())
+    });
+    let again = fs::read_to_string(second.0.join("src/_assets/environment.js")).unwrap();
+    assert_eq!(again, written);
+    let id = |dir: &std::path::Path| {
+        let entries = factories(&read_manifest(dir));
+        s(
+            entry_with(&entries, "## Environment", dir),
+            "runtimeIdentifier",
+        )
+        .to_string()
+    };
+    assert_eq!(id(&second.0), id(&first.0));
+}
+
 // ---- declared library identity ------------------------------
 
 /// A bundle holding one highlight.js language definition (built the way

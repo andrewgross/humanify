@@ -700,8 +700,19 @@ pub fn build_module_level_retry_prefix(
 /// verbatim, else the retry prompt when `isRetry && failures`
 /// (`previousAttempt || {}`), else the first-round prompt. The retry
 /// prompt discloses the request's ACCUMULATED `priorRejects` when a
-/// barrier/sweep re-ask set them.
+/// barrier/sweep re-ask set them. A line over
+/// `code_window::MAX_PROMPT_LINE_CHARS` is cut to what a prompt can hold.
 pub fn render_user_prompt(r: &BatchRenameRequest, profile: NameProfile) -> String {
+    let prompt = full_user_prompt(r, profile);
+    // A line too long for the model's context is cut here, the one place
+    // every naming prompt passes; a prompt without one is unchanged.
+    match crate::naming::code_window::clip_long_lines(&prompt, &r.identifiers) {
+        std::borrow::Cow::Borrowed(_) => prompt,
+        std::borrow::Cow::Owned(cut) => cut,
+    }
+}
+
+fn full_user_prompt(r: &BatchRenameRequest, profile: NameProfile) -> String {
     if let Some(user) = non_empty(r.user_prompt.as_deref()) {
         return user.to_string();
     }
