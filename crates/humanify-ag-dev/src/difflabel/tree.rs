@@ -165,7 +165,8 @@ impl Tree {
         Some(rest.split('\n').next().unwrap_or(rest))
     }
 
-    fn inputs(&self) -> &[String] {
+    /// The input files the layout record names; none without a record.
+    pub fn inputs(&self) -> &[String] {
         self.layout.as_ref().map_or(&[], |l| l.inputs.as_slice())
     }
 

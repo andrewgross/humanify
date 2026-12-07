@@ -108,3 +108,23 @@ fn a_run_labels_every_changed_line_and_adds_up_to_the_diff() {
         serde_json::json!([["index.js", "index.js"]])
     );
 }
+
+#[test]
+fn the_input_files_read_are_the_ones_the_layout_record_names() {
+    let root = humanify_ag_io::scratch::temp_dir("difflabel-test").unwrap();
+    write(
+        &root,
+        &[
+            ("index.js", "function a(){}"),
+            ("_7.js", "function b(){}"),
+            ("chunk-notnamed.js", "function c(){}"),
+        ],
+    );
+    let names = ["index.js".to_string(), "_7.js".to_string()];
+    let read = super::read_input(&root, &names);
+    let missing = super::read_input(&root, &["gone.js".to_string()]);
+    std::fs::remove_dir_all(&root).unwrap();
+    let read: Vec<String> = read.unwrap().into_iter().map(|f| f.name).collect();
+    assert_eq!(read, ["_7.js", "index.js"]);
+    assert!(missing.is_err_and(|e| e.contains("gone.js")));
+}

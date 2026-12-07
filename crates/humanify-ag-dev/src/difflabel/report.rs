@@ -63,21 +63,18 @@ pub fn hunks(diff: &str) -> Result<Vec<Hunk>, String> {
     Ok(out)
 }
 
-pub fn read_input(dir: &Path) -> Result<Vec<InputFile>, String> {
-    let error = |e: std::io::Error| format!("{}: {e}", dir.display());
+/// The input files a layout record names, read from `dir` and parsed,
+/// in name order. A named file that is not there is an error.
+pub fn read_input(dir: &Path, names: &[String]) -> Result<Vec<InputFile>, String> {
+    let mut names: Vec<&String> = names.iter().collect();
+    names.sort();
+    names.dedup();
     let mut texts = Vec::new();
-    for entry in std::fs::read_dir(dir).map_err(error)? {
-        let name = entry
-            .map_err(error)?
-            .file_name()
-            .to_string_lossy()
-            .into_owned();
-        if name == "index.js" || (name.starts_with("chunk-") && name.ends_with(".js")) {
-            let bytes = std::fs::read(dir.join(&name)).map_err(error)?;
-            texts.push((name, String::from_utf8_lossy(&bytes).into_owned()));
-        }
+    for name in names {
+        let path = dir.join(name);
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        texts.push((name, String::from_utf8_lossy(&bytes).into_owned()));
     }
-    texts.sort();
     Ok(humanify_ag_core::par::map_ordered(
         &texts,
         |(name, text)| InputFile::parse(name, text),
@@ -266,7 +263,10 @@ pub fn label_trees(trees: (&Path, &Path), inputs: (&Path, &Path)) -> Result<Labe
     let started = Instant::now();
     let (from, to) = humanify_ag_core::par::join(|| Tree::read(trees.0), || Tree::read(trees.1));
     let (from, to) = (from?, to?);
-    let truth = Truth::compare(read_input(inputs.0)?, read_input(inputs.1)?);
+    let truth = Truth::compare(
+        read_input(inputs.0, from.inputs())?,
+        read_input(inputs.1, to.inputs())?,
+    );
     let read_seconds = started.elapsed().as_secs_f64();
     let labeller = Labeller::new(&truth, &from, &to);
     let mut not_text = 0;
