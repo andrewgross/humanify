@@ -106,6 +106,7 @@ fn expect() -> Expect {
         assets: None,
         stays: None,
         same_lines: None,
+        not_renamed_leftovers: None,
         placement: None,
     }
 }
@@ -272,5 +273,26 @@ fn same_lines_passes_lines_the_next_release_holds_unchanged_and_names_one_that_d
     assert_eq!(
         same_lines_failures(&marks, &Files::new(), &same),
         vec!["hop: no line holds \"typeof unbound1\" in the fresh tree"]
+    );
+}
+
+#[test]
+fn the_leftover_count_is_held_to_what_the_fixture_declares() {
+    let stats = |n: u64| {
+        format!(
+            "{{\"minifiedLeftovers\":{{\"total\":{n},\"reasons\":{{\"notRenamed\":{n}}},\"examples\":[\"Kq1\"]}}}}"
+        )
+    };
+    assert!(leftover_failures(None, Some(&stats(7))).is_empty());
+    assert!(leftover_failures(Some(0), Some(&stats(0))).is_empty());
+    assert_eq!(
+        leftover_failures(Some(0), Some(&stats(2))),
+        vec![
+            "leftovers: 2 identifier(s) still wear the minifier's name with no declared reason, expected 0 (first: [\"Kq1\"])"
+        ]
+    );
+    assert_eq!(
+        leftover_failures(Some(0), None),
+        vec!["leftovers: the fresh run's stats file has no minifiedLeftovers block"]
     );
 }

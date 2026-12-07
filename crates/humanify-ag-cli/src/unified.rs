@@ -446,6 +446,7 @@ fn pipeline_body(
         split_method,
         failed_calls,
         prompt_window,
+        vendor_bodies,
     } = crate::output_tree::build_then_write(
         crate::output_tree::tree_for(Path::new(out_dir)),
         |tree| {
@@ -514,6 +515,7 @@ fn pipeline_body(
                     library: &library,
                     input_link: input_link.as_ref(),
                     unbound,
+                    vendor_bodies: &vendor_bodies,
                 },
                 renderer,
             )?;
@@ -675,6 +677,7 @@ struct Built {
     split_method: Option<humanify_ag_model::stats::SplitMethodStats>,
     failed_calls: crate::provider_failures::ProviderFailures,
     prompt_window: usize,
+    vendor_bodies: VendorBodyRun,
 }
 
 /// Stages 3-12 into the output tree: unpack (the Bun adapter names its
@@ -796,9 +799,10 @@ fn build_tree(
     // Names mode only (the bridge exists only there): the
     // vendored factory bodies' unrestored identifiers, named like app
     // code — the prior's carry first, then the model.
+    let mut vendor_bodies = VendorBodyRun::default();
     if let Some(bridge) = unpacked.era_bridge.as_ref() {
         let ph = phase("vendor-body-naming");
-        naming.failed_calls.naming += name_vendor_bodies_stage(
+        vendor_bodies = name_vendor_bodies_stage(
             tree,
             bridge,
             prior.tree.as_ref().and_then(|t| t.vendor_naming.as_deref()),
@@ -806,6 +810,7 @@ fn build_tree(
             provider,
             renderer,
         )?;
+        naming.failed_calls.naming += vendor_bodies.errors;
         drop(ph);
     }
     renderer.message(&format!(
@@ -923,6 +928,7 @@ fn build_tree(
         split_method,
         failed_calls,
         prompt_window,
+        vendor_bodies,
     })
 }
 
@@ -1399,7 +1405,7 @@ fn name_vendor_bodies_stage(
     config: &NamingConfig,
     provider: &dyn NameProvider,
     renderer: &mut dyn ProgressRenderer,
-) -> Result<usize, Crash> {
+) -> Result<VendorBodyRun, Crash> {
     use humanify_ag_core::naming::vendor_bodies as vb;
     let started = std::time::Instant::now();
     let bodies = vb::bodies_of_bridge(tree, bridge).map_err(Crash::of)?;
@@ -1417,7 +1423,7 @@ fn name_vendor_bodies_stage(
     )
     .map_err(Crash::of)?
     else {
-        return Ok(0);
+        return Ok(VendorBodyRun::default());
     };
     let written = vb::write_vendor_naming(tree, &bodies, &named);
     let held: usize = bodies.iter().map(|b| b.restored.len()).sum();
@@ -1449,7 +1455,22 @@ prior {}, {} provider errors, valid output: {}, {:.1}s",
         named.outcome.output_valid,
         started.elapsed().as_secs_f64()
     ));
-    Ok(named.outcome.errors)
+    Ok(VendorBodyRun {
+        errors: named.outcome.errors,
+        unformatted: named.skipped.len(),
+        leftovers: named.outcome.leftovers,
+    })
+}
+
+/// What the vendor body naming hands the run's reports.
+#[derive(Default)]
+struct VendorBodyRun {
+    /// Its failed calls.
+    errors: usize,
+    /// Bodies the formatter refused, left as extracted.
+    unformatted: usize,
+    /// The bodies' names that are still the minifier's.
+    leftovers: Option<humanify_ag_core::naming::passes::leftovers::Leftovers>,
 }
 
 /// The last processed file: its naming outcome, its unpacked path, and
@@ -1720,6 +1741,8 @@ struct RunLevelStats<'a> {
     input_link: Option<&'a humanify_ag_core::unpack::chunk_link::LinkReport>,
     /// The unbound names of the named file: the `unboundNames` block.
     unbound: &'a humanify_ag_core::unbound::UnboundReport,
+    /// The vendor body naming's part of the `minifiedLeftovers` block.
+    vendor_bodies: &'a VendorBodyRun,
 }
 
 /// A record as a JSON value (the diagnostics' run-level blocks).
@@ -1771,6 +1794,13 @@ fn write_stats_json(
     stats.library_matching = Some(run.library.outcome(run.config.library.matching));
     stats.input_link = run.input_link.map(|link| link.to_json());
     stats.unbound_names = run.unbound.summary().map(|_| to_json(run.unbound));
+    let leftovers = humanify_ag_core::naming::passes::leftovers::RunLeftovers {
+        app: outcome.leftovers.as_ref(),
+        vendor_bodies: run.vendor_bodies.leftovers.as_ref(),
+        unbound_left: run.unbound.left.len(),
+        unformatted_bodies: run.vendor_bodies.unformatted,
+    };
+    stats.minified_leftovers = Some(leftovers.record());
     crate::writers::write_eval_stats(Path::new(dest), &stats)
         .map_err(|e| Crash(node_fs_error(&e, "open", dest)))?;
     renderer.message(&format!("Eval stats written to {dest}"));

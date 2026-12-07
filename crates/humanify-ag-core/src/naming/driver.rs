@@ -188,6 +188,9 @@ pub struct NamingOutcome {
     /// The shipped code (`finalCode`).
     pub code: Option<String>,
     pub census: Option<MintedCensus>,
+    /// The bindings that still wear the minifier's name, by origin; None
+    /// when the shipped text is not comparable with the input.
+    pub leftovers: Option<crate::naming::passes::leftovers::Leftovers>,
     pub trail: StrategyTrail,
     pub waves: WaveRecords,
     pub pre_sweep: Option<SweepResult>,
@@ -377,6 +380,7 @@ pub fn run_naming<P: NameProvider>(
         permute: None,
         code: None,
         census: None,
+        leftovers: None,
         trail,
         misses: waves.misses + pre_sweep.as_ref().map_or(0, |s| s.misses),
         errors: waves.errors + pre_sweep.as_ref().map_or(0, |s| s.errors),
@@ -643,6 +647,13 @@ pub fn run_naming<P: NameProvider>(
     out.coverage_text = Some(format_coverage_summary(&coverage));
     out.coverage = Some(coverage);
     out.census = Some(census);
+    out.leftovers = crate::naming::passes::leftovers::leftovers_of_text(
+        input.fresh,
+        &shipped,
+        &eligible,
+        config.name_profile,
+        input.statement_holds,
+    );
     // The ledger pins the text its whole chain must reproduce.
     if let Some(bundle) = out.rename_ledger.as_mut() {
         bundle.ledger.output_sha256 = Some(crate::rename::validated::ledger::sha256_hex(&shipped));
@@ -973,6 +984,7 @@ impl NamingOutcome {
             llm_calls: None,
             input_link: None,
             unbound_names: None,
+            minified_leftovers: None,
             prompt_guard: Some(prompt_guard_stats(
                 &self.processor,
                 self.pre_sweep.as_ref(),

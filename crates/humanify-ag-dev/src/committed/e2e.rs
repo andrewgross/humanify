@@ -54,6 +54,10 @@ pub struct Expect {
     pub stays: Option<Vec<String>>,
     /// Markers whose lines read the same in the next release's tree.
     pub same_lines: Option<Vec<String>>,
+    /// How many identifiers of the fresh run still wear the minifier's
+    /// name with no declared reason (the stats file's
+    /// `minifiedLeftovers.reasons.notRenamed`).
+    pub not_renamed_leftovers: Option<u64>,
     /// Markers by the top-level folder they must land in (`src`, `vendor`).
     pub placement: Option<BTreeMap<String, Vec<String>>>,
 }

@@ -53,6 +53,7 @@
 pub mod census;
 pub mod family_permute;
 pub mod floor_passes;
+pub mod leftovers;
 pub mod sweep;
 
 use oxc_allocator::Allocator;

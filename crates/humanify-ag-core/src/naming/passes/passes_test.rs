@@ -1027,7 +1027,7 @@ fn floor_derived(text: &str, profile: crate::rename::name_profile::NameProfile) 
 fn a_class_expression_with_a_three_letter_renamer_name_takes_its_owners_name() {
     use crate::rename::name_profile::NameProfile;
     // Digitless three-letter names are not minted by shape (they read like
-    // words), so the floor's shape gate alone never saw these.
+    // words): the owner's descriptive name is what makes them candidates.
     let text = "var CliUserError, registry = {};\nCliUserError = class Fcn extends Error {};\nregistry.JwtInvalidError = class nJe extends Error {\n  static make() {\n    return new nJe();\n  }\n};\n";
     let (out, derived) = floor_derived(text, NameProfile::Bun);
     assert_eq!(derived, 2, "{out}");

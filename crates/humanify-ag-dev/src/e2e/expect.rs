@@ -13,6 +13,8 @@
 //!   release;
 //! - `sameLines` — markers whose lines in `src/` read the same in the fresh
 //!   tree and in the next release's tree;
+//! - `notRenamedLeftovers` — the fresh run's count of identifiers that
+//!   still wear the minifier's name with no declared reason;
 //! - `placement` — markers that must sit in `src/` or `vendor/` and NOT on
 //!   the other side.
 
@@ -270,6 +272,29 @@ pub fn stays_failures(markers: &[String], fresh: &Files, prior: &Files) -> Vec<S
         }
     }
     out
+}
+
+/// The `notRenamedLeftovers` expectation against the fresh run's stats
+/// file text (None: not written or not read).
+pub fn leftover_failures(expected: Option<u64>, stats: Option<&str>) -> Vec<String> {
+    let Some(expected) = expected else {
+        return Vec::new();
+    };
+    let block = stats
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        .map(|v| v["minifiedLeftovers"].clone())
+        .unwrap_or_default();
+    let Some(found) = block["reasons"]["notRenamed"].as_u64() else {
+        return vec!["leftovers: the fresh run's stats file has no minifiedLeftovers block".into()];
+    };
+    if found == expected {
+        return Vec::new();
+    }
+    vec![format!(
+        "leftovers: {found} identifier(s) still wear the minifier's name with no declared reason, \
+         expected {expected} (first: {})",
+        block["examples"]
+    )]
 }
 
 /// The trimmed lines holding `marker`, sorted.

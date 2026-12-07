@@ -50,8 +50,8 @@ use crate::HostEnv;
 use crate::committed::e2e::{Expect, FixtureConfig, VersionPair, fixture_configs};
 use crate::e2e::expect::{
     Detection, Files, KNOWN_GAPS, ObservedRun, Verdict, apart_failures, asset_failures,
-    expectation_failures, judge_known_gap, or_undefined, placement_failures, same_lines_failures,
-    stale_known_gaps, stays_failures,
+    expectation_failures, judge_known_gap, leftover_failures, or_undefined, placement_failures,
+    same_lines_failures, stale_known_gaps, stays_failures,
 };
 use crate::e2e::launch_log::{LaunchLog, Setting, first_difference, setting, write_config};
 use crate::proc::{Finished, Spawn, run as run_child};
@@ -840,6 +840,13 @@ fn expectations_missed(
         e.and_then(|e| e.same_lines.as_ref()).unwrap_or(&none),
         &app,
         &dir_texts(&root.join("prior-a"), "src"),
+    ));
+    // default: an unread stats file is the expectation's own failure
+    #[allow(clippy::disallowed_methods)]
+    let stats = std::fs::read_to_string(format!("{}.stats.json", fresh.display())).ok();
+    missed.extend(leftover_failures(
+        e.and_then(|e| e.not_renamed_leftovers),
+        stats.as_deref(),
     ));
     missed.extend(placement_failures(
         &e.and_then(|e| e.placement.clone()).unwrap_or_default(),
