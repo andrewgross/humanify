@@ -237,10 +237,12 @@ fn emit_tree_with_priors(
 /// the tree.
 fn emit_and_run(code: &str, order: &[&str]) -> (bool, String, String, Vec<(String, String)>) {
     let tree = emit_tree(code, order);
+    let mut key = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(&(code, order), &mut key);
     let dir = std::env::temp_dir().join(format!(
-        "humanify-load-order-{}-{}",
+        "humanify-load-order-{}-{:x}",
         std::process::id(),
-        code.len()
+        std::hash::Hasher::finish(&key)
     ));
     std::fs::remove_dir_all(&dir).ok();
     for (path, content) in &tree.files {
@@ -290,6 +292,89 @@ fn a_file_read_at_load_while_mid_load_loads_its_lazy_deps_on_first_use() {
     assert!(
         a.contains("= new Proxy({}, { get: (_, k) => require(\"./c.js\")[k]"),
         "a.js loads c.js on first use:\n{a}"
+    );
+}
+
+/// Three files that need each other only inside functions, and a main
+/// file: hex-id.js is first in the entry and requires session.js in its
+/// header, which requires `reader` the same way. `reader` holds
+/// `identity_statement` and so runs it while both are still in their
+/// headers. Returns Node's result for the emitted tree.
+fn run_mid_load_reader(
+    reader: &str,
+    identity_statement: &str,
+) -> (bool, String, String, Vec<(String, String)>) {
+    let mut code = String::from("(function (exports, require, module) {\n");
+    code.push_str("  var fsModule = { real: 1 };\n");
+    code.push_str("  function isSafeId(id) { return idPattern.test(id); }\n");
+    code.push_str("  var idPattern = /a/;\n");
+    code.push_str("  function getIdentity() { return fsModule.real; }\n");
+    code.push_str("  function nextValue() { return agentValue; }\n");
+    code.push_str(&format!("  {identity_statement}\n"));
+    code.push_str("  var agentValue = 2;\n");
+    code.push_str("  console.log(\"value \" + nextValue() + isSafeId(\"a\") + identity);\n");
+    let mut order = vec![
+        "hex-id.js",
+        "hex-id.js",
+        "session.js",
+        "session.js",
+        "session.js",
+        reader,
+        reader,
+        "main.js",
+    ];
+    for i in 0..55 {
+        code.push_str(&format!("  var pad{i:02} = {i};\n"));
+        order.push("main.js");
+    }
+    code.push_str("});\n");
+    emit_and_run(&code, &order)
+}
+
+/// A function CALLED at load runs its body at load. agent.js calls
+/// session.js's `getIdentity` while session.js is still in its header.
+/// The function is hoisted, so the call itself works, but its body reads
+/// hex-id.js through session.js's require binding, which is not bound
+/// yet: `Cannot access 'hexId' before initialization`. The simulated
+/// load counts what a load-time call's body needs, and the files on that
+/// load stack load their lazily used files on first use.
+#[test]
+fn a_function_called_at_load_in_a_file_mid_load_finds_its_require_binding() {
+    let (ok, stdout, stderr, _) = run_mid_load_reader("agent.js", "var identity = getIdentity();");
+    assert!(ok, "the tree crashed at load:\n{stderr}");
+    assert_eq!(stdout, "value 2true1\n");
+}
+
+/// The same call from path.js, which session.js requires AFTER hex-id.js:
+/// the require binding is bound, but hex-id.js's body has not run, so
+/// the value the function reads there is still `undefined`.
+#[test]
+fn a_function_called_at_load_finds_the_values_its_body_reads() {
+    let (ok, stdout, stderr, _) = run_mid_load_reader("path.js", "var identity = getIdentity();");
+    assert!(ok, "the tree crashed at load:\n{stderr}");
+    assert_eq!(stdout, "value 2true1\n");
+}
+
+/// What a called function needs counts through the functions it calls.
+#[test]
+fn a_function_called_at_load_is_followed_through_its_own_calls() {
+    let statement = "var identity = (function viaIsSafe() { return isSafeId(\"a\") ? 1 : 0; })();";
+    let (ok, stdout, stderr, _) = run_mid_load_reader("agent.js", statement);
+    assert!(ok, "the tree crashed at load:\n{stderr}");
+    assert_eq!(stdout, "value 2true1\n");
+}
+
+/// A function only READ at load (stored, not called) runs nothing: the
+/// requires stay in the header.
+#[test]
+fn a_function_only_stored_at_load_defers_nothing() {
+    let statement = "var identity = [getIdentity].length;";
+    let (ok, stdout, stderr, files) = run_mid_load_reader("agent.js", statement);
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "value 2true1\n");
+    assert!(
+        files.iter().all(|(_, text)| !text.contains("new Proxy")),
+        "nothing loads on first use"
     );
 }
 
