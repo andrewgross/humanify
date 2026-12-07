@@ -374,6 +374,11 @@ const DETAIL: &[Column] = &[
         total: true,
     },
     Column {
+        head: "inputMoved",
+        get: |r| group(r.card.as_ref(), "input-moved"),
+        total: true,
+    },
+    Column {
         head: "noise",
         get: |r| group(r.card.as_ref(), "noise"),
         total: true,
@@ -786,9 +791,10 @@ fn examples_section(
         out.push(String::new());
         let of = |name| fmt(group(r.card.as_ref(), name));
         out.push(format!(
-            "Labels: real {}, kept {}, noise {}, wiring {}, unknown {}.",
+            "Labels: real {}, kept {}, input-moved {}, noise {}, wiring {}, unknown {}.",
             of("real"),
             of("kept"),
+            of("input-moved"),
             of("noise"),
             of("wiring"),
             of("unknown")
@@ -836,6 +842,7 @@ fn definitions() -> Vec<String> {
         "",
         "- **diffLn / src / vendor**: changed lines between the two trees (`diff -rN`; a modified line counts twice). `.humanify/` excluded. Includes real change.",
         "- **real**: changed lines from input code that changed, is new or was removed. A ceiling: every changed line inside a changed input function counts.",
+        "- **inputMoved**: changed lines from unchanged input code that the input itself has in another order, the output following it. Neither an edit nor the pipeline's doing.",
         "- **noise**: changed lines from input code that is unchanged (renamed, moved, printed differently). Lower is better.",
         "- **wiring**: require and export lines whose cause is not known.",
         "- **unknown**: lines the labeller cannot place (duplicated input text, unpaired input files, files the layout record does not cover).",

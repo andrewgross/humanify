@@ -14,7 +14,7 @@ use crate::runners::tree_diff::{DIAGNOSTIC_ONLY, changed_lines_in_trees_apart};
 
 const SURFACES: [&str; 4] = ["src", "vendor", "metadata", "other"];
 const EXAMPLES_PER_LABEL: usize = 20;
-pub const GROUPS: [&str; 5] = ["real", "kept", "noise", "wiring", "unknown"];
+pub const GROUPS: [&str; 6] = ["real", "kept", "input-moved", "noise", "wiring", "unknown"];
 
 pub fn surface(path: &str) -> &'static str {
     match path.split('/').next() {
@@ -202,7 +202,7 @@ fn table(tally: &Tally) -> String {
     let code_total: u64 = Label::ALL.iter().map(|l| code(*l)).sum();
     let _ = writeln!(
         out,
-        "{:<8} {:>10} {:>7}   {:>10} {:>7}",
+        "{:<11} {:>10} {:>7}   {:>10} {:>7}",
         "group", "all lines", "share", "no .humanify", "share"
     );
     for group in GROUPS {
@@ -213,14 +213,14 @@ fn table(tally: &Tally) -> String {
         let (all, without) = (of_group(&|l| tally.of(l)), of_group(&code));
         let _ = writeln!(
             out,
-            "{group:<8} {all:>10} {:>7}   {without:>10} {:>7}",
+            "{group:<11} {all:>10} {:>7}   {without:>10} {:>7}",
             percent(all, total),
             percent(without, code_total)
         );
     }
     let _ = writeln!(
         out,
-        "\n{:<20} {:<8} {:>10} {:>7} {:>10} {:>10} {:>10} {:>8}  meaning",
+        "\n{:<22} {:<11} {:>10} {:>7} {:>10} {:>10} {:>10} {:>8}  meaning",
         "label", "group", "lines", "share", "src", "vendor", "metadata", "other"
     );
     let mut labels = Label::ALL;
@@ -229,7 +229,7 @@ fn table(tally: &Tally) -> String {
         let (name, group, meaning) = label.describe();
         let _ = writeln!(
             out,
-            "{name:<20} {group:<8} {:>10} {:>7} {:>10} {:>10} {:>10} {:>8}  {meaning}",
+            "{name:<22} {group:<11} {:>10} {:>7} {:>10} {:>10} {:>10} {:>8}  {meaning}",
             tally.of(label),
             percent(tally.of(label), total),
             tally.cell(label, "src"),

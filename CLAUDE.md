@@ -302,7 +302,7 @@ fails. It compares the inputs unit by unit (every function and top-level
 statement, identifiers ignored) to find input code that is certainly
 unchanged, and reads each tree's `.humanify/layout.json` (the layout record,
 held to its tree by `cargo dev layout check` and by e2e) to know which
-input bytes each output line came from. Labels fall into five groups:
+input bytes each output line came from. Labels fall into six groups:
 
 - **real**: from input code that changed, is new or was removed, with no
   like line on the other side (a line at another indentation counts here);
@@ -313,6 +313,14 @@ input bytes each output line came from. Labels fall into five groups:
 - **kept**: from changed input code, but the other side has the same line
   under other names (same hunk, in order) or in another hunk. Part real
   edit, part names that did not carry over.
+- **input-moved**: from unchanged input that the input itself has in
+  another order. `input-reordered`: the line has the same text in the same
+  file on both sides, and every stretch of unchanged code it changed order
+  with comes from the same input file and changed order with it in the input
+  too (from 2.1.248 Bun reorders the statements of a chunk between versions,
+  and the pipeline prints them in input order). Also a require or export
+  line that such lines use and no changed or kept line does. Neither an
+  edit nor the pipeline's doing, so it is in neither `real` nor `noise`.
 - **noise**: from unchanged input (renamed, moved, printed differently,
   linker text reordered or renamed), and a require or export line that
   only noise lines use. `renamed-by-change` is the part of renamed whose

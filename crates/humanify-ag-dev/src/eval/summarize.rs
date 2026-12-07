@@ -483,12 +483,15 @@ fn group_lines(card: &JsValue, group: &str) -> f64 {
 
 /// The per-pair table of changed lines by group, with a total row.
 fn group_table(cards: &[JsValue]) -> Vec<String> {
+    let heads: Vec<String> = GROUPS.iter().map(|g| format!("{g:>11}")).collect();
     let mut out = vec![format!(
-        "{:<18} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10}",
-        "pair", "changed", "real", "kept", "noise", "wiring", "unknown"
+        "{:<18} {:>10} {}",
+        "pair",
+        "changed",
+        heads.join(" ")
     )];
     let row = |name: &str, of: &dyn Fn(&str) -> f64| {
-        let cells: Vec<String> = GROUPS.iter().map(|g| format!("{:>10}", of(g))).collect();
+        let cells: Vec<String> = GROUPS.iter().map(|g| format!("{:>11}", of(g))).collect();
         let changed: f64 = GROUPS.iter().map(|g| of(g)).sum();
         format!("{name:<18} {changed:>10} {}", cells.join(" "))
     };
@@ -502,8 +505,9 @@ fn group_table(cards: &[JsValue]) -> Vec<String> {
     }));
     out.push(
         "lines outside .humanify/; real = from changed input code, kept = changed \
-         input code the other side also has (renamed or moved), noise = from \
-         unchanged input, wiring = require and export lines of unknown cause"
+         input code the other side also has (renamed or moved), input-moved = \
+         unchanged input code the input itself reordered, noise = from unchanged \
+         input, wiring = require and export lines of unknown cause"
             .into(),
     );
     out

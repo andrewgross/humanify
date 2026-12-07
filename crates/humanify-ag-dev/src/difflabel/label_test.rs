@@ -438,3 +438,44 @@ fn an_unchanged_line_whose_other_name_is_declared_in_changed_code_is_renamed_by_
     assert_eq!(labeller.label(false, "src/m.js", 6), Label::RenamedByChange);
     assert_eq!(labeller.label(true, "src/m.js", 5), Label::Renamed);
 }
+
+const THREE: &str = "function a(x){return x+1}function b(y){return y*2}function c(z){return z-3}";
+const THREE_SWAPPED: &str =
+    "function b(y){return y*2}function a(x){return x+1}function c(z){return z-3}";
+const ALPHA_BETA_GAMMA: &str = "function alpha(x) {\n  return x + 1;\n}\nfunction beta(y) {\n  return y * 2;\n}\nfunction gamma(z) {\n  return z - 3;\n}\n";
+const BETA_ALPHA_GAMMA: &str = "function beta(y) {\n  return y * 2;\n}\nfunction alpha(x) {\n  return x + 1;\n}\nfunction gamma(z) {\n  return z - 3;\n}\n";
+
+fn truth_of(from: &str, to: &str) -> Truth {
+    Truth::compare(
+        vec![InputFile::parse("a.js", from)],
+        vec![InputFile::parse("a.js", to)],
+    )
+}
+
+#[test]
+fn a_unit_the_input_reordered_and_the_output_followed_is_input_reordered() {
+    let rows = r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]]}"#;
+    let from = tree(&[("src/m.js", ALPHA_BETA_GAMMA)], rows);
+    let to = tree(&[("src/m.js", BETA_ALPHA_GAMMA)], rows);
+    let truth = truth_of(THREE, THREE_SWAPPED);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 2), Label::InputReordered);
+    assert_eq!(labeller.label(false, "src/m.js", 5), Label::InputReordered);
+    assert_eq!(labeller.label(true, "src/m.js", 5), Label::InputReordered);
+}
+
+#[test]
+fn a_unit_the_output_reordered_while_the_input_kept_its_order_moved_in_file() {
+    let from = tree(
+        &[("src/m.js", ALPHA_BETA_GAMMA)],
+        r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]]}"#,
+    );
+    let to = tree(
+        &[("src/m.js", BETA_ALPHA_GAMMA)],
+        r#"{"src/m.js":[[1,0,25],[4,0,0],[7,0,50]]}"#,
+    );
+    let truth = truth_of(THREE, THREE);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 2), Label::MovedInFile);
+    assert_eq!(labeller.label(false, "src/m.js", 2), Label::MovedInFile);
+}

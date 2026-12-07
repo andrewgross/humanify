@@ -97,8 +97,10 @@ fn the_summary_tables_each_pairs_lines_by_group_and_flags_a_card_that_does_not_a
             .map(str::to_string)
             .collect()
     };
-    assert_eq!(row("1->2"), ["9", "5", "0", "3", "1", "0"]);
-    assert_eq!(row("TOTAL"), ["18", "10", "0", "6", "2", "0"]);
+    assert_eq!(row("1->2"), ["9", "5", "0", "0", "3", "1", "0"]);
+    assert_eq!(row("TOTAL"), ["18", "10", "0", "0", "6", "2", "0"]);
+    let heads = row("pair");
+    assert_eq!(heads[1..], crate::difflabel::GROUPS);
     assert!(
         text.contains("!! LABELS DO NOT ADD UP to the diff's count for: 2->3"),
         "{text}"

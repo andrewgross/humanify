@@ -113,25 +113,30 @@ fn exported_name(text: &str) -> Option<&str> {
 }
 
 /// The label of a require or export line whose users have these labels:
-/// changed code first, then kept, then anything not known, then noise.
+/// changed code first, then kept, then code the input moved, then
+/// anything not known, then noise.
 fn by_users(own: Label, users: &[Label]) -> Label {
     let has = |group: &str| users.iter().any(|l| l.describe().1 == group);
-    let (for_change, for_kept, follows_noise) = match own {
-        Label::RequireEdge => (
+    let [for_change, for_kept, for_input_move, follows_noise] = match own {
+        Label::RequireEdge => [
             Label::RequireForChange,
             Label::RequireForKept,
+            Label::RequireForInputMove,
             Label::RequireFollowsNoise,
-        ),
-        _ => (
+        ],
+        _ => [
             Label::ExportForChange,
             Label::ExportForKept,
+            Label::ExportForInputMove,
             Label::ExportFollowsNoise,
-        ),
+        ],
     };
     if has("real") {
         for_change
     } else if has("kept") {
         for_kept
+    } else if has("input-moved") {
+        for_input_move
     } else if users.is_empty() || has("unknown") || has("wiring") {
         own
     } else {
