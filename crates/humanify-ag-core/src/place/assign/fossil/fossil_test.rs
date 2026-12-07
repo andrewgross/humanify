@@ -962,6 +962,50 @@ fn an_init_paired_by_name_keeps_its_file_when_its_module_is_the_prior_module() {
 }
 
 #[test]
+fn a_regrouped_module_keeps_its_init_s_file_when_its_own_statements_lived_there() {
+    // Upstream cut the module down and rewrote most of it, so it shares
+    // under half its statements with the prior module. Its init is paired
+    // by name alone (two inits share the empty shape), and two of its
+    // statements are the prior's, in that same file: the name is right.
+    let grown = |lines: &[&'static str]| {
+        let mut all = vec![ESM];
+        all.extend_from_slice(lines);
+        all.extend_from_slice(&[
+            "var init_cache = __esm(() => {});",
+            "function otherNoop(a, b) { return [a, b]; }",
+            "var init_other = __esm(() => {});",
+            "console.log(init_cache, init_other);",
+        ]);
+        body_of(&all)
+    };
+    let v1 = grown(&[
+        "function cacheGet(k) { return cacheMap.get(k); }",
+        "function cachePut(k, v) { cacheMap.set(k, v); return v; }",
+        "function cacheHas(k) { return cacheMap.has(k) === true; }",
+        "function cacheSize() { return cacheMap.size + 0; }",
+        "function cacheKeys() { return [...cacheMap.keys()].sort(); }",
+        "function cacheClear() { cacheMap.clear(); return 0; }",
+        "var cacheMap = new Map();",
+    ]);
+    let first = assign(&v1, None);
+    let file = first.fossil_modules[0].file.clone();
+    let prior = written_ledger(&v1, &first, &[(file.as_str(), "src/tools/cache.js")]);
+    let v2 = grown(&[
+        "function cacheGet(k) { return cacheMap.get(k); }",
+        "function cachePut(k, v) { cacheMap.set(k, v); return v; }",
+        "class CacheEntry { constructor(v) { this.value = v; this.at = Date.now(); } }",
+        "function cacheTouch(e) { e.at = Date.now() + 1; return e; }",
+        "function cacheAge(e) { return Date.now() - e.at - 2; }",
+        "var cacheMap = new WeakMap([]);",
+    ]);
+    let out = assign(&v2, Some(&prior));
+    let a = &out.assignment;
+    assert_eq!(a[7], "src/tools/cache.js", "the init: {a:?}");
+    assert_eq!(a[3], "src/tools/cache.js", "a new statement: {a:?}");
+    assert!(out.prior_pairs[7].is_some());
+}
+
+#[test]
 fn every_init_pair_is_handed_to_the_module_matcher_as_a_made_match() {
     // Unchanged bundle: each module's init is the prior's, so all three
     // pairs are the matcher's before its first tier runs, and no tier

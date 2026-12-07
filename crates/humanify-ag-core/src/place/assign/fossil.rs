@@ -1165,7 +1165,7 @@ fn prior_homes<'p>(
             continue;
         };
         let candidates = in_file.get(home).map_or(&[][..], Vec::as_slice);
-        match init_prior_module(evidence, module, candidates, prior_modules) {
+        match init_prior_module(evidence, module, home, candidates, prior_modules) {
             InitPair::Module(j) => init_pairs.push((i, j)),
             InitPair::Statement => {}
             InitPair::Refused => homes[s] = None,
@@ -1178,29 +1178,35 @@ fn prior_homes<'p>(
 enum InitPair {
     /// The module continues this prior module.
     Module(usize),
-    /// The init statement is the prior's (its hash pairs it one to one),
-    /// but no single prior module of that file is known to have held it.
+    /// The init keeps its prior file, but no single prior module of that
+    /// file is known to have held it.
     Statement,
-    /// The init is paired by name alone and its module is not the prior
-    /// module of that name: no pair.
+    /// The init is paired by name alone and nothing else says its module
+    /// lived there: no pair.
     Refused,
 }
 
-/// The prior module an init with a home continues, among the prior modules
-/// filed in that home. An init whose hash this bundle and the prior each
-/// hold once is the prior's statement whatever its module became. Any
-/// other init is paired by its name, and the naming stage names an init
-/// from its setup body's shape, which look-alike modules share: such a
-/// name says which module this is only when the two modules share at
-/// least half their statements ([`same_module`]).
+/// The prior module an init with the home `home` continues, among the
+/// prior modules filed there (`candidates`). An init whose hash this
+/// bundle and the prior each hold once is the prior's statement whatever
+/// its module became. Any other init is paired by its name, and the
+/// naming stage names an init from its setup body's shape, which
+/// look-alike modules share. Such a name says which module this is only
+/// when something of the module itself agrees: the module and the prior
+/// module that init closed share at least half their statements
+/// ([`same_module`]), or another statement of the module is, by its own
+/// hash, one that file held (upstream regrouped the module; its code was
+/// there).
 fn init_prior_module(
     evidence: &CarriedEvidence<'_, '_>,
     module: &FossilModule,
+    home: &str,
     candidates: &[usize],
     prior_modules: &[FossilLedgerModule],
 ) -> InitPair {
     let s = module.init_index;
-    let by_hash = evidence.by_hash(s).is_some() && evidence.hash_is_unique(s);
+    let one_to_one = |t: usize| evidence.hash_is_unique(t) && evidence.by_hash(t) == Some(home);
+    let by_hash = one_to_one(s);
     let mut holders = candidates.iter().copied().filter(|&j| {
         let prior = &prior_modules[j];
         if by_hash {
@@ -1213,12 +1219,13 @@ fn init_prior_module(
         (Some(j), None) => Some(j),
         _ => None,
     };
+    let confirmed = by_hash
+        || only.is_some_and(|j| same_module(&module.hashes, &prior_modules[j].hashes))
+        || module.statements.iter().any(|&t| t != s && one_to_one(t));
     match only {
-        Some(j) if by_hash || same_module(&module.hashes, &prior_modules[j].hashes) => {
-            InitPair::Module(j)
-        }
-        _ if by_hash => InitPair::Statement,
-        _ => InitPair::Refused,
+        _ if !confirmed => InitPair::Refused,
+        Some(j) => InitPair::Module(j),
+        None => InitPair::Statement,
     }
 }
 
