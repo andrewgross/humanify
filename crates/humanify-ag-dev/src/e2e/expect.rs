@@ -8,6 +8,8 @@
 //! - `vendor` — the fresh split tree's `vendor/` holds an extracted file;
 //! - `splitMethod` — the fresh run's stats file `splitMethod.method`;
 //! - `apart` — marker pairs that must sit in DIFFERENT files of `src/`;
+//! - `togetherAfter` / `apartAfter` — marker pairs expected in one file,
+//!   or in different files, of the NEXT release's tree;
 //! - `assets` — app text asset files expected in the fresh tree;
 //! - `stays` — markers whose file (under `src/` or `vendor/`) keeps its
 //!   path across the release, and the name other files require it under;
@@ -198,28 +200,52 @@ fn holder<'a>(files: &'a Files, marker: &str) -> Option<&'a str> {
     holders(files, marker).first().copied()
 }
 
+/// A marker pair with the files that hold each marker. A marker no file
+/// holds is reported into `out`, and the pair is then `None`.
+fn pair_holders<'a>(
+    pair: &'a [String],
+    files: &'a Files,
+    out: &mut Vec<String>,
+) -> Option<[(&'a str, Vec<&'a str>); 2]> {
+    let marker = |at: usize| pair.get(at).map_or("", String::as_str);
+    let held = [0, 1].map(|at| (marker(at), holders(files, marker(at))));
+    for (m, hits) in &held {
+        if hits.is_empty() {
+            out.push(format!("split: no file holds \"{m}\""));
+        }
+    }
+    held.iter()
+        .all(|(_, hits)| !hits.is_empty())
+        .then_some(held)
+}
+
 /// Each `apart` pair that is NOT in separate files.
 pub fn apart_failures(pairs: &[Vec<String>], files: &Files) -> Vec<String> {
     let mut out = Vec::new();
     for pair in pairs {
-        let (a, b) = (
-            pair.first().map_or("", String::as_str),
-            pair.get(1).map_or("", String::as_str),
-        );
-        let (in_a, in_b) = (holders(files, a), holders(files, b));
-        let mut missing = false;
-        for (m, hits) in [(a, &in_a), (b, &in_b)] {
-            if hits.is_empty() {
-                out.push(format!("split: no file holds \"{m}\""));
-                missing = true;
-            }
-        }
-        if missing {
+        let Some([(a, in_a), (b, in_b)]) = pair_holders(pair, files, &mut out) else {
             continue;
-        }
+        };
         if let Some(shared) = in_a.iter().find(|f| in_b.contains(f)) {
             out.push(format!(
                 "split: \"{a}\" and \"{b}\" share {shared}, expected separate files"
+            ));
+        }
+    }
+    out
+}
+
+/// Each `togetherAfter` pair whose markers are first held by two files.
+pub fn together_failures(pairs: &[Vec<String>], files: &Files) -> Vec<String> {
+    let mut out = Vec::new();
+    for pair in pairs {
+        let Some([(a, in_a), (b, in_b)]) = pair_holders(pair, files, &mut out) else {
+            continue;
+        };
+        if in_a[0] != in_b[0] {
+            out.push(format!(
+                "split: \"{a}\" is in {} and \"{b}\" in {}, expected one file",
+                in_a[0], in_b[0]
             ));
         }
     }

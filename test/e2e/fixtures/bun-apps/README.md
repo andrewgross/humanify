@@ -12,6 +12,7 @@ Bun's CommonJS output, the `// @bun @bun-cjs` wrapper):
 | `bun-lazy-library` | the `library` app: bun-lazy plus two lazy ES modules, `duration` and `elapsed`, each a copy of three functions of ms@2.1.3 (code the committed library index knows) | 8 (>99% of code) | module markers |
 | `bun-chunks` | `--compile --splitting --format esm --minify`: 2 static, 4 through `import()`, a shared helper chunk; unpacked with bun-decompile (exp216) | linked by the input reader | fresh grouping |
 | `bun-chunk-assets` | the `assets` app: bun-chunks plus a lazy `notes` module with three text imports and one `file` import, built with **Bun 1.4.1** by `../bun-chunk-assets/build.sh` (exp217) | linked by the input reader | fresh grouping |
+| `bun-chunk-parts` | the `parts` app (its own source): two lazy chunks that each hold several source modules as plain module code, built like `bun-chunks`. v1.1.0 moves a module to the other chunk, adds statements in its middle, adds a module between two others and swaps two imports | linked by the input reader | module markers |
 | `bun-chunk-order` | the `order` app (its own, smaller source): an entry that loads both modules through `import()` and requires nothing, so Bun's runtime chunk loads lazily; a default import of a Node built-in and a pre-bundled dependency, built with **Bun 1.4.1** by `../bun-chunk-order/build.sh` (exp218) | linked by the input reader | fresh grouping |
 
 Bun writes a lazy-init module (`var init_x = __esm(…)`) only for an ES

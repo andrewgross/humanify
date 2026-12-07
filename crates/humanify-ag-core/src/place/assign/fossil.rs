@@ -37,7 +37,7 @@ use super::fossil_match::{FossilSignature, INIT_PAIR_TIER, match_fossil_modules}
 use crate::modules::vendor_names::package_of_vendor_path;
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
 use crate::place::library_layout::is_synthetic_vendor_path;
-use crate::place::prior_moves::{HeldBack, ModuleChange, PriorPair};
+use crate::place::prior_moves::{HeldBack, ModuleChange, NewCode, PriorPair};
 use crate::place::stems::{module_stem_of_wrapper, stem_of};
 use crate::place::trail::{PlacementTrail, TrailEntry};
 use crate::twins::fossil::{
@@ -116,6 +116,9 @@ pub struct FossilAssignment {
     pub claimed: Vec<Option<String>>,
     /// What keeping prior places cost the library placement.
     pub held_back: HeldBack,
+    /// Where the statements with no prior statement went
+    /// ([`place_new_statements`]).
+    pub new_code: NewCode,
 }
 
 /// A set of strings that also records insertion order (the `used` path
@@ -141,7 +144,21 @@ impl OrderedSet {
 /// the segment by construction), else the first declared var that is not
 /// the init itself (the init def is always the LAST declaration).
 pub fn module_stem(module: &FossilModule, body: &[Value]) -> String {
-    for &i in &module.statements {
+    if let Some(stem) = declared_stem(&module.statements, &module.declared, body) {
+        return stem;
+    }
+    match module.hashes.first() {
+        Some(h) => format!("module-{}", crate::detect::js_text::js_prefix(h, 8)),
+        None => "module-empty".to_string(),
+    }
+}
+
+/// The stem a group of statements gets from what it declares: its first
+/// function or class, else the first declared name that is not a library
+/// import. The ONE reading of "what do these statements call themselves":
+/// a module's mechanical stem and a new run's file ([`run_file`]).
+fn declared_stem(statements: &[usize], declared: &[String], body: &[Value]) -> Option<String> {
+    for &i in statements {
         let stmt = &body[i];
         if matches!(node_type(stmt), "FunctionDeclaration" | "ClassDeclaration")
             && let Some(name) = stmt
@@ -149,20 +166,20 @@ pub fn module_stem(module: &FossilModule, body: &[Value]) -> String {
                 .and_then(|id| id.get("name"))
                 .and_then(Value::as_str)
         {
-            return stem_of(name);
+            return Some(stem_of(name));
         }
     }
     // A library import does not name a file: `pathModule23 =
     // require("path")` says nothing about what the module is for, and its
     // number is the bundle's, not the file's.
-    let imports = library_import_names(module, body);
-    if let Some(first) = module.declared.iter().find(|n| !imports.contains(*n)) {
-        return stem_of(first);
+    let mut imports = HashSet::new();
+    for &i in statements {
+        collect_library_imports(&body[i], &mut imports);
     }
-    match module.hashes.first() {
-        Some(h) => format!("module-{}", crate::detect::js_text::js_prefix(h, 8)),
-        None => "module-empty".to_string(),
-    }
+    declared
+        .iter()
+        .find(|n| !imports.contains(*n))
+        .map(|first| stem_of(first))
 }
 
 /// The names the module's statements bind to a library import — a
@@ -874,22 +891,25 @@ pub fn assign_fossil(
     for &s in &extract.eager_zone {
         assignment[s] = FOSSIL_BOOTSTRAP_FILE.to_string();
     }
-    let kept = keep_prior_places(
-        &PlacesInput {
-            extract: &extract,
-            body,
-            evidence: &evidence,
-            homes: &homes,
-            regions: &regions,
-            region_files: &region_files,
-        },
-        &mut assignment,
-    );
+    let places = PlacesInput {
+        extract: &extract,
+        body,
+        evidence: &evidence,
+        homes: &homes,
+        regions: &regions,
+        region_files: &region_files,
+    };
+    let kept = keep_prior_places(&places, &mut assignment);
     let kept_statements = kept.kept;
     let run_statements: HashSet<usize> = regions[options.library.len()..]
         .iter()
         .flat_map(|r| r.members.iter().copied())
         .collect();
+    let new_places = if evidence.prior_files.is_empty() {
+        NewPlaces::default()
+    } else {
+        place_new_statements(&places, spans, &mut used, &mut assignment)
+    };
     if let Some(trail) = options.trail {
         record_fossil_trail(
             trail,
@@ -903,6 +923,7 @@ pub fn assign_fossil(
                 library: options.library,
                 runs: &run_statements,
                 held: &kept.claimed,
+                new_tiers: &new_places.tiers,
                 final_file: &final_file,
                 assignment: &assignment,
             },
@@ -914,6 +935,7 @@ pub fn assign_fossil(
         prior_pairs,
         claimed: kept.claimed,
         held_back: kept.held_back,
+        new_code: new_places.counts,
         fossil_modules: extract
             .modules
             .iter()
@@ -1488,6 +1510,32 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         file
     }
 
+    /// Is the statement code the prior cannot have held: none of its
+    /// declared names is the name of a prior statement that is gone from
+    /// this bundle or is this one, and the prior holds no
+    /// statement of its shape. A bare declaration (`var x;`) has every
+    /// other one's shape, so its names alone decide. A statement with no
+    /// pair is not new by that alone: the prior may hold it under a name
+    /// two of its files declare, or under another name.
+    fn is_new(&self, body: &[Value], s: usize) -> bool {
+        let Some(prior_names) = self.prior_names else {
+            return false;
+        };
+        // A prior name on this statement says nothing when the prior
+        // statement that declared it is still in this bundle as another
+        // statement (the rule `by_name` reads a name by).
+        let is_priors = |n: &String| match self.prior_name_hash.get(n.as_str()) {
+            Some(Some(h)) => *h == self.hashes[s] || !self.fresh_hash_count.contains_key(h),
+            Some(None) => true,
+            None => prior_names.contains_key(n),
+        };
+        let names = &self.names[s];
+        if names.is_empty() || names.iter().any(is_priors) {
+            return false;
+        }
+        is_bare_declaration(&body[s]) || !self.prior_files.contains_key(self.hashes[s].as_str())
+    }
+
     /// The statement's prior file: its hash when the prior held it in one
     /// file (and, with `unique_hash`, this bundle holds it once), else
     /// its names.
@@ -1497,6 +1545,15 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             _ => self.by_name(s),
         }
     }
+}
+
+/// `var a, b;`: a declaration that sets nothing.
+fn is_bare_declaration(stmt: &Value) -> bool {
+    node_type(stmt) == "VariableDeclaration"
+        && stmt
+            .get("declarations")
+            .and_then(Value::as_array)
+            .is_some_and(|ds| ds.iter().all(|d| d.get("init").is_none_or(Value::is_null)))
 }
 
 /// Does the prior ledger carry a per-statement layout this run can read:
@@ -1672,6 +1729,287 @@ fn follow_namespaces(
     kept
 }
 
+/// Bytes of new code between two files from which the run is a file of
+/// its own (about fifty formatted lines). Below it a run joins a neighbour.
+pub const NEW_FILE_MIN_BYTES: u32 = 2_000;
+
+/// The trail tier of a new statement filed with its neighbours.
+const BESIDE_NEIGHBOURS: &str = "fossil:beside-neighbours";
+
+/// The trail tier of a new statement filed in its run's own file.
+const NEW_RUN_FILE: &str = "fossil:new-run-file";
+
+/// What [`place_new_statements`] did.
+#[derive(Default)]
+struct NewPlaces {
+    /// Statement → the tier that filed it (its module's file included,
+    /// when that is where its neighbours are).
+    tiers: HashMap<usize, &'static str>,
+    counts: NewCode,
+}
+
+/// A stretch of new statements of one module, with the files of the
+/// nearest paired statement on each side.
+struct NewRun<'f> {
+    members: Vec<usize>,
+    before: Option<&'f str>,
+    after: Option<&'f str>,
+}
+
+/// The file of each NEW statement ([`CarriedEvidence::is_new`]: code the
+/// prior cannot have held), when its module has paired statements in more
+/// than one file. A statement with no pair that the prior may have held is
+/// left where its module puts it, as before. A bundler writes a
+/// source file's statements together, so where a new statement stands
+/// among the paired ones says which file it belongs to:
+///
+/// - both nearest paired statements (before and after it, in the module's
+///   order) are in one file: that file;
+/// - they are in two files and the run of new statements between them is
+///   at least [`NEW_FILE_MIN_BYTES`]: most likely a new source file, so
+///   the run is a file of its own, named by what it declares
+///   ([`run_file`]);
+/// - a shorter run joins the one of the two files it reads more names of,
+///   the file before it when that does not decide.
+///
+/// A run is filed whole. The module's init counts as a paired statement of
+/// the module's file. A paired statement under `vendor/` is no evidence:
+/// only the library index puts code there. Statements a library region
+/// holds, export registrations and paired statements are left as they are
+/// ([`prior_home`] answered for a paired one).
+fn place_new_statements(
+    input: &PlacesInput,
+    spans: &[(u32, u32)],
+    used: &mut OrderedSet,
+    assignment: &mut [String],
+) -> NewPlaces {
+    let mut out = NewPlaces::default();
+    let mut in_region = vec![false; assignment.len()];
+    for region in input.regions {
+        for &s in &region.members {
+            in_region[s] = true;
+        }
+    }
+    for file in assignment.iter() {
+        used.add(file);
+    }
+    let declared_in = declaring_statements(input.evidence);
+    for module in &input.extract.modules {
+        let own = assignment[module.init_index].clone();
+        let is_new = |s: usize| {
+            s != module.init_index
+                && input.homes[s].is_none()
+                && input.evidence.is_new(input.body, s)
+                && !in_region[s]
+                && assignment[s] == own
+                && export_registration_target(&input.body[s]).is_none()
+        };
+        let paired = |s: usize| s == module.init_index || input.homes[s].is_some();
+        let mut filed: Vec<(usize, String, &'static str)> = Vec::new();
+        for run in new_runs(module, &is_new, &paired, assignment) {
+            out.counts.statements += run.members.len() as u64;
+            let (file, tier) = match run_target(&run) {
+                RunTarget::Stay => (own.clone(), None),
+                RunTarget::Join(file) => (file.to_string(), Some(BESIDE_NEIGHBOURS)),
+                RunTarget::Between(first, second) => {
+                    let bytes: u32 = run.members.iter().map(|&s| spans[s].1 - spans[s].0).sum();
+                    let fresh = (bytes >= NEW_FILE_MIN_BYTES)
+                        .then(|| run_file(&run, input, used))
+                        .flatten();
+                    match fresh {
+                        Some(file) => {
+                            out.counts.new_files += 1;
+                            (file, Some(NEW_RUN_FILE))
+                        }
+                        None => {
+                            let file = file_read_more(&run, input, &declared_in, assignment)
+                                .or(first)
+                                .or(second)
+                                .unwrap_or(&own);
+                            (file.to_string(), Some(BESIDE_NEIGHBOURS))
+                        }
+                    }
+                }
+            };
+            for &s in &run.members {
+                match tier.filter(|_| file != own) {
+                    Some(NEW_RUN_FILE) => out.counts.in_new_files += 1,
+                    Some(_) => out.counts.joined += 1,
+                    None => out.counts.stayed += 1,
+                }
+                if let Some(tier) = tier {
+                    filed.push((s, file.clone(), tier));
+                }
+            }
+        }
+        for (s, file, tier) in filed {
+            assignment[s] = file;
+            out.tiers.insert(s, tier);
+        }
+    }
+    out
+}
+
+/// What the files on a run's two sides say.
+enum RunTarget<'f> {
+    /// No app file on either side: the module's file, as before.
+    Stay,
+    /// One file on both sides (the module's own included).
+    Join(&'f str),
+    /// Two files, or an app file on one side only (before, after).
+    Between(Option<&'f str>, Option<&'f str>),
+}
+
+fn run_target<'f>(run: &NewRun<'f>) -> RunTarget<'f> {
+    let app = |file: Option<&'f str>| file.filter(|f| !f.starts_with("vendor/"));
+    match (app(run.before), app(run.after)) {
+        (None, None) => RunTarget::Stay,
+        (Some(a), Some(b)) if a == b => RunTarget::Join(a),
+        (before, after) => RunTarget::Between(before, after),
+    }
+}
+
+/// The module's runs of new statements, in order, each with the file of
+/// the nearest paired statement before and after it.
+fn new_runs<'f>(
+    module: &FossilModule,
+    is_new: &dyn Fn(usize) -> bool,
+    paired: &dyn Fn(usize) -> bool,
+    assignment: &'f [String],
+) -> Vec<NewRun<'f>> {
+    let mut runs: Vec<NewRun<'f>> = Vec::new();
+    let mut before: Option<&'f str> = None;
+    let mut open = false;
+    for &s in &module.statements {
+        if paired(s) {
+            let file = assignment[s].as_str();
+            if open && let Some(run) = runs.last_mut() {
+                run.after = Some(file);
+            }
+            open = false;
+            before = Some(file);
+        } else if is_new(s) {
+            if !open {
+                runs.push(NewRun {
+                    members: Vec::new(),
+                    before,
+                    after: None,
+                });
+                open = true;
+            }
+            if let Some(run) = runs.last_mut() {
+                run.members.push(s);
+            }
+        }
+    }
+    runs
+}
+
+/// A new path for a run that is a file of its own: `src/<stem>.js` from
+/// its first function or class, else its first declared name
+/// ([`declared_stem`]). None when the run declares nothing, or only names
+/// the minifier made: a file is not named by a leftover.
+fn run_file(run: &NewRun<'_>, input: &PlacesInput, used: &mut OrderedSet) -> Option<String> {
+    let readable = |s: usize| input.evidence.names[s].iter().any(|n| !is_leftover_name(n));
+    let members: Vec<usize> = run
+        .members
+        .iter()
+        .copied()
+        .filter(|&s| readable(s))
+        .collect();
+    let declared: Vec<String> = members
+        .iter()
+        .flat_map(|&s| input.evidence.names[s].iter())
+        .filter(|n| !is_leftover_name(n))
+        .cloned()
+        .collect();
+    let stem = declared_stem(&members, &declared, input.body)?;
+    Some(claim_path(&format!("src/{stem}.js"), used))
+}
+
+/// A name the minifier made, with or without the `$<number>` the chunk
+/// linker adds to keep two chunks' names apart.
+fn is_leftover_name(name: &str) -> bool {
+    let bare = match name.rsplit_once('$') {
+        Some((head, digits))
+            if !head.is_empty()
+                && !digits.is_empty()
+                && digits.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            head
+        }
+        _ => name,
+    };
+    crate::rename::floor::is_renamer_token(bare)
+}
+
+/// Name → the one statement of the bundle that declares it.
+fn declaring_statements<'a>(evidence: &'a CarriedEvidence<'_, '_>) -> HashMap<&'a str, usize> {
+    let mut out = HashMap::new();
+    for (s, names) in evidence.names.iter().enumerate() {
+        for n in names {
+            if evidence.fresh_name_count[n] == 1 {
+                out.insert(n.as_str(), s);
+            }
+        }
+    }
+    out
+}
+
+/// Of the two files beside a run, the one whose declared names the run's
+/// statements mention more often. None on a tie or with one file.
+fn file_read_more<'f>(
+    run: &NewRun<'f>,
+    input: &PlacesInput,
+    declared_in: &HashMap<&str, usize>,
+    assignment: &[String],
+) -> Option<&'f str> {
+    let (before, after) = (run.before?, run.after?);
+    let mut names = Vec::new();
+    for &s in &run.members {
+        identifier_names(&input.body[s], &mut names);
+    }
+    let (mut first, mut second) = (0usize, 0usize);
+    for name in names {
+        match declared_in.get(name).map(|&d| assignment[d].as_str()) {
+            Some(file) if file == before => first += 1,
+            Some(file) if file == after => second += 1,
+            _ => {}
+        }
+    }
+    match first.cmp(&second) {
+        std::cmp::Ordering::Greater => Some(before),
+        std::cmp::Ordering::Less => Some(after),
+        std::cmp::Ordering::Equal => None,
+    }
+}
+
+/// Every identifier a statement mentions, property names and object keys
+/// that are not computed left out.
+fn identifier_names<'v>(v: &'v Value, out: &mut Vec<&'v str>) {
+    match v {
+        Value::Array(items) => items.iter().for_each(|i| identifier_names(i, out)),
+        Value::Object(o) => {
+            if node_type(v) == "Identifier" {
+                out.extend(o.get("name").and_then(Value::as_str));
+                return;
+            }
+            let computed = o.get("computed").and_then(Value::as_bool).unwrap_or(false);
+            let skipped = match node_type(v) {
+                "MemberExpression" if !computed => "property",
+                "Property" | "MethodDefinition" | "PropertyDefinition" if !computed => "key",
+                _ => "",
+            };
+            for (key, child) in o {
+                if key != skipped {
+                    identifier_names(child, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The trail tier of a statement placed by [`keep_prior_places`].
 const KEPT_STATEMENT: &str = "fossil:kept-statement";
 
@@ -1692,6 +2030,8 @@ struct FossilTrailInput<'a> {
     runs: &'a HashSet<usize>,
     /// Per statement: the claimed file it was kept out of, if any.
     held: &'a [Option<String>],
+    /// The tier of each statement [`place_new_statements`] filed.
+    new_tiers: &'a HashMap<usize, &'static str>,
     final_file: &'a [String],
     /// The per-statement files, kept statements included.
     assignment: &'a [String],
@@ -1723,7 +2063,9 @@ fn record_fossil_trail(trail: &mut PlacementTrail, input: &FossilTrailInput) {
                 index: s,
                 span: Some(input.spans[s]),
                 names: declared_names(&input.body[s]),
-                placed_by: if input.runs.contains(&s) && input.held[s].is_none() {
+                placed_by: if let Some(tier) = input.new_tiers.get(&s) {
+                    tier.to_string()
+                } else if input.runs.contains(&s) && input.held[s].is_none() {
                     RUN_STATEMENT.to_string()
                 } else if input.assignment[s] == input.final_file[i] {
                     placed_by.clone()

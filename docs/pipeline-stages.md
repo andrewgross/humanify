@@ -159,6 +159,18 @@ below (`stableSplitFromCode`, `PLACEMENT_TIERS`, …) are the historical names
 of the same stages, kept because the experiment records use them; the
 porting ledger (`git show 6c4b4d13f:PORTING.md`) maps each to its Rust module.
 
+Stage 10 under the module markers files a statement with one previous
+statement in that statement's file (`place::assign::fossil::prior_home`).
+A NEW statement used to take its module's file. Since Bun writes a chunk as
+plain module code, the linker writes one startup function per chunk and a
+module is a whole chunk, so one file took every new statement of the main
+chunk. A new statement (code the previous tree cannot have held, by its
+names and its shape) now goes where the paired statements around it are
+(`place_new_statements`): between two statements of one file it joins that
+file; a long run of new statements between two files becomes a file of its
+own, named by its first function; a short run joins the neighbour it reads
+more of. A cold run has no paired statements and is unchanged.
+
 Four stages sit _after_ placement and are easy to forget when reasoning about
 output, because they run once the tree looks finished:
 

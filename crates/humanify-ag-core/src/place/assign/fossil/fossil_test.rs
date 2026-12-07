@@ -1923,3 +1923,322 @@ fn every_statement_with_one_prior_statement_is_paired_with_its_file() {
 fn a_run_without_a_prior_pairs_nothing() {
     assert!(assign(&image_v2(), None).prior_pairs.is_empty());
 }
+
+/// One chunk whose statements lived in three prior files: two config
+/// helpers, two render helpers, and the chunk's own code. `extra` holds
+/// `(body index to insert before, statement)`.
+fn spread(extra: &[(usize, &str)]) -> Body {
+    let mut lines = vec![
+        ESM,
+        "function readConfig(path) { return path + \".json\"; }",
+        "function parseConfig(text) { return text.split(\"=\"); }",
+        "function drawBox(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return drawBox(2) + readConfig(\"a\"); }",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ];
+    let mut at: Vec<(usize, &str)> = extra.to_vec();
+    at.sort_by_key(|a| std::cmp::Reverse(a.0));
+    for (i, line) in at {
+        lines.insert(i, line);
+    }
+    body_of(&lines)
+}
+
+const CONFIG: &str = "src/config.js";
+const RENDER: &str = "src/render.js";
+const CHUNK: &str = "src/chunk.js";
+
+/// The prior of [`spread`] with the helpers in `first` and `second`.
+fn spread_prior(first: &str, second: &str) -> StableSplitLedger {
+    let b = spread(&[]);
+    let cold = assign(&b, None);
+    let mut prior = written_ledger(&b, &cold, &[(cold.fossil_modules[0].file.as_str(), CHUNK)]);
+    for (s, file) in [(1, first), (2, first), (3, second), (4, second)] {
+        prior.order[s] = file.to_string();
+        for n in crate::twins::fossil::declared_names(&b.values[s]) {
+            prior.name_to_files.insert(n, vec![file.to_string()]);
+        }
+    }
+    prior
+}
+
+fn file_of<'a>(b: &Body, out: &'a FossilAssignment, name: &str) -> &'a str {
+    let s = b
+        .values
+        .iter()
+        .position(|v| {
+            crate::twins::fossil::declared_names(v)
+                .iter()
+                .any(|n| n == name)
+        })
+        .expect("declared");
+    &out.assignment[s]
+}
+
+#[test]
+fn a_new_statement_between_two_statements_of_one_file_joins_that_file() {
+    let b = spread(&[(2, "function mergeConfig(a, b) { return { ...a, ...b }; }")]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(
+        file_of(&b, &out, "mergeConfig"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(file_of(&b, &out, "readConfig"), CONFIG);
+    assert_eq!(file_of(&b, &out, "drawBox"), RENDER);
+    assert_eq!(file_of(&b, &out, "init_chunk"), CHUNK);
+    assert_eq!(out.new_code.joined, 1, "{:?}", out.new_code);
+}
+
+#[test]
+fn a_new_statement_between_two_statements_of_the_chunk_s_file_stays_there() {
+    let b = spread(&[
+        (6, "function chunkHelper() { return 1; }"),
+        (7, "var chunkExtra;"),
+    ]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(file_of(&b, &out, "chunkHelper"), CHUNK);
+    assert_eq!(file_of(&b, &out, "chunkExtra"), CHUNK);
+    assert_eq!((out.new_code.joined, out.new_code.stayed), (0, 2));
+    let trail = trail_run(&b, &spread_prior(CONFIG, RENDER));
+    let helper = b
+        .values
+        .iter()
+        .position(|v| crate::twins::fossil::declared_names(v) == ["chunkHelper"]);
+    let row = trail.rows.iter().find(|r| Some(r.index as usize) == helper);
+    assert_eq!(row.expect("row").placed_by, "fossil:beside-neighbours");
+}
+
+#[test]
+fn a_short_run_between_two_files_joins_the_one_it_reads() {
+    let b = spread(&[(
+        3,
+        "function drawFrame(width) { return drawBox(width) + drawLine(width); }",
+    )]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(
+        file_of(&b, &out, "drawFrame"),
+        RENDER,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn a_short_run_that_reads_neither_file_joins_the_file_before_it() {
+    let b = spread(&[
+        (3, "function plainOne() { return 1; }"),
+        (3, "var plainTwo;"),
+    ]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(
+        file_of(&b, &out, "plainOne"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(file_of(&b, &out, "plainTwo"), CONFIG, "one run, one file");
+}
+
+/// A function long enough to make its run a file.
+fn long_function(name: &str) -> String {
+    format!(
+        "function {name}() {{ return [{}]; }}",
+        vec!["\"a long literal that fills the body\""; 80].join(", ")
+    )
+}
+
+#[test]
+fn a_long_run_between_two_files_becomes_a_file_named_by_its_first_function() {
+    let long = long_function("paintCanvas");
+    let b = spread(&[(3, "var canvasState;"), (3, long.as_str())]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(
+        file_of(&b, &out, "paintCanvas"),
+        "src/paint-canvas.js",
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(file_of(&b, &out, "canvasState"), "src/paint-canvas.js");
+    assert_eq!(file_of(&b, &out, "parseConfig"), CONFIG);
+    assert_eq!((out.new_code.new_files, out.new_code.in_new_files), (1, 2));
+}
+
+#[test]
+fn a_run_s_new_file_never_takes_a_path_in_use() {
+    let long = long_function("render");
+    let b = spread(&[(3, long.as_str())]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(
+        file_of(&b, &out, "render"),
+        "src/render-2.js",
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn a_run_s_new_file_holds_on_the_next_hop_and_takes_what_is_added_inside_it() {
+    let long = long_function("paintCanvas");
+    let b = spread(&[(3, "var canvasState;"), (3, long.as_str())]);
+    let second = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    let prior = written_ledger(&b, &second, &[]);
+    let grown = spread(&[
+        (3, "var canvasState;"),
+        (3, "function canvasSize() { return 4; }"),
+        (3, long.as_str()),
+    ]);
+    let third = assign(&grown, Some(&prior));
+    for name in ["paintCanvas", "canvasSize", "canvasState"] {
+        assert_eq!(
+            file_of(&grown, &third, name),
+            "src/paint-canvas.js",
+            "{name}"
+        );
+    }
+    assert_eq!(third.new_code.new_files, 0);
+}
+
+#[test]
+fn a_new_statement_beside_library_code_stays_in_its_module_s_file() {
+    let vendor = "vendor/boxes/module-aaaaaaaa.js";
+    let b = spread(&[(4, "function drawDot() { return \".\"; }")]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, vendor)));
+    assert_eq!(file_of(&b, &out, "drawBox"), vendor);
+    assert_eq!(file_of(&b, &out, "drawDot"), CHUNK, "{:?}", out.assignment);
+    // Library code on one side only: the app file on the other side.
+    let b = spread(&[(3, "function configDefaults() { return {}; }")]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, vendor)));
+    assert_eq!(
+        file_of(&b, &out, "configDefaults"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn the_trail_names_the_tier_that_placed_a_new_statement() {
+    let long = long_function("paintCanvas");
+    let b = spread(&[
+        (3, long.as_str()),
+        (2, "function mergeConfig(a, b) { return { ...a, ...b }; }"),
+    ]);
+    let trail = trail_run(&b, &spread_prior(CONFIG, RENDER));
+    let tier = |name: &str| {
+        let s = b
+            .values
+            .iter()
+            .position(|v| {
+                crate::twins::fossil::declared_names(v)
+                    .iter()
+                    .any(|n| n == name)
+            })
+            .expect("declared");
+        trail
+            .rows
+            .iter()
+            .find(|r| r.index == s as u64)
+            .map(|r| r.placed_by.clone())
+            .expect("row")
+    };
+    assert_eq!(tier("mergeConfig"), "fossil:beside-neighbours");
+    assert_eq!(tier("readConfig"), "fossil:kept-statement");
+    assert_eq!(tier("paintCanvas"), "fossil:new-run-file");
+}
+
+#[test]
+fn a_statement_the_prior_names_in_two_files_is_not_new_and_stays() {
+    // `drawBox` is known to the prior under two files, so it has no pair;
+    // it is still no new code.
+    let b = spread(&[]);
+    let mut prior = spread_prior(CONFIG, RENDER);
+    prior.name_to_files.insert(
+        "drawBox".into(),
+        vec![RENDER.to_string(), "src/other.js".to_string()],
+    );
+    prior.order[3] = "src/other.js".into();
+    prior
+        .hashes
+        .as_mut()
+        .expect("hashes")
+        .push(b.hashes[3].clone());
+    prior.order.push(RENDER.into());
+    let out = assign(&b, Some(&prior));
+    assert_eq!(file_of(&b, &out, "drawBox"), CHUNK, "{:?}", out.assignment);
+    assert_eq!(out.new_code.statements, 0, "{:?}", out.new_code);
+}
+
+#[test]
+fn a_statement_whose_shape_the_prior_holds_is_not_new() {
+    // The same code under a name the prior does not know: the prior's
+    // statement renamed, as far as anyone can tell.
+    let b = spread(&[]);
+    let mut prior = spread_prior(CONFIG, RENDER);
+    prior.name_to_files.remove("parseConfig");
+    prior.emit_names.as_mut().expect("names")[2] = Some("parseOld".into());
+    prior
+        .name_to_files
+        .insert("parseOld".into(), vec![CONFIG.to_string()]);
+    // Two prior files held the shape, so the hash pairs nothing.
+    prior
+        .hashes
+        .as_mut()
+        .expect("hashes")
+        .push(b.hashes[2].clone());
+    prior.order.push(RENDER.into());
+    let out = assign(&b, Some(&prior));
+    assert_eq!(
+        file_of(&b, &out, "parseConfig"),
+        CHUNK,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(out.new_code.statements, 0, "{:?}", out.new_code);
+}
+
+#[test]
+fn a_new_bare_declaration_is_new_whatever_its_shape() {
+    // Every `var x;` has one hash; its name says it is new.
+    let b = spread(&[(2, "var configCache;")]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(
+        file_of(&b, &out, "configCache"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn a_prior_name_whose_statement_lives_on_elsewhere_does_not_make_new_code_old() {
+    // The new function wears `drawBox`, the name the prior gave code this
+    // bundle still holds under another name.
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".json\"; }",
+        "function drawBox(a, b) { return { ...a, ...b }; }",
+        "function parseConfig(text) { return text.split(\"=\"); }",
+        "function boxOfWidth(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return boxOfWidth(2) + readConfig(\"a\"); }",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(out.assignment[2], CONFIG, "{:?}", out.assignment);
+}
+
+#[test]
+fn a_run_that_declares_only_minified_names_is_no_file_of_its_own() {
+    let long = long_function("Qx7$1");
+    let b = spread(&[(3, long.as_str())]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(out.assignment[3], CONFIG, "{:?}", out.assignment);
+    assert_eq!(out.new_code.new_files, 0);
+}

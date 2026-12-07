@@ -77,6 +77,23 @@ pub struct HeldBack {
     pub vendor_unclaimed: u64,
 }
 
+/// Where the statements with no prior statement went, in modules filed
+/// with a prior (`place::assign::fossil`'s neighbour rule).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewCode {
+    /// New statements the rule looked at.
+    pub statements: u64,
+    /// Filed in a neighbour's file that is not their module's.
+    pub joined: u64,
+    /// Filed in a new file made of their run.
+    pub in_new_files: u64,
+    /// Those new files.
+    pub new_files: u64,
+    /// Left in their module's file.
+    pub stayed: u64,
+}
+
 /// The largest file-to-file moves listed.
 const TOP_MOVES: usize = 30;
 
@@ -95,6 +112,7 @@ pub struct PriorMoves {
     /// Moved between two app files.
     pub app_file: MoveSplit,
     pub held_back: HeldBack,
+    pub new_code: NewCode,
     /// The largest moves, most statements first, then by path.
     pub top: Vec<MovedFiles>,
 }
