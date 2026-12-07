@@ -312,7 +312,14 @@ input bytes each output line came from. Labels fall into six groups:
   changed input).
 - **kept**: from changed input code, but the other side has the same line
   under other names (same hunk, in order) or in another hunk. Part real
-  edit, part names that did not carry over.
+  edit, part names that did not carry over. Also `displaced`: a line of
+  unchanged input with the same text in the same file whose stretch changed
+  order with no other stretch of unchanged code in the file. It did not
+  move; the line diff paired lines of other code across it (a changed
+  function printed above it now and below it before) and charged these
+  lines instead of those. It is in this group because the lines the diff
+  would otherwise charge are the other side's same lines in another place,
+  which is what `kept-moved` is.
 - **input-moved**: from unchanged input that the input itself has in
   another order. `input-reordered`: the line has the same text in the same
   file on both sides, and every stretch of unchanged code it changed order

@@ -55,10 +55,11 @@ pub enum Label {
     InputReordered,
     RequireForInputMove,
     ExportForInputMove,
+    Displaced,
 }
 
 impl Label {
-    pub const ALL: [Label; 41] = [
+    pub const ALL: [Label; 42] = [
         Label::InputChanged,
         Label::InputReindented,
         Label::KeptRenamed,
@@ -100,6 +101,7 @@ impl Label {
         Label::InputReordered,
         Label::RequireForInputMove,
         Label::ExportForInputMove,
+        Label::Displaced,
     ];
 
     /// `(name, group, what it means)`.
@@ -304,6 +306,11 @@ impl Label {
                 "export-for-input-move",
                 "input-moved",
                 "an export line read by a line the input moved and by no line of change",
+            ),
+            Label::Displaced => (
+                "displaced",
+                "kept",
+                "unchanged input, same text, same file, in the same order among the file's unchanged code: the line diff paired lines of other code across it and charged these lines instead",
             ),
             Label::LoadOrder => (
                 "load-order",
@@ -736,7 +743,8 @@ impl<'a> Labeller<'a> {
         });
         match of_file.at(to_side, at.line) {
             Some(Placed::InputMoved) => Label::InputReordered,
-            _ => Label::MovedInFile,
+            Some(Placed::Kept) => Label::Displaced,
+            Some(Placed::PipelineMoved) | None => Label::MovedInFile,
         }
     }
 

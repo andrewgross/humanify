@@ -62,7 +62,10 @@ fn a_line_of_unchanged_input_is_labelled_by_how_its_text_differs() {
 }
 
 #[test]
-fn the_same_text_in_the_same_file_only_moved_within_it() {
+fn unchanged_code_that_kept_its_order_among_the_unchanged_code_is_displaced() {
+    // The changed function is printed above the unchanged one, no
+    // longer below it; the unchanged one is the file's only unchanged
+    // code, so it changed order with none.
     let to = tree(
         &[(
             "src/m.js",
@@ -72,8 +75,8 @@ fn the_same_text_in_the_same_file_only_moved_within_it() {
     );
     let (truth, from) = (truth(), from_tree());
     let labeller = Labeller::new(&truth, &from, &to);
-    assert_eq!(labeller.label(true, "src/m.js", 5), Label::MovedInFile);
-    assert_eq!(labeller.label(false, "src/m.js", 3), Label::MovedInFile);
+    assert_eq!(labeller.label(true, "src/m.js", 5), Label::Displaced);
+    assert_eq!(labeller.label(false, "src/m.js", 3), Label::Displaced);
 }
 
 #[test]
