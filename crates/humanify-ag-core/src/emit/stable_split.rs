@@ -17,6 +17,7 @@ use crate::place::input::{SplitInput, SplitInputError, split_input_with_original
 use crate::place::ledger::{SplitLedger, StableSplitLedger};
 use crate::place::method::{MarkerOffer, SplitChoice, bundle_marker_coverage, choose_split_method};
 use crate::place::placement_dump::{PlaceError, Placed, PlacementGate, Regime, assign_regime};
+use crate::place::prior_moves::{PriorMoves, count_prior_moves};
 use crate::place::tiers::{PlacementSwitches, PriorCarry, TierStats};
 use crate::place::trail::PlacementTrail;
 use crate::rename::validated::scopes::BabelScopes;
@@ -156,6 +157,9 @@ pub struct SplitStats {
     pub files: usize,
     pub folders: usize,
     pub tiers: TierStats,
+    /// Statements filed away from their prior file (the module split with
+    /// a prior; None otherwise).
+    pub prior_moves: Option<PriorMoves>,
 }
 
 /// What the split stage hands on.
@@ -337,6 +341,7 @@ pub fn stable_split(
         summary,
         fossil_modules,
         tier_stats,
+        prior_pairs,
     } = assign_regime(
         &input,
         shipped,
@@ -424,12 +429,17 @@ pub fn stable_split(
     drop(ph);
     let mut written = write_split(&ctx, &assignment)?;
     let guarded = guard_load_time_cycles(&ctx, &assignment, &written)?;
+    let mut prior_moves =
+        (!prior_pairs.is_empty()).then(|| count_prior_moves(&prior_pairs, &assignment));
     let cycle_moves = match guarded {
         Some((repair, rewritten)) => {
             for (s, _, to) in &repair.moved {
                 trail.moved_by_cycle_guard(*s, to);
             }
             written = rewritten;
+            if prior_moves.is_some() {
+                prior_moves = Some(count_prior_moves(&prior_pairs, &repair.assignment));
+            }
             repair.moved
         }
         None => Vec::new(),
@@ -444,6 +454,7 @@ pub fn stable_split(
     ledger.fossil_modules = fossil_modules;
     let stats = SplitStats {
         tiers: tier_stats,
+        prior_moves,
         ..stats
     };
     // Only a runnable emit exports the accessors the bridges read; a
@@ -592,6 +603,7 @@ fn write_split(ctx: &WriteContext<'_, '_>, assignment: &[String]) -> Result<Writ
         files: review.files.len(),
         folders: folders.len(),
         tiers: TierStats::default(),
+        prior_moves: None,
     };
     drop(ph);
     let _ph = phase("split:runnable-cjs");

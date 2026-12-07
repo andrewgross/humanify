@@ -70,6 +70,10 @@ pub struct PlacementStats {
     pub inherited: u64,
     pub residue_locality: u64,
     pub by_tier: OrderedMap<u64>,
+    /// Statements filed away from their prior file (the module split with
+    /// a prior).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prior_placement: Option<humanify_ag_core::place::prior_moves::PriorMoves>,
 }
 
 /// A JSON document, pretty (indent 2) with a trailing newline.

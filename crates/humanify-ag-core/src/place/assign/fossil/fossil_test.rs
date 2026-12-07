@@ -1427,3 +1427,24 @@ fn a_new_module_made_of_a_prior_run_s_statements_is_not_filed_into_the_run_s_fil
         assert_eq!(out.assignment[s], "vendor/zod/module-aaaaaaaa.js");
     }
 }
+
+#[test]
+fn every_statement_with_one_prior_statement_is_paired_with_its_file() {
+    let out = assign(&image_v2(), Some(&image_prior()));
+    let files: Vec<Option<&str>> = out
+        .prior_pairs
+        .iter()
+        .map(|p| p.as_ref().map(|p| p.file.as_str()))
+        .collect();
+    assert_eq!(files[1], Some("src/media/resize.js"));
+    assert_eq!(files[3], Some("src/media/limits.js"));
+    // The entry file is the eager zone's: no pair.
+    assert_eq!(files[9], None);
+    let moves = crate::place::prior_moves::count_prior_moves(&out.prior_pairs, &out.assignment);
+    assert_eq!((moves.paired, moves.moved), (9, 0), "{moves:?}");
+}
+
+#[test]
+fn a_run_without_a_prior_pairs_nothing() {
+    assert!(assign(&image_v2(), None).prior_pairs.is_empty());
+}

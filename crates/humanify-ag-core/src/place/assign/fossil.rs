@@ -30,6 +30,7 @@ use serde_json::Value;
 use super::fossil_match::{FossilSignature, match_fossil_modules};
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
 use crate::place::library_layout::is_synthetic_vendor_path;
+use crate::place::prior_moves::{ModuleChange, PriorPair};
 use crate::place::stems::{module_stem_of_wrapper, stem_of};
 use crate::place::trail::{PlacementTrail, TrailEntry};
 use crate::twins::fossil::{
@@ -94,6 +95,9 @@ pub struct FossilAssignment {
     /// Every fresh module with its final file — the next hop's match targets.
     pub fossil_modules: Vec<FossilLedgerModule>,
     pub stats: FossilStats,
+    /// Per statement: its one prior statement, when it has exactly one
+    /// (empty without a prior).
+    pub prior_pairs: Vec<Option<PriorPair>>,
 }
 
 /// A set of strings that also records insertion order (the `used` path
@@ -908,8 +912,13 @@ pub fn assign_fossil(
             },
         );
     }
+    let homes: Vec<Option<&str>> = (0..body.len())
+        .map(|s| prior_home(&evidence, body, s))
+        .collect();
+    let prior_pairs = prior_pairs(&extract, &evidence, &homes, prior_modules);
     Ok(FossilAssignment {
         assignment,
+        prior_pairs,
         fossil_modules: extract
             .modules
             .iter()
@@ -937,6 +946,85 @@ pub fn assign_fossil(
             hoisted_singletons: hoisted,
         },
     })
+}
+
+/// Every statement's one prior statement ([`prior_home`]: the hash this
+/// bundle holds once, else the names), with what upstream did to its
+/// module: the prior module is the one module holding the statement's
+/// hash. Empty without prior evidence.
+fn prior_pairs(
+    extract: &FossilExtract,
+    evidence: &CarriedEvidence<'_, '_>,
+    homes: &[Option<&str>],
+    prior_modules: &[FossilLedgerModule],
+) -> Vec<Option<PriorPair>> {
+    if evidence.prior_files.is_empty() {
+        return Vec::new();
+    }
+    let mut prior_module: HashMap<&str, Option<usize>> = HashMap::new();
+    for (i, m) in prior_modules.iter().enumerate() {
+        for h in &m.hashes {
+            prior_module
+                .entry(h.as_str())
+                .and_modify(|held| *held = held.filter(|&j| j == i))
+                .or_insert(Some(i));
+        }
+    }
+    let mut out = vec![None; evidence.hashes.len()];
+    let mut pair = |s: usize, fresh: Option<&FossilModule>| {
+        let Some(file) = homes[s] else {
+            return;
+        };
+        let by_hash = evidence.by_hash(s).is_some() && evidence.hash_is_unique(s);
+        let prior = prior_module
+            .get(evidence.hashes[s].as_str())
+            .copied()
+            .flatten()
+            .filter(|_| by_hash);
+        let module = match (fresh, prior) {
+            (Some(fresh), Some(prior)) => {
+                if same_module(&fresh.hashes, &prior_modules[prior].hashes) {
+                    ModuleChange::Same
+                } else {
+                    ModuleChange::Regrouped
+                }
+            }
+            _ => ModuleChange::Unknown,
+        };
+        out[s] = Some(PriorPair {
+            file: file.to_string(),
+            module,
+        });
+    };
+    for module in &extract.modules {
+        for &s in &module.statements {
+            pair(s, Some(module));
+        }
+    }
+    for &s in &extract.eager_zone {
+        pair(s, None);
+    }
+    out
+}
+
+/// Do two modules share at least half their statement hashes (multiset
+/// Jaccard over the two SORTED hash lists)?
+fn same_module(fresh: &[String], prior: &[String]) -> bool {
+    crate::similarity::sorted_jaccard(fresh, prior) >= 0.5
+}
+
+/// The prior file of a statement with one prior statement
+/// ([`CarriedEvidence::prior_file`]). The entry file is none: it is the
+/// eager zone's. An export registration has none either: its shape
+/// repeats for every module with the same number of exports, so its hash
+/// pairs it with another module's ([`follow_namespaces`]).
+fn prior_home<'p>(evidence: &CarriedEvidence<'_, 'p>, body: &[Value], s: usize) -> Option<&'p str> {
+    if export_registration_target(&body[s]).is_some() {
+        return None;
+    }
+    evidence
+        .prior_file(s, true)
+        .filter(|file| *file != FOSSIL_BOOTSTRAP_FILE)
 }
 
 /// The prior path a library module keeps instead of its synthetic one.

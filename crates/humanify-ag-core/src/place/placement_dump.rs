@@ -85,6 +85,8 @@ pub struct Placed {
     /// The prior-carried tiers' counters; all zero for the fossil and
     /// fresh regimes.
     pub tier_stats: TierStats,
+    /// The fossil regime's prior pairs, per statement (empty otherwise).
+    pub prior_pairs: Vec<Option<super::prior_moves::PriorPair>>,
 }
 
 /// Run one placement regime over the split input:
@@ -99,6 +101,7 @@ pub fn assign_regime(
     let summary;
     let mut fossil_modules = None;
     let mut tier_stats = TierStats::default();
+    let mut prior_pairs = Vec::new();
     let assignment = match gate.regime {
         Regime::Fossil => {
             let assigned = assign_fossil(
@@ -125,6 +128,7 @@ pub fn assign_regime(
                 s.eager_statements
             );
             fossil_modules = Some(assigned.fossil_modules);
+            prior_pairs = assigned.prior_pairs;
             assigned.assignment
         }
         Regime::Cluster => {
@@ -188,5 +192,6 @@ pub fn assign_regime(
         summary,
         fossil_modules,
         tier_stats,
+        prior_pairs,
     })
 }
