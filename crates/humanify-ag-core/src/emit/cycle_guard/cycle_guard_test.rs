@@ -1,4 +1,4 @@
-use super::break_load_time_cycles;
+use super::{app_or_claimed, break_load_time_cycles};
 use crate::emit::cjs::LoadGraph;
 
 fn files(names: &[&str]) -> Vec<String> {
@@ -84,12 +84,44 @@ fn a_move_that_would_only_turn_the_cycle_around_is_not_taken() {
 }
 
 #[test]
-fn a_vendor_statement_never_moves_and_an_unbreakable_cycle_is_left_to_the_emit() {
+fn a_vendor_statement_stays_and_an_unbreakable_cycle_is_left_to_the_emit() {
     let assignment = files(&["vendor/a.js", "vendor/b.js"]);
     let g = graph(&[(0, 1), (1, 0)]);
-    let app_only =
-        |_: usize, from: &str, to: &str| !from.starts_with("vendor/") && !to.starts_with("vendor/");
-    assert_eq!(break_load_time_cycles(&assignment, &g, &app_only), None);
+    let unclaimed = vec![None, None];
+    assert_eq!(
+        break_load_time_cycles(&assignment, &g, &app_or_claimed(&unclaimed)),
+        None
+    );
+}
+
+#[test]
+fn a_statement_held_against_its_library_claim_is_released_to_the_claimed_file() {
+    // Statement 1 is library code the index claims for vendor/zod/run.js;
+    // it was kept in its prior app file. The new library statement 2
+    // reads the app file's 0 at load, and the held statement 1 reads 2:
+    // the two files read each other. Releasing 1 to the claimed file
+    // breaks the cycle; no other move is allowed.
+    let assignment = files(&["src/types.js", "src/types.js", "vendor/zod/run.js"]);
+    let g = graph(&[(2, 0), (1, 2)]);
+    assert!(!acyclic(&assignment, &g));
+    let claimed = vec![None, Some("vendor/zod/run.js".to_string()), None];
+    let repair =
+        break_load_time_cycles(&assignment, &g, &app_or_claimed(&claimed)).expect("a repair");
+    assert!(acyclic(&repair.assignment, &g), "{repair:?}");
+    assert_eq!(
+        repair.moved,
+        vec![(
+            1,
+            "src/types.js".to_string(),
+            "vendor/zod/run.js".to_string()
+        )]
+    );
+    // Without the claim the cycle stands.
+    let unclaimed = vec![None, None, None];
+    assert_eq!(
+        break_load_time_cycles(&assignment, &g, &app_or_claimed(&unclaimed)),
+        None
+    );
 }
 
 #[test]

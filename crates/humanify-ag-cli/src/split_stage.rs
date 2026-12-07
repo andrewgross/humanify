@@ -588,6 +588,7 @@ fn commit_and_finish(
             inherited: stats.tiers.inherited as u64,
             residue_locality: stats.tiers.residue_locality as u64,
             by_tier,
+            prior_placement: stats.prior_moves.clone(),
         }),
     );
     let runnable = if outcome.runnable.is_some() {

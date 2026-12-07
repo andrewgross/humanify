@@ -409,7 +409,7 @@ fn an_inherited_path_is_never_renamed_by_a_module_name() {
     kept.file = "src/legacy/old-theme.js".into();
     let out = assign(&b, Some(&ledger(vec![kept])));
     assert_eq!(out.assignment[4], "src/legacy/old-theme.js");
-    assert_eq!(out.stats.inherited_files, 1);
+    assert_eq!(out.stats.init_kept_files, 1);
     // The unmatched module still takes its module name.
     assert!(
         out.assignment[1].ends_with("/color-utils.js"),
@@ -736,7 +736,7 @@ fn a_kept_statement_holds_on_the_next_hop() {
 }
 
 #[test]
-fn a_statement_never_returns_to_a_vendor_file() {
+fn an_unchanged_statement_stays_in_its_prior_vendor_file() {
     let b = image_v1();
     let first = assign(&b, None);
     let files: Vec<String> = first
@@ -752,16 +752,112 @@ fn a_statement_never_returns_to_a_vendor_file() {
             (files[1].as_str(), "src/media/resize.js"),
         ],
     );
-    // The prior filed the two helpers under vendor/ (a library claim).
-    prior.order[4] = "vendor/pkg/index.js".into();
-    prior.order[5] = "vendor/pkg/index.js".into();
+    // The prior filed the two helpers under vendor/ (a library claim);
+    // this release has no claim on them, and they are glued to another
+    // module. Unchanged code stays where it was.
+    prior.order[4] = "vendor/pkg/module-aaaaaaaa.js".into();
+    prior.order[5] = "vendor/pkg/module-aaaaaaaa.js".into();
     let out = assign(&image_v2(), Some(&prior));
+    for s in [1, 2] {
+        assert_eq!(
+            out.assignment[s], "vendor/pkg/module-aaaaaaaa.js",
+            "{:?}",
+            out.assignment
+        );
+    }
+    assert_eq!(out.stats.kept_statements, 2, "{:?}", out.stats);
+    assert_eq!(out.held_back.vendor_unclaimed, 2, "{:?}", out.held_back);
+}
+
+/// The prior ledger of [`image_v1`] with its two module RECORDS' files
+/// swapped: what the module matcher reads says the limits module lived in
+/// the resize file, while the per-statement layout still says where each
+/// statement was written.
+fn image_prior_with_swapped_records() -> StableSplitLedger {
+    let mut prior = image_prior();
+    let modules = prior.fossil_modules.as_mut().expect("modules");
+    let (limits, resize) = (modules[0].file.clone(), modules[1].file.clone());
+    modules[0].file = resize;
+    modules[1].file = limits;
+    prior
+}
+
+#[test]
+fn a_module_goes_where_its_own_init_was_whatever_module_the_matcher_pairs_it_with() {
+    let b = image_v1();
+    let out = assign(&b, Some(&image_prior_with_swapped_records()));
+    let a = &out.assignment;
+    assert_eq!(a[3], "src/media/limits.js", "{a:?}");
+    assert_eq!(a[8], "src/media/resize.js", "{a:?}");
+    assert_eq!(out.fossil_modules[0].file, "src/media/limits.js");
+    assert_eq!(out.fossil_modules[1].file, "src/media/resize.js");
+    assert_eq!(out.stats.init_kept_files, 2, "{:?}", out.stats);
+    let moved = crate::place::prior_moves::count_prior_moves(&out.prior_pairs, a);
+    assert_eq!(moved.moved, 0, "{moved:?}");
+    assert!(moved.paired >= 8, "{moved:?}");
+}
+
+#[test]
+fn two_modules_of_one_prior_file_both_stay_in_it() {
+    // The prior held two modules in one file. One init is the prior's,
+    // the other was edited: the first goes there by its init, the second
+    // by the module match — the file had room for two.
+    let first = assign(&glued_v2(), Some(&glued_prior()));
+    let prior = written_ledger(&glued_v2(), &first, &[]);
+    let edited = body_of(&[
+        ESM,
+        "function groupRead(a) { return a.read(); }",
+        "function groupWrite(a, b) { return a.write(b); }",
+        "function groupQuery(q) { return Object.keys(q).join(\"&\"); }",
+        "var init_group = __esm(() => { groupQuery({}); });",
+        "class LineCore { decode(x) { return x.split(\"\\n\"); } }",
+        "var lineState;",
+        "var init_line_edited = __esm(() => { lineState = new Map(); LineCore.CHARS = 3; lineState.clear(); });",
+        "function betaRender(y) { return lineState + y; }",
+        "var betaCache;",
+        "var init_beta = __esm(() => { init_line_edited(); betaCache = betaRender(2); });",
+        "console.log(init_beta);",
+    ]);
+    let out = assign(&edited, Some(&prior));
+    assert_eq!(out.assignment[4], "src/legacy/runtime.js");
     assert_eq!(
-        out.assignment[1], "src/media/limits.js",
+        out.assignment[7], "src/legacy/runtime.js",
         "{:?}",
-        out.assignment
+        out.stats
     );
-    assert_eq!(out.stats.kept_statements, 0, "{:?}", out.stats);
+    assert_eq!(
+        (out.stats.inherited_files, out.stats.kept_files),
+        (1, 0),
+        "{:?}",
+        out.stats
+    );
+}
+
+#[test]
+fn the_trail_names_a_module_placed_by_its_init_against_the_matcher() {
+    let trail = trail_run(&image_v1(), &image_prior_with_swapped_records());
+    let row = trail.rows.iter().find(|r| r.index == 3).expect("row 3");
+    assert_eq!(row.placed_by, "fossil:kept-by-init");
+}
+
+#[test]
+fn an_edited_init_follows_the_module_match() {
+    // The init's body changed: it has no prior statement of its own, so
+    // the module's file is the matched prior module's.
+    let b = body_of(&[
+        ESM,
+        "function limitTiles(n) { return n * 4; }",
+        "var limitMax;",
+        "var init_limits = __esm(() => { limitMax = limitTiles(16) + 1; });",
+        "function mimeOf(bytes) { return bytes[0] === 137 ? \"png\" : \"jpeg\"; }",
+        "function dimensionsOf(bytes) { return { w: bytes[16], h: bytes[20] }; }",
+        "function resizeImage(img) { return mimeOf(img) + dimensionsOf(img).w; }",
+        "var resizeState;",
+        "var init_resize = __esm(() => { init_limits(); resizeState = resizeImage([137]); });",
+        "console.log(init_resize);",
+    ]);
+    let out = assign(&b, Some(&image_prior()));
+    assert_eq!(out.assignment[3], "src/media/limits.js");
 }
 
 #[test]
@@ -1130,6 +1226,21 @@ fn lazy_library(edited: bool) -> Body {
     ])
 }
 
+/// [`lazy_library`] with one more function in the library module.
+fn lazy_library_grown() -> Body {
+    body_of(&[
+        ESM,
+        "class LazyBox { constructor() { this.resets = []; } }",
+        "function lazyValue(make) { let v; return () => v ??= make(); }",
+        "function lazyReset(box) { box.resets.length = 0; return box; }",
+        "var lazyRoot;",
+        "var init_lazy = __esm(() => { lazyRoot = new LazyBox(); });",
+        "function appMain() { return lazyValue(() => 1)(); }",
+        "var init_app = __esm(() => { init_lazy(); appMain(); });",
+        "console.log(init_app);",
+    ])
+}
+
 #[test]
 fn an_edited_library_module_keeps_its_prior_content_named_file() {
     let v1 = lazy_library(false);
@@ -1154,26 +1265,103 @@ fn an_edited_library_module_keeps_its_prior_content_named_file() {
 }
 
 #[test]
-fn a_library_module_never_takes_a_prior_name_from_another_package_or_an_index_file() {
+fn a_library_module_s_new_code_never_takes_a_prior_name_from_another_package_or_an_index_file() {
     let v1 = lazy_library(false);
-    let v2 = lazy_library(true);
+    let v2 = lazy_library_grown();
     for (prior_path, fresh_path) in [
         // another package's folder
         (
             "vendor/other/module-aaaaaaaa.js",
             "vendor/pkg/module-bbbbbbbb.js",
         ),
-        // the index named the file: its path wins over the prior's
+        // the index named the file
         ("vendor/pkg/module-aaaaaaaa.js", "vendor/pkg/lazy.js"),
     ] {
         let first = assign_with_library(&v1, None, &[(0, prior_path.into())]);
         let prior = written_ledger(&v1, &first, &[]);
         let out = assign_with_library(&v2, Some(&prior), &[(0, fresh_path.into())]);
+        // The new statement is judged anew ...
         assert_eq!(
-            out.assignment[1], fresh_path,
+            out.assignment[3], fresh_path,
             "{prior_path} -> {fresh_path}"
         );
+        // ... and the prior's statements, the init among them, stay.
+        for s in [1, 2, 4, 5] {
+            assert_eq!(
+                out.assignment[s], prior_path,
+                "{prior_path} -> {fresh_path}"
+            );
+        }
+        assert_eq!(out.fossil_modules[0].file, prior_path);
     }
+}
+
+#[test]
+fn a_library_module_that_gains_a_statement_keeps_its_prior_content_named_file() {
+    let v1 = lazy_library(false);
+    let first = assign_with_library(&v1, None, &[(0, "vendor/pkg/module-aaaaaaaa.js".into())]);
+    let prior = written_ledger(&v1, &first, &[]);
+    let out = assign_with_library(
+        &lazy_library_grown(),
+        Some(&prior),
+        &[(0, "vendor/pkg/module-bbbbbbbb.js".into())],
+    );
+    for s in 0..=5 {
+        assert_eq!(
+            out.assignment[s], "vendor/pkg/module-aaaaaaaa.js",
+            "{:?}",
+            out.assignment
+        );
+    }
+    assert_eq!(out.held_back, Default::default());
+}
+
+#[test]
+fn an_unchanged_module_the_index_newly_claims_stays_in_its_app_file() {
+    let b = lazy_library(false);
+    let first = assign(&b, None);
+    let prior = written_ledger(&b, &first, &[]);
+    let app_file = first.fossil_modules[0].file.clone();
+    assert!(app_file.starts_with("src/"), "{app_file}");
+    let out = assign_with_library(
+        &b,
+        Some(&prior),
+        &[(0, "vendor/pkg/module-bbbbbbbb.js".into())],
+    );
+    assert_eq!(out.assignment, first.assignment);
+    assert_eq!(out.fossil_modules[0].file, app_file);
+    // What the stability preference cost: the claimed statements kept in
+    // the app (the bundler helper, glued to the module, among them).
+    assert_eq!(out.held_back.in_app, 5, "{:?}", out.held_back);
+}
+
+#[test]
+fn a_library_module_whose_claim_is_gone_stays_in_its_vendor_file() {
+    let b = lazy_library(false);
+    let first = assign_with_library(&b, None, &[(0, "vendor/pkg/module-aaaaaaaa.js".into())]);
+    let prior = written_ledger(&b, &first, &[]);
+    let out = assign(&b, Some(&prior));
+    assert_eq!(out.assignment, first.assignment);
+    assert_eq!(out.fossil_modules[0].file, "vendor/pkg/module-aaaaaaaa.js");
+    assert_eq!(out.held_back.vendor_unclaimed, 5, "{:?}", out.held_back);
+}
+
+#[test]
+fn a_library_module_claimed_for_another_package_stays_in_its_prior_package() {
+    let b = lazy_library(false);
+    let first = assign_with_library(
+        &b,
+        None,
+        &[(0, "vendor/lodash-es/module-aaaaaaaa.js".into())],
+    );
+    let prior = written_ledger(&b, &first, &[]);
+    let out = assign_with_library(
+        &b,
+        Some(&prior),
+        &[(0, "vendor/lodash/module-aaaaaaaa.js".into())],
+    );
+    assert_eq!(out.assignment, first.assignment);
+    assert_eq!(out.held_back.in_other_package, 5, "{:?}", out.held_back);
 }
 
 #[test]
@@ -1181,7 +1369,7 @@ fn a_prior_content_name_another_library_module_claims_is_not_carried() {
     let v1 = lazy_library(false);
     let first = assign_with_library(&v1, None, &[(0, "vendor/pkg/module-aaaaaaaa.js".into())]);
     let prior = written_ledger(&v1, &first, &[]);
-    let v2 = lazy_library(true);
+    let v2 = lazy_library_grown();
     let out = assign_with_library(
         &v2,
         Some(&prior),
@@ -1190,7 +1378,10 @@ fn a_prior_content_name_another_library_module_claims_is_not_carried() {
             (1, "vendor/pkg/module-aaaaaaaa.js".into()),
         ],
     );
-    assert_eq!(out.assignment[1], "vendor/pkg/module-bbbbbbbb.js");
+    // The new statement does not join the prior file (another region of
+    // this run is planned there); the prior's statements stay in it.
+    assert_eq!(out.assignment[3], "vendor/pkg/module-bbbbbbbb.js");
+    assert_eq!(out.assignment[1], "vendor/pkg/module-aaaaaaaa.js");
 }
 
 // ---- neighbour runs: statements of a module that stays go to the run's file
@@ -1225,6 +1416,20 @@ fn mixed(edited: bool) -> Body {
         },
         "function libCount(parts) { return parts.length * 2; }",
         "function appMain(text) { return libJoin(libParse(text)) + libCount([text]); }",
+        "var appState;",
+        "var init_app = __esm(() => { appState = appMain(\"a,b\"); });",
+        "console.log(init_app);",
+    ])
+}
+
+/// [`mixed`] with `libJoin` gone and a new helper in its place.
+fn mixed_replaced() -> Body {
+    body_of(&[
+        ESM,
+        "function libParse(text) { return text.split(\",\").map((part) => part.trim()); }",
+        "function joinRewritten(parts) { return parts.filter(Boolean).join(\", \") + \".\"; }",
+        "function libCount(parts) { return parts.length * 2; }",
+        "function appMain(text) { return joinRewritten(libParse(text)) + libCount([text]); }",
         "var appState;",
         "var init_app = __esm(() => { appState = appMain(\"a,b\"); });",
         "console.log(init_app);",
@@ -1302,16 +1507,105 @@ fn a_run_statement_outside_the_bundle_is_refused() {
 }
 
 #[test]
-fn a_run_wins_over_a_statement_s_prior_app_file() {
+fn an_unchanged_statement_a_run_newly_claims_stays_in_its_app_file() {
     // The prior had no run: the helpers sat in the module's file. Now the
-    // index knows them; unchanged or not, they go to the run's file.
-    let b = mixed(false);
-    let first = assign(&b, None);
-    let prior = written_ledger(&b, &first, &[]);
-    let out = assign_with_runs(&b, Some(&prior), &run_at("vendor/zod/module-aaaaaaaa.js"));
-    for s in 1..=3 {
-        assert_eq!(out.assignment[s], "vendor/zod/module-aaaaaaaa.js");
+    // index knows them. The prior's code keeps its place; the new helper
+    // is judged anew and goes to the run's file.
+    let v1 = mixed(false);
+    let first = assign(&v1, None);
+    let prior = written_ledger(&v1, &first, &[]);
+    let app_file = first.fossil_modules[0].file.clone();
+    let out = assign_with_runs(
+        &mixed_replaced(),
+        Some(&prior),
+        &run_at("vendor/zod/module-aaaaaaaa.js"),
+    );
+    assert_eq!(out.assignment[1], app_file);
+    assert_eq!(out.assignment[2], "vendor/zod/module-aaaaaaaa.js");
+    assert_eq!(out.assignment[3], app_file);
+    assert_eq!(out.held_back.in_app, 2, "{:?}", out.held_back);
+    // The cycle guard may release a held statement to the claimed file.
+    assert_eq!(
+        out.claimed[1].as_deref(),
+        Some("vendor/zod/module-aaaaaaaa.js")
+    );
+    assert_eq!(out.claimed[2], None);
+}
+
+/// [`mixed`] with four more library helpers in the run.
+fn mixed_grown() -> Body {
+    body_of(&[
+        ESM,
+        "function libParse(text) { return text.split(\",\").map((part) => part.trim()); }",
+        "function libJoin(parts) { return parts.join(\", \"); }",
+        "function libCount(parts) { return parts.length * 2; }",
+        "function libFirst(parts) { return parts[0] ?? null; }",
+        "function libLast(parts) { return parts[parts.length - 1] ?? null; }",
+        "function libSwap(pair) { return [pair[1], pair[0]]; }",
+        "function libKeys(record) { return Object.keys(record).sort(); }",
+        "function appMain(text) { return libJoin(libParse(text)) + libCount([text]); }",
+        "var appState;",
+        "var init_app = __esm(() => { appState = appMain(\"a,b\"); });",
+        "console.log(init_app);",
+    ])
+}
+
+#[test]
+fn a_run_that_gains_statements_keeps_its_prior_file() {
+    // Three of the run's seven statements lived in the prior run's file:
+    // fewer than half, and still the run's one predecessor. The new
+    // statements join it, so no file is renamed.
+    let v1 = mixed(false);
+    let first = assign_with_runs(&v1, None, &run_at("vendor/zod/module-aaaaaaaa.js"));
+    let prior = written_ledger(&v1, &first, &[]);
+    let runs: Vec<(usize, String)> = (1..=7)
+        .map(|s| (s, "vendor/zod/module-bbbbbbbb.js".to_string()))
+        .collect();
+    let out = assign_with_runs(&mixed_grown(), Some(&prior), &runs);
+    for s in 1..=7 {
+        assert_eq!(
+            out.assignment[s], "vendor/zod/module-aaaaaaaa.js",
+            "{:?}",
+            out.assignment
+        );
     }
+}
+
+#[test]
+fn two_runs_from_one_prior_file_do_not_both_take_its_name() {
+    // The prior run split in two: the half with more of its statements
+    // keeps the file for its new code, the other names its own.
+    let v1 = mixed_grown();
+    let all: Vec<(usize, String)> = (1..=7)
+        .map(|s| (s, "vendor/zod/module-aaaaaaaa.js".to_string()))
+        .collect();
+    let first = assign_with_runs(&v1, None, &all);
+    let prior = written_ledger(&v1, &first, &[]);
+    let v2 = body_of(&[
+        ESM,
+        "function libParse(text) { return text.split(\",\").map((part) => part.trim()); }",
+        "function libJoin(parts) { return parts.join(\", \"); }",
+        "function newOne(a) { return a ? a.one : 1; }",
+        "function appMain(text) { return libJoin(libParse(text)) + libCount([text]); }",
+        "function libCount(parts) { return parts.length * 2; }",
+        "function libFirst(parts) { return parts[0] ?? null; }",
+        "function libLast(parts) { return parts[parts.length - 1] ?? null; }",
+        "function newTwo(b) { return b ? b.two : 2; }",
+        "var appState;",
+        "var init_app = __esm(() => { appState = appMain(\"a,b\"); });",
+        "console.log(init_app);",
+    ]);
+    let mut runs: Vec<(usize, String)> = (1..=3)
+        .map(|s| (s, "vendor/zod/module-bbbbbbbb.js".to_string()))
+        .collect();
+    runs.extend((5..=8).map(|s| (s, "vendor/zod/module-cccccccc.js".to_string())));
+    let out = assign_with_runs(&v2, Some(&prior), &runs);
+    let a = &out.assignment;
+    for s in [1, 2, 5, 6, 7] {
+        assert_eq!(a[s], "vendor/zod/module-aaaaaaaa.js", "{a:?}");
+    }
+    assert_eq!(a[3], "vendor/zod/module-bbbbbbbb.js", "{a:?}");
+    assert_eq!(a[8], "vendor/zod/module-aaaaaaaa.js", "{a:?}");
 }
 
 #[test]
@@ -1333,16 +1627,37 @@ fn an_edited_run_keeps_its_prior_content_named_file() {
 }
 
 #[test]
-fn a_run_never_takes_a_prior_name_from_another_package() {
+fn a_run_claimed_for_another_package_leaves_the_prior_s_statements_where_they_were() {
     let v1 = mixed(false);
-    let first = assign_with_runs(&v1, None, &run_at("vendor/other/module-aaaaaaaa.js"));
+    let first = assign_with_runs(&v1, None, &run_at("vendor/lodash-es/module-aaaaaaaa.js"));
+    let prior = written_ledger(&v1, &first, &[]);
+    let out = assign_with_runs(
+        &mixed_replaced(),
+        Some(&prior),
+        &run_at("vendor/lodash/module-bbbbbbbb.js"),
+    );
+    assert_eq!(out.assignment[1], "vendor/lodash-es/module-aaaaaaaa.js");
+    assert_eq!(out.assignment[3], "vendor/lodash-es/module-aaaaaaaa.js");
+    // The new statement goes where the claim says, not into the other
+    // package's file.
+    assert_eq!(out.assignment[2], "vendor/lodash/module-bbbbbbbb.js");
+    assert_eq!(out.held_back.in_other_package, 2, "{:?}", out.held_back);
+}
+
+#[test]
+fn an_edited_statement_keeps_the_place_its_name_had() {
+    // A statement the naming stage carried the prior's name to is the
+    // prior's statement, edited: it stays in its file like an unchanged
+    // one, claim or no claim.
+    let v1 = mixed(false);
+    let first = assign(&v1, None);
     let prior = written_ledger(&v1, &first, &[]);
     let out = assign_with_runs(
         &mixed(true),
         Some(&prior),
-        &run_at("vendor/zod/module-bbbbbbbb.js"),
+        &run_at("vendor/zod/module-aaaaaaaa.js"),
     );
-    assert_eq!(out.assignment[1], "vendor/zod/module-bbbbbbbb.js");
+    assert_eq!(out.assignment[2], first.fossil_modules[0].file);
 }
 
 #[test]
@@ -1426,4 +1741,25 @@ fn a_new_module_made_of_a_prior_run_s_statements_is_not_filed_into_the_run_s_fil
     for s in 4..=6 {
         assert_eq!(out.assignment[s], "vendor/zod/module-aaaaaaaa.js");
     }
+}
+
+#[test]
+fn every_statement_with_one_prior_statement_is_paired_with_its_file() {
+    let out = assign(&image_v2(), Some(&image_prior()));
+    let files: Vec<Option<&str>> = out
+        .prior_pairs
+        .iter()
+        .map(|p| p.as_ref().map(|p| p.file.as_str()))
+        .collect();
+    assert_eq!(files[1], Some("src/media/resize.js"));
+    assert_eq!(files[3], Some("src/media/limits.js"));
+    // The entry file is the eager zone's: no pair.
+    assert_eq!(files[9], None);
+    let moves = crate::place::prior_moves::count_prior_moves(&out.prior_pairs, &out.assignment);
+    assert_eq!((moves.paired, moves.moved), (9, 0), "{moves:?}");
+}
+
+#[test]
+fn a_run_without_a_prior_pairs_nothing() {
+    assert!(assign(&image_v2(), None).prior_pairs.is_empty());
 }

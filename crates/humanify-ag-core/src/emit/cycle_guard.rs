@@ -8,9 +8,9 @@
 //! read join the readers' file — whichever leaves fewer files on a cycle,
 //! then empties no file, then leaves the fewest load-time reads across
 //! files (the code stays with what it reads at load), then moves fewer
-//! statements, then moves declarations rather than their readers. A
-//! statement under `vendor/` or headed for it stays put, and each
-//! statement moves at most once.
+//! statements, then moves declarations rather than their readers. Which
+//! statements may move where is the caller's rule ([`app_or_claimed`] for
+//! the split), and each statement moves at most once.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -22,6 +22,18 @@ pub struct CycleRepair {
     pub assignment: Vec<String>,
     /// (statement, from file, to file), in move order.
     pub moved: Vec<(usize, String, String)>,
+}
+
+/// The split's rule for what the guard may move: an app statement to
+/// another app file, and a statement kept in its prior file against a
+/// library claim (`claimed[statement]`: the file the claim names) to that
+/// file. Every other statement under `vendor/` or headed for it stays.
+pub fn app_or_claimed(claimed: &[Option<String>]) -> impl Fn(usize, &str, &str) -> bool + '_ {
+    let vendor = format!("{}/", crate::place::layout::VENDOR_DIR);
+    move |statement, from, to| {
+        (!from.starts_with(&vendor) && !to.starts_with(&vendor))
+            || claimed.get(statement).and_then(|c| c.as_deref()) == Some(to)
+    }
 }
 
 /// The guard's bound on rounds (each moves one edge's statements).

@@ -6,6 +6,8 @@
 #               require(), the other four eager
 #   bun-lazy/   the same app with ALL six modules loaded lazily, a
 #               two-statement entry (the shape the module markers describe)
+#   bun-lazy-library/  the lazy app plus two lazy ES modules that copy
+#               three functions of ms@2.1.3 (the `library` app of gen.mjs)
 #   bun-chunks/ the same app as a COMPILED, code-split ESM executable
 #               (`bun build --compile --splitting --format esm --minify`),
 #               unpacked with bun-decompile: an entry that imports
@@ -41,12 +43,17 @@ fi
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
-for app in plain mixed lazy; do
+# The fixture folder of an app.
+fixture_of() {
+  if [ "$1" = library ]; then echo "bun-lazy-library"; else echo "bun-$1"; fi
+}
+
+for app in plain mixed lazy library; do
   for ver in 1.0.0 1.1.0; do
     src="$scratch/$app-v$ver"
     node "$here/source/gen.mjs" "$app" "$ver" "$src"
     (cd "$src" && npm install --no-audit --no-fund --ignore-scripts --silent)
-    out="$fixtures/bun-$app/build/v$ver/build/index.js"
+    out="$fixtures/$(fixture_of "$app")/build/v$ver/build/index.js"
     mkdir -p "$(dirname "$out")"
     (cd "$src" && "$bun_bin" build src/main.js --target=bun --format=cjs \
       --outfile="$out" >/dev/null)
@@ -65,9 +72,9 @@ for ver in 1.0.0 1.1.0; do
   "$decompile" "$src/app" -o "$out" >/dev/null
 done
 
-for app in plain mixed lazy; do
+for app in plain mixed lazy library; do
   for ver in 1.0.0 1.1.0; do
-    sha256sum "$fixtures/bun-$app/build/v$ver/build/index.js" | sed "s|$fixtures/||"
+    sha256sum "$fixtures/$(fixture_of "$app")/build/v$ver/build/index.js" | sed "s|$fixtures/||"
   done
 done
 for ver in 1.0.0 1.1.0; do

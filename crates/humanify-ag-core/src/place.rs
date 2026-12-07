@@ -28,6 +28,7 @@ pub mod ledger;
 pub mod library_layout;
 pub mod method;
 pub mod placement_dump;
+pub mod prior_moves;
 pub mod stems;
 pub mod tiers;
 pub mod trail;

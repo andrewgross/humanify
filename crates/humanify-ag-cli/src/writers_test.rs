@@ -190,6 +190,7 @@ fn the_in_tree_records_keep_their_bytes() {
         inherited: 0,
         residue_locality: 12,
         by_tier: placement_tiers_by_count().into(),
+        prior_placement: None,
     });
     let by_tier: String = placement_tiers_by_count()
         .iter()
