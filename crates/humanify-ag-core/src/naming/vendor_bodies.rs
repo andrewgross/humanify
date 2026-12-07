@@ -60,23 +60,15 @@ pub struct VendorNaming {
 pub enum Skip {
     /// The formatter's strict parse refused it.
     Unformattable,
-    /// A formatted line longer than [`MAX_LINE_CHARS`]: no prompt window
-    /// can show it inside the model's context (highlight.js keyword
-    /// tables, symbol lists — 7 calls refused at 33–84k tokens).
-    LongLine,
 }
 
 impl Skip {
     pub fn as_str(self) -> &'static str {
         match self {
             Skip::Unformattable => "unformattable",
-            Skip::LongLine => "long-line",
         }
     }
 }
-
-/// The longest formatted line a named body may hold (chars).
-pub const MAX_LINE_CHARS: usize = 20_000;
 
 /// The joined text: one `(<body>);` statement per body, in the given order.
 pub fn join_bodies<'b>(bodies: impl IntoIterator<Item = &'b str>) -> String {
@@ -222,16 +214,9 @@ pub fn name_vendor_bodies<P: NameProvider>(
 // default: legacy, untriaged: a Result error becomes a value here
 #[allow(clippy::map_err_ignore)]
 fn format_body(text: &str) -> Result<String, Skip> {
-    let formatted = crate::format::format_file(&join_bodies([text]), &Default::default(), &[])
-        .map_err(|_| Skip::Unformattable)?
-        .text;
-    if formatted
-        .lines()
-        .any(|l| l.chars().count() > MAX_LINE_CHARS)
-    {
-        return Err(Skip::LongLine);
-    }
-    Ok(formatted)
+    crate::format::format_file(&join_bodies([text]), &Default::default(), &[])
+        .map(|formatted| formatted.text)
+        .map_err(|_| Skip::Unformattable)
 }
 
 /// The vendored factory bodies the unpack wrote under `vendor/` (the

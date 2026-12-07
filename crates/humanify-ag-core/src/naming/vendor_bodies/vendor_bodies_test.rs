@@ -233,10 +233,11 @@ fn a_body_with_lone_surrogates_is_named_and_carries_like_any_other() {
 }
 
 #[test]
-fn a_body_with_a_line_too_long_for_a_prompt_ships_as_extracted() {
+fn a_body_with_a_line_too_long_for_a_prompt_is_formatted_and_named_from_a_cut_line() {
+    use crate::naming::code_window::MAX_PROMPT_LINE_CHARS;
     let long = format!(
         "function(e,t){{var r=\"{}\";t.exports=r}}",
-        "x".repeat(super::MAX_LINE_CHARS + 1)
+        "x".repeat(MAX_PROMPT_LINE_CHARS + 1)
     );
     let namer = namer("asked");
     let out = name_vendor_bodies(
@@ -252,15 +253,38 @@ fn a_body_with_a_line_too_long_for_a_prompt_ships_as_extracted() {
     )
     .expect("runs")
     .expect("named");
-    assert_eq!(out.texts[0], long);
-    assert!(out.texts[1].contains("askedQ"), "{}", out.texts[1]);
+    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
     assert!(
-        !asked(&namer).iter().any(|a| a == "r"),
-        "{:?}",
-        asked(&namer)
+        out.texts[0].starts_with("function (askedE, askedT) {\n  var askedR = \"xxx"),
+        "{}",
+        &out.texts[0][..80]
     );
-    assert_eq!(
-        out.skipped,
-        vec![("vendor/hl/lang.js".to_string(), super::Skip::LongLine)]
+    assert!(
+        out.texts[0].contains(&"x".repeat(MAX_PROMPT_LINE_CHARS + 1)),
+        "the code keeps the whole line"
     );
+    assert!(out.texts[1].contains("askedQ"), "{}", out.texts[1]);
+    let calls = namer.calls();
+    let about_r: Vec<_> = calls
+        .iter()
+        .filter(|c| c.request.identifiers.iter().any(|i| i == "r"))
+        .collect();
+    assert!(!about_r.is_empty(), "r is asked");
+    for call in &calls {
+        let longest = call
+            .user_prompt
+            .lines()
+            .map(|l| l.chars().count())
+            .max()
+            .unwrap_or(0);
+        assert!(
+            longest <= MAX_PROMPT_LINE_CHARS,
+            "a prompt line of {longest} characters"
+        );
+    }
+    assert!(
+        about_r[0].user_prompt.contains("var r = \"xxx"),
+        "the declaration is shown"
+    );
+    assert!(about_r[0].user_prompt.contains("characters omitted"));
 }

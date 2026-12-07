@@ -243,5 +243,81 @@ pub fn select_function_code(sel: &FunctionCodeSelection<'_>) -> String {
     render_windows(&lines, &windows)
 }
 
+/// The longest line a prompt shows whole, in characters. A longer one is
+/// a string or regex table no window can fit into the model's context
+/// (highlight.js keyword lists: calls refused at 33-84k tokens).
+pub const MAX_PROMPT_LINE_CHARS: usize = 20_000;
+/// What an over-long line keeps: its first and last characters, and this
+/// many on each side of a name the prompt asks about.
+const LONG_LINE_HEAD: usize = 2_000;
+const LONG_LINE_TAIL: usize = 500;
+const LONG_LINE_AROUND: usize = 200;
+
+/// `text` with every line over [`MAX_PROMPT_LINE_CHARS`] cut to its head,
+/// its tail and a window around the first whole-token occurrence of each
+/// `keep` name outside them, with a marker counting what each gap left
+/// out. A text with no such line is returned as it is.
+pub fn clip_long_lines<'t>(text: &'t str, keep: &[String]) -> std::borrow::Cow<'t, str> {
+    let over = |line: &str| {
+        line.len() > MAX_PROMPT_LINE_CHARS && line.chars().count() > MAX_PROMPT_LINE_CHARS
+    };
+    if !text.split('\n').any(over) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            if over(line) {
+                clip_line(line, keep)
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    std::borrow::Cow::Owned(lines.join("\n"))
+}
+
+/// The character index where `name` first stands as a whole token.
+fn first_token_at(chars: &[char], name: &str) -> Option<usize> {
+    let needle: Vec<char> = name.chars().collect();
+    if needle.is_empty() || needle.len() > chars.len() {
+        return None;
+    }
+    let is_ident = |c: &char| c.is_ascii_alphanumeric() || *c == '_' || *c == '$';
+    (0..=chars.len() - needle.len()).find(|&p| {
+        chars[p..p + needle.len()] == needle[..]
+            && (p == 0 || !is_ident(&chars[p - 1]))
+            && chars.get(p + needle.len()).is_none_or(|c| !is_ident(c))
+    })
+}
+
+/// One over-long line cut to the character ranges it keeps.
+fn clip_line(line: &str, keep: &[String]) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let n = chars.len();
+    let mut ranges: Vec<(usize, usize)> = vec![(0, LONG_LINE_HEAD), (n - LONG_LINE_TAIL, n)];
+    for name in keep {
+        if let Some(at) = first_token_at(&chars, name) {
+            let end = (at + name.chars().count() + LONG_LINE_AROUND).min(n);
+            ranges.push((at.saturating_sub(LONG_LINE_AROUND), end));
+        }
+    }
+    ranges.sort_unstable();
+    let mut out = String::new();
+    let mut shown_to = 0;
+    for (from, to) in ranges {
+        if to <= shown_to {
+            continue;
+        }
+        let from = from.max(shown_to);
+        if from > shown_to {
+            out.push_str(&format!(" … [{} characters omitted] … ", from - shown_to));
+        }
+        out.extend(&chars[from..to]);
+        shown_to = to;
+    }
+    out
+}
+
 #[cfg(test)]
 pub(crate) mod code_window_test;
