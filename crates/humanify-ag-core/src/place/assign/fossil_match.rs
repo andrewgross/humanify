@@ -6,6 +6,10 @@
 //! matches — not from position. Tiers, in order: unique
 //! signature; edge-corroborated (iterated to fixpoint); stem-corroborated;
 //! export set; export containment; graded content; graph position.
+//! Before the first tier the caller's SEEDS are recorded as made matches
+//! ([`INIT_PAIR_TIER`]): the modules whose own init statement pairs them
+//! with a prior module. A seeded prior module is in no tier's pool, and
+//! the edge tiers read the seeded pairs like any other match.
 //!
 //! ORDER is part of the output: the fossil assignment claims the inherited
 //! paths in the order the matches were recorded (which fixes the `used`
@@ -31,6 +35,10 @@ pub struct FossilSignature {
     pub tokens: Vec<String>,
     pub declared: Vec<String>,
 }
+
+/// The tier of a seeded pair: the module's init statement is the prior
+/// module's.
+pub const INIT_PAIR_TIER: &str = "kept-by-init";
 
 /// `FossilMatchResult`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -283,6 +291,8 @@ fn tier_unique_signature(state: &mut MatchState) {
         if let Some(fs) = by_sig_f.get(k)
             && ps.len() == 1
             && fs.len() == 1
+            && !state.prior_to_fresh.contains_key(&ps[0])
+            && !state.fresh_to_prior.contains_key(&fs[0])
         {
             state.record(ps[0], fs[0], "unique-signature");
         }
@@ -566,10 +576,14 @@ fn tier_graph_position(state: &mut MatchState) {
     }
 }
 
-/// `matchFossilModules`.
+/// `matchFossilModules`. `seeds` are `(fresh index, prior index)` pairs
+/// the caller already knows, recorded first and in the order given; a seed
+/// naming a module outside either side, or one already paired, is skipped.
+/// With no seeds the result is the tiers' alone.
 pub fn match_fossil_modules(
     prior: &[FossilSignature],
     fresh: &[FossilSignature],
+    seeds: &[(usize, usize)],
 ) -> FossilMatchResult {
     let mut state = MatchState {
         prior,
@@ -580,6 +594,15 @@ pub fn match_fossil_modules(
         f_importers: importers_of(fresh),
         out: FossilMatchResult::default(),
     };
+    for &(fi, pi) in seeds {
+        let free = fi < fresh.len()
+            && pi < prior.len()
+            && !state.fresh_to_prior.contains_key(&fi)
+            && !state.prior_to_fresh.contains_key(&pi);
+        if free {
+            state.record(pi, fi, INIT_PAIR_TIER);
+        }
+    }
     tier_unique_signature(&mut state);
     loop {
         let unmatched_f: Vec<usize> = (0..fresh.len())

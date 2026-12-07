@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 use humanify_ag_model::js::{cmp_utf16, utf16_len};
 use serde_json::Value;
 
-use super::fossil_match::{FossilSignature, match_fossil_modules};
+use super::fossil_match::{FossilSignature, INIT_PAIR_TIER, match_fossil_modules};
 use crate::modules::vendor_names::package_of_vendor_path;
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
 use crate::place::library_layout::is_synthetic_vendor_path;
@@ -804,11 +804,6 @@ pub fn assign_fossil(
         .iter()
         .map(|m| super::tokens::module_tokens(m, body))
         .collect();
-    let matched = match_fossil_modules(
-        &prior_signatures(prior_modules),
-        &fresh_signatures(&extract, &mechanical_stems, &fresh_tokens),
-    );
-
     let prior_layout = prior.filter(|p| p.hashes_current());
     let prior_files = prior_hash_files(prior_layout, prior_modules);
     // Names are read from the same per-statement layout as the hashes:
@@ -816,9 +811,14 @@ pub fn assign_fossil(
     let name_layout = prior_layout.filter(|p| layout_is_usable(p, prior_modules));
     let mut evidence = CarriedEvidence::new(body, hashes, &prior_files, name_layout);
     evidence.module_files = prior_modules.iter().map(|m| m.file.as_str()).collect();
-    let homes: Vec<Option<&str>> = (0..body.len())
-        .map(|s| prior_home(&evidence, body, s))
-        .collect();
+    let PriorHomes { homes, init_pairs } = prior_homes(&evidence, body, &extract, prior_modules);
+    // The module match starts from the init pairs: a prior module whose
+    // init lives on in a module of this bundle is no other module's match.
+    let matched = match_fossil_modules(
+        &prior_signatures(prior_modules),
+        &fresh_signatures(&extract, &mechanical_stems, &fresh_tokens),
+        &init_pairs,
+    );
     let regions = library_regions(&extract, options.library, options.library_statements, body)?;
     let region_files = region_files(&regions, &homes);
 
@@ -968,9 +968,11 @@ struct PriorPlaces {
 }
 
 /// Each module's file from the prior, in this order: where its own init
-/// was ([`prior_home`]); a claimed module's region file; the matched prior
-/// module's file, while that file has room; the file its carried
-/// statements name ([`kept_prior_file`]). `None` is left for a fresh name.
+/// was ([`prior_homes`]); a claimed module's region file; the matched
+/// prior module's file (the match starts from the init pairs, so a prior
+/// module whose init lives on elsewhere is in no tier's pool); the file its
+/// carried statements name ([`kept_prior_file`]). `None` is left for a
+/// fresh name.
 fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
     let modules = &input.extract.modules;
     let mut out = PriorPlaces {
@@ -982,22 +984,14 @@ fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
         kept_files: 0,
     };
     out.used.add(FOSSIL_BOOTSTRAP_FILE);
-    // How many more modules each prior file can take: it held that many
-    // modules, and each init placed in it is one of them.
-    let mut room: HashMap<&str, usize> = HashMap::new();
-    for m in input.prior_modules {
-        *room.entry(m.file.as_str()).or_default() += 1;
-    }
     // A module goes where its own init statement was: the init is the
-    // module, so its one prior statement outranks the module match (which
-    // pairs small modules by weak signals) and a library claim.
+    // module, so its one prior statement outranks the module match's
+    // tiers (which pair small modules by weak signals) and a library
+    // claim.
     for (i, module) in modules.iter().enumerate() {
         if let Some(home) = input.homes[module.init_index] {
             out.used.add(home);
             out.file_of_module[i] = Some(home.to_string());
-            if let Some(left) = room.get_mut(home) {
-                *left = left.saturating_sub(1);
-            }
             out.init_kept += 1;
         }
     }
@@ -1011,7 +1005,7 @@ fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
             out.file_of_module[i] = Some(input.region_files[region].clone());
         }
     }
-    place_matched(input, &mut room, &mut out);
+    place_matched(input, &mut out);
     // A module the matcher left unpaired whose carried statements all
     // lived in ONE prior file keeps that file: upstream split a
     // prior module in two (an init-less group, glued to the next module,
@@ -1032,35 +1026,23 @@ fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
 }
 
 /// The module match's part of [`prior_places`]: a matched module with no
-/// file yet takes the prior module's, while that file has `room`.
-fn place_matched<'p>(
-    input: &PriorPlacesInput<'_, 'p>,
-    room: &mut HashMap<&'p str, usize>,
-    out: &mut PriorPlaces,
-) {
+/// file yet takes the prior module's.
+fn place_matched(input: &PriorPlacesInput<'_, '_>, out: &mut PriorPlaces) {
     for &(fresh_idx, prior_idx) in &input.matched.matches {
         let file = input.prior_modules[prior_idx].file.as_str();
         if let Some(placed) = &out.file_of_module[fresh_idx] {
             if placed != file {
-                out.kept_tiers.insert(fresh_idx, KEPT_BY_INIT);
+                out.kept_tiers.insert(fresh_idx, INIT_PAIR_TIER);
             }
             continue;
         }
-        // Every init the prior file held lives on in another module: the
-        // match paired this module with a module that is already here.
-        let left = room.entry(file).or_default();
-        if *left == 0 {
-            out.kept_tiers.remove(&fresh_idx);
-            continue;
-        }
-        *left -= 1;
         out.used.add(file);
         out.file_of_module[fresh_idx] = Some(file.to_string());
         out.inherited += 1;
     }
     for (i, placed) in out.file_of_module.iter().enumerate() {
         if placed.is_some() && !out.kept_tiers.contains_key(&i) {
-            out.kept_tiers.insert(i, KEPT_BY_INIT);
+            out.kept_tiers.insert(i, INIT_PAIR_TIER);
         }
     }
 }
@@ -1132,8 +1114,9 @@ fn same_module(fresh: &[String], prior: &[String]) -> bool {
 
 /// The file a statement with one prior statement is written to: that
 /// statement's. The ONE answer to "does this statement keep its prior
-/// place" — a module's file (through its init), a library region's file
-/// (through its members) and every single statement read it here. The
+/// place" — a module's file (through its init, [`prior_homes`]), a
+/// library region's file (through its members) and every single statement
+/// read it here. The
 /// entry file is no home: it is the eager zone's, and code that left the
 /// eager zone runs when its module does. An export registration has no
 /// home of its own either: its shape repeats for every module with the
@@ -1146,6 +1129,97 @@ fn prior_home<'p>(evidence: &CarriedEvidence<'_, 'p>, body: &[Value], s: usize) 
     evidence
         .prior_file(s, true)
         .filter(|file| *file != FOSSIL_BOOTSTRAP_FILE)
+}
+
+/// Every statement's prior home, and the module pairs the init homes make.
+struct PriorHomes<'p> {
+    /// Per statement: [`prior_home`], less the init homes
+    /// [`init_prior_module`] does not confirm.
+    homes: Vec<Option<&'p str>>,
+    /// `(fresh module, prior module)` per init whose prior module is
+    /// known, in module order: the module matcher's seeds.
+    init_pairs: Vec<(usize, usize)>,
+}
+
+/// [`prior_home`] for every statement. An init stands for its module, so
+/// its home is also the answer to "which prior module does this module
+/// continue": the pair is handed to the module matcher, and an init paired
+/// by its NAME alone keeps its home only when the modules agree.
+fn prior_homes<'p>(
+    evidence: &CarriedEvidence<'_, 'p>,
+    body: &[Value],
+    extract: &FossilExtract,
+    prior_modules: &'p [FossilLedgerModule],
+) -> PriorHomes<'p> {
+    let mut homes: Vec<Option<&'p str>> = (0..body.len())
+        .map(|s| prior_home(evidence, body, s))
+        .collect();
+    let mut in_file: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (j, m) in prior_modules.iter().enumerate() {
+        in_file.entry(m.file.as_str()).or_default().push(j);
+    }
+    let mut init_pairs = Vec::new();
+    for (i, module) in extract.modules.iter().enumerate() {
+        let s = module.init_index;
+        let Some(home) = homes[s] else {
+            continue;
+        };
+        let candidates = in_file.get(home).map_or(&[][..], Vec::as_slice);
+        match init_prior_module(evidence, module, candidates, prior_modules) {
+            InitPair::Module(j) => init_pairs.push((i, j)),
+            InitPair::Statement => {}
+            InitPair::Refused => homes[s] = None,
+        }
+    }
+    PriorHomes { homes, init_pairs }
+}
+
+/// What an init's prior home says about its module.
+enum InitPair {
+    /// The module continues this prior module.
+    Module(usize),
+    /// The init statement is the prior's (its hash pairs it one to one),
+    /// but no single prior module of that file is known to have held it.
+    Statement,
+    /// The init is paired by name alone and its module is not the prior
+    /// module of that name: no pair.
+    Refused,
+}
+
+/// The prior module an init with a home continues, among the prior modules
+/// filed in that home. An init whose hash this bundle and the prior each
+/// hold once is the prior's statement whatever its module became. Any
+/// other init is paired by its name, and the naming stage names an init
+/// from its setup body's shape, which look-alike modules share: such a
+/// name says which module this is only when the two modules share at
+/// least half their statements ([`same_module`]).
+fn init_prior_module(
+    evidence: &CarriedEvidence<'_, '_>,
+    module: &FossilModule,
+    candidates: &[usize],
+    prior_modules: &[FossilLedgerModule],
+) -> InitPair {
+    let s = module.init_index;
+    let by_hash = evidence.by_hash(s).is_some() && evidence.hash_is_unique(s);
+    let mut holders = candidates.iter().copied().filter(|&j| {
+        let prior = &prior_modules[j];
+        if by_hash {
+            prior.hashes.iter().any(|h| *h == evidence.hashes[s])
+        } else {
+            prior.declared.last() == Some(&module.init_name)
+        }
+    });
+    let only = match (holders.next(), holders.next()) {
+        (Some(j), None) => Some(j),
+        _ => None,
+    };
+    match only {
+        Some(j) if by_hash || same_module(&module.hashes, &prior_modules[j].hashes) => {
+            InitPair::Module(j)
+        }
+        _ if by_hash => InitPair::Statement,
+        _ => InitPair::Refused,
+    }
 }
 
 /// One library region of this run: a wholly claimed module or a
@@ -1242,10 +1316,6 @@ fn predecessor<'p>(region: &Region<'_>, homes: &[Option<&'p str>]) -> Option<(&'
     let most = votes.iter().map(|&(_, n)| n).max()?;
     votes.into_iter().find(|&(_, n)| n == most)
 }
-
-/// The trail tier of a module filed where its own init was, when the
-/// module match said nothing or another file.
-const KEPT_BY_INIT: &str = "kept-by-init";
 
 /// The trail tier of a module placed by [`kept_prior_file`].
 const KEPT_BY_CONTENT: &str = "kept-by-content";
