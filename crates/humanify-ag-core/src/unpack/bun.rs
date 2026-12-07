@@ -701,6 +701,7 @@ pub fn unpack_bun(
         );
         let record_index = by_factory_var.get(module.name.as_str()).copied();
         let record = record_index.map(|i| &factories[i]);
+        let body = written_body(body, record);
         let rel_path = format!(
             "{}/{}.js",
             module_plan.naming.dir, module_plan.naming.file_name
@@ -1349,6 +1350,17 @@ fn vendored_body(
         Some(req) => rewrite_require_calls(&body, req),
         None => body,
     }
+}
+
+/// A factory's body as its file holds it: an app text asset's two
+/// parameters are named by rule and its wrapper formatted (no namer reads
+/// a file under the asset folder); any other body is the extracted text.
+fn written_body(body: String, record: Option<&FactoryRecord>) -> String {
+    let is_asset = record.is_some_and(|r| r.name_source == Some(NameSource::Asset));
+    if !is_asset {
+        return body;
+    }
+    text_assets::named_factory(&body).unwrap_or(body)
 }
 
 /// One factory's text for the content carry: its body as the unpack

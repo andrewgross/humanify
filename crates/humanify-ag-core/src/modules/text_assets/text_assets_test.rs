@@ -110,3 +110,34 @@ fn the_assets_folder_is_inside_the_app_tree_and_never_a_split_name() {
         .expect("under the app tree");
     assert_ne!(crate::place::stems::to_kebab_case(folder), folder);
 }
+
+#[test]
+fn an_asset_factory_gets_the_conventional_parameter_names_and_a_formatted_wrapper() {
+    assert_eq!(
+        named_factory("(TW3,dA1)=>{dA1.exports=`# Title\nline ${\"\"}`}"),
+        None,
+        "a template slot is code"
+    );
+    assert_eq!(
+        named_factory("(TW3,dA1)=>{dA1.exports=`# Title\n  dA1 TW3 stay in the text\n`}")
+            .as_deref(),
+        Some(
+            "(exports, module) => {\n  module.exports = `# Title\n  dA1 TW3 stay in the text\n`;\n}"
+        )
+    );
+    assert_eq!(
+        named_factory("function(e,t){t.exports=\"plain text\"}").as_deref(),
+        Some("function (exports, module) {\n  module.exports = \"plain text\";\n}")
+    );
+    assert_eq!(
+        named_factory("(e,t)=>t.exports=\"x\"").as_deref(),
+        Some("(exports, module) => module.exports = \"x\"")
+    );
+}
+
+#[test]
+fn an_asset_factory_with_another_parameter_list_is_left_as_written() {
+    assert_eq!(named_factory("(e,t,r)=>{t.exports=\"x\"}"), None);
+    assert_eq!(named_factory("(e,{t})=>{t.exports=\"x\"}"), None);
+    assert_eq!(named_factory("(e,t)=>{t.exports=r}"), None);
+}
