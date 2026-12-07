@@ -28,6 +28,7 @@ use serde_json::Value;
 
 pub mod fossil;
 pub mod gates;
+pub mod init_pair;
 pub mod role;
 
 use crate::graph::UnifiedGraph;

@@ -352,6 +352,9 @@ struct WaveStart {
     /// The lazy-init helpers the toolchain recognised (fresh-text names):
     /// the plumbing the pipeline names itself (`naming::plumbing`).
     lazy_init_helpers: std::collections::HashSet<String>,
+    /// What the init rule read before the transfer
+    /// (`naming::module_names::plan_init_names`).
+    init_names: Option<crate::naming::module_names::InitNamePlan>,
 }
 
 /// Why a naming era could not be built.
@@ -396,6 +399,11 @@ pub fn prior_era<P: NameProvider>(
         crate::rename::transfer::library_freeze(stage, opts.library, opts.skip_libraries)?;
     freeze.library_spans = library_layout.spans.clone();
     freeze.prior_names = opts.prior_names.clone();
+    // Which prior init names each wrapper may carry, read before the
+    // transfer offers any.
+    let init_names = (opts.module_naming.zip(modules.as_ref()))
+        .and_then(|(_, m)| crate::naming::module_names::plan_init_names(m, opts.prior_modules));
+    freeze.init_names = init_names.as_ref().map(|p| p.hold.clone());
     let (outcome, twins) =
         crate::rename::transfer::apply_prior_version(stage, &freeze, opts.name_profile)?;
     drop(ph);
@@ -448,6 +456,7 @@ pub fn prior_era<P: NameProvider>(
             stage.fresh.json,
             stage.fresh.wrapper.map(|w| w.body_span),
         ),
+        init_names,
     };
     let ph = crate::profiling::phase("era:naming-graph");
     let naming = Naming::build(semantic, graph);
@@ -562,6 +571,7 @@ pub fn fresh_era<P: NameProvider>(
         )?,
         library_spans: library_layout.spans.clone(),
         prior_names: Default::default(),
+        init_names: None,
     };
     let (fn_state, binding_state) = pre_transfer_states(graph, semantic, wrapper, &freeze);
     let n_fns = graph.functions.len();
@@ -578,6 +588,7 @@ pub fn fresh_era<P: NameProvider>(
         private_spellings: Vec::new(),
         single_epoch: true,
         lazy_init_helpers,
+        init_names: None,
     };
     let capture = opts.capture.then(|| capture_graph(graph, &start.rename));
     let naming = Naming::build(semantic, graph);
@@ -748,7 +759,10 @@ fn run_era<P: NameProvider>(
             &occ,
             &start.lazy_init_helpers,
             &mut start.binding_state,
-            &opts.prior_modules.inits,
+            crate::naming::module_names::PlanPrior {
+                modules: opts.prior_modules,
+                init_names: start.init_names.as_ref(),
+            },
         ),
         _ => crate::naming::module_names::ModulePlan::default(),
     };

@@ -601,11 +601,32 @@ prior, {} calls ({} failed), {} named, {} retried as duplicates, {} disclosed re
             let id = &m.identity;
             renderer.message(&format!(
                 "Module identity: {} modules paired with a prior module by content, {} already wore \
-its init name, {} renamed to it, {} refused",
+its init name, {} renamed to it, {} refused; {} unnamed inits named by their unique hash, {} by \
+the names their module's statements kept",
                 id.paired,
                 id.agreed,
                 id.carried.len(),
                 id.refused.len(),
+                id.by_init_hash.len(),
+                id.by_statement_names.len(),
+            ));
+            let names = &m.init_names;
+            let line =
+                |c: &humanify_ag_core::naming::module_names::init_identity::InitNameCensus| {
+                    format!(
+                        "{} unique hash / {} module agrees / {} name only",
+                        c.unique_hash,
+                        c.module_agrees(),
+                        c.name_only.len()
+                    )
+                };
+            renderer.message(&format!(
+                "Init names: wrappers wearing a prior init name after the transfer {}; after the \
+module step {}; in the shipped text {}; {} prior init names refused",
+                line(&names.after_transfer),
+                line(&names.after_module_step),
+                line(&names.shipped),
+                names.refused.len(),
             ));
         }
         let peak = &outcome.waves;
@@ -1830,6 +1851,9 @@ fn write_stats_json(
         prior_rule: run.prior_rule,
     };
     stats.minified_leftovers = Some(leftovers.record());
+    if outcome.module_names.modules > 0 {
+        stats.init_names = Some(outcome.module_names.init_names.record());
+    }
     crate::writers::write_eval_stats(Path::new(dest), &stats)
         .map_err(|e| Crash(node_fs_error(&e, "open", dest)))?;
     renderer.message(&format!("Eval stats written to {dest}"));
@@ -2000,6 +2024,8 @@ fn prior_module_carry(
     };
     let mut carry = PriorModuleCarry {
         inits: init_identity::prior_module_inits(ledger),
+        statement_files: init_identity::prior_statement_files(ledger),
+        declared: init_identity::prior_declared_names(ledger),
         ..PriorModuleCarry::default()
     };
     if !regions.is_empty() {

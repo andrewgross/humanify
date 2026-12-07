@@ -1,0 +1,82 @@
+//! Is this lazy-init wrapper the init of that prior module?
+//!
+//! One answer, asked twice. The naming stage asks before it lets a wrapper
+//! carry a prior init name ([`crate::naming::module_names::init_identity`]),
+//! and the split asks before it files a module where an init of that name
+//! was (`place::assign::fossil`). An init's own text says little: a setup
+//! body is a few init calls and assignments with every name masked, and
+//! many modules share one shape (`() => {}`, `x = new Map()`). So the
+//! answer reads the module:
+//!
+//! 1. the init's hash stands once in this bundle and the prior module's
+//!    file held it once: it is the prior's statement;
+//! 2. the module and the prior module share at least half their statement
+//!    hashes ([`same_module`]);
+//! 3. another statement of the module is, by its own hash (once here, in
+//!    one prior file), a statement of the prior module's file: upstream
+//!    regrouped the module and its code was there.
+//!
+//! Each caller reads the three facts from its own records; the rule and
+//! its threshold are here.
+
+#[cfg(test)]
+mod init_pair_test;
+
+/// The lowest multiset Jaccard of two modules' statement hashes at which
+/// they are the same module.
+pub const SAME_MODULE_FLOOR: f64 = 0.5;
+
+/// Do two modules share at least half their statement hashes (multiset
+/// Jaccard over the two SORTED hash lists)?
+pub fn same_module(fresh: &[String], prior: &[String]) -> bool {
+    crate::similarity::sorted_jaccard(fresh, prior) >= SAME_MODULE_FLOOR
+}
+
+/// What says an init is a prior module's init, strongest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum InitEvidence {
+    /// The init's own hash, once on both sides.
+    UniqueHash,
+    /// The two modules share at least half their statements.
+    SameModule,
+    /// A statement of the module lived in the prior module's file.
+    OwnStatement,
+}
+
+impl InitEvidence {
+    /// Whether the evidence names one module: the init itself or half the
+    /// statements. A statement that lived in the prior module's file says
+    /// only that the module was cut out of that file, and several modules
+    /// can say so.
+    pub fn names_the_module(self) -> bool {
+        self != InitEvidence::OwnStatement
+    }
+}
+
+/// One init held against one prior module.
+pub struct InitClaim<'a> {
+    /// The init's hash stands once in this bundle and the prior module's
+    /// file held it.
+    pub init_is_prior_statement: bool,
+    /// The module's statement hashes, sorted.
+    pub module: &'a [String],
+    /// The prior module's statement hashes, sorted; `None` when no single
+    /// prior module is meant.
+    pub prior_module: Option<&'a [String]>,
+}
+
+/// The evidence that the claim's init is the prior module's init, `None`
+/// when only its name or its shape says so. `own_statement_lived_there`
+/// answers point 3 of the rule and is asked last.
+pub fn init_evidence(
+    claim: &InitClaim<'_>,
+    own_statement_lived_there: impl FnOnce() -> bool,
+) -> Option<InitEvidence> {
+    if claim.init_is_prior_statement {
+        return Some(InitEvidence::UniqueHash);
+    }
+    if (claim.prior_module).is_some_and(|prior| same_module(claim.module, prior)) {
+        return Some(InitEvidence::SameModule);
+    }
+    own_statement_lived_there().then_some(InitEvidence::OwnStatement)
+}

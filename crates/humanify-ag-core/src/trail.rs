@@ -395,6 +395,11 @@ impl StrategyTrail {
         &mut self.entries[idx]
     }
 
+    /// The entry of one target, when anything was recorded for it.
+    pub fn entry(&self, target: TrailTarget) -> Option<&TrailEntry> {
+        self.index.get(&target).map(|&i| &self.entries[i])
+    }
+
     /// The entries, in first-record order.
     pub fn entries(&self) -> &[TrailEntry] {
         &self.entries

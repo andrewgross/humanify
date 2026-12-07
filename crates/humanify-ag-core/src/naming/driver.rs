@@ -588,15 +588,13 @@ pub fn run_naming<P: NameProvider>(
         && let Some(prior) = input.prior
     {
         let text = resolved;
+        let inits = &out.trail.prior_names.inits;
+        let (profile, layout) = (config.name_profile, config.layout);
         let permuted = match prior_members.take() {
-            Some(members) => run_family_permute_with(
-                &text,
-                members,
-                &eligible,
-                config.name_profile,
-                config.layout,
-            ),
-            None => run_family_permute(&text, prior, &eligible, config.name_profile, config.layout),
+            Some(members) => {
+                run_family_permute_with(&text, members, &eligible, profile, layout, inits)
+            }
+            None => run_family_permute(&text, prior, &eligible, profile, layout, inits),
         };
         if let Ok(p) = permuted {
             add_claims(&mut out.claims, &p.claims);
@@ -607,6 +605,14 @@ pub fn run_naming<P: NameProvider>(
         }
     }
 
+    out.module_names.init_names.shipped =
+        crate::naming::module_names::init_identity::census_of_names(
+            &out.trail.prior_names.inits,
+            out.permute.as_ref().map_or(&[], |p| p.moves.as_slice()),
+        );
+    out.module_names.init_names.refused = (out.trail.prior_names.init_refused.iter())
+        .cloned()
+        .collect();
     drop(ph);
     let _ph = crate::profiling::phase("naming:census");
     // -- the census + coverage ----------------------------------------------
@@ -990,6 +996,7 @@ impl NamingOutcome {
             input_link: None,
             unbound_names: None,
             minified_leftovers: None,
+            init_names: None,
             prompt_guard: Some(prompt_guard_stats(
                 &self.processor,
                 self.pre_sweep.as_ref(),

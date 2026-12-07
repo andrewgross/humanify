@@ -602,6 +602,12 @@ pub struct EvalStats {
     /// bodies, the unbound names left, the vendor bodies left unformatted).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minified_leftovers: Option<serde_json::Value>,
+    /// The `initNames` block: the lazy-init wrappers that wear an init
+    /// name of the previous tree, by what vouches for it (the init's
+    /// unique hash, the module's statements, the name alone), and the
+    /// prior init names refused. Written when the run records modules.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub init_names: Option<serde_json::Value>,
 }
 
 impl EvalStats {

@@ -1233,6 +1233,18 @@ fn prior_inits_of(prior: &str) -> crate::naming::module_names::PriorModuleCarry 
     let hashes = crate::naming::module_names::init_identity::body_hashes(&body);
     let extract =
         crate::twins::fossil::extract_fossil_modules(&body, &hashes).expect("recorded modules");
+    let file_of = |m: &crate::twins::fossil::FossilModule| format!("src/{}.js", m.init_name);
+    // Statement hash to its one prior file, as the split's ledger has it.
+    let mut statement_files: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    for m in &extract.modules {
+        for &s in &m.statements {
+            statement_files
+                .entry(hashes[s].clone())
+                .and_modify(|held| *held = held.take().filter(|f| *f == file_of(m)))
+                .or_insert(Some(file_of(m)));
+        }
+    }
     crate::naming::module_names::PriorModuleCarry {
         inits: extract
             .modules
@@ -1242,8 +1254,19 @@ fn prior_inits_of(prior: &str) -> crate::naming::module_names::PriorModuleCarry 
                     hashes: m.hashes.clone(),
                     init_name: m.init_name.clone(),
                     app: true,
+                    file: file_of(m),
                 },
             )
+            .collect(),
+        statement_files,
+        declared: (extract.modules.iter())
+            .flat_map(|m| m.statements.iter().map(move |&s| (m, s)))
+            .flat_map(|(m, s)| {
+                let at = (file_of(m), hashes[s].clone());
+                crate::twins::fossil::declared_names(&body[s])
+                    .into_iter()
+                    .map(move |name| (name, at.clone()))
+            })
             .collect(),
         ..Default::default()
     }
@@ -1392,7 +1415,9 @@ fn wrappers_wearing_each_others_names_take_their_own_modules_names() {
     assert!(prior.contains("var initModalState = __esm("), "{prior}");
     // The transfer pairs each setup body with its own prior; the ledger
     // says the modal module's init was `initPickerState` and the
-    // picker module's `initModalState`. The module's content decides.
+    // picker module's `initModalState`. The module's content decides:
+    // the transfer's names are refused, and each wrapper takes its
+    // module's.
     let carry = traded(prior_inits_of(&prior), "initModalState", "initPickerState");
     let out = run_with_prior_modules(
         SAME_SETUP_MOVED,
@@ -1403,12 +1428,19 @@ fn wrappers_wearing_each_others_names_take_their_own_modules_names() {
     assert_eq!(
         out.module_names.identity.carried,
         vec![
-            ("initPickerState".to_string(), "initModalState".to_string()),
-            ("initModalState".to_string(), "initPickerState".to_string()),
+            ("Ga".to_string(), "initPickerState".to_string()),
+            ("Gb".to_string(), "initModalState".to_string()),
         ],
-        "the cycle is broken at the first module (the modal one), so the \
-         picker module's rename lands first: {:?}",
+        "{:?}",
         out.module_names.identity
+    );
+    // The reconcile against the prior text is refused the same two names.
+    assert_eq!(
+        out.module_names.init_names.refused[..2],
+        [
+            ("Ga".to_string(), "initModalState".to_string()),
+            ("Gb".to_string(), "initPickerState".to_string()),
+        ]
     );
     assert!(out.module_names.identity.refused.is_empty());
     assert_eq!(out.module_names.identity.agreed, 1, "the store module");
@@ -1459,6 +1491,265 @@ fn a_target_another_binding_holds_is_refused() {
     );
     let code = out.code.expect("shipped");
     assert!(code.contains("var initModalState = __esm("), "{code}");
+}
+
+/// Two modules whose setup bodies are both empty, each with its own
+/// helper.
+const EMPTY_SETUPS: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+var Ga = W(() => {});\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+var Gb = W(() => {});\n";
+
+/// [`EMPTY_SETUPS`] with the picker module gone and a new module, of the
+/// same empty setup body, in front of the modal module.
+const EMPTY_SETUPS_ONE_DEPARTED: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function n1(x) {\n  return { x, kind: \"brand-new\" };\n}\n\
+var Gn = W(() => {});\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+var Ga = W(() => {});\n";
+
+/// The wrapper declared after the first `marker` in `code`.
+fn wrapper_after(code: &str, marker: &str) -> String {
+    let at = code.find(marker).expect("the module's marker");
+    code[at..]
+        .lines()
+        .find_map(|l| l.strip_prefix("var ")?.split(" = __esm(").next())
+        .expect("a wrapper")
+        .to_string()
+}
+
+#[test]
+fn a_departed_modules_init_name_is_not_handed_to_a_look_alike() {
+    let prior = run(EMPTY_SETUPS, None, &ModuleProvider::new(setup_purpose))
+        .code
+        .expect("shipped");
+    assert_eq!(wrapper_after(&prior, "modal-open"), "initModalState");
+    assert_eq!(wrapper_after(&prior, "picker-open"), "initPickerState");
+    let out = run_with_prior_modules(
+        EMPTY_SETUPS_ONE_DEPARTED,
+        &prior,
+        &ModuleProvider::new(setup_purpose),
+        &prior_inits_of(&prior),
+    );
+    let names = out.module_names.init_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(
+        wrapper_after(&code, "modal-open"),
+        "initModalState",
+        "the survivor keeps its own name\n{code}"
+    );
+    assert_eq!(
+        wrapper_after(&code, "brand-new"),
+        "initBrandNewThing",
+        "the new module is asked about; it is neither prior module\n{code}"
+    );
+    assert!(!code.contains("initPickerState"), "{code}");
+    assert!(
+        names.after_module_step.name_only.is_empty(),
+        "no wrapper wears a prior init name by the name alone: {names:?}"
+    );
+    assert_eq!(
+        names.after_module_step.unique_hash + names.after_module_step.module_agrees(),
+        1,
+        "the modal module: {names:?}"
+    );
+}
+
+/// A lead module that holds the helper, then two modules of two functions
+/// and an empty setup body each, the picker module first: the family
+/// permute offers a bucket's prior names in declaration order.
+const PICKER_THEN_MODAL: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function z1() {\n  return \"lead-in\";\n}\n\
+var Gy = W(() => {\n  z1();\n});\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+function b2(x) {\n  return [b1(x), \"picker-shut\"];\n}\n\
+var Gb = W(() => {});\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+function a2(x) {\n  return a1(x) || \"modal-shut\";\n}\n\
+var Ga = W(() => {});\n";
+
+/// [`PICKER_THEN_MODAL`] with the picker module gone and a new module of
+/// the same empty setup body in its place.
+const NEW_THEN_MODAL: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function z1() {\n  return \"lead-in\";\n}\n\
+var Gy = W(() => {\n  z1();\n});\n\
+function n1(x) {\n  return { x, kind: \"brand-new\" };\n}\n\
+function n2(x) {\n  return n1(x).kind.length > 3;\n}\n\
+var Gn = W(() => {});\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+function a2(x) {\n  return a1(x) || \"modal-shut\";\n}\n\
+var Ga = W(() => {});\n";
+
+/// A bundle with a third module whose function starts the two modules:
+/// the two calls are one line once the init's own name is masked.
+fn with_caller(bundle: &str, first: &str, second: &str) -> String {
+    format!(
+        "{bundle}function go() {{\n  {first}();\n  {second}();\n  return \"start-all\";\n}}\n\
+var Gz = W(() => {{\n  go();\n}});\n"
+    )
+}
+
+fn setup_or_start(entry: &str) -> Option<&'static str> {
+    // The caller's text is shown with each module it starts.
+    let other = [("lead-in", "lead-in"), ("start-all", "start-all")];
+    setup_purpose(entry).or_else(|| {
+        let (_, name) = other.iter().find(|(marker, _)| entry.contains(marker))?;
+        Some(*name)
+    })
+}
+
+#[test]
+fn a_look_alike_takes_no_departed_name_from_the_later_passes_either() {
+    let prior = run(
+        &with_caller(PICKER_THEN_MODAL, "Gb", "Ga"),
+        None,
+        &ModuleProvider::new(setup_or_start),
+    )
+    .code
+    .expect("shipped");
+    assert_eq!(wrapper_after(&prior, "picker-open"), "initPickerState");
+    let out = run_with_prior_modules(
+        &with_caller(NEW_THEN_MODAL, "Gn", "Ga"),
+        &prior,
+        &ModuleProvider::new(setup_or_start),
+        &prior_inits_of(&prior),
+    );
+    let names = out.module_names.init_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(
+        wrapper_after(&code, "brand-new"),
+        "initBrandNewThing",
+        "neither the prior's diff nor the family permute hands it the departed name\n{code}"
+    );
+    assert_eq!(
+        wrapper_after(&code, "modal-open"),
+        "initModalState",
+        "{code}"
+    );
+    assert!(names.shipped.name_only.is_empty(), "{names:?}");
+    assert_eq!(
+        names.shipped.unique_hash + names.shipped.module_agrees(),
+        3,
+        "the lead, modal and caller modules: {names:?}"
+    );
+}
+
+/// A module of one function and an empty setup body, behind a lead
+/// module that holds the helper and a look-alike module.
+const SMALL_MODULE: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function z1() {\n  return \"lead-in\";\n}\n\
+var Gy = W(() => {\n  z1();\n});\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+var Gb = W(() => {});\n\
+function a1(x) {\n  let y = x + \"modal-open\";\n  if (y.length > 3) {\n    return y.slice(1);\n  }\n  return [y, x];\n}\n\
+var Ga = W(() => {});\n";
+
+/// [`SMALL_MODULE`] with the modal module's one function edited: the
+/// module shares one statement of two with its prior self, and that one
+/// is the empty setup body.
+const SMALL_MODULE_EDITED: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function z1() {\n  return \"lead-in\";\n}\n\
+var Gy = W(() => {\n  z1();\n});\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+var Gb = W(() => {});\n\
+function a1(x) {\n  let y = x + \"modal-open\";\n  if (y.length > 4) {\n    return y.slice(2);\n  }\n  return [y, x];\n}\n\
+var Ga = W(() => {});\n";
+
+#[test]
+fn a_small_edited_module_keeps_its_init_name_by_the_name_its_function_kept() {
+    let prior = run(SMALL_MODULE, None, &ModuleProvider::new(setup_or_start))
+        .code
+        .expect("shipped");
+    assert_eq!(wrapper_after(&prior, "modal-open"), "initModalState");
+    let out = run_with_prior_modules(
+        SMALL_MODULE_EDITED,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(
+        wrapper_after(&code, "modal-open"),
+        "initModalState",
+        "the edited function kept its prior name, and the prior declared that name in the \
+         modal module's file\n{code}\n{report:?}"
+    );
+    assert_eq!(wrapper_after(&code, "picker-open"), "initPickerState");
+    assert_eq!(report.identity.by_statement_names.len(), 1, "{report:?}");
+    assert!(report.init_names.shipped.name_only.is_empty(), "{report:?}");
+}
+
+#[test]
+fn an_init_that_is_the_priors_statement_takes_that_statements_name() {
+    // The prior TEXT is the edited-setup build, so the transfer cannot
+    // pair the color module's setup body; the ledger says the prior held
+    // this very init statement, in a module whose other statements are
+    // all different.
+    let prior = run(EDITED_SETUP_BUNDLE, None, &ModuleProvider::new(by_purpose))
+        .code
+        .expect("shipped");
+    let ledger_of = run(TWO_MODULES, None, &ModuleProvider::new(by_purpose))
+        .code
+        .expect("shipped");
+    let mut carry = prior_inits_of(&ledger_of);
+    let body = era_body(TWO_MODULES);
+    let hashes = crate::naming::module_names::init_identity::body_hashes(&body);
+    let init_hash = hashes[4].clone();
+    let color = (carry.inits.iter_mut())
+        .find(|m| m.init_name == "initColorUtils")
+        .expect("the color module");
+    color.hashes = vec![
+        init_hash,
+        "x1".into(),
+        "x2".into(),
+        "x3".into(),
+        "x4".into(),
+    ];
+    color.hashes.sort();
+    carry.declared.clear();
+    let out = run_with_prior_modules(
+        TWO_MODULES,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &carry,
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(
+        wrapper_after(&code, "spinner-frames"),
+        "initColorUtils",
+        "{code}\n{report:?}"
+    );
+    assert_eq!(
+        report.identity.by_init_hash,
+        vec![("Gq".to_string(), "initColorUtils".to_string())],
+        "{report:?}"
+    );
+}
+
+#[test]
+fn an_edited_setup_body_is_still_its_modules_init() {
+    let prior = run(TWO_MODULES, None, &ModuleProvider::new(by_purpose))
+        .code
+        .expect("shipped");
+    let out = run_with_prior_modules(
+        EDITED_SETUP_BUNDLE,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let names = &out.module_names.init_names;
+    assert!(names.refused.is_empty(), "{names:?}");
+    assert!(names.after_module_step.name_only.is_empty(), "{names:?}");
+    assert_eq!(
+        names.after_module_step.unique_hash + names.after_module_step.module_agrees(),
+        2,
+        "both modules wear their prior init names with evidence: {names:?}"
+    );
+    let code = out.code.as_deref().expect("shipped");
+    assert_eq!(wrapper_after(code, "spinner-frames"), "initColorUtils");
 }
 
 // ---- neighbour runs: part of a module moves ----------------------------------

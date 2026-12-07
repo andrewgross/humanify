@@ -1,8 +1,13 @@
 //! The init-identity carry's pure halves: which modules pair by content,
 //! and what the prior ledger lends.
 
-use super::{PriorModuleInit, pair_modules_by_content, prior_module_inits};
+use super::{
+    PriorInits, PriorModuleInit, init_name_hold, pair_modules_by_content, prior_module_inits,
+};
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
+use crate::twins::fossil::FossilModule;
+use crate::twins::init_pair::InitEvidence;
+use std::collections::HashMap;
 
 fn hs(list: &[&str]) -> Vec<String> {
     let mut v: Vec<String> = list.iter().map(|s| s.to_string()).collect();
@@ -92,11 +97,13 @@ fn the_ledger_lends_each_modules_last_declared_name_as_its_init() {
                 hashes: hs(&["h1", "h2"]),
                 init_name: "initColorUtils".to_string(),
                 app: true,
+                file: "src/color.js".to_string(),
             },
             PriorModuleInit {
                 hashes: hs(&["h3"]),
                 init_name: "initMs".to_string(),
                 app: false,
+                file: "vendor/ms/index.js".to_string(),
             },
         ],
         "a module recorded without its declared names lends nothing"
@@ -111,4 +118,182 @@ fn a_stale_era_ledger_lends_nothing() {
         ..Default::default()
     };
     assert!(prior_module_inits(&ledger).is_empty());
+}
+
+/// A fresh module over the statements `at`, the last one its init.
+fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
+    let mut hashes: Vec<String> = at.iter().map(|&s| body[s].clone()).collect();
+    hashes.sort();
+    FossilModule {
+        init_index: *at.last().expect("an init"),
+        init_name: "Gq".to_string(),
+        statements: at.to_vec(),
+        hashes,
+        imports: Vec::new(),
+        declared: Vec::new(),
+        source_path: None,
+    }
+}
+
+fn prior_module(name: &str, hashes: &[&str]) -> PriorModuleInit {
+    PriorModuleInit {
+        hashes: hs(hashes),
+        init_name: name.to_string(),
+        app: true,
+        file: format!("src/{name}.js"),
+    }
+}
+
+/// Every prior statement hash in its module's file; a hash two files held
+/// is in none.
+fn statement_files(prior: &[PriorModuleInit]) -> HashMap<String, Option<String>> {
+    let mut out: HashMap<String, Option<String>> = HashMap::new();
+    for m in prior {
+        for h in &m.hashes {
+            out.entry(h.clone())
+                .and_modify(|held| *held = held.take().filter(|f| *f == m.file))
+                .or_insert(Some(m.file.clone()));
+        }
+    }
+    out
+}
+
+/// The names each module of `modules` may carry, with their evidence.
+fn allowed(
+    body: &[&str],
+    modules: &[&[usize]],
+    prior: &[PriorModuleInit],
+) -> Vec<Vec<(String, InitEvidence)>> {
+    let body: Vec<String> = body.iter().map(|h| h.to_string()).collect();
+    let modules: Vec<FossilModule> = modules.iter().map(|at| fresh_module(at, &body)).collect();
+    let hold = init_name_hold(
+        &modules,
+        &body,
+        &vec![None; modules.len()],
+        &PriorInits {
+            modules: prior,
+            statement_files: &statement_files(prior),
+        },
+    );
+    hold.allowed
+        .into_iter()
+        .map(|names| names.into_iter().collect())
+        .collect()
+}
+
+#[test]
+fn a_look_alike_of_a_departed_module_may_carry_no_prior_init_name() {
+    // Both prior modules end in the empty setup body `i`; the theme
+    // module is gone and a new module of that shape arrived.
+    let prior = [
+        prior_module("initColor", &["a", "b", "i"]),
+        prior_module("initTheme", &["c", "i"]),
+    ];
+    let got = allowed(&["a", "b", "i", "n", "i"], &[&[0, 1, 2], &[3, 4]], &prior);
+    assert_eq!(
+        got,
+        vec![
+            vec![("initColor".to_string(), InitEvidence::SameModule)],
+            vec![],
+        ],
+        "the shared init shape vouches for nothing"
+    );
+}
+
+#[test]
+fn a_changed_setup_body_is_the_modules_init_while_the_module_agrees() {
+    let prior = [prior_module("initColor", &["a", "b", "old"])];
+    let got = allowed(&["a", "b", "new"], &[&[0, 1, 2]], &prior);
+    assert_eq!(
+        got,
+        vec![vec![("initColor".to_string(), InitEvidence::SameModule)]]
+    );
+}
+
+#[test]
+fn an_init_whose_hash_stands_once_on_both_sides_is_the_priors() {
+    // Every other statement of the module changed.
+    let prior = [prior_module("initColor", &["a", "b", "c", "setup"])];
+    let got = allowed(&["x", "y", "z", "setup"], &[&[0, 1, 2, 3]], &prior);
+    assert_eq!(
+        got,
+        vec![vec![("initColor".to_string(), InitEvidence::UniqueHash)]]
+    );
+}
+
+#[test]
+fn a_module_cut_out_of_a_prior_file_may_carry_that_files_init_name() {
+    // One statement of five lived in the prior module's file; the rest
+    // is new, and the setup body is a shape two modules share.
+    let prior = [
+        prior_module("initBig", &["a", "b", "c", "d", "e", "f", "g", "i"]),
+        prior_module("initOther", &["q", "i"]),
+    ];
+    let got = allowed(
+        &["a", "n1", "n2", "n3", "i", "m", "i"],
+        &[&[0, 1, 2, 3, 4], &[5, 6]],
+        &prior,
+    );
+    assert_eq!(
+        got,
+        vec![
+            vec![("initBig".to_string(), InitEvidence::OwnStatement)],
+            vec![],
+        ]
+    );
+}
+
+#[test]
+fn two_prior_modules_of_one_init_name_are_not_told_apart_by_their_statements() {
+    let mut prior = [
+        prior_module("initColor", &["a", "b", "i"]),
+        prior_module("initColor", &["c", "d", "i"]),
+    ];
+    prior[1].file = "src/other.js".to_string();
+    // The bundle holds `a` and `b` twice, so neither names a prior file.
+    let got = allowed(
+        &["a", "b", "i", "a", "b", "j"],
+        &[&[0, 1, 2], &[3, 4, 5]],
+        &prior,
+    );
+    assert_eq!(got, vec![vec![], vec![]]);
+}
+
+#[test]
+fn a_statement_of_the_file_yields_to_the_module_that_is_the_prior_module() {
+    // A new module arrived in front of the color module and took the
+    // statement `lead` that used to open it. Both hold code of the color
+    // module's file; only one of them is the color module.
+    let prior = [prior_module("initColor", &["lead", "a", "b", "c", "i"])];
+    let got = allowed(
+        &["lead", "n", "i", "a", "b", "c", "i"],
+        &[&[0, 1, 2], &[3, 4, 5, 6]],
+        &prior,
+    );
+    assert_eq!(
+        got,
+        vec![
+            vec![],
+            vec![("initColor".to_string(), InitEvidence::SameModule)],
+        ]
+    );
+}
+
+#[test]
+fn of_two_modules_sharing_half_with_one_prior_module_the_closer_one_carries_its_name() {
+    // The new module shares the opening statement and the empty setup
+    // body (2 of 4); the module itself shares 3 of 4.
+    let prior = [prior_module("initColor", &["lead", "a", "i"])];
+    let got = allowed(
+        &["lead", "n", "i", "a", "i"],
+        &[&[0, 1, 2], &[3, 4]],
+        &prior,
+    );
+    assert_eq!(
+        got,
+        vec![
+            vec![],
+            vec![("initColor".to_string(), InitEvidence::SameModule)],
+        ]
+    );
 }

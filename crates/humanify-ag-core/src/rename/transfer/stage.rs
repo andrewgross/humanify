@@ -47,6 +47,10 @@ pub struct PreFreeze {
     /// (`rename::prior_names`): the fresh side's rename state carries the
     /// rule from here through every later pass.
     pub prior_names: std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
+    /// Which prior init names each lazy-init wrapper may carry
+    /// ([`crate::rename::prior_names::InitNameHold`]); `None` when the
+    /// run records no modules or has no prior modules.
+    pub init_names: Option<std::sync::Arc<crate::rename::prior_names::InitNameHold>>,
 }
 
 /// The library freeze over a match stage's fresh side: the file's
@@ -67,6 +71,7 @@ pub fn library_freeze(
         )?,
         library_spans: Vec::new(),
         prior_names: Default::default(),
+        init_names: None,
     })
 }
 
@@ -230,6 +235,9 @@ fn settle(
     // helper's binding is released by the plumbing pass that masks it.
     fresh_state.hold_library_spans(&freeze.library_spans);
     fresh_state.set_prior_name_rule(freeze.prior_names.clone());
+    if let Some(hold) = &freeze.init_names {
+        fresh_state.set_init_name_hold(hold.clone());
+    }
     let prior_semantic = stage.prior.ingest.semantic();
     let prior_state = RenameState::new(prior_semantic, Anchor::Fresh, profile);
     let prior_rows = SideRows::build(

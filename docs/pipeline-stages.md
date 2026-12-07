@@ -93,6 +93,18 @@ strictly-best, Jaccard >= 0.5; `naming::module_names::init_identity`,
 exp232) that module's init name from the prior split ledger: the
 transfer's pairing of setup bodies can rotate names between neighbours,
 and an edited setup body would otherwise be asked anew.
+Before the transfer runs, the same step lists which prior init names each
+wrapper may carry at all (`init_identity::init_name_hold`): the names of
+the prior modules its module is, by the rule the split files a module by
+(`twins::init_pair::init_evidence`: the init's unique hash, half the
+statements, or a statement of that file). The validated rename refuses a
+wrapper any other prior init name, from the transfer, the prior-diff
+reconcile of the bundle and the family permute alike, so a departed
+module's init name is not handed to a look-alike; the refused wrapper is
+asked about like a new module's. A wrapper left unnamed whose init is the
+prior's statement by its unique hash, or whose module's other statements
+kept names one prior file declared, takes that prior init name first
+(`init_identity::carry_by_own_statements`).
 
 Stage 9 also names class-PRIVATE members (exp224,
 `naming::private_members`), read from the rename state's class scopes:

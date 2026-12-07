@@ -42,8 +42,9 @@ use oxc_semantic::{Semantic, SymbolId};
 use crate::modules::soundness::{EvalWithTaint, is_binding_eval_taint_frozen};
 use crate::rename::floor::is_below_floor_name;
 use crate::rename::name_profile::NameProfile;
-use crate::rename::prior_names::PriorNameRule;
+use crate::rename::prior_names::{InitNameHold, PriorNameRule};
 use crate::trail::{Anchor, Attempt, Outcome, StrategyTrail, Tier, TrailTarget};
+use crate::twins::init_pair::InitEvidence;
 
 pub mod ledger;
 pub mod scopes;
@@ -75,6 +76,10 @@ pub enum RejectionReason {
     /// The new name is one the previous run left as the minifier wrote
     /// it ([`crate::rename::prior_names`]): no name to carry.
     PriorLeftover,
+    /// The new name is a prior module's init name and nothing of this
+    /// wrapper's module says it is that module
+    /// ([`crate::rename::prior_names::InitNameHold`]).
+    PriorInitName,
 }
 
 impl RejectionReason {
@@ -92,6 +97,7 @@ impl RejectionReason {
             RejectionReason::ExportedName => "exported-name",
             RejectionReason::LibraryPlaced => "library-placed",
             RejectionReason::PriorLeftover => "prior-leftover",
+            RejectionReason::PriorInitName => "prior-init-name",
         }
     }
 }
@@ -297,6 +303,9 @@ pub struct RenameState {
     /// every other mode. The lazy-init helper's ONE binding is exempted
     /// by the plumbing pass that owns its mask.
     library_held: BTreeSet<BindingId>,
+    /// The lazy-init wrappers the run's init name hold covers, each with
+    /// its module ([`crate::rename::prior_names::InitNameHold`]).
+    init_held: BTreeMap<BindingId, usize>,
     /// The decision ledger: per binding, whether an LLM ask settled it
     /// this run. Written by the ask lanes (the waves' `Tier::Llm` rows,
     /// the sweep's `Tier::CoverageSweep` rows — NOT the deterministic
@@ -368,6 +377,16 @@ impl RenameState {
             }
         }
         let next_order = maps.iter().map(|m| m.len() as u64).max().unwrap_or(0);
+        // A pass that continues a trail holds the wrappers by the names
+        // the earlier pass gave them.
+        let by_name = &trail.prior_names.inits.by_name;
+        let init_held = if by_name.is_empty() {
+            BTreeMap::new()
+        } else {
+            (view.bindings.iter().enumerate())
+                .filter_map(|(i, b)| Some((BindingId(i as u32), *by_name.get(&b.name)?)))
+                .collect()
+        };
         RenameState {
             names: vec![None; view.bindings.len()],
             versions: vec![0; maps.len()],
@@ -378,6 +397,7 @@ impl RenameState {
             next_order,
             carried: BTreeSet::new(),
             library_held: BTreeSet::new(),
+            init_held,
             decisions: BTreeMap::new(),
             claims: trail.claims,
             applied: Vec::new(),
@@ -876,6 +896,33 @@ impl RenameState {
         self.trail.prior_names.rule = rule;
     }
 
+    /// Which prior init names this state's lazy-init wrappers may carry
+    /// ([`InitNameHold`]); the wrappers are found by where the text
+    /// declares them. Every later pass state built from this one's trail
+    /// holds the same wrappers, by the names this state leaves them.
+    pub fn set_init_name_hold(&mut self, hold: std::sync::Arc<InitNameHold>) {
+        self.init_held = (self.view.bindings.iter().enumerate())
+            .filter_map(|(i, b)| Some((BindingId(i as u32), *hold.by_decl.get(&b.id_span.start)?)))
+            .collect();
+        self.trail.prior_names.inits = hold;
+    }
+
+    /// Record that `module`'s wrapper may carry the prior init name
+    /// `name`: evidence the naming stage reads only after the transfer
+    /// (`naming::module_names::init_identity::carry_by_own_statements`).
+    pub fn allow_init_name(&mut self, module: usize, name: &str, evidence: InitEvidence) {
+        let hold = std::sync::Arc::make_mut(&mut self.trail.prior_names.inits);
+        if let Some(allowed) = hold.allowed.get_mut(module) {
+            allowed.insert(name.to_string(), evidence);
+        }
+    }
+
+    /// The module whose lazy-init wrapper `binding` is, when the run's
+    /// init name hold covers it.
+    pub fn init_held_module(&self, binding: BindingId) -> Option<usize> {
+        self.init_held.get(&binding).copied()
+    }
+
     // -- the writers -------------------------------------------------------------
 
     /// `attemptValidatedRename`: validate and apply, recording the attempt
@@ -887,42 +934,51 @@ impl RenameState {
         spec: TrailSpec,
     ) -> RenameAttempt {
         let trail_binding = self.binding_in(request.scope, request.old_name);
-        let attempt = if self.refuses_prior_name(request, spec, trail_binding) {
-            RenameAttempt::rejected(RejectionReason::PriorLeftover)
-        } else {
-            self.validate_and_apply(request, false)
+        let attempt = match self.prior_name_refusal(request, spec, trail_binding) {
+            Some(reason) => RenameAttempt::rejected(reason),
+            None => self.validate_and_apply(request, false),
         };
         self.record_standard(spec, trail_binding, request, attempt);
         attempt
     }
 
-    /// Whether this attempt would carry a name the previous run left as
-    /// the minifier wrote it: a tier that applies prior names, asking to
-    /// replace the binding's name with one the run's rule refuses (a
+    /// Why this attempt may not carry its name from the previous tree, if
+    /// it may not: a tier that applies prior names, asking to replace the
+    /// binding's name with one the previous run left as the minifier
+    /// wrote it, or to give a lazy-init wrapper a prior init name its
+    /// module does not vouch for ([`crate::rename::prior_names`]). A
     /// binding that already wears the name is left alone: nothing is
-    /// carried there). The refusal is noted for the run's
-    /// end. The binding keeps its name and its place in the ask ledger, so
-    /// the passes that ask the model see it as not yet named.
-    fn refuses_prior_name(
+    /// carried there. The refusal is noted for the run's end. The binding
+    /// keeps its name and its place in the ask ledger, so the passes that
+    /// ask the model see it as not yet named.
+    fn prior_name_refusal(
         &mut self,
         request: RenameRequest<'_>,
         spec: TrailSpec,
         binding: Option<BindingId>,
-    ) -> bool {
+    ) -> Option<RejectionReason> {
         let tier = match spec {
             TrailSpec::Standard { tier, .. } | TrailSpec::CallerRecords { tier } => tier,
-            TrailSpec::Untrailed { .. } => return false,
+            TrailSpec::Untrailed { .. } => return None,
         };
-        let carry = &mut self.trail.prior_names;
-        if binding.is_none()
-            || request.old_name == request.new_name
-            || !tier.carries_prior_name()
-            || !carry.rule.refuses(request.new_name)
-        {
-            return false;
+        let binding = binding?;
+        if request.old_name == request.new_name || !tier.carries_prior_name() {
+            return None;
         }
-        carry.refused.note(request.old_name, request.new_name);
-        true
+        let carry = &mut self.trail.prior_names;
+        if carry.rule.refuses(request.new_name) {
+            carry.refused.note(request.old_name, request.new_name);
+            return Some(RejectionReason::PriorLeftover);
+        }
+        let module = *self.init_held.get(&binding)?;
+        if !carry.inits.refuses(module, request.new_name) {
+            return None;
+        }
+        let input_name = self.view.binding(binding).name.clone();
+        carry
+            .init_refused
+            .insert((input_name, request.new_name.to_string()));
+        Some(RejectionReason::PriorInitName)
     }
 
     /// [`Self::attempt_validated_rename`] for the restoration capture's
@@ -1197,6 +1253,19 @@ impl RenameState {
         let exhausted_names = self.exhausted_names();
         let mut trail = self.trail;
         trail.claims = self.claims;
+        if !self.init_held.is_empty() {
+            let mut hold = InitNameHold::clone(&trail.prior_names.inits);
+            hold.by_decl.clear();
+            hold.by_name.clear();
+            for (&binding, &module) in &self.init_held {
+                let name = match &self.names[binding.0 as usize] {
+                    Some(name) => name.clone(),
+                    None => self.view.binding(binding).name.clone(),
+                };
+                hold.by_name.entry(name).or_insert(module);
+            }
+            trail.prior_names.inits = std::sync::Arc::new(hold);
+        }
         RenameOutcome {
             symbol_names,
             applied: self.applied,

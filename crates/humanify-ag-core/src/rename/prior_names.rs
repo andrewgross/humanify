@@ -31,13 +31,14 @@
 //! A previous tree with no record (one written before the record existed)
 //! is judged by shape ([`is_leftover_shaped`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::rename::floor::{
     is_below_floor_name, is_constant_case, is_convention_carveout, is_short_renamer_name,
     is_single_letter, js_len,
 };
 use crate::rename::name_profile::NameProfile;
+use crate::twins::init_pair::InitEvidence;
 
 #[cfg(test)]
 mod prior_names_test;
@@ -164,9 +165,55 @@ impl RefusedPriorNames {
     }
 }
 
-/// The rule and what it refused, as the strategy trail carries them.
+/// Which prior init names each lazy-init wrapper of this bundle may carry.
+///
+/// A prior init name is evidence of nothing by itself: the transfer pairs
+/// a wrapper by its setup body, and look-alike modules share one. The
+/// naming stage lists, per recorded module, the prior init names the
+/// module's own statements vouch for
+/// ([`crate::naming::module_names::init_identity::init_name_hold`], by
+/// [`crate::twins::init_pair::init_evidence`]); the validated rename
+/// refuses a wrapper any other prior init name, for every tier that
+/// applies a prior name. The refused wrapper stays unnamed, so the module
+/// step asks about it like a new module's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InitNameHold {
+    /// Every init name of the previous tree.
+    pub prior_inits: BTreeSet<String>,
+    /// Per recorded module: the prior init names it may carry, each with
+    /// its evidence.
+    pub allowed: Vec<BTreeMap<String, InitEvidence>>,
+    /// Wrapper identifier start (in the text the era parsed) to module.
+    pub by_decl: BTreeMap<u32, usize>,
+    /// Wrapper name (in the text a later pass parses) to module.
+    pub by_name: BTreeMap<String, usize>,
+}
+
+impl InitNameHold {
+    pub fn is_empty(&self) -> bool {
+        self.prior_inits.is_empty() || self.allowed.is_empty()
+    }
+
+    /// What vouches for `module`'s wrapper carrying `name`.
+    pub fn evidence(&self, module: usize, name: &str) -> Option<InitEvidence> {
+        self.allowed.get(module)?.get(name).copied()
+    }
+
+    /// Whether `module`'s wrapper is refused the prior name `name`: a
+    /// prior init name nothing of the module vouches for. A name that was
+    /// no init's is not this rule's question.
+    pub fn refuses(&self, module: usize, name: &str) -> bool {
+        self.prior_inits.contains(name) && self.evidence(module, name).is_none()
+    }
+}
+
+/// The rules and what they refused, as the strategy trail carries them.
 #[derive(Clone, Debug, Default)]
 pub struct PriorNameCarry {
     pub rule: std::sync::Arc<PriorNameRule>,
     pub refused: RefusedPriorNames,
+    pub inits: std::sync::Arc<InitNameHold>,
+    /// `(the wrapper's name then, the prior init name)` per refusal of
+    /// [`InitNameHold`].
+    pub init_refused: BTreeSet<(String, String)>,
 }
