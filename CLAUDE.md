@@ -327,6 +327,17 @@ A require or export line is labelled last, from the labels of the changed
 lines that use it. Repeated input text is paired when its copies stand
 between the same unchanged neighbours in both versions.
 
+The changed lines are the minimal diff's (`diff --minimal`), file by file.
+A file pair that may differ by more than 500,000 lines is counted by the
+plain diff, because the minimal search does not finish on it (two hops of
+the stored walk: 2.1.241 → 2.1.242 and 2.1.247 → 2.1.248, both on
+`.humanify/humanified.js`). The bound is computed from the two texts alone
+(`difflabel::linediff`), so the same trees always get the same diff. The
+card lists such files in `lineDiff.plainFiles`; the report, the `eval score`
+summary and the walk report name them. A card with a file there compares
+only with a card that lists the same file: the plain diff charges more lines
+than the minimal one.
+
 `eval score` writes one label card per pair (`<v>.json`) and a summary table
 of the groups; the walk report shows the same groups per hop. There are no
 bands yet: nobody has measured how far the labels move between two cold runs

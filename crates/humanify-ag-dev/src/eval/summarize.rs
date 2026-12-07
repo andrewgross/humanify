@@ -509,6 +509,22 @@ fn group_table(cards: &[JsValue]) -> Vec<String> {
     out
 }
 
+/// The banner line of a card with files the plain diff counted: its
+/// totals compare only with a card that names the same files.
+fn plain_diff_note(card: &JsValue) -> Option<String> {
+    let JsValue::Array(files) = at(card, "lineDiff.plainFiles")? else {
+        return None;
+    };
+    let files: Vec<&str> = files.iter().filter_map(JsValue::as_str).collect();
+    (!files.is_empty()).then(|| {
+        format!(
+            "!! {}: counted by the plain diff, not the minimal one: {}",
+            str_at(card, "pair").unwrap_or(""),
+            files.join(", ")
+        )
+    })
+}
+
 /// A label's cards -> `summary.json` and the console text: the run-health
 /// banner, the changed lines by group, the LLM and matching diagnostics.
 pub fn summarize(dir: &Path, label: &str, reference: &SelfHopReference) -> Result<String, String> {
@@ -547,6 +563,7 @@ pub fn summarize(dir: &Path, label: &str, reference: &SelfHopReference) -> Resul
             short.join(", ")
         ));
     }
+    banner_lines.extend(cards.iter().filter_map(plain_diff_note));
     let (llm_digests, mut llm_lines) = llm_section(dir, &cards);
     let (matching_digests, matching_lines) = matching_section(dir, &cards);
     llm_lines.extend(matching_lines);

@@ -104,3 +104,29 @@ fn the_summary_tables_each_pairs_lines_by_group_and_flags_a_card_that_does_not_a
         "{text}"
     );
 }
+
+#[test]
+fn the_summary_names_a_pair_with_a_file_counted_by_the_plain_diff() {
+    let dir = std::env::temp_dir().join(format!("dev-summarize-plain-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let card = |pair: &str, plain: &str| {
+        format!(
+            r#"{{"pair":"{pair}","scorerVersion":4,"changedLines":1,"diffSays":1,"labels":{{}},
+            "lineDiff":{{"algorithm":"minimal","plainFiles":[{plain}]}},
+            "groups":{{"real":{{"lines":1,"outsideMetadata":1}}}}}}"#
+        )
+    };
+    std::fs::write(dir.join("2.json"), card("1->2", "")).unwrap();
+    std::fs::write(dir.join("3.json"), card("2->3", "\"a/big.js\"")).unwrap();
+    let reference = crate::committed::eval::self_hop_reference(&crate::paths::repo_root())
+        .unwrap()
+        .value;
+    let text = summarize(&dir, "label", &reference).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        text.contains("!! 2->3: counted by the plain diff, not the minimal one: a/big.js"),
+        "{text}"
+    );
+    assert!(!text.contains("!! 1->2: counted"), "{text}");
+}

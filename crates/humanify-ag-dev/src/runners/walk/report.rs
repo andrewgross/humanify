@@ -644,7 +644,8 @@ pub fn hops_to_look_at(name: &str, rows: &[Row]) -> Vec<String> {
         format!(
             "Flagged when noiseLines ≥ {NOISE_FACTOR}× the walk's median ({}), or when ≥ {}% of the hop's \
              hash-named vendor files (`module-<8 hex>.js` / `lib_<8 hex>.js`) appear in only one of the two \
-             trees and that count is ≥ {NOISE_FACTOR}× the median ({}), or when the pipeline exited non-zero. \
+             trees and that count is ≥ {NOISE_FACTOR}× the median ({}), or when the pipeline exited non-zero, \
+             or when a file was counted by the plain diff (its lines compare only with a hop counted the same way). \
              These are hops to READ, not verdicts.",
             fmt(Some(mn)),
             TURNOVER_SHARE * 100.0,
@@ -658,6 +659,15 @@ pub fn hops_to_look_at(name: &str, rows: &[Row]) -> Vec<String> {
         if let Some(rc) = num_at(Some(&r.hop), &["exitCode"]).filter(|rc| *rc != 0.0) {
             why.push(format!(
                 "the pipeline exited {rc} (the run declared itself invalid)"
+            ));
+        }
+        if let Some(JsValue::Array(files)) = at(r.card.as_ref(), &["lineDiff", "plainFiles"])
+            && !files.is_empty()
+        {
+            let files: Vec<&str> = files.iter().filter_map(JsValue::as_str).collect();
+            why.push(format!(
+                "counted by the plain diff, not the minimal one: {}",
+                files.join(", ")
             ));
         }
         if let Some(n) = noise_lines(r.card.as_ref())

@@ -10,8 +10,7 @@ use serde_json::json;
 
 use super::kept::{ChangedLine, refine};
 use super::{InputFile, Label, Labeller, Tree, Truth};
-use crate::runners::tree_diff::LINE_DIFF_FLAGS;
-use crate::runners::tree_diff::{DIAGNOSTIC_ONLY, changed_lines_in_trees};
+use crate::runners::tree_diff::{DIAGNOSTIC_ONLY, changed_lines_in_trees_apart};
 
 const SURFACES: [&str; 4] = ["src", "vendor", "metadata", "other"];
 const EXAMPLES_PER_LABEL: usize = 20;
@@ -92,43 +91,74 @@ fn counted(path: &str) -> bool {
 /// and line.
 type Changed<'a> = (u32, bool, &'a str, u32);
 
-/// Every changed line, hunks numbered over the whole diff.
-fn changed<'a>(
-    from: &'a Tree,
-    to: &'a Tree,
-    not_text: &mut u64,
-) -> Result<Vec<Changed<'a>>, String> {
-    let paths: BTreeSet<&str> = from
-        .paths()
-        .chain(to.paths())
-        .filter(|p| counted(p))
-        .collect();
-    let mut out = Vec::new();
+/// The changed lines of two trees.
+#[derive(Default)]
+struct Diffed<'a> {
+    /// Hunks numbered over the whole diff.
+    lines: Vec<Changed<'a>>,
+    /// The files the plain diff counted.
+    plain: Vec<&'a str>,
+    /// Files that are not text, not compared.
+    not_text: u64,
+}
+
+/// The paths of both trees that the diff counts.
+fn counted_paths<'a>(from: &'a Tree, to: &'a Tree) -> BTreeSet<&'a str> {
+    let paths = from.paths().chain(to.paths());
+    paths.filter(|p| counted(p)).collect()
+}
+
+/// Every changed line. A file pair that may differ by more than
+/// `plain_above` lines is counted by the plain diff.
+fn changed<'a>(from: &'a Tree, to: &'a Tree, plain_above: u64) -> Result<Diffed<'a>, String> {
+    let mut out = Diffed::default();
     let mut hunk = 0;
-    for path in paths {
+    for path in counted_paths(from, to) {
         let (a, b) = (from.text(path), to.text(path));
         if (from.has(path) && a.is_none()) || (to.has(path) && b.is_none()) {
-            *not_text += 1;
+            out.not_text += 1;
             continue;
         }
         let of_file = match (a, b) {
             (Some(a), Some(b)) if a == b => continue,
-            (Some(a), Some(b)) => hunks(
-                &humanify_ag_io::diff::normal_diff(a, b, LINE_DIFF_FLAGS)
-                    .map_err(|e| e.to_string())?,
-            )?,
+            (Some(a), Some(b)) => {
+                let flags = super::linediff::flags(a, b, plain_above);
+                if flags.is_none() {
+                    out.plain.push(path);
+                }
+                let diff = humanify_ag_io::diff::normal_diff(a, b, flags.unwrap_or(&[]));
+                hunks(&diff.map_err(|e| format!("{path}: {e}"))?)?
+            }
             _ => vec![(
                 (1..=from.line_count(path).unwrap_or(0)).collect(),
                 (1..=to.line_count(path).unwrap_or(0)).collect(),
             )],
         };
         for (lines_from, lines_to) in of_file {
-            out.extend(lines_from.into_iter().map(|l| (hunk, false, path, l)));
-            out.extend(lines_to.into_iter().map(|l| (hunk, true, path, l)));
+            let lines = &mut out.lines;
+            lines.extend(lines_from.into_iter().map(|l| (hunk, false, path, l)));
+            lines.extend(lines_to.into_iter().map(|l| (hunk, true, path, l)));
             hunk += 1;
         }
     }
     Ok(out)
+}
+
+/// What `diff -rN` counts between the two trees on disk, each file by
+/// the diff that gave its hunks.
+fn diff_total(
+    trees: (&Path, &Path),
+    paths: &BTreeSet<&str>,
+    plain: &[&str],
+) -> Result<u64, String> {
+    let name = |path: &str| -> String { path.rsplit('/').next().unwrap_or(path).to_string() };
+    let names: BTreeSet<String> = plain.iter().map(|p| name(p)).collect();
+    let apart: Vec<(&str, bool)> = paths
+        .iter()
+        .filter(|p| names.contains(&name(p)))
+        .map(|p| (*p, plain.contains(p)))
+        .collect();
+    changed_lines_in_trees_apart(trees.0, trees.1, &apart)
 }
 
 #[derive(Default)]
@@ -211,6 +241,11 @@ fn table(tally: &Tally) -> String {
     out
 }
 
+/// What the card says about the line diff.
+fn line_diff_json(plain_above: u64, plain: &[&str]) -> serde_json::Value {
+    json!({"algorithm": "minimal", "plainAboveChangedLines": plain_above, "plainFiles": plain})
+}
+
 fn as_json(tally: &Tally, diff_total: u64, truth: &Truth) -> serde_json::Value {
     let labels: BTreeMap<&str, serde_json::Value> = Label::ALL
         .iter()
@@ -260,6 +295,16 @@ pub struct Labelled {
 
 /// Label every changed line between two trees.
 pub fn label_trees(trees: (&Path, &Path), inputs: (&Path, &Path)) -> Result<Labelled, String> {
+    label_trees_with(trees, inputs, super::linediff::PLAIN_ABOVE)
+}
+
+/// [`label_trees`] with the changed lines above which a file is counted
+/// by the plain diff.
+fn label_trees_with(
+    trees: (&Path, &Path),
+    inputs: (&Path, &Path),
+    plain_above: u64,
+) -> Result<Labelled, String> {
     let started = Instant::now();
     let (from, to) = humanify_ag_core::par::join(|| Tree::read(trees.0), || Tree::read(trees.1));
     let (from, to) = (from?, to?);
@@ -269,10 +314,13 @@ pub fn label_trees(trees: (&Path, &Path), inputs: (&Path, &Path)) -> Result<Labe
     );
     let read_seconds = started.elapsed().as_secs_f64();
     let labeller = Labeller::new(&truth, &from, &to);
-    let mut not_text = 0;
     let mut tally = Tally::default();
     let mut lines = String::new();
-    let changed = changed(&from, &to, &mut not_text)?;
+    let Diffed {
+        lines: changed,
+        plain,
+        not_text,
+    } = changed(&from, &to, plain_above)?;
     let text = |to_side: bool, path: &str, line: u32| -> &str {
         let tree = if to_side { &to } else { &from };
         tree.line(path, line).unwrap_or("")
@@ -297,7 +345,7 @@ pub fn label_trees(trees: (&Path, &Path), inputs: (&Path, &Path)) -> Result<Labe
         tally.add(row.label, *to_side, path, *line, row.text);
     }
     let label_seconds = started.elapsed().as_secs_f64() - read_seconds;
-    let diff_total = changed_lines_in_trees(trees.0, trees.1)?;
+    let diff_total = diff_total(trees, &counted_paths(&from, &to), &plain)?;
     let (paired, files_from, files_to) = truth.file_counts();
     let mut report = format!(
         "diff label: {} -> {}\nchanged lines: {} (diff -rN counts {diff_total})\n\
@@ -309,10 +357,21 @@ pub fn label_trees(trees: (&Path, &Path), inputs: (&Path, &Path)) -> Result<Labe
         tally.total(),
         truth.pairs,
     );
+    if !plain.is_empty() {
+        let _ = writeln!(
+            report,
+            "!! counted by the plain diff: {} (the two versions may differ by more than \
+             {plain_above} lines, too many for the minimal diff; compare this card only with \
+             cards that name the same files here)\n",
+            plain.join(", ")
+        );
+    }
     report.push_str(&table(&tally));
+    let mut card = as_json(&tally, diff_total, &truth);
+    card["lineDiff"] = line_diff_json(plain_above, &plain);
     Ok(Labelled {
         report,
-        card: as_json(&tally, diff_total, &truth),
+        card,
         lines,
         adds_up: tally.total() == diff_total,
     })

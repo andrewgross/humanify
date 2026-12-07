@@ -77,3 +77,22 @@ fn a_hop_the_pipeline_marked_failed_is_flagged_whatever_its_noise() {
         "{out}"
     );
 }
+
+#[test]
+fn a_hop_with_a_file_counted_by_the_plain_diff_is_flagged() {
+    let mut plain = row("2", "3", 100.0, (0, 10));
+    plain.card = JsValue::parse(
+        "{\"groups\":{\"noise\":{\"outsideMetadata\":100}},\
+         \"lineDiff\":{\"plainFiles\":[\".humanify/humanified.js\"]}}",
+    )
+    .ok();
+    let rows = vec![row("1", "2", 100.0, (0, 10)), plain];
+    let out = hops_to_look_at("rust", &rows).join("\n");
+    assert!(
+        out.contains(
+            "**2→3** — counted by the plain diff, not the minimal one: .humanify/humanified.js"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("**1→2**"), "{out}");
+}
