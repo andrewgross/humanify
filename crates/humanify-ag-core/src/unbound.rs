@@ -249,13 +249,11 @@ fn apply_edits(text: &str, mut edits: Vec<(Span, String)>) -> String {
     out
 }
 
-/// Whether the name is one the renamer could have drawn.
+/// Whether the name is one the renamer could have drawn. Short words are
+/// not left out here (the renamer draws `end` and `key` too): the evidence
+/// is the uses, not the shape.
 fn is_renamer_shaped(name: &str) -> bool {
-    let b = name.as_bytes();
-    let word = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'$';
-    (1..=MAX_NAME_UNITS).contains(&b.len())
-        && b.first().is_some_and(|c| !c.is_ascii_digit())
-        && b.iter().all(word)
+    (1..=MAX_NAME_UNITS).contains(&name.len()) && crate::rename::floor::is_renamer_alphabet(name)
 }
 
 /// One use of an unbound name.

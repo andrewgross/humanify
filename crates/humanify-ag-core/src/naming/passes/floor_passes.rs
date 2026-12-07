@@ -7,10 +7,13 @@ use oxc_ast::AstKind;
 use oxc_ast::ast::{AssignmentTarget, BindingPattern};
 use oxc_semantic::Semantic;
 
-use super::census::{MintedFamily, babel_parent, collect_minted_bindings};
+use super::census::{
+    MintedBinding, MintedFamily, babel_parent, collect_eligible_bindings, collect_minted_bindings,
+};
 use crate::modules::soundness::EvalWithTaint;
 use crate::rename::eligibility::Eligibility;
-use crate::rename::floor::is_decorated_descriptive;
+use crate::rename::floor::{is_decorated_descriptive, is_minifier_token, is_short_renamer_name};
+use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::scopes::BindingId;
 use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
 use crate::trail::{Attempt, Outcome, Tier};
@@ -54,6 +57,17 @@ fn owner_binding_for(
     state.get_binding(state.view().scope_of_node(parent), name)
 }
 
+/// A class expression's inner name that is only short (`class Fcn`): a
+/// digitless three-letter name is not minted by shape, so the evidence is
+/// its owner's descriptive name. `exports` and `default` say nothing
+/// about the class, so a short name beside one of them is left.
+fn is_short_class_name(profile: NameProfile, b: &MintedBinding) -> bool {
+    is_short_renamer_name(profile, &b.name)
+        && b.derived_from
+            .as_deref()
+            .is_some_and(|owner| owner != "exports" && owner != "default")
+}
+
 /// `deriveExpressionInnerNames`.
 pub fn derive_expression_inner_names(
     semantic: &Semantic<'_>,
@@ -61,10 +75,17 @@ pub fn derive_expression_inner_names(
     eligible: &Eligibility,
     taint: &EvalWithTaint,
 ) -> ClassIdFloorResult {
-    let candidates: Vec<_> = collect_minted_bindings(semantic, state, eligible)
+    let profile = state.name_profile();
+    let candidates: Vec<_> = collect_eligible_bindings(semantic, state, eligible)
         .entries
         .into_iter()
-        .filter(|b| matches!(b.family, MintedFamily::ClassExprId | MintedFamily::FnExprId))
+        .filter(|b| match b.family {
+            MintedFamily::ClassExprId => {
+                is_minifier_token(profile, &b.name) || is_short_class_name(profile, b)
+            }
+            MintedFamily::FnExprId => is_minifier_token(profile, &b.name),
+            _ => false,
+        })
         .collect();
     let mut result = ClassIdFloorResult::default();
     for cand in candidates {

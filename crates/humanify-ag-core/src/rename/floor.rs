@@ -177,9 +177,24 @@ fn is_renamer_token(name: &str) -> bool {
     whole || (!stem.is_empty() && stem.len() < name.len() && is_renamer_token(stem))
 }
 
+/// A name short enough to be the renamer's and no real short word: at
+/// most three UTF-16 units of the renamer alphabet, outside
+/// [`SHORT_WORDS`]. WIDER than [`is_minifier_token`] on purpose: it takes
+/// the digitless three-letter names (`Fcn`, `nJe`, `BUe`) that predicate
+/// leaves out because they read like words. Asked only where something
+/// besides the shape says the name is the minifier's: a class
+/// expression's inner name beside a descriptive owner (the class-id
+/// floor), a binding that still wears its input name (the leftover count).
+pub fn is_short_renamer_name(profile: NameProfile, name: &str) -> bool {
+    profile != NameProfile::NotMinified
+        && (1..=3).contains(&js_len(name))
+        && is_renamer_alphabet(name)
+        && !SHORT_WORDS.contains(&name.to_lowercase().as_str())
+}
+
 /// `[A-Za-z_$][A-Za-z0-9_$]*` — every measured renamer's alphabet (a
 /// digit is never first).
-fn is_renamer_alphabet(name: &str) -> bool {
+pub(crate) fn is_renamer_alphabet(name: &str) -> bool {
     let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'$';
     let b = name.as_bytes();
     b.first().is_some_and(|c| !c.is_ascii_digit()) && b.iter().all(word)
