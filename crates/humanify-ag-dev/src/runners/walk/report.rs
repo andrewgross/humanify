@@ -88,7 +88,9 @@ fn input_folder(walk: &Path, version: &str) -> Result<PathBuf, String> {
         .to_path_buf())
 }
 
-/// Label one hop's diff; cached. Err names the failure.
+/// Label one hop's diff; cached. The card goes to `<from>__<to>.labels.json`
+/// and every changed line with its label beside it, as `.labels.lines.tsv`.
+/// Err names the failure.
 pub fn score_hop(ctx: &Ctx, walk: &Path, from: &str, to: &str) -> Result<(), String> {
     let dest = card_path(walk, from, to);
     if dest.is_file() {
@@ -104,8 +106,11 @@ pub fn score_hop(ctx: &Ctx, walk: &Path, from: &str, to: &str) -> Result<(), Str
         fresh_input: &fresh_input,
         pair: &pair,
     };
-    match scoring::analyze(ctx, &inputs) {
-        Ok(card) => write(&dest, &card),
+    match scoring::analyze_with_lines(ctx, &inputs) {
+        Ok((card, lines)) => {
+            write(&dest.with_extension("lines.tsv"), &lines)?;
+            write(&dest, &card)
+        }
         Err(e) => {
             let _ = write(&PathBuf::from(format!("{}.stderr", text(&dest))), &e);
             Err(format!("the labeller failed (see {}.stderr)", text(&dest)))

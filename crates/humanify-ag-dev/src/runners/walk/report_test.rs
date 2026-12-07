@@ -96,3 +96,50 @@ fn a_hop_with_a_file_counted_by_the_plain_diff_is_flagged() {
     );
     assert!(!out.contains("**1→2**"), "{out}");
 }
+
+#[test]
+fn a_scored_hop_leaves_its_card_and_every_line_with_its_label_beside_it() {
+    let walk = humanify_ag_io::scratch::temp_dir("walk-score-hop").unwrap();
+    let put = |path: &str, text: &str| {
+        let at = walk.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    };
+    let layout = crate::difflabel::layout_of_rows(&["index.js"], r#"{"src/m.js":[[1,0,0]]}"#);
+    let base = walk.join("inputs");
+    put(
+        "manifest.json",
+        &format!("{{\"inputsBase\":\"{}\"}}", base.display()),
+    );
+    for (version, input, output) in [
+        (
+            "1",
+            "function a(x){return x+1}",
+            "function alpha(x) {\n  return x + 1;\n}\n",
+        ),
+        (
+            "2",
+            "function a(x){return x+2}",
+            "function alpha(x) {\n  return x + 2;\n}\n",
+        ),
+    ] {
+        put(
+            &format!("inputs/claude-code-{version}/binary-decompiled/index.js"),
+            input,
+        );
+        put(&format!("trees/{version}/src/m.js"), output);
+        put(&format!("trees/{version}/.humanify/layout.json"), &layout);
+    }
+    let mut ctx = Ctx::new(crate::paths::repo_root(), Default::default(), walk.clone());
+    ctx.echo = false;
+    let scored = score_hop(&ctx, &walk, "1", "2");
+    let card = std::fs::read_to_string(walk.join("cards/1__2.labels.json"));
+    let lines = std::fs::read_to_string(walk.join("cards/1__2.labels.lines.tsv"));
+    std::fs::remove_dir_all(&walk).unwrap();
+    scored.unwrap();
+    assert!(card.unwrap().contains("\"changedLines\": 2"));
+    assert_eq!(
+        lines.unwrap(),
+        "-\tsrc/m.js\t2\tinput-changed\n+\tsrc/m.js\t2\tinput-changed\n"
+    );
+}
