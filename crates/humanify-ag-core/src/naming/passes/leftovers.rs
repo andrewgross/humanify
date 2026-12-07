@@ -11,7 +11,8 @@
 //!
 //! - `evalFrozen` — a direct `eval` or a `with` sees the binding, so no
 //!   rename is sound;
-//! - `neverRenameList` — the name is on the run's never-rename lists;
+//! - `neverRenameList` — the name is on the run's skip lists
+//!   (`rename::eligibility`);
 //! - `placeholder` — `_`, `$`: a convention the sweep does not ask about;
 //! - `notRenamed` — everything else: asked and kept, retries exhausted, or
 //!   not asked. `examples` holds the first of these.
@@ -142,7 +143,7 @@ fn statement_at(statements: &[Span], offset: u32) -> Option<usize> {
 /// The count for one named text. `fresh` is the formatted input the naming
 /// ran on, `shipped` its named text; `holds[i]` the names the library
 /// index restored inside top-level statement `i`. None when either text
-/// does not parse or the two do not declare the same number of symbols
+/// fails to parse or the two declare different numbers of symbols
 /// (they are not one program under two namings).
 pub fn leftovers_of_text(
     fresh: &str,
