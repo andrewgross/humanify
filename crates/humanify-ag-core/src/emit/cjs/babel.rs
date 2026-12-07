@@ -103,28 +103,48 @@ fn is_iife_callee(nodes: &AstNodes<'_>, f: NodeId) -> bool {
     }
 }
 
-/// `isLoadTimeSite(site, wrapperNode)`: the site executes while its module
-/// LOADS (top level, or a top-level IIFE body).
-pub(crate) fn is_load_time_site(nodes: &AstNodes<'_>, id: NodeId, wrapper: NodeId) -> bool {
+/// How many function bodies enclose the site below the wrapper (a
+/// top-level IIFE's body is the level it is called at; a method and its
+/// function are one body); None outside the wrapper.
+pub(crate) fn function_depth(nodes: &AstNodes<'_>, id: NodeId, wrapper: NodeId) -> Option<usize> {
+    let mut depth = 0;
     let mut cur = parent(nodes, id);
     while let Some(p) = cur {
         if p == wrapper {
-            return true;
+            return Some(depth);
         }
         let kind = nodes.kind(p);
-        match kind {
-            AstKind::PropertyDefinition(d) if !d.r#static => return false,
-            AstKind::Function(_) | AstKind::ArrowFunctionExpression(_)
-                if !is_iife_callee(nodes, p) =>
-            {
-                return false;
+        let boundary = match kind {
+            AstKind::PropertyDefinition(d) => !d.r#static,
+            AstKind::Function(_) | AstKind::ArrowFunctionExpression(_) => {
+                !is_iife_callee(nodes, p) && !is_method_function(nodes, p)
             }
-            _ if is_method_container(&kind) => return false,
-            _ => {}
-        }
+            _ => is_method_container(&kind),
+        };
+        depth += usize::from(boundary);
         cur = parent(nodes, p);
     }
-    false
+    None
+}
+
+/// The function node of a method: its container is the boundary.
+fn is_method_function(nodes: &AstNodes<'_>, f: NodeId) -> bool {
+    parent(nodes, f).is_some_and(|p| is_method_container(&nodes.kind(p)))
+}
+
+/// `isLoadTimeSite(site, wrapperNode)`: the site executes while its module
+/// LOADS (top level, or a top-level IIFE body).
+pub(crate) fn is_load_time_site(nodes: &AstNodes<'_>, id: NodeId, wrapper: NodeId) -> bool {
+    function_depth(nodes, id, wrapper) == Some(0)
+}
+
+/// The site is what a call, a `new` or a tagged template runs.
+pub(crate) fn is_called(nodes: &AstNodes<'_>, id: NodeId, span: Span) -> bool {
+    is_bare_callee(nodes, id, span)
+        || matches!(
+            babel_parent(nodes, id).map(|p| nodes.kind(p)),
+            Some(AstKind::NewExpression(n)) if unparen(&n.callee).span() == span
+        )
 }
 
 /// `thisBelongsToWrapper(p, wrapperNode)`: the first `this`-rebinding
