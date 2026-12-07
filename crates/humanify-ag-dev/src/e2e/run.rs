@@ -831,10 +831,15 @@ fn expectations_missed(
         e.and_then(|e| e.assets.as_ref()).unwrap_or(&none),
         &app_files,
     ));
+    let whole = |tree: &Path| {
+        let mut files = dir_texts(tree, "src");
+        files.extend(dir_texts(tree, "vendor"));
+        files
+    };
     missed.extend(stays_failures(
         e.and_then(|e| e.stays.as_ref()).unwrap_or(&none),
-        &dir_texts(&fresh, "vendor"),
-        &dir_texts(&root.join("prior-a"), "vendor"),
+        &whole(&fresh),
+        &whole(&root.join("prior-a")),
     ));
     missed.extend(placement_failures(
         &e.and_then(|e| e.placement.clone()).unwrap_or_default(),

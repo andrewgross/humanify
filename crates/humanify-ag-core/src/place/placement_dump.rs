@@ -87,6 +87,11 @@ pub struct Placed {
     pub tier_stats: TierStats,
     /// The fossil regime's prior pairs, per statement (empty otherwise).
     pub prior_pairs: Vec<Option<super::prior_moves::PriorPair>>,
+    /// The fossil regime's per-statement claimed file, for a statement
+    /// kept in its prior file instead (empty otherwise).
+    pub claimed: Vec<Option<String>>,
+    /// What keeping prior places cost the library placement.
+    pub held_back: super::prior_moves::HeldBack,
 }
 
 /// Run one placement regime over the split input:
@@ -102,6 +107,8 @@ pub fn assign_regime(
     let mut fossil_modules = None;
     let mut tier_stats = TierStats::default();
     let mut prior_pairs = Vec::new();
+    let mut claimed = Vec::new();
+    let mut held_back = super::prior_moves::HeldBack::default();
     let assignment = match gate.regime {
         Regime::Fossil => {
             let assigned = assign_fossil(
@@ -118,8 +125,9 @@ pub fn assign_regime(
             )?;
             let s = &assigned.stats;
             summary = format!(
-                "{} modules ({} inherited, {} kept by content, {} fresh-named, {} module-named), {} statements kept in their prior file, {} eager",
+                "{} modules ({} where their init was, {} inherited, {} kept by content, {} fresh-named, {} module-named), {} statements kept in their prior file, {} eager",
                 s.modules,
+                s.init_kept_files,
                 s.inherited_files,
                 s.kept_files,
                 s.fresh_named_files,
@@ -129,6 +137,8 @@ pub fn assign_regime(
             );
             fossil_modules = Some(assigned.fossil_modules);
             prior_pairs = assigned.prior_pairs;
+            claimed = assigned.claimed;
+            held_back = assigned.held_back;
             assigned.assignment
         }
         Regime::Cluster => {
@@ -193,5 +203,7 @@ pub fn assign_regime(
         fossil_modules,
         tier_stats,
         prior_pairs,
+        claimed,
+        held_back,
     })
 }

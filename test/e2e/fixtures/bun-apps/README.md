@@ -9,6 +9,7 @@ Bun's CommonJS output, the `// @bun @bun-cjs` wrapper):
 | `bun-plain` | all imported statically — what a normal app does                   | 0                 | fresh grouping            |
 | `bun-mixed` | 2 reached only through `require()` from a CommonJS loader, 4 eager | 2 (~45% of code)  | fresh grouping            |
 | `bun-lazy`  | all 6 reached only through the loader; a two-statement entry       | 6 (>99% of code)  | module markers            |
+| `bun-lazy-library` | the `library` app: bun-lazy plus two lazy ES modules, `duration` and `elapsed`, each a copy of three functions of ms@2.1.3 (code the committed library index knows) | 8 (>99% of code) | module markers |
 | `bun-chunks` | `--compile --splitting --format esm --minify`: 2 static, 4 through `import()`, a shared helper chunk; unpacked with bun-decompile (exp216) | linked by the input reader | fresh grouping |
 | `bun-chunk-assets` | the `assets` app: bun-chunks plus a lazy `notes` module with three text imports and one `file` import, built with **Bun 1.4.1** by `../bun-chunk-assets/build.sh` (exp217) | linked by the input reader | fresh grouping |
 | `bun-chunk-order` | the `order` app (its own, smaller source): an entry that loads both modules through `import()` and requires nothing, so Bun's runtime chunk loads lazily; a default import of a Node built-in and a pre-bundled dependency, built with **Bun 1.4.1** by `../bun-chunk-order/build.sh` (exp218) | linked by the input reader | fresh grouping |
@@ -38,6 +39,16 @@ module's code sits in which file.
 v1.1.0 changes the palette and archive reports (zero-padded) and adds a
 function to the CommonJS dependency.
 
+The `library` app holds a statement's prior place against the library
+index. Its `duration` module is nothing but the copied ms functions: they
+are filed under `vendor/ms/` in a file named from their content, and
+v1.1.0 adds one statement to it, which would rename the file and the name
+the loader requires it under. Its `elapsed` module also holds a report
+function of the app in v1.0.0 and so is app code; v1.1.0 moves the report
+into the loader, and the index then claims the module's unchanged code.
+The fixture's `stays` expectation holds both: the `duration` file keeps
+its path and its require name, and `elapsed` stays in its `src/` file.
+
 ## Regenerating
 
 ```bash
@@ -57,6 +68,8 @@ e23674d3e73ba7b3a31379f98e8bba67dda8f24c28e3337af174c09043c5dca5  bun-mixed/buil
 58dda122ca713e5c8b5514bdfdfe8ae6a64b46906c949b30dafb42f9f98f6297  bun-mixed/build/v1.1.0/build/index.js
 7901df80208a95bb71e96f7ec0186b06d07fac21e87891ea997b794e4d714ab8  bun-lazy/build/v1.0.0/build/index.js
 419b260d20e7b205316fed35eeb125c92dedf7a8ed511f84c13dcf6536be41b9  bun-lazy/build/v1.1.0/build/index.js
+af1a705f2c6f9102560f7a641c371ecaa08237d1620da571cbc55caaf81bd3b8  bun-lazy-library/build/v1.0.0/build/index.js
+a7325efadd3cb4fab6f6726216a94119cac56016ca685cca3d6bb875fbb82578  bun-lazy-library/build/v1.1.0/build/index.js
 ```
 
 bun-chunks (`BUN_DECOMPILE=/path/to/bun-decompile`, 2026-11-12):

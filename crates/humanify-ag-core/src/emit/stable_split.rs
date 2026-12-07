@@ -26,7 +26,7 @@ use super::align::AlignSwitches;
 use super::cjs::{
     EmitError, RunnableInput, WrapperView, emit_runnable_cjs, load_graph, wrapper_view,
 };
-use super::cycle_guard::{CycleRepair, break_load_time_cycles};
+use super::cycle_guard::{CycleRepair, app_or_claimed, break_load_time_cycles};
 use super::entry_order::read_prior_entry_order;
 use super::import_alias::read_prior_import_aliases;
 use super::load_order::{LoadOrderFacts, bundle_load_order_facts};
@@ -342,6 +342,8 @@ pub fn stable_split(
         fossil_modules,
         tier_stats,
         prior_pairs,
+        claimed,
+        held_back,
     } = assign_regime(
         &input,
         shipped,
@@ -428,9 +430,12 @@ pub fn stable_split(
     };
     drop(ph);
     let mut written = write_split(&ctx, &assignment)?;
-    let guarded = guard_load_time_cycles(&ctx, &assignment, &written)?;
-    let mut prior_moves =
-        (!prior_pairs.is_empty()).then(|| count_prior_moves(&prior_pairs, &assignment));
+    let guarded = guard_load_time_cycles(&ctx, &assignment, &claimed, &written)?;
+    let count = |assignment: &[String]| PriorMoves {
+        held_back,
+        ..count_prior_moves(&prior_pairs, assignment)
+    };
+    let mut prior_moves = (!prior_pairs.is_empty()).then(|| count(&assignment));
     let cycle_moves = match guarded {
         Some((repair, rewritten)) => {
             for (s, _, to) in &repair.moved {
@@ -438,7 +443,7 @@ pub fn stable_split(
             }
             written = rewritten;
             if prior_moves.is_some() {
-                prior_moves = Some(count_prior_moves(&prior_pairs, &repair.assignment));
+                prior_moves = Some(count(&repair.assignment));
             }
             repair.moved
         }
@@ -679,13 +684,17 @@ fn runnable_input<'s, 'a>(
 }
 
 /// The load-time cycle guard ([`super::cycle_guard`]): when the runnable
-/// emit declined on a load-time cycle between files, move the fewest app
-/// statements that break it and write the split again. None: no cycle,
-/// or none the guard can break (the emit's decline stands, and the run
-/// fails on it).
+/// emit declined on a load-time cycle between files, move the fewest
+/// statements that break it and write the split again. An app statement
+/// may join another app file; a statement kept in its prior file against
+/// a library claim (`claimed`) may be released to the claimed file — a
+/// tree that loads comes before a statement's prior place. None: no
+/// cycle, or none the guard can break (the emit's decline stands, and
+/// the run fails on it).
 fn guard_load_time_cycles(
     ctx: &WriteContext<'_, '_>,
     assignment: &[String],
+    claimed: &[Option<String>],
     written: &Written,
 ) -> Result<Option<(CycleRepair, Written)>, SplitError> {
     let (Some(scopes), Some(Err(decline))) = (ctx.scopes, &written.runnable) else {
@@ -698,10 +707,7 @@ fn guard_load_time_cycles(
     let Ok(graph) = load_graph(&input) else {
         return Ok(None);
     };
-    let vendor = format!("{}/", crate::place::layout::VENDOR_DIR);
-    let app_only =
-        |_: usize, from: &str, to: &str| !from.starts_with(&vendor) && !to.starts_with(&vendor);
-    let Some(repair) = break_load_time_cycles(assignment, &graph, &app_only) else {
+    let Some(repair) = break_load_time_cycles(assignment, &graph, &app_or_claimed(claimed)) else {
         return Ok(None);
     };
     let rewritten = write_split(ctx, &repair.assignment)?;
