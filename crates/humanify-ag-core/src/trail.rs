@@ -73,6 +73,42 @@ pub enum Tier {
 }
 
 impl Tier {
+    /// Whether the tier applies a name read from the previous tree (the
+    /// transfer's tiers, the prior-diff reconcile, the carried private
+    /// and init names), as against one the model or a rule of this run
+    /// chose. [`crate::rename::prior_names`] refuses such a tier a name
+    /// the previous run left as the minifier wrote it.
+    pub fn carries_prior_name(self) -> bool {
+        match self {
+            Tier::ExactMatch
+            | Tier::CloseMatch
+            | Tier::BindingCascade
+            | Tier::StatementTwin
+            | Tier::ClosureCapture
+            | Tier::FnNameVote
+            | Tier::FnNamePin
+            | Tier::ModuleVote
+            | Tier::ModulePin
+            | Tier::VoteSuggest
+            | Tier::Retry
+            | Tier::Reconcile
+            | Tier::ReconcileAsymmetric
+            | Tier::ReconcileDescriptive
+            | Tier::ReconcileConsumer
+            | Tier::ReconcileLastResort
+            | Tier::ModuleIdentity
+            | Tier::PrivateMember => true,
+            Tier::Llm
+            | Tier::ClassIdFloor
+            | Tier::DecorationRetry
+            | Tier::CoverageSweep
+            | Tier::ToolchainPlumbing
+            | Tier::LibraryImport
+            | Tier::ModuleNaming
+            | Tier::Restoration => false,
+        }
+    }
+
     /// The strategy string.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -257,6 +293,9 @@ pub struct StrategyTrail {
     /// The run-wide validated-rename claim counters: each pass state starts from the trail it
     /// continues and writes its total back on `finish`.
     pub claims: crate::rename::validated::RenameClaimStats,
+    /// Which prior names the run refuses, and the ones refused so far:
+    /// like the claims, handed from each pass state to the next.
+    pub prior_names: crate::rename::prior_names::PriorNameCarry,
 }
 
 impl TrailEntry {

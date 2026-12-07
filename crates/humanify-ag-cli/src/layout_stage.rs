@@ -33,6 +33,9 @@ pub struct LayoutInput<'a> {
     pub fresh: &'a str,
     pub input_file: &'a Path,
     pub prior: Option<&'a PriorTree>,
+    /// Which names of the named texts are still the input's own; `None`
+    /// when the named text could not be compared with its input.
+    pub input_names: Option<&'a humanify_ag_core::layout_record::InputNames>,
 }
 
 fn line_ends(tree: &OutputTree, path: &Path) -> u32 {
@@ -95,7 +98,9 @@ pub fn write_layout(
             ledger: ledger.as_ref(),
         }),
     };
-    let text = layout_of(&run)?.to_json();
+    let mut layout = layout_of(&run)?;
+    layout.input_names = input.input_names.cloned();
+    let text = layout.to_json();
     tree.put_rel(LAYOUT_PATH, text);
     // The layout record now holds what the ledger held.
     if ledger.is_some() {

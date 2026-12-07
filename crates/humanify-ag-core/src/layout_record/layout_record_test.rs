@@ -569,3 +569,20 @@ fn an_input_statement_with_a_start_list_keeps_the_rows_after_it() {
                 "rows": [[3, 25], [4, 33], [5, 37]]}])
     );
 }
+
+#[test]
+fn the_input_names_are_read_back_without_the_rest_of_the_layout() {
+    let f = formatted(CODE);
+    let mut layout = layout_of(&one_file(&f, None)).unwrap();
+    assert_eq!(super::input_names_of(&layout.to_json()), None);
+    assert!(!layout.to_json().contains("inputNames"));
+    let names = super::InputNames {
+        leftover: vec!["Ql4".into()],
+        kept: vec!["x86".into()],
+    };
+    layout.input_names = Some(names.clone());
+    let text = layout.to_json();
+    assert_eq!(super::input_names_of(&text), Some(names));
+    assert_eq!(Layout::parse(&text).unwrap(), layout);
+    assert_eq!(super::input_names_of("not json"), None);
+}

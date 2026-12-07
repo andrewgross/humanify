@@ -1355,11 +1355,11 @@ pub fn run_deferred_sweep<P: NameProvider>(
     decided: &DecidedNames,
     stems: &MinifiedStems,
     library_spans: &[(u32, u32)],
-) -> Result<DeferredSweepOutcome, (SweepParseError, StrategyTrail)> {
+) -> Result<DeferredSweepOutcome, (SweepParseError, Box<StrategyTrail>)> {
     let allocator = Allocator::default();
     let ingest = Ingest::parse_unambiguous(&allocator, code);
     if !ingest.errors.is_empty() {
-        return Err((SweepParseError(ingest.errors[0].clone()), trail));
+        return Err((SweepParseError(ingest.errors[0].clone()), Box::new(trail)));
     }
     let semantic = ingest.semantic();
     let ph = crate::profiling::phase("sweep:names");

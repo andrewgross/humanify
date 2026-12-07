@@ -43,6 +43,10 @@ pub struct PreFreeze {
     /// skipped below before any wave can ask for them. Empty when
     /// nothing was placed or the mode is off.
     pub library_spans: Vec<(u32, u32)>,
+    /// Which prior names the transfer is refused
+    /// (`rename::prior_names`): the fresh side's rename state carries the
+    /// rule from here through every later pass.
+    pub prior_names: std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
 }
 
 /// The library freeze over a match stage's fresh side: the file's
@@ -62,6 +66,7 @@ pub fn library_freeze(
             source,
         )?,
         library_spans: Vec::new(),
+        prior_names: Default::default(),
     })
 }
 
@@ -224,6 +229,7 @@ fn settle(
     // so the hold covers the whole run over this text. The lazy-init
     // helper's binding is released by the plumbing pass that masks it.
     fresh_state.hold_library_spans(&freeze.library_spans);
+    fresh_state.set_prior_name_rule(freeze.prior_names.clone());
     let prior_semantic = stage.prior.ingest.semantic();
     let prior_state = RenameState::new(prior_semantic, Anchor::Fresh, profile);
     let prior_rows = SideRows::build(

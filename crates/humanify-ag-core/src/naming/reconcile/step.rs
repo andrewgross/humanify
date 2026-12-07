@@ -77,7 +77,7 @@ pub fn run_prior_diff_reconciliation(
     trail: StrategyTrail,
     ledger: Option<LedgerWalk>,
     library_spans: &[(u32, u32)],
-) -> Result<PriorDiffOutcome, (StepError, StrategyTrail)> {
+) -> Result<PriorDiffOutcome, (StepError, Box<StrategyTrail>)> {
     let StepRules {
         eligible,
         profile,
@@ -86,13 +86,13 @@ pub fn run_prior_diff_reconciliation(
     let allocator = Allocator::default();
     let ingest = Ingest::parse_unambiguous(&allocator, code);
     if !ingest.errors.is_empty() {
-        return Err((StepError::Parse(ingest.errors[0].clone()), trail));
+        return Err((StepError::Parse(ingest.errors[0].clone()), Box::new(trail)));
     }
     let semantic = ingest.semantic();
     let ph = crate::profiling::phase("reconcile:diff");
     let diff_text = match differ.normal_diff(prior_text, code) {
         Ok(d) => d,
-        Err(e) => return Err((StepError::Diff(Box::new(e)), trail)),
+        Err(e) => return Err((StepError::Diff(Box::new(e)), Box::new(trail))),
     };
     drop(ph);
     let ph = crate::profiling::phase("reconcile:options");

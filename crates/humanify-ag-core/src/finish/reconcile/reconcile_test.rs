@@ -112,6 +112,7 @@ fn reconcile_and_carry_match_the_ts() {
     let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
     let result = post_split_reconcile(PostSplitInput {
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
         ledger: &mut ledger,
         read_fresh: &read_fresh,
         read_prior: &read_prior,
@@ -173,6 +174,7 @@ fn the_kill_switch_does_nothing() {
     let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
     let result = post_split_reconcile(PostSplitInput {
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
         ledger: &mut ledger,
         read_fresh: &read,
         read_prior: &read,
@@ -201,6 +203,7 @@ fn a_non_ascii_identifier_is_left_intact() {
     let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
     let result = post_split_reconcile(PostSplitInput {
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
         ledger: &mut ledger,
         read_fresh: &read_fresh,
         read_prior: &read_prior,
@@ -356,6 +359,7 @@ fn scramble_run(
     let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
     let result = post_split_reconcile(PostSplitInput {
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
         ledger: &mut ledger,
         read_fresh: &read_fresh,
         read_prior: &read_prior,
@@ -472,6 +476,7 @@ fn a_rename_chain_carries_the_binding_the_tree_renamed() {
     let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
     let result = post_split_reconcile(PostSplitInput {
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
         ledger: &mut ledger,
         read_fresh: &read_fresh,
         read_prior: &read_prior,
@@ -524,6 +529,7 @@ fn a_failed_diff_is_counted_apart_from_discards_and_warned() {
     };
     let result = post_split_reconcile(PostSplitInput {
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
         ledger: &mut ledger,
         read_fresh: &fresh,
         read_prior: &prior,
@@ -551,6 +557,7 @@ fn a_clean_reconcile_has_no_diff_warning() {
     let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
     let result = post_split_reconcile(PostSplitInput {
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
         ledger: &mut ledger,
         read_fresh: &read,
         read_prior: &read,

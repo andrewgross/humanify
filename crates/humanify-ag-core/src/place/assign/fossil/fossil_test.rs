@@ -421,16 +421,31 @@ fn an_inherited_path_is_never_renamed_by_a_module_name() {
 #[test]
 fn the_same_stem_match_reads_the_priors_recorded_mechanical_stem() {
     // The prior's file carries a module name, its ledger the first-function
-    // stem: the same-file-name tier must still pair the module (a file stem
-    // comparison would never agree once files carry module names).
-    let b = bundle();
-    let first = assign(&b, None);
-    let mut prior = first.fossil_modules[1].clone();
+    // stem: the same-file-name tier still pairs the module (a file stem
+    // comparison cannot agree once files carry module names). The
+    // init is edited, so no init pair is made before the tiers run.
+    let lines = |init: &'static str| {
+        body_of(&[
+            ESM,
+            "function betaRender(y) { return y + 1; }",
+            "function betaSize(y) { return y.length * 2; }",
+            "function betaKeys(y) { return Object.keys(y); }",
+            "function betaJoin(a, b) { return [a, b].join(\"-\"); }",
+            "var betaCache;",
+            init,
+            "console.log(init_beta);",
+        ])
+    };
+    let first = assign(
+        &lines("var init_beta = __esm(() => { betaCache = betaRender(2); });"),
+        None,
+    );
+    let mut prior = first.fossil_modules[0].clone();
     prior.file = "src/rendering/beta-view.js".into();
     prior.mechanical_stem = "beta-render".into();
-    prior.hashes.push("0000extra".into());
     prior.declared = Vec::new();
     prior.tokens = Vec::new();
+    let b = lines("var init_beta = __esm(() => { betaCache = [betaRender(2), betaSize(\"\")]; });");
     let out = assign(&b, Some(&ledger(vec![prior])));
     assert_eq!(out.assignment[4], "src/rendering/beta-view.js");
     assert!(
@@ -858,6 +873,151 @@ fn an_edited_init_follows_the_module_match() {
     ]);
     let out = assign(&b, Some(&image_prior()));
     assert_eq!(out.assignment[3], "src/media/limits.js");
+}
+
+/// v1 of the look-alike case: a cache module, a locale module and a
+/// third module. The locale's and the third module's setup bodies are
+/// both empty, so their init statements share one hash.
+fn lookalike_v1() -> Body {
+    body_of(&[
+        ESM,
+        "function cacheGet(k) { return cacheMap.get(k); }",
+        "function cachePut(k, v) { cacheMap.set(k, v); return v; }",
+        "function cacheHas(k) { return cacheMap.has(k) === true; }",
+        "function cacheSize() { return cacheMap.size + 0; }",
+        "var cacheMap;",
+        "var init_cache = __esm(() => { cacheMap = new Map(); });",
+        "function localeNl(issue) { return \"Ongeldige invoer: \" + issue; }",
+        "var init_locale = __esm(() => {});",
+        "function otherNoop(a, b) { return [a, b]; }",
+        "var init_other = __esm(() => {});",
+        "console.log(init_cache, init_locale, init_other);",
+    ])
+}
+
+fn lookalike_prior() -> StableSplitLedger {
+    let b = lookalike_v1();
+    let first = assign(&b, None);
+    let files: Vec<String> = first
+        .fossil_modules
+        .iter()
+        .map(|m| m.file.clone())
+        .collect();
+    written_ledger(
+        &b,
+        &first,
+        &[
+            (files[0].as_str(), "src/tools/cache.js"),
+            (files[1].as_str(), "src/locale/nl.js"),
+            (files[2].as_str(), "src/other.js"),
+        ],
+    )
+}
+
+#[test]
+fn an_init_wearing_another_module_s_name_does_not_take_that_module_s_file() {
+    // The locale module left the bundle and the cache module's setup body
+    // became empty. The naming stage names an init from its setup body's
+    // shape, so the cache module's init now wears the locale's init name.
+    // The module is still the cache module: it stays in the cache file.
+    let b = body_of(&[
+        ESM,
+        "function cacheGet(k) { return cacheMap.get(k); }",
+        "function cachePut(k, v) { cacheMap.set(k, v); return v; }",
+        "function cacheHas(k) { return cacheMap.has(k) === true; }",
+        "function cacheSize() { return cacheMap.size + 0; }",
+        "function cacheDrop(k) { cacheMap.delete(k); return null; }",
+        "var cacheMap;",
+        "var init_locale = __esm(() => {});",
+        "function otherNoop(a, b) { return [a, b]; }",
+        "var init_other = __esm(() => {});",
+        "console.log(init_locale, init_other);",
+    ]);
+    let out = assign(&b, Some(&lookalike_prior()));
+    let a = &out.assignment;
+    assert_eq!(a[7], "src/tools/cache.js", "the init: {a:?}");
+    assert_eq!(a[5], "src/tools/cache.js", "the new statement: {a:?}");
+    assert_eq!(out.fossil_modules[0].file, "src/tools/cache.js");
+    assert!(out.prior_pairs[7].is_none(), "{:?}", out.prior_pairs[7]);
+    let moved = crate::place::prior_moves::count_prior_moves(&out.prior_pairs, a);
+    assert_eq!(moved.moved, 0, "{moved:?}");
+}
+
+#[test]
+fn an_init_paired_by_name_keeps_its_file_when_its_module_is_the_prior_module() {
+    // The locale module is still here, edited by one statement; its init
+    // shares its hash with another init, so only its name pairs it.
+    let b = body_of(&[
+        ESM,
+        "function localeNl(issue) { return \"Ongeldige invoer: \" + issue; }",
+        "var init_locale = __esm(() => {});",
+        "function otherNoop(a, b) { return [a, b]; }",
+        "var init_other = __esm(() => {});",
+        "console.log(init_locale, init_other);",
+    ]);
+    let out = assign(&b, Some(&lookalike_prior()));
+    assert_eq!(out.assignment[2], "src/locale/nl.js");
+    assert_eq!(out.assignment[4], "src/other.js");
+    assert_eq!(out.stats.init_kept_files, 2, "{:?}", out.stats);
+}
+
+#[test]
+fn a_regrouped_module_keeps_its_init_s_file_when_its_own_statements_lived_there() {
+    // Upstream cut the module down and rewrote most of it, so it shares
+    // under half its statements with the prior module. Its init is paired
+    // by name alone (two inits share the empty shape), and two of its
+    // statements are the prior's, in that same file: the name is right.
+    let grown = |lines: &[&'static str]| {
+        let mut all = vec![ESM];
+        all.extend_from_slice(lines);
+        all.extend_from_slice(&[
+            "var init_cache = __esm(() => {});",
+            "function otherNoop(a, b) { return [a, b]; }",
+            "var init_other = __esm(() => {});",
+            "console.log(init_cache, init_other);",
+        ]);
+        body_of(&all)
+    };
+    let v1 = grown(&[
+        "function cacheGet(k) { return cacheMap.get(k); }",
+        "function cachePut(k, v) { cacheMap.set(k, v); return v; }",
+        "function cacheHas(k) { return cacheMap.has(k) === true; }",
+        "function cacheSize() { return cacheMap.size + 0; }",
+        "function cacheKeys() { return [...cacheMap.keys()].sort(); }",
+        "function cacheClear() { cacheMap.clear(); return 0; }",
+        "var cacheMap = new Map();",
+    ]);
+    let first = assign(&v1, None);
+    let file = first.fossil_modules[0].file.clone();
+    let prior = written_ledger(&v1, &first, &[(file.as_str(), "src/tools/cache.js")]);
+    let v2 = grown(&[
+        "function cacheGet(k) { return cacheMap.get(k); }",
+        "function cachePut(k, v) { cacheMap.set(k, v); return v; }",
+        "class CacheEntry { constructor(v) { this.value = v; this.at = Date.now(); } }",
+        "function cacheTouch(e) { e.at = Date.now() + 1; return e; }",
+        "function cacheAge(e) { return Date.now() - e.at - 2; }",
+        "var cacheMap = new WeakMap([]);",
+    ]);
+    let out = assign(&v2, Some(&prior));
+    let a = &out.assignment;
+    assert_eq!(a[7], "src/tools/cache.js", "the init: {a:?}");
+    assert_eq!(a[3], "src/tools/cache.js", "a new statement: {a:?}");
+    assert!(out.prior_pairs[7].is_some());
+}
+
+#[test]
+fn every_init_pair_is_handed_to_the_module_matcher_as_a_made_match() {
+    // Unchanged bundle: each module's init is the prior's, so all three
+    // pairs are the matcher's before its first tier runs, and no tier
+    // may hand one of those prior modules to another module.
+    let out = assign(&lookalike_v1(), Some(&lookalike_prior()));
+    assert_eq!(
+        out.stats.match_tiers,
+        vec![("kept-by-init".to_string(), 3)],
+        "{:?}",
+        out.stats
+    );
+    assert_eq!(out.stats.init_kept_files, 3);
 }
 
 #[test]

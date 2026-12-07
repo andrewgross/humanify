@@ -65,6 +65,8 @@ pub struct EraOptions<'o> {
     pub module_wrappers: crate::toolchain::ModuleWrapperGrammar,
     /// `NamingConfig::name_profile`.
     pub name_profile: crate::rename::name_profile::NameProfile,
+    /// `NamingConfig::prior_names`.
+    pub prior_names: &'o std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
     pub params: &'o CacheKeyParams,
     /// `namingFloor`.
     pub naming_floor: bool,
@@ -393,6 +395,7 @@ pub fn prior_era<P: NameProvider>(
     let mut freeze =
         crate::rename::transfer::library_freeze(stage, opts.library, opts.skip_libraries)?;
     freeze.library_spans = library_layout.spans.clone();
+    freeze.prior_names = opts.prior_names.clone();
     let (outcome, twins) =
         crate::rename::transfer::apply_prior_version(stage, &freeze, opts.name_profile)?;
     drop(ph);
@@ -558,6 +561,7 @@ pub fn fresh_era<P: NameProvider>(
             opts.library,
         )?,
         library_spans: library_layout.spans.clone(),
+        prior_names: Default::default(),
     };
     let (fn_state, binding_state) = pre_transfer_states(graph, semantic, wrapper, &freeze);
     let n_fns = graph.functions.len();

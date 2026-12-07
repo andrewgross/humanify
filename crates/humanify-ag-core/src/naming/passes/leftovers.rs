@@ -35,6 +35,7 @@ use crate::modules::soundness::collect_eval_with_taint;
 use crate::rename::eligibility::Eligibility;
 use crate::rename::floor::{is_below_floor_name, is_convention_carveout, is_short_renamer_name};
 use crate::rename::name_profile::NameProfile;
+use crate::rename::prior_names::{RefusedPriorNames, is_recorded_leftover};
 use crate::rename::validated::RenameState;
 use crate::trail::{Anchor, StrategyTrail};
 
@@ -53,6 +54,21 @@ pub struct Leftovers {
     pub token_shaped_new_names: usize,
     /// The first `notRenamed` names, in text order.
     pub examples: Vec<String>,
+    /// How many renames were refused a name the previous run left as the
+    /// minifier wrote it (`rename::prior_names`).
+    pub prior_refusals: u64,
+    /// The distinct prior names refused.
+    pub prior_refused_names: usize,
+    /// The `notRenamed` names that go on the tree's record for the next
+    /// run to refuse ([`is_recorded_leftover`]).
+    #[serde(skip)]
+    pub recorded: BTreeSet<String>,
+    /// Names refused this run that the run then arrived at by itself: a
+    /// binding ended the run wearing the refused name, or a refused
+    /// binding ended it under its own input name. By name: the refusals
+    /// and the shipped symbols are joined by what they are called.
+    #[serde(skip)]
+    pub kept: BTreeSet<String>,
 }
 
 impl Leftovers {
@@ -71,7 +87,39 @@ impl Leftovers {
         let room = EXAMPLES.saturating_sub(self.examples.len());
         self.examples
             .extend(other.examples.iter().take(room).cloned());
+        self.prior_refusals += other.prior_refusals;
+        self.prior_refused_names += other.prior_refused_names;
+        self.recorded.extend(other.recorded.iter().cloned());
+        self.kept.extend(other.kept.iter().cloned());
         self
+    }
+}
+
+/// The tree's record for the next run (`layout_record::InputNames`): the
+/// two named texts' short input names, and the names kept — the previous
+/// record's, and the ones this run arrived at again after refusing them.
+/// A kept name is not listed as a leftover.
+pub fn input_names(
+    app: &Leftovers,
+    vendor_bodies: Option<&Leftovers>,
+    rule: &crate::rename::prior_names::PriorNameRule,
+) -> crate::layout_record::InputNames {
+    let both = [Some(app), vendor_bodies];
+    let kept: BTreeSet<&String> = both
+        .iter()
+        .flatten()
+        .flat_map(|l| &l.kept)
+        .chain(rule.kept())
+        .collect();
+    let leftover: BTreeSet<&String> = both
+        .iter()
+        .flatten()
+        .flat_map(|l| &l.recorded)
+        .filter(|n| !kept.contains(n))
+        .collect();
+    crate::layout_record::InputNames {
+        leftover: leftover.into_iter().cloned().collect(),
+        kept: kept.into_iter().cloned().collect(),
     }
 }
 
@@ -88,6 +136,9 @@ pub struct RunLeftovers<'a> {
     pub unbound_left: usize,
     /// Vendor bodies the formatter refused: left as one raw line.
     pub unformatted_bodies: usize,
+    /// How the previous tree's names were judged
+    /// (`PriorNameRule::label`).
+    pub prior_rule: &'a str,
 }
 
 impl RunLeftovers<'_> {
@@ -111,6 +162,13 @@ impl RunLeftovers<'_> {
                 "vendorBodyUnformatted": self.unformatted_bodies,
             },
             "tokenShapedNewNames": both.token_shaped_new_names,
+            "priorNames": {
+                "rule": self.prior_rule,
+                "refusals": both.prior_refusals,
+                "refusedNames": both.prior_refused_names,
+                "keptNames": both.kept.len(),
+                "recordedLeftovers": both.recorded.len(),
+            },
             "examples": both.examples,
             "compared": {
                 "app": self.app.is_some(),
@@ -151,6 +209,7 @@ pub fn leftovers_of_text(
     eligible: &Eligibility,
     profile: NameProfile,
     holds: &[BTreeSet<String>],
+    refused: &RefusedPriorNames,
 ) -> Option<Leftovers> {
     if profile == NameProfile::NotMinified {
         return Some(Leftovers::default());
@@ -172,14 +231,26 @@ pub fn leftovers_of_text(
             .and_then(|i| holds.get(i))
             .is_some_and(|names| names.contains(name))
     };
-    let mut out = Leftovers::default();
+    let mut out = Leftovers {
+        prior_refusals: refused.refusals,
+        prior_refused_names: refused.prior_names.len(),
+        ..Leftovers::default()
+    };
     for (symbol, input) in scoping.symbol_ids().zip(&input_names) {
         let name = scoping.symbol_name(symbol);
         if name != input {
             if is_below_floor_name(profile, name) {
                 out.token_shaped_new_names += 1;
             }
+            // Every carrying tier was refused this name, so a binding
+            // that wears it now was given it by this run.
+            if refused.prior_names.contains(name) {
+                out.kept.insert(name.to_string());
+            }
             continue;
+        }
+        if refused.input_names.contains(name) && is_recorded_leftover(profile, name) {
+            out.kept.insert(name.to_string());
         }
         if !is_short_renamer_name(profile, name) || held(symbol, name) {
             continue;
@@ -196,6 +267,9 @@ pub fn leftovers_of_text(
             out.placeholder += 1;
         } else {
             out.not_renamed += 1;
+            if is_recorded_leftover(profile, name) {
+                out.recorded.insert(name.to_string());
+            }
             if out.examples.len() < EXAMPLES {
                 out.examples.push(name.to_string());
             }

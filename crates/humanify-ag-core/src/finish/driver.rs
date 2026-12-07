@@ -17,6 +17,7 @@ use crate::output_tree::{OutputTree, TreeFile};
 use crate::place::layout::METADATA_DIR;
 use crate::rename::eligibility::{Eligibility, NeverRename};
 use crate::rename::name_profile::NameProfile;
+use crate::rename::prior_names::PriorNameRule;
 use crate::unpack::bun::{BUN_MODULES_MANIFEST, VENDOR_DIR};
 
 use super::carry::{CarryResult, carry_renames_into_bundle};
@@ -219,12 +220,26 @@ pub struct FinishReport {
     pub library_names: Option<super::library_names::LibraryNamesReport>,
 }
 
+impl FinishInput<'_> {
+    /// Which of the prior tree's names the finish brings back nowhere:
+    /// the naming stage's own rule, read from the same record.
+    fn prior_name_rule(&self) -> PriorNameRule {
+        match self.prior {
+            None => PriorNameRule::NoPrior,
+            Some(prior) => PriorNameRule::of_previous_tree(
+                prior.files.text(crate::layout_record::LAYOUT_PATH),
+                self.name_profile,
+            ),
+        }
+    }
+}
+
 /// `relinkBunModules(outputDir, manifest, splitFiles, { priorRoot })`.
 fn relink_bun_modules(
     tree: &mut OutputTree,
     manifest: &Manifest,
     split_files: &[String],
-    prior: Option<&crate::prior_tree::PriorFiles>,
+    prior: Option<(&crate::prior_tree::PriorFiles, &PriorNameRule)>,
     bridges: &[VendorBridge],
     interop: crate::toolchain::InteropHelpers,
     report: &mut FinishReport,
@@ -235,7 +250,7 @@ fn relink_bun_modules(
         .filter_map(|(file, id)| id.clone().map(|id| (id, file.clone())))
         .collect();
     tree.put_rel(&interop.runtime_file(), interop.relink_runtime());
-    let mut inherit = prior.map(VendorBodyInheritor::new);
+    let mut inherit = prior.map(|(files, rule)| VendorBodyInheritor::new(files, rule));
     let mut bridged_reads = 0usize;
     for (file_name, _) in &manifest.factories {
         let abs = tree.root().join(file_name);
@@ -264,8 +279,12 @@ fn relink_bun_modules(
     }
     if let Some(i) = &inherit {
         let s = i.stats();
+        let refused = match s.refused {
+            0 => String::new(),
+            n => format!("; {n} not inherited: the prior file holds a name left minified"),
+        };
         report.messages.push(format!(
-            "vendor bodies: inherited {}/{} unchanged libraries from the prior release",
+            "vendor bodies: inherited {}/{} unchanged libraries from the prior release{refused}",
             s.inherited, s.considered
         ));
     }
@@ -308,6 +327,8 @@ pub fn finish_split_output(
                 .filter(|p| p.has_vendor_manifest())
                 .map(|p| &p.files)
         };
+        let prior_rule = input.prior_name_rule();
+        let inherit_from = inherit_from.map(|files| (files, &prior_rule));
         {
             // The finish's constituents were dark (docs/perf-inventory.md
             // item 3: 40 s serial per with-prior hop, no internal spans) —
@@ -409,12 +430,14 @@ pub fn finish_stage(
     };
     report.messages.push(library_names.message());
     report.library_names = Some(library_names);
+    let prior_rule = input.prior_name_rule();
     let reconciled = reconcile_post_split(
         tree,
         input.prior.map(|p| &p.files),
         input.switches,
         PostSplitRules {
             name_profile: input.name_profile,
+            prior_names: &prior_rule,
             never_rename: input.never_rename,
             differ: input.differ,
         },
@@ -472,6 +495,8 @@ fn read_opt(tree: &OutputTree, file: &str) -> Option<String> {
 #[derive(Clone, Copy)]
 pub struct PostSplitRules<'r> {
     pub name_profile: NameProfile,
+    /// Which of the prior tree's names the pass restores nowhere.
+    pub prior_names: &'r PriorNameRule,
     pub never_rename: NeverRename,
     pub differ: &'r dyn crate::naming::reconcile::hunks::Differ,
 }
@@ -489,6 +514,7 @@ pub fn reconcile_post_split(
 ) -> Result<Option<ReconcileReport>, FinishError> {
     let PostSplitRules {
         name_profile,
+        prior_names,
         never_rename,
         differ,
     } = rules;
@@ -522,6 +548,7 @@ pub fn reconcile_post_split(
             read_prior: &read_prior,
             eligible: &eligible,
             name_profile,
+            prior_names,
             disabled: switches.post_split_reconcile_disabled,
             differ,
         })

@@ -30,6 +30,7 @@ pub fn layout(inputs: &[&str], functions: &[(u32, FunctionId, Match)]) -> Layout
         prior_ambiguous: Vec::new(),
         hash_version: None,
         modules: None,
+        input_names: None,
     }
 }
 

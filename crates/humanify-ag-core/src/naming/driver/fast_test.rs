@@ -80,6 +80,7 @@ fn config() -> NamingConfig {
         layout: crate::toolchain::BundleLayout::SingleWrapperFunction,
         module_wrappers: crate::toolchain::ModuleWrapperGrammar::BunAndEsbuild,
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: Default::default(),
         never_rename: crate::rename::eligibility::NeverRename::UNIVERSAL,
         module_group_size: 10,
         skip_libraries: true,
@@ -274,6 +275,71 @@ fn with_a_prior_any_completion_order_ships_the_same_bytes() {
             "seed {seed}"
         );
     }
+}
+
+/// A name the previous run left as the minifier wrote it (`Ql4`) is not
+/// carried: every other name of the function still is, and the binding is
+/// left for the passes that ask the model.
+#[test]
+fn a_name_the_previous_run_left_minified_is_not_carried() {
+    let fresh = fixture();
+    let prior = fixture()
+        .replace(
+            "function g(x, y) {\n  var z = x * y;",
+            "function combine(left, right) {\n  var Ql4 = left * right;",
+        )
+        .replace("return h(z) + m0;", "return h(Ql4) + m0;")
+        .replace(
+            "var r = g(p, m1);\n  var s = g(r, m2);",
+            "var r = combine(p, m1);\n  var s = combine(r, m2);",
+        );
+    let run_with = |rule: crate::rename::prior_names::PriorNameRule| {
+        let mut log = retain_log();
+        let mut config = config();
+        config.prior_names = std::sync::Arc::new(rule);
+        run_naming(
+            &NamingInput {
+                fresh: &fresh,
+                prior: Some(&prior),
+                library: None,
+                claimed_regions: &[],
+                prior_modules: &Default::default(),
+                era_bridge: None,
+                restorations: crate::naming::driver::no_restorations(),
+                statement_holds: &[],
+            },
+            &config,
+            &LifoProvider::default(),
+            &gnu_diff,
+            &mut log,
+        )
+        .expect("the stage runs")
+    };
+    use crate::rename::prior_names::PriorNameRule;
+    let carried = run_with(PriorNameRule::NoPrior);
+    let code = carried.code.as_deref().expect("code");
+    assert!(code.contains("var Ql4 = left * right"), "{code}");
+
+    let listed = PriorNameRule::recorded(&["Ql4".to_string()], &[]);
+    for rule in [
+        listed,
+        PriorNameRule::Shape(crate::rename::name_profile::NameProfile::Bun),
+    ] {
+        let refused = run_with(rule.clone());
+        let code = refused.code.as_deref().expect("code");
+        assert!(!code.contains("Ql4"), "{rule:?}: {code}");
+        assert!(code.contains("function combine(left, right)"), "{code}");
+        let leftovers = refused.leftovers.as_ref().expect("comparable");
+        assert!(leftovers.prior_refusals >= 1, "{leftovers:?}");
+        assert_eq!(leftovers.prior_refused_names, 1, "{leftovers:?}");
+    }
+
+    // Kept once, the name is carried again.
+    let kept = run_with(PriorNameRule::recorded(
+        &["Ql4".to_string()],
+        &["Ql4".to_string()],
+    ));
+    assert!(kept.code.as_deref().expect("code").contains("var Ql4 ="));
 }
 
 // ---------------------------------------------------------------------------
