@@ -212,16 +212,21 @@ fn shared_texts(from: &Side, to: &Side) -> Vec<(u32, u32, (u32, i64))> {
     out
 }
 
+/// Each item with the item that scores best with it, when that item's
+/// best is this one: `(from, to)`.
+pub(super) fn mutual_best<S: Ord + Copy>(scores: &[(u32, u32, S)]) -> Vec<(u32, u32)> {
+    let forward = favourites(scores.iter().copied());
+    let backward = favourites(scores.iter().map(|(a, b, s)| (*b, *a, *s)));
+    let mutual = |(a, b): &(u32, u32)| backward.get(b) == Some(a);
+    forward.into_iter().filter(mutual).collect()
+}
+
 /// Pair each file with the file that scores best with it, when that
 /// file's best is this one.
 fn pair_files<S: Ord + Copy>(from: &mut Side, to: &mut Side, scores: &[(u32, u32, S)]) {
-    let forward = favourites(scores.iter().copied());
-    let backward = favourites(scores.iter().map(|(a, b, s)| (*b, *a, *s)));
-    for (a, b) in &forward {
-        if backward.get(b) == Some(a) {
-            from.partner[*a as usize] = Some(*b);
-            to.partner[*b as usize] = Some(*a);
-        }
+    for (a, b) in mutual_best(scores) {
+        from.partner[a as usize] = Some(b);
+        to.partner[b as usize] = Some(a);
     }
 }
 

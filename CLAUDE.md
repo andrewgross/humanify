@@ -325,7 +325,13 @@ input bytes each output line came from. Labels fall into six groups:
   file on both sides, and every stretch of unchanged code it changed order
   with comes from the same input file and changed order with it in the input
   too (from 2.1.248 Bun reorders the statements of a chunk between versions,
-  and the pipeline prints them in input order). Also a require or export
+  and the pipeline prints them in input order). `input-regrouped`: the
+  line has the same text in another file, and the input has its statement
+  in another module (the layout record's `modules` list says which module
+  declares a statement's names; two modules of two versions are the same
+  module when each holds most of the other's unchanged statements). A
+  statement with no declared name, or whose names several modules declare,
+  stays `moved-file`. Also a require or export
   line that such lines use and no changed or kept line does. Neither an
   edit nor the pipeline's doing, so it is in neither `real` nor `noise`.
 - **noise**: from unchanged input (renamed, moved, printed differently,

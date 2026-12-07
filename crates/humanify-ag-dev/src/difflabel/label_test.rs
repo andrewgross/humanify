@@ -482,3 +482,89 @@ fn a_unit_the_output_reordered_while_the_input_kept_its_order_moved_in_file() {
     assert_eq!(labeller.label(true, "src/m.js", 2), Label::MovedInFile);
     assert_eq!(labeller.label(false, "src/m.js", 2), Label::MovedInFile);
 }
+
+const FOUR: &str = "function a(x){return x+1}function b(y){return y*2}function c(z){return z-3}function d(w){return w/4}";
+const ALPHA_DELTA: &str =
+    "function alpha(x) {\n  return x + 1;\n}\nfunction delta(w) {\n  return w / 4;\n}\n";
+const BETA: &str = "function beta(y) {\n  return y * 2;\n}\n";
+const GAMMA: &str = "function gamma(z) {\n  return z - 3;\n}\n";
+
+/// A tree of two files whose layout names each statement and lists the
+/// split's modules by the names they declare. A statement:
+/// `(name, first line, input byte)`.
+fn tree_with_modules(
+    texts: [&str; 2],
+    statements: [&[(&str, u32, u32)]; 2],
+    modules: [&[&str]; 2],
+) -> Tree {
+    use serde_json::json;
+    let paths = ["src/m.js", "src/n.js"];
+    let units = |of_file: &[(&str, u32, u32)]| -> Vec<serde_json::Value> {
+        let unit = |(name, line, byte): &(&str, u32, u32)| json!({"at": [0, byte], "line": line, "names": [name]});
+        of_file.iter().map(unit).collect()
+    };
+    let module = |n: usize| {
+        json!({"file": paths[n], "hashes": [], "imports": [], "declared": modules[n],
+            "tokens": [], "mechanicalStem": "m"})
+    };
+    let layout = json!({
+        "format": 1, "inputs": ["a.js"], "priorLayout": null, "namedText": "",
+        "files": {
+            paths[0]: {"units": units(statements[0])},
+            paths[1]: {"units": units(statements[1])},
+        },
+        "priorAmbiguous": [], "modules": [module(0), module(1)],
+    });
+    let files: BTreeMap<String, Vec<u8>> = paths
+        .iter()
+        .zip(texts)
+        .map(|(p, t)| (p.to_string(), t.as_bytes().to_vec()))
+        .collect();
+    Tree::from_parts(files, Some(&layout.to_string())).unwrap()
+}
+
+fn from_tree_with_modules() -> Tree {
+    let all = format!("{ALPHA_DELTA}{BETA}");
+    tree_with_modules(
+        [&all, GAMMA],
+        [
+            &[("alpha", 1, 0), ("delta", 4, 75), ("beta", 7, 25)],
+            &[("gamma", 1, 50)],
+        ],
+        [&["alpha", "beta", "delta"], &["gamma"]],
+    )
+}
+
+#[test]
+fn a_statement_the_input_has_in_another_module_is_input_regrouped() {
+    let from = from_tree_with_modules();
+    let to = tree_with_modules(
+        [ALPHA_DELTA, &format!("{GAMMA}{BETA}")],
+        [
+            &[("alpha", 1, 0), ("delta", 4, 75)],
+            &[("gamma", 1, 50), ("beta", 4, 25)],
+        ],
+        [&["alpha", "delta"], &["gamma", "beta"]],
+    );
+    let truth = truth_of(FOUR, FOUR);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 5), Label::InputRegrouped);
+    assert_eq!(labeller.label(false, "src/m.js", 8), Label::InputRegrouped);
+}
+
+#[test]
+fn a_statement_in_another_file_while_the_input_kept_its_module_moved_file() {
+    let from = from_tree_with_modules();
+    let to = tree_with_modules(
+        [ALPHA_DELTA, &format!("{GAMMA}{BETA}")],
+        [
+            &[("alpha", 1, 0), ("delta", 4, 75)],
+            &[("gamma", 1, 50), ("beta", 4, 25)],
+        ],
+        [&["alpha", "beta", "delta"], &["gamma"]],
+    );
+    let truth = truth_of(FOUR, FOUR);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 5), Label::MovedFile);
+    assert_eq!(labeller.label(false, "src/m.js", 8), Label::MovedFile);
+}

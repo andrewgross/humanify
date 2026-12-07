@@ -56,10 +56,11 @@ pub enum Label {
     RequireForInputMove,
     ExportForInputMove,
     Displaced,
+    InputRegrouped,
 }
 
 impl Label {
-    pub const ALL: [Label; 42] = [
+    pub const ALL: [Label; 43] = [
         Label::InputChanged,
         Label::InputReindented,
         Label::KeptRenamed,
@@ -102,6 +103,7 @@ impl Label {
         Label::RequireForInputMove,
         Label::ExportForInputMove,
         Label::Displaced,
+        Label::InputRegrouped,
     ];
 
     /// `(name, group, what it means)`.
@@ -307,6 +309,11 @@ impl Label {
                 "input-moved",
                 "an export line read by a line the input moved and by no line of change",
             ),
+            Label::InputRegrouped => (
+                "input-regrouped",
+                "input-moved",
+                "unchanged input, same text, now in another file: the input has its statement in another module",
+            ),
             Label::Displaced => (
                 "displaced",
                 "kept",
@@ -351,6 +358,12 @@ pub struct Labeller<'a> {
     /// Per side and group (an input file's linker text, an output file's
     /// require lines): how each of its lines is found on the other side.
     wiring: RefCell<BTreeMap<(bool, String), BTreeMap<Place<'a>, Found>>>,
+    /// Per side (from, to), per pair: the module of the split that
+    /// declares its statements' names; `None` when several do.
+    modules: [BTreeMap<u32, Option<u32>>; 2],
+    /// Per module of the from tree, the module of the to tree that it
+    /// is: each holds most of the other's unchanged statements.
+    same_module: BTreeMap<u32, u32>,
     /// Per output file, the lines of unchanged units both trees have in
     /// it; taken when the file's runs are made.
     links: RefCell<BTreeMap<&'a str, Vec<Link>>>,
@@ -480,6 +493,34 @@ fn links<'a>(lines: &[UnitLines<'a>; 2]) -> BTreeMap<&'a str, Vec<Link>> {
     out
 }
 
+/// Per unchanged pair, the module its statements are in.
+fn pair_modules(tree: &Tree, side: &Side) -> BTreeMap<u32, Option<u32>> {
+    let mut out: BTreeMap<u32, Option<u32>> = BTreeMap::new();
+    for ((file, byte), module) in tree.module_bytes() {
+        if let Standing::Unchanged(pair) = side.at(tree.input_name(*file), *byte) {
+            let seen = out.entry(pair).or_insert(Some(*module));
+            if *seen != Some(*module) {
+                *seen = None;
+            }
+        }
+    }
+    out
+}
+
+/// Each module of the from tree with the module of the to tree that
+/// holds most of its unchanged pairs, when that module's choice is this
+/// one.
+fn same_modules(modules: &[BTreeMap<u32, Option<u32>>; 2]) -> BTreeMap<u32, u32> {
+    let mut shared: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    for (pair, from) in &modules[0] {
+        if let (Some(a), Some(Some(b))) = (from, modules[1].get(pair)) {
+            *shared.entry((*a, *b)).or_default() += 1;
+        }
+    }
+    let scores: Vec<(u32, u32, u32)> = shared.into_iter().map(|((a, b), n)| (a, b, n)).collect();
+    super::truth::mutual_best(&scores).into_iter().collect()
+}
+
 type Place<'a> = (&'a str, u32);
 
 /// Per input file, the lines the linker wrote for it.
@@ -589,7 +630,10 @@ fn compare(mine: &str, theirs: &str, same_path: bool) -> Label {
 impl<'a> Labeller<'a> {
     pub fn new(truth: &'a Truth, from: &'a Tree, to: &'a Tree) -> Labeller<'a> {
         let unit_lines = [unit_lines(from, &truth.from), unit_lines(to, &truth.to)];
+        let modules = [pair_modules(from, &truth.from), pair_modules(to, &truth.to)];
         Labeller {
+            same_module: same_modules(&modules),
+            modules,
             truth,
             from,
             to,
@@ -748,8 +792,19 @@ impl<'a> Labeller<'a> {
         }
     }
 
+    /// Whether the input has a pair's statements in another module than
+    /// it had: both modules are known and are not the same module.
+    fn regrouped(&self, pair: u32) -> bool {
+        let module = |side: usize| self.modules[side].get(&pair).copied().flatten();
+        match (module(0), module(1)) {
+            (Some(from), Some(to)) => self.same_module.get(&from) != Some(&to),
+            _ => false,
+        }
+    }
+
     fn unchanged(&self, to_side: bool, pair: u32, at: UnitLine<'a>, input: &str) -> Label {
         match self.unchanged_by_text(to_side, pair, at, input) {
+            Label::MovedFile if self.regrouped(pair) => Label::InputRegrouped,
             Label::MovedInFile => self.moved_in_file(to_side, at),
             label => label,
         }
