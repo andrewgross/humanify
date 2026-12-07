@@ -62,7 +62,10 @@ fn a_line_of_unchanged_input_is_labelled_by_how_its_text_differs() {
 }
 
 #[test]
-fn the_same_text_in_the_same_file_only_moved_within_it() {
+fn unchanged_code_that_kept_its_order_among_the_unchanged_code_is_displaced() {
+    // The changed function is printed above the unchanged one, no
+    // longer below it; the unchanged one is the file's only unchanged
+    // code, so it changed order with none.
     let to = tree(
         &[(
             "src/m.js",
@@ -72,8 +75,8 @@ fn the_same_text_in_the_same_file_only_moved_within_it() {
     );
     let (truth, from) = (truth(), from_tree());
     let labeller = Labeller::new(&truth, &from, &to);
-    assert_eq!(labeller.label(true, "src/m.js", 5), Label::MovedInFile);
-    assert_eq!(labeller.label(false, "src/m.js", 3), Label::MovedInFile);
+    assert_eq!(labeller.label(true, "src/m.js", 5), Label::Displaced);
+    assert_eq!(labeller.label(false, "src/m.js", 3), Label::Displaced);
 }
 
 #[test]
@@ -437,4 +440,131 @@ fn an_unchanged_line_whose_other_name_is_declared_in_changed_code_is_renamed_by_
     assert_eq!(labeller.label(true, "src/m.js", 6), Label::RenamedByChange);
     assert_eq!(labeller.label(false, "src/m.js", 6), Label::RenamedByChange);
     assert_eq!(labeller.label(true, "src/m.js", 5), Label::Renamed);
+}
+
+const THREE: &str = "function a(x){return x+1}function b(y){return y*2}function c(z){return z-3}";
+const THREE_SWAPPED: &str =
+    "function b(y){return y*2}function a(x){return x+1}function c(z){return z-3}";
+const ALPHA_BETA_GAMMA: &str = "function alpha(x) {\n  return x + 1;\n}\nfunction beta(y) {\n  return y * 2;\n}\nfunction gamma(z) {\n  return z - 3;\n}\n";
+const BETA_ALPHA_GAMMA: &str = "function beta(y) {\n  return y * 2;\n}\nfunction alpha(x) {\n  return x + 1;\n}\nfunction gamma(z) {\n  return z - 3;\n}\n";
+
+fn truth_of(from: &str, to: &str) -> Truth {
+    Truth::compare(
+        vec![InputFile::parse("a.js", from)],
+        vec![InputFile::parse("a.js", to)],
+    )
+}
+
+#[test]
+fn a_unit_the_input_reordered_and_the_output_followed_is_input_reordered() {
+    let rows = r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]]}"#;
+    let from = tree(&[("src/m.js", ALPHA_BETA_GAMMA)], rows);
+    let to = tree(&[("src/m.js", BETA_ALPHA_GAMMA)], rows);
+    let truth = truth_of(THREE, THREE_SWAPPED);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 2), Label::InputReordered);
+    assert_eq!(labeller.label(false, "src/m.js", 5), Label::InputReordered);
+    assert_eq!(labeller.label(true, "src/m.js", 5), Label::InputReordered);
+}
+
+#[test]
+fn a_unit_the_output_reordered_while_the_input_kept_its_order_moved_in_file() {
+    let from = tree(
+        &[("src/m.js", ALPHA_BETA_GAMMA)],
+        r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]]}"#,
+    );
+    let to = tree(
+        &[("src/m.js", BETA_ALPHA_GAMMA)],
+        r#"{"src/m.js":[[1,0,25],[4,0,0],[7,0,50]]}"#,
+    );
+    let truth = truth_of(THREE, THREE);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 2), Label::MovedInFile);
+    assert_eq!(labeller.label(false, "src/m.js", 2), Label::MovedInFile);
+}
+
+const FOUR: &str = "function a(x){return x+1}function b(y){return y*2}function c(z){return z-3}function d(w){return w/4}";
+const ALPHA_DELTA: &str =
+    "function alpha(x) {\n  return x + 1;\n}\nfunction delta(w) {\n  return w / 4;\n}\n";
+const BETA: &str = "function beta(y) {\n  return y * 2;\n}\n";
+const GAMMA: &str = "function gamma(z) {\n  return z - 3;\n}\n";
+
+/// A tree of two files whose layout names each statement and lists the
+/// split's modules by the names they declare. A statement:
+/// `(name, first line, input byte)`.
+fn tree_with_modules(
+    texts: [&str; 2],
+    statements: [&[(&str, u32, u32)]; 2],
+    modules: [&[&str]; 2],
+) -> Tree {
+    use serde_json::json;
+    let paths = ["src/m.js", "src/n.js"];
+    let units = |of_file: &[(&str, u32, u32)]| -> Vec<serde_json::Value> {
+        let unit = |(name, line, byte): &(&str, u32, u32)| json!({"at": [0, byte], "line": line, "names": [name]});
+        of_file.iter().map(unit).collect()
+    };
+    let module = |n: usize| {
+        json!({"file": paths[n], "hashes": [], "imports": [], "declared": modules[n],
+            "tokens": [], "mechanicalStem": "m"})
+    };
+    let layout = json!({
+        "format": 1, "inputs": ["a.js"], "priorLayout": null, "namedText": "",
+        "files": {
+            paths[0]: {"units": units(statements[0])},
+            paths[1]: {"units": units(statements[1])},
+        },
+        "priorAmbiguous": [], "modules": [module(0), module(1)],
+    });
+    let files: BTreeMap<String, Vec<u8>> = paths
+        .iter()
+        .zip(texts)
+        .map(|(p, t)| (p.to_string(), t.as_bytes().to_vec()))
+        .collect();
+    Tree::from_parts(files, Some(&layout.to_string())).unwrap()
+}
+
+fn from_tree_with_modules() -> Tree {
+    let all = format!("{ALPHA_DELTA}{BETA}");
+    tree_with_modules(
+        [&all, GAMMA],
+        [
+            &[("alpha", 1, 0), ("delta", 4, 75), ("beta", 7, 25)],
+            &[("gamma", 1, 50)],
+        ],
+        [&["alpha", "beta", "delta"], &["gamma"]],
+    )
+}
+
+#[test]
+fn a_statement_the_input_has_in_another_module_is_input_regrouped() {
+    let from = from_tree_with_modules();
+    let to = tree_with_modules(
+        [ALPHA_DELTA, &format!("{GAMMA}{BETA}")],
+        [
+            &[("alpha", 1, 0), ("delta", 4, 75)],
+            &[("gamma", 1, 50), ("beta", 4, 25)],
+        ],
+        [&["alpha", "delta"], &["gamma", "beta"]],
+    );
+    let truth = truth_of(FOUR, FOUR);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 5), Label::InputRegrouped);
+    assert_eq!(labeller.label(false, "src/m.js", 8), Label::InputRegrouped);
+}
+
+#[test]
+fn a_statement_in_another_file_while_the_input_kept_its_module_moved_file() {
+    let from = from_tree_with_modules();
+    let to = tree_with_modules(
+        [ALPHA_DELTA, &format!("{GAMMA}{BETA}")],
+        [
+            &[("alpha", 1, 0), ("delta", 4, 75)],
+            &[("gamma", 1, 50), ("beta", 4, 25)],
+        ],
+        [&["alpha", "beta", "delta"], &["gamma"]],
+    );
+    let truth = truth_of(FOUR, FOUR);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 5), Label::MovedFile);
+    assert_eq!(labeller.label(false, "src/m.js", 8), Label::MovedFile);
 }

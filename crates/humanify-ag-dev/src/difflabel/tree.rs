@@ -33,6 +33,9 @@ pub struct Tree {
     /// Per name a split statement declares, the input byte the statement
     /// starts at.
     declared: BTreeMap<String, (u32, u32)>,
+    /// Per statement whose names one module of the split declares: each
+    /// input byte its lines came from, and the module's number.
+    module_bytes: Vec<((u32, u32), u32)>,
 }
 
 fn text_file(bytes: Vec<u8>) -> Option<TextFile> {
@@ -101,6 +104,51 @@ fn declared(layout: &Layout) -> BTreeMap<String, (u32, u32)> {
         .collect()
 }
 
+/// Per name one module of the split declares: the module's number.
+fn module_names(layout: &Layout) -> BTreeMap<&str, u32> {
+    let mut found: BTreeMap<&str, Option<u32>> = BTreeMap::new();
+    for (number, module) in layout.modules.iter().flatten().enumerate() {
+        for name in &module.declared {
+            let seen = found.entry(name).or_insert(Some(number as u32));
+            if *seen != Some(number as u32) {
+                *seen = None;
+            }
+        }
+    }
+    let one = found.into_iter();
+    one.filter_map(|(name, module)| Some((name, module?)))
+        .collect()
+}
+
+/// Each statement whose names one module declares: the input bytes its
+/// lines came from, each with the module's number.
+fn module_bytes(layout: &Layout) -> Vec<((u32, u32), u32)> {
+    let names = module_names(layout);
+    let mut out = Vec::new();
+    for unit in layout.files.values().flat_map(FileEntry::all_units) {
+        let Some((file, Some(byte))) = unit.at else {
+            continue;
+        };
+        let mut modules = unit.names.iter().filter_map(|n| names.get(n.as_str()));
+        let Some(module) = modules.next() else {
+            continue;
+        };
+        if modules.any(|other| other != module) {
+            continue;
+        }
+        out.push(((file, byte), *module));
+        for row in &unit.rows {
+            if let Row::Origin {
+                byte: Some(byte), ..
+            } = row
+            {
+                out.push(((file, *byte), *module));
+            }
+        }
+    }
+    out
+}
+
 /// A file's rows: the pipeline's lines first, then each unit's.
 fn rows_of(entry: &FileEntry) -> Vec<(u32, Origin)> {
     let mut rows = vec![(1, Origin::Pipeline)];
@@ -131,6 +179,7 @@ impl Tree {
         Ok(Tree {
             init_chunks: layout.as_ref().map(init_chunks).unwrap_or_default(),
             declared: layout.as_ref().map(declared).unwrap_or_default(),
+            module_bytes: layout.as_ref().map(module_bytes).unwrap_or_default(),
             rows: rows.map(|(path, e)| (path.clone(), rows_of(e))).collect(),
             files: files.into_iter().map(|(p, b)| (p, text_file(b))).collect(),
             layout,
@@ -165,7 +214,8 @@ impl Tree {
         Some(rest.split('\n').next().unwrap_or(rest))
     }
 
-    fn inputs(&self) -> &[String] {
+    /// The input files the layout record names; none without a record.
+    pub fn inputs(&self) -> &[String] {
         self.layout.as_ref().map_or(&[], |l| l.inputs.as_slice())
     }
 
@@ -186,6 +236,12 @@ impl Tree {
     /// Where in the input the statement declaring a top-level name starts.
     pub fn declared_at(&self, name: &str) -> Option<(u32, u32)> {
         self.declared.get(name).copied()
+    }
+
+    /// Per statement whose names one module of the split declares: each
+    /// input byte its lines came from, and the module's number.
+    pub fn module_bytes(&self) -> &[((u32, u32), u32)] {
+        &self.module_bytes
     }
 
     /// Every line of a file with its origin.

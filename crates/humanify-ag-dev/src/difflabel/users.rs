@@ -113,25 +113,30 @@ fn exported_name(text: &str) -> Option<&str> {
 }
 
 /// The label of a require or export line whose users have these labels:
-/// changed code first, then kept, then anything not known, then noise.
+/// changed code first, then kept, then code the input moved, then
+/// anything not known, then noise.
 fn by_users(own: Label, users: &[Label]) -> Label {
     let has = |group: &str| users.iter().any(|l| l.describe().1 == group);
-    let (for_change, for_kept, follows_noise) = match own {
-        Label::RequireEdge => (
+    let [for_change, for_kept, for_input_move, follows_noise] = match own {
+        Label::RequireEdge => [
             Label::RequireForChange,
             Label::RequireForKept,
+            Label::RequireForInputMove,
             Label::RequireFollowsNoise,
-        ),
-        _ => (
+        ],
+        _ => [
             Label::ExportForChange,
             Label::ExportForKept,
+            Label::ExportForInputMove,
             Label::ExportFollowsNoise,
-        ),
+        ],
     };
     if has("real") {
         for_change
     } else if has("kept") {
         for_kept
+    } else if has("input-moved") {
+        for_input_move
     } else if users.is_empty() || has("unknown") || has("wiring") {
         own
     } else {
@@ -140,7 +145,8 @@ fn by_users(own: Label, users: &[Label]) -> Label {
 }
 
 /// Relabel each require and export line by the changed lines that use
-/// it. A user that is not in the diff says nothing.
+/// it. A user that is not in the diff says nothing, and neither does a
+/// displaced one: it used the same things where it stood before.
 pub fn refine(from: &Tree, to: &Tree, lines: &mut [ChangedLine<'_>]) {
     let uses = [Uses::of(from), Uses::of(to)];
     let label_at: BTreeMap<(bool, &str, u32), Label> = lines
@@ -163,6 +169,7 @@ pub fn refine(from: &Tree, to: &Tree, lines: &mut [ChangedLine<'_>]) {
         let labels: Vec<Label> = users
             .iter()
             .filter_map(|(path, n)| label_at.get(&(line.to_side, *path, *n)).copied())
+            .filter(|label| *label != Label::Displaced)
             .collect();
         relabelled.push((index, by_users(line.label, &labels)));
     }

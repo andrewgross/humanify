@@ -79,11 +79,45 @@ pub fn changed_lines(a: &Path, b: &Path) -> Result<u64, String> {
 /// Changed lines between two trees, the diagnostics-only sidecars
 /// excluded (`diff -rN --exclude=...`).
 pub fn changed_lines_in_trees(a: &Path, b: &Path) -> Result<u64, String> {
+    changed_lines_in_trees_apart(a, b, &[])
+}
+
+/// A file name as a `diff --exclude` pattern that matches only it.
+fn exclude_pattern(name: &str) -> String {
+    let mut out = String::from("--exclude=");
+    for c in name.chars() {
+        if matches!(c, '*' | '?' | '[' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// [`changed_lines_in_trees`] with some files counted apart, each by its
+/// own `diff -N`: `(path, by the plain diff)`. The tree count leaves a
+/// file out by its name, so `apart` lists every file of each name in it.
+pub fn changed_lines_in_trees_apart(
+    a: &Path,
+    b: &Path,
+    apart: &[(&str, bool)],
+) -> Result<u64, String> {
+    let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
+    let names: std::collections::BTreeSet<String> = apart.iter().map(|(p, _)| name(p)).collect();
     let mut args = vec!["-rN".to_string()];
     args.extend(excludes());
+    args.extend(names.iter().map(|n| exclude_pattern(n)));
     args.push(a.display().to_string());
     args.push(b.display().to_string());
-    diff_output(counting(&args)).map(|o| changed(&o))
+    let mut total = diff_output(counting(&args)).map(|o| changed(&o))?;
+    for (path, plain) in apart {
+        let files = [a.join(path), b.join(path)].map(|f| f.display().to_string());
+        let mut args = vec!["-N".to_string()];
+        args.extend(files);
+        let args = if *plain { args } else { counting(&args) };
+        total += diff_output(args).map(|o| changed(&o))?;
+    }
+    Ok(total)
 }
 
 /// The differing files between two trees, one `diff -rq` line each, the

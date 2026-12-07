@@ -33,6 +33,8 @@ pub struct Truth {
     pub from: Side,
     pub to: Side,
     pub pairs: u32,
+    /// Per pair, its unit of each version.
+    units: Vec<(UnitRef, UnitRef)>,
 }
 
 /// `(file, unit)`.
@@ -210,16 +212,21 @@ fn shared_texts(from: &Side, to: &Side) -> Vec<(u32, u32, (u32, i64))> {
     out
 }
 
+/// Each item with the item that scores best with it, when that item's
+/// best is this one: `(from, to)`.
+pub(super) fn mutual_best<S: Ord + Copy>(scores: &[(u32, u32, S)]) -> Vec<(u32, u32)> {
+    let forward = favourites(scores.iter().copied());
+    let backward = favourites(scores.iter().map(|(a, b, s)| (*b, *a, *s)));
+    let mutual = |(a, b): &(u32, u32)| backward.get(b) == Some(a);
+    forward.into_iter().filter(mutual).collect()
+}
+
 /// Pair each file with the file that scores best with it, when that
 /// file's best is this one.
 fn pair_files<S: Ord + Copy>(from: &mut Side, to: &mut Side, scores: &[(u32, u32, S)]) {
-    let forward = favourites(scores.iter().copied());
-    let backward = favourites(scores.iter().map(|(a, b, s)| (*b, *a, *s)));
-    for (a, b) in &forward {
-        if backward.get(b) == Some(a) {
-            from.partner[*a as usize] = Some(*b);
-            to.partner[*b as usize] = Some(*a);
-        }
+    for (a, b) in mutual_best(scores) {
+        from.partner[a as usize] = Some(b);
+        to.partner[b as usize] = Some(a);
     }
 }
 
@@ -389,7 +396,12 @@ impl Truth {
             a.iter().for_each(|u| from.set(*u, Standing::Duplicate));
             b.iter().for_each(|u| to.set(*u, Standing::Duplicate));
         }
-        let mut truth = Truth { from, to, pairs: 0 };
+        let mut truth = Truth {
+            from,
+            to,
+            pairs: 0,
+            units: Vec::new(),
+        };
         let mut settled = truth.settle_candidates(&candidates, Vec::new());
         let mut shared: BTreeMap<(u32, u32), u32> = BTreeMap::new();
         for ((a, b), _) in &settled {
@@ -433,10 +445,24 @@ impl Truth {
                 self.from.set(*a, Standing::Unchanged(self.pairs));
                 self.to.set(*b, Standing::Unchanged(self.pairs));
                 self.pairs += 1;
+                self.units.push((*a, *b));
                 out.push(((*a, *b), names));
             }
         }
         out
+    }
+
+    /// Where a pair's unit is in one version's input: its file, numbered
+    /// among that version's files, and the byte it starts at.
+    pub fn place(&self, to_side: bool, pair: u32) -> Option<(u32, u32)> {
+        let (from, to) = self.units.get(pair as usize)?;
+        let (side, unit) = if to_side {
+            (&self.to, to)
+        } else {
+            (&self.from, from)
+        };
+        let start = side.files[unit.0 as usize].units[unit.1 as usize].start;
+        Some((unit.0, start))
     }
 
     /// `(paired, from files, to files)`.
