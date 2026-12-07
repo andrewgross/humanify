@@ -198,7 +198,10 @@ pub fn run(
             trees.1.display(),
         ));
     }
-    let truth = Truth::compare(read_input(inputs.0)?, read_input(inputs.1)?);
+    let truth = Truth::compare(
+        read_input(inputs.0, &from.inputs)?,
+        read_input(inputs.1, &to.inputs)?,
+    );
     let scored = score_layouts(&truth, &from, &to)?;
     if let Some(out) = out {
         std::fs::write(out, format!("{:#}\n", scored.card))

@@ -18,6 +18,12 @@ pub struct PairInputs<'a> {
 
 /// Label one pair's diff: the card's text, with the report said.
 pub fn analyze(ctx: &Ctx, p: &PairInputs) -> Result<String, String> {
+    analyze_with_lines(ctx, p).map(|(card, _)| card)
+}
+
+/// [`analyze`], and every changed line with its label (one row per line:
+/// side, path, line number, label).
+pub fn analyze_with_lines(ctx: &Ctx, p: &PairInputs) -> Result<(String, String), String> {
     let trees = (p.prior_tree, p.fresh_tree);
     let mut labelled = crate::difflabel::label_trees(trees, (p.prior_input, p.fresh_input))?;
     for line in labelled.report.lines() {
@@ -30,7 +36,7 @@ pub fn analyze(ctx: &Ctx, p: &PairInputs) -> Result<String, String> {
         card.insert("pair".into(), p.pair.into());
         card.insert("scorerVersion".into(), SCORER_VERSION.into());
     }
-    Ok(format!("{:#}\n", labelled.card))
+    Ok((format!("{:#}\n", labelled.card), labelled.lines))
 }
 
 /// The label's summary, printed; the exit code.

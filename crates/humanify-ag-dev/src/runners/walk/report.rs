@@ -88,7 +88,9 @@ fn input_folder(walk: &Path, version: &str) -> Result<PathBuf, String> {
         .to_path_buf())
 }
 
-/// Label one hop's diff; cached. Err names the failure.
+/// Label one hop's diff; cached. The card goes to `<from>__<to>.labels.json`
+/// and every changed line with its label beside it, as `.labels.lines.tsv`.
+/// Err names the failure.
 pub fn score_hop(ctx: &Ctx, walk: &Path, from: &str, to: &str) -> Result<(), String> {
     let dest = card_path(walk, from, to);
     if dest.is_file() {
@@ -104,8 +106,11 @@ pub fn score_hop(ctx: &Ctx, walk: &Path, from: &str, to: &str) -> Result<(), Str
         fresh_input: &fresh_input,
         pair: &pair,
     };
-    match scoring::analyze(ctx, &inputs) {
-        Ok(card) => write(&dest, &card),
+    match scoring::analyze_with_lines(ctx, &inputs) {
+        Ok((card, lines)) => {
+            write(&dest.with_extension("lines.tsv"), &lines)?;
+            write(&dest, &card)
+        }
         Err(e) => {
             let _ = write(&PathBuf::from(format!("{}.stderr", text(&dest))), &e);
             Err(format!("the labeller failed (see {}.stderr)", text(&dest)))
@@ -371,6 +376,11 @@ const DETAIL: &[Column] = &[
     Column {
         head: "kept",
         get: |r| group(r.card.as_ref(), "kept"),
+        total: true,
+    },
+    Column {
+        head: "inputMoved",
+        get: |r| group(r.card.as_ref(), "input-moved"),
         total: true,
     },
     Column {
@@ -644,7 +654,8 @@ pub fn hops_to_look_at(name: &str, rows: &[Row]) -> Vec<String> {
         format!(
             "Flagged when noiseLines ≥ {NOISE_FACTOR}× the walk's median ({}), or when ≥ {}% of the hop's \
              hash-named vendor files (`module-<8 hex>.js` / `lib_<8 hex>.js`) appear in only one of the two \
-             trees and that count is ≥ {NOISE_FACTOR}× the median ({}), or when the pipeline exited non-zero. \
+             trees and that count is ≥ {NOISE_FACTOR}× the median ({}), or when the pipeline exited non-zero, \
+             or when a file was counted by the plain diff (its lines compare only with a hop counted the same way). \
              These are hops to READ, not verdicts.",
             fmt(Some(mn)),
             TURNOVER_SHARE * 100.0,
@@ -658,6 +669,15 @@ pub fn hops_to_look_at(name: &str, rows: &[Row]) -> Vec<String> {
         if let Some(rc) = num_at(Some(&r.hop), &["exitCode"]).filter(|rc| *rc != 0.0) {
             why.push(format!(
                 "the pipeline exited {rc} (the run declared itself invalid)"
+            ));
+        }
+        if let Some(JsValue::Array(files)) = at(r.card.as_ref(), &["lineDiff", "plainFiles"])
+            && !files.is_empty()
+        {
+            let files: Vec<&str> = files.iter().filter_map(JsValue::as_str).collect();
+            why.push(format!(
+                "counted by the plain diff, not the minimal one: {}",
+                files.join(", ")
             ));
         }
         if let Some(n) = noise_lines(r.card.as_ref())
@@ -776,9 +796,10 @@ fn examples_section(
         out.push(String::new());
         let of = |name| fmt(group(r.card.as_ref(), name));
         out.push(format!(
-            "Labels: real {}, kept {}, noise {}, wiring {}, unknown {}.",
+            "Labels: real {}, kept {}, input-moved {}, noise {}, wiring {}, unknown {}.",
             of("real"),
             of("kept"),
+            of("input-moved"),
             of("noise"),
             of("wiring"),
             of("unknown")
@@ -826,6 +847,7 @@ fn definitions() -> Vec<String> {
         "",
         "- **diffLn / src / vendor**: changed lines between the two trees (`diff -rN`; a modified line counts twice). `.humanify/` excluded. Includes real change.",
         "- **real**: changed lines from input code that changed, is new or was removed. A ceiling: every changed line inside a changed input function counts.",
+        "- **inputMoved**: changed lines from unchanged input code that the input itself has in another order, the output following it. Neither an edit nor the pipeline's doing.",
         "- **noise**: changed lines from input code that is unchanged (renamed, moved, printed differently). Lower is better.",
         "- **wiring**: require and export lines whose cause is not known.",
         "- **unknown**: lines the labeller cannot place (duplicated input text, unpaired input files, files the layout record does not cover).",

@@ -23,6 +23,7 @@
 //! and constant violations. Path questions go to [`babel`].
 
 pub(crate) mod babel;
+mod call_needs;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -291,6 +292,9 @@ struct Plan<'a, 's> {
     /// statement runs and so readable mid-load (the accessor block sits
     /// before the requires for exactly that).
     load_time_value_edges: OrderedSets,
+    /// file → the files a call it makes at load needs loaded
+    /// ([`Plan::load_time_call_needs`]).
+    load_time_call_needs: OrderedSets,
     /// Files whose LAZILY used requires are emitted after their body
     /// ([`Plan::settle_load_order`]); empty unless a load-order hazard
     /// was found.
@@ -887,7 +891,8 @@ impl Plan<'_, '_> {
     /// requires. A HAZARD is a body's load-time read of a file still in its
     /// header — its bindings not yet assigned (the read sees `undefined`);
     /// a hoisted function declaration is readable mid-load, so only VALUE
-    /// reads count.
+    /// reads count, and what a function CALLED at load needs
+    /// ([`Plan::load_time_call_needs`]).
     /// Returns the load stack from that file to the reader. The
     /// load-time-cycle check cannot see it: the chain into the reader may
     /// run through LAZY requires (a file needed only inside functions is
@@ -916,7 +921,9 @@ impl Plan<'_, '_> {
                     return Some(path);
                 }
             }
-            for &dep in plan.load_time_value_edges.get(file) {
+            let value_reads = plan.load_time_value_edges.get(file);
+            let call_needs = plan.load_time_call_needs.get(file);
+            for &dep in value_reads.iter().chain(call_needs) {
                 if dep != file && phase.get(&dep) == Some(&Phase::Header) {
                     let at = stack.iter().position(|&f| f == dep).unwrap_or(0);
                     return Some(stack[at..].to_vec());
@@ -1795,6 +1802,7 @@ fn new_plan<'a, 's>(input: &'s RunnableInput<'a, 's>) -> Result<Plan<'a, 's>, Em
         directives,
         load_time_edges: OrderedSets::default(),
         load_time_value_edges: OrderedSets::default(),
+        load_time_call_needs: OrderedSets::default(),
         deferred: HashSet::new(),
         entry: None,
         bundle_context: None,
@@ -2134,6 +2142,7 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
         plan.exports.entry(f).or_default().insert(name.clone());
     }
     plan.assert_load_time_acyclic()?;
+    plan.load_time_call_needs = plan.load_time_call_needs();
     plan.settle_load_order()?;
     plan.adopt_prior_entry_order();
     let by_file = ordered_indexes_by_file(&plan);

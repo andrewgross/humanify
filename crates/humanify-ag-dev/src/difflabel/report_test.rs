@@ -108,3 +108,67 @@ fn a_run_labels_every_changed_line_and_adds_up_to_the_diff() {
         serde_json::json!([["index.js", "index.js"]])
     );
 }
+
+#[test]
+fn the_input_files_read_are_the_ones_the_layout_record_names() {
+    let root = humanify_ag_io::scratch::temp_dir("difflabel-test").unwrap();
+    write(
+        &root,
+        &[
+            ("index.js", "function a(){}"),
+            ("_7.js", "function b(){}"),
+            ("chunk-notnamed.js", "function c(){}"),
+        ],
+    );
+    let names = ["index.js".to_string(), "_7.js".to_string()];
+    let read = super::read_input(&root, &names);
+    let missing = super::read_input(&root, &["gone.js".to_string()]);
+    std::fs::remove_dir_all(&root).unwrap();
+    let read: Vec<String> = read.unwrap().into_iter().map(|f| f.name).collect();
+    assert_eq!(read, ["_7.js", "index.js"]);
+    assert!(missing.is_err_and(|e| e.contains("gone.js")));
+}
+
+#[test]
+fn a_file_changed_beyond_the_limit_is_counted_by_the_plain_diff_and_named() {
+    let root = humanify_ag_io::scratch::temp_dir("difflabel-test").unwrap();
+    let layout = crate::difflabel::layout_of_rows(&[], "{}");
+    let lines = |words: &[&str]| -> String { words.iter().map(|w| format!("{w}\n")).collect() };
+    write(
+        &root.join("a"),
+        &[
+            ("x/same-name.js", &lines(&["one", "two", "three"])),
+            ("y/same-name.js", &lines(&["one", "two", "three", "four"])),
+            (".humanify/layout.json", &layout),
+        ],
+    );
+    write(
+        &root.join("b"),
+        &[
+            ("x/same-name.js", &lines(&["one", "2", "three"])),
+            ("y/same-name.js", &lines(&["1", "2", "3", "4", "5"])),
+            (".humanify/layout.json", &layout),
+        ],
+    );
+    let trees = (root.join("a"), root.join("b"));
+    let labelled = super::label_trees_with((&trees.0, &trees.1), (&root, &root), 3);
+    std::fs::remove_dir_all(&root).unwrap();
+    let labelled = labelled.unwrap();
+    assert!(labelled.adds_up, "{}", labelled.report);
+    assert_eq!(labelled.card["changedLines"], 11);
+    assert_eq!(
+        labelled.card["lineDiff"],
+        serde_json::json!({
+            "algorithm": "minimal",
+            "plainAboveChangedLines": 3,
+            "plainFiles": ["y/same-name.js"],
+        })
+    );
+    assert!(
+        labelled
+            .report
+            .contains("counted by the plain diff: y/same-name.js"),
+        "{}",
+        labelled.report
+    );
+}
