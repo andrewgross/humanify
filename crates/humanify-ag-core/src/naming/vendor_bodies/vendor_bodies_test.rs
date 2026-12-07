@@ -184,13 +184,17 @@ fn bodies_are_joined_in_path_order_and_returned_in_input_order() {
 }
 
 #[test]
-fn a_body_with_a_lone_surrogate_ships_as_extracted_and_the_rest_still_carry() {
-    let surrogate = "function(e,t){var r=\"\\uD800-\\uDFFF\";t.exports=r}";
+fn a_body_with_lone_surrogates_is_named_and_carries_like_any_other() {
+    // Every literal form a lone surrogate reaches the ESTree JSON through:
+    // a string, a template (cooked text), a regex class and a tagged
+    // template, beside a well-formed pair.
+    let surrogate = "function(e,t){var r=\"\\uD800-\\uDFFF\",n=`\\uDC00`,i=/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])/,o=\"\\uD83D\\uDE00\",a=String.raw`\\uD800`;t.exports=[r,n,i,o,a]}";
+    let bodies = [
+        body("vendor/semver/functions/coerce.js", SEMVER_LIKE, &[]),
+        body("vendor/xml/chars.js", surrogate, &[]),
+    ];
     let first = name_vendor_bodies(
-        &[
-            body("vendor/semver/functions/coerce.js", SEMVER_LIKE, &[]),
-            body("vendor/xml/chars.js", surrogate, &[]),
-        ],
+        &bodies,
         None,
         &config(),
         &namer("prior"),
@@ -199,20 +203,22 @@ fn a_body_with_a_lone_surrogate_ships_as_extracted_and_the_rest_still_carry() {
     )
     .expect("runs")
     .expect("named");
-    assert_eq!(first.texts[1], surrogate, "shipped as extracted");
-    assert_eq!(
-        first.skipped,
-        vec![(
-            "vendor/xml/chars.js".to_string(),
-            super::Skip::LoneSurrogate
-        )]
+    assert!(first.skipped.is_empty(), "{:?}", first.skipped);
+    assert!(first.outcome.output_valid);
+    let named = &first.texts[1];
+    assert!(
+        named.contains("var priorR = \"\\uD800-\\uDFFF\""),
+        "{named}"
     );
+    assert!(named.contains("priorN = `\\uDC00`"), "{named}");
+    assert!(
+        named.contains("/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])/"),
+        "{named}"
+    );
+    assert!(named.contains("String.raw`\\uD800`"), "{named}");
     let namer = namer("fresh");
     let out = name_vendor_bodies(
-        &[
-            body("vendor/semver/functions/coerce.js", SEMVER_LIKE, &[]),
-            body("vendor/xml/chars.js", surrogate, &[]),
-        ],
+        &bodies,
         Some(&first.joined),
         &config(),
         &namer,
@@ -223,7 +229,7 @@ fn a_body_with_a_lone_surrogate_ships_as_extracted_and_the_rest_still_carry() {
     .expect("named");
     assert!(out.prior_used, "the prior is read");
     assert!(asked(&namer).is_empty(), "asked {:?}", asked(&namer));
-    assert_eq!(out.texts[0], first.texts[0]);
+    assert_eq!(out.texts, first.texts);
 }
 
 #[test]

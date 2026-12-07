@@ -23,7 +23,7 @@
 //! - every use is one of ([`Evidence`]): in unreachable code; part of the
 //!   free-module test (`typeof N == "object" && N && !N.nodeType && N`);
 //!   or behind a `typeof N` test and the name is not one a library is
-//!   known to install as a global ([`LIBRARY_GLOBALS`]);
+//!   known to install as a global (`LIBRARY_GLOBALS`);
 //! - an assignment to it is in unreachable code.
 //!
 //! The new name is itself unbound, so a `typeof` test answers the same and
@@ -515,7 +515,8 @@ impl Numbering {
     }
 }
 
-/// Whether control never passes this statement to the next one.
+/// Whether the statement always leaves its list (control does not reach
+/// the next one).
 fn ends_the_list(statement: &Statement<'_>) -> bool {
     matches!(
         statement,
