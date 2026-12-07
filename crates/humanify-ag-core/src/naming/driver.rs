@@ -80,6 +80,9 @@ pub struct NamingConfig {
     /// (`rename::name_profile::select_name_profile`) — every name-shape
     /// question of the stage is asked under it.
     pub name_profile: NameProfile,
+    /// Which of the previous tree's names the stage refuses to carry
+    /// (`rename::prior_names`); with no previous tree, none.
+    pub prior_names: std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
     /// `skipLibraries` (default true).
     pub skip_libraries: bool,
     pub reconcile_prior_diff: bool,
@@ -279,6 +282,7 @@ pub fn run_naming<P: NameProvider>(
         layout: config.layout,
         module_wrappers: config.module_wrappers,
         name_profile: config.name_profile,
+        prior_names: &config.prior_names,
         params: &config.params,
         naming_floor: config.naming_floor,
         pre_generate_sweep: config.naming_floor_sweep && !deferred,
@@ -537,7 +541,7 @@ pub fn run_naming<P: NameProvider>(
                 ));
                 o.trail
             }
-            Err((_, trail)) => trail,
+            Err((_, trail)) => *trail,
         }
     } else {
         trail
@@ -653,6 +657,7 @@ pub fn run_naming<P: NameProvider>(
         &eligible,
         config.name_profile,
         input.statement_holds,
+        &out.trail.prior_names.refused,
     );
     // The ledger pins the text its whole chain must reproduce.
     if let Some(bundle) = out.rename_ledger.as_mut() {
@@ -714,7 +719,7 @@ fn reconcile_pass(
         }) => (trail, Ok((PassRun { result, code }, ledger, library_spans))),
         // Kept, never dropped: the CLI prints it (audit R3 — a failed
         // `diff` used to skip the whole pass in silence).
-        Err((error, trail)) => (trail, Err(error)),
+        Err((error, trail)) => (*trail, Err(error)),
     }
 }
 

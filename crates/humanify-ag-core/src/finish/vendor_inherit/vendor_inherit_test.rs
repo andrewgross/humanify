@@ -1,6 +1,7 @@
 //! The vendor body inheritor's cases.
 use super::{VendorBodyInheritor, same_program, skeleton};
 use crate::prior_tree::PriorFiles;
+use crate::rename::prior_names::PriorNameRule;
 
 const PRIOR_RENAMED: &str = "const { __commonJS } = require(\"../.humanify/__bun-runtime.js\");
 exports.f = __commonJS(function(iet, aQ) { var cX = iet.x + 1; return cX * aQ; });
@@ -21,7 +22,7 @@ fn tree(files: &[(&str, &str)]) -> PriorFiles {
 #[test]
 fn reuses_the_prior_body_when_only_local_names_rerolled() {
     let prior = tree(&[("vendor/a.js", PRIOR_RENAMED)]);
-    let mut inherit = VendorBodyInheritor::new(&prior);
+    let mut inherit = VendorBodyInheritor::new(&prior, &PriorNameRule::NoPrior);
     assert_eq!(
         inherit.bytes_for("vendor/a.js", FRESH_RENAMED.into()),
         PRIOR_RENAMED
@@ -66,7 +67,7 @@ fn a_changed_property_name_is_not_the_same_program() {
 #[test]
 fn a_file_with_no_prior_counterpart_is_left_alone() {
     let prior = tree(&[]);
-    let mut inherit = VendorBodyInheritor::new(&prior);
+    let mut inherit = VendorBodyInheritor::new(&prior, &PriorNameRule::NoPrior);
     assert_eq!(
         inherit.bytes_for("vendor/new.js", FRESH_RENAMED.into()),
         FRESH_RENAMED
@@ -77,7 +78,7 @@ fn a_file_with_no_prior_counterpart_is_left_alone() {
 #[test]
 fn a_byte_identical_prior_is_a_no_op() {
     let prior = tree(&[("vendor/a.js", PRIOR_RENAMED)]);
-    let mut inherit = VendorBodyInheritor::new(&prior);
+    let mut inherit = VendorBodyInheritor::new(&prior, &PriorNameRule::NoPrior);
     assert_eq!(
         inherit.bytes_for("vendor/a.js", PRIOR_RENAMED.into()),
         PRIOR_RENAMED
@@ -89,7 +90,7 @@ fn a_byte_identical_prior_is_a_no_op() {
 #[test]
 fn a_prior_that_fails_to_parse_is_never_inherited() {
     let prior = tree(&[("vendor/a.js", "this is ( not javascript\n")]);
-    let mut inherit = VendorBodyInheritor::new(&prior);
+    let mut inherit = VendorBodyInheritor::new(&prior, &PriorNameRule::NoPrior);
     assert_eq!(
         inherit.bytes_for("vendor/a.js", FRESH_RENAMED.into()),
         FRESH_RENAMED
@@ -102,4 +103,36 @@ fn the_skeleton_drops_identifier_runs_only() {
     // not follow an identifier start survives.
     assert_eq!(skeleton("var a1 = 12 + b$_2.c;"), "  = 12 + .;");
     assert_eq!(skeleton("1e5 é x"), "1 é ");
+}
+
+#[test]
+fn a_prior_body_that_declares_a_leftover_name_is_not_reused() {
+    let prior = tree(&[("vendor/a.js", PRIOR_RENAMED)]);
+    let declared = declared_names(PRIOR_RENAMED);
+    let rule = PriorNameRule::recorded(&declared[..1], &[]);
+    let mut inherit = VendorBodyInheritor::new(&prior, &rule);
+    assert_eq!(
+        inherit.bytes_for("vendor/a.js", FRESH_RENAMED.into()),
+        FRESH_RENAMED
+    );
+    let stats = inherit.stats();
+    assert_eq!((stats.inherited, stats.refused), (0, 1));
+    // Kept once, the name is no reason to refuse the file.
+    let kept = PriorNameRule::recorded(&declared[..1], &declared[..1]);
+    let mut inherit = VendorBodyInheritor::new(&prior, &kept);
+    assert_eq!(
+        inherit.bytes_for("vendor/a.js", FRESH_RENAMED.into()),
+        PRIOR_RENAMED
+    );
+}
+
+fn declared_names(code: &str) -> Vec<String> {
+    let allocator = oxc_allocator::Allocator::default();
+    let ingest = crate::ingest::Ingest::parse_unambiguous(&allocator, code);
+    ingest
+        .semantic()
+        .scoping()
+        .symbol_names()
+        .map(str::to_string)
+        .collect()
 }

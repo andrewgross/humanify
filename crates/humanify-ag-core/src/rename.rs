@@ -6,6 +6,7 @@
 pub mod eligibility;
 pub mod floor;
 pub mod name_profile;
+pub mod prior_names;
 pub mod transfer;
 pub mod validated;
 pub mod votes;

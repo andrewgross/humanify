@@ -619,7 +619,10 @@ fn reconcile_one_file(
     fresh: &str,
     prior: &str,
     eligible: &Eligibility,
-    profile: NameProfile,
+    (profile, prior_names): (
+        NameProfile,
+        &std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
+    ),
     ledger_statements: usize,
     differ: &dyn Differ,
 ) -> FileWork {
@@ -644,6 +647,7 @@ fn reconcile_one_file(
         crate::trail::StrategyTrail::enabled(),
         profile,
     );
+    state.set_prior_name_rule(prior_names.clone());
     let opts = ReconcileOptions::pipeline(ReconcilePass::SplitFile, prior);
     let result = reconcile_diff_noise(ingest.semantic(), &mut state, &diff_text, eligible, &opts);
     // Recorded as the pass ran — whatever the file's fate below.
@@ -732,6 +736,9 @@ pub struct PostSplitInput<'i> {
     /// The run's minifier name profile (the reconcile gate's half-mint
     /// check, the carried rule).
     pub name_profile: NameProfile,
+    /// Which of the prior files' names the pass restores nowhere
+    /// (`rename::prior_names`).
+    pub prior_names: &'i crate::rename::prior_names::PriorNameRule,
     /// `--disable post-split-reconcile`.
     pub disabled: bool,
     /// How a file pair is diffed: the system `diff` the shell hands in
@@ -756,9 +763,11 @@ pub fn post_split_reconcile(input: PostSplitInput<'_>) -> PostSplitResult {
         read_prior,
         eligible,
         name_profile,
+        prior_names,
         disabled: _,
         differ,
     } = input;
+    let prior_names = std::sync::Arc::new(prior_names.clone());
     let mut ledger_statements: HashMap<String, usize> = HashMap::new();
     for f in &ledger.order {
         *ledger_statements.entry(f.clone()).or_insert(0) += 1;
@@ -776,7 +785,7 @@ pub fn post_split_reconcile(input: PostSplitInput<'_>) -> PostSplitResult {
             &fresh,
             &prior,
             eligible,
-            name_profile,
+            (name_profile, &prior_names),
             statements,
             differ,
         ))

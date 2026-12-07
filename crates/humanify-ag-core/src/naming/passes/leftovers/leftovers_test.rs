@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use super::{Leftovers, leftovers_of_text};
 use crate::rename::eligibility::{Eligibility, NeverRename};
 use crate::rename::name_profile::NameProfile;
+use crate::rename::prior_names::RefusedPriorNames;
 
 fn count(fresh: &str, shipped: &str) -> Leftovers {
     count_held(fresh, shipped, &[])
@@ -10,7 +11,70 @@ fn count(fresh: &str, shipped: &str) -> Leftovers {
 
 fn count_held(fresh: &str, shipped: &str, holds: &[BTreeSet<String>]) -> Leftovers {
     let eligible = Eligibility::new(NeverRename::UNIVERSAL);
-    leftovers_of_text(fresh, shipped, &eligible, NameProfile::Bun, holds).expect("comparable")
+    leftovers_of_text(
+        fresh,
+        shipped,
+        &eligible,
+        NameProfile::Bun,
+        holds,
+        &RefusedPriorNames::default(),
+    )
+    .expect("comparable")
+}
+
+fn refused(pairs: &[(&str, &str)]) -> RefusedPriorNames {
+    let mut out = RefusedPriorNames::default();
+    for (worn, prior) in pairs {
+        out.note(worn, prior);
+    }
+    out
+}
+
+fn count_refused(fresh: &str, shipped: &str, refused: &RefusedPriorNames) -> Leftovers {
+    let eligible = Eligibility::new(NeverRename::UNIVERSAL);
+    leftovers_of_text(fresh, shipped, &eligible, NameProfile::Bun, &[], refused)
+        .expect("comparable")
+}
+
+fn set(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|n| n.to_string()).collect()
+}
+
+#[test]
+fn the_names_for_the_next_run_s_record_are_the_short_input_names_but_no_single_letter() {
+    let fresh = "function f(a, b) {\n  var Kq1 = a, BUe = b;\n  return Kq1 + BUe;\n}\n";
+    let shipped =
+        "function compute(a, total) {\n  var Kq1 = a, BUe = total;\n  return Kq1 + BUe;\n}\n";
+    let got = count(fresh, shipped);
+    assert_eq!(got.recorded, set(&["BUe", "Kq1"]));
+    assert!(got.kept.is_empty());
+}
+
+#[test]
+fn a_refused_name_the_run_gave_again_by_itself_is_kept() {
+    // `Zk9` was refused the prior's `x86` and the model answered `x86`;
+    // `Ab1` was refused `Ql4` and the model named it.
+    let got = count_refused(
+        "var Zk9 = 1, Ab1 = 2;\n",
+        "var x86 = 1, avifOptions = 2;\n",
+        &refused(&[("Zk9", "x86"), ("Ab1", "Ql4")]),
+    );
+    assert_eq!(got.kept, set(&["x86"]));
+    assert!(got.recorded.is_empty());
+    assert_eq!((got.prior_refusals, got.prior_refused_names), (2, 2));
+}
+
+#[test]
+fn a_refused_binding_left_under_its_input_name_is_kept_under_that_name() {
+    // `Zk9` was refused the prior's `Ql4`, and no pass of the run gave it
+    // another name: next time `Zk9` is carried.
+    let got = count_refused(
+        "var Zk9 = 1, Ab1 = 2;\n",
+        "var Zk9 = 1, Ab1 = 2;\n",
+        &refused(&[("Zk9", "Ql4")]),
+    );
+    assert_eq!(got.kept, set(&["Zk9"]));
+    assert_eq!(got.recorded, set(&["Ab1", "Zk9"]));
 }
 
 #[test]
@@ -71,6 +135,7 @@ fn texts_that_are_not_one_program_under_two_namings_are_not_compared() {
         &eligible,
         NameProfile::Bun,
         &[],
+        &RefusedPriorNames::default(),
     );
     assert!(got.is_none());
 }
@@ -79,7 +144,15 @@ fn texts_that_are_not_one_program_under_two_namings_are_not_compared() {
 fn an_unminified_input_has_no_minifier_names() {
     let eligible = Eligibility::new(NeverRename::UNIVERSAL);
     let text = "var a = 1;\n";
-    let got = leftovers_of_text(text, text, &eligible, NameProfile::NotMinified, &[]).unwrap();
+    let got = leftovers_of_text(
+        text,
+        text,
+        &eligible,
+        NameProfile::NotMinified,
+        &[],
+        &RefusedPriorNames::default(),
+    )
+    .unwrap();
     assert_eq!(got, Leftovers::default());
 }
 
@@ -103,8 +176,10 @@ fn the_runs_block_adds_every_reason_into_the_total() {
         vendor_bodies: Some(&vendor),
         unbound_left: 4,
         unformatted_bodies: 1,
+        prior_rule: "recorded",
     }
     .record();
+    assert_eq!(block["priorNames"]["rule"], "recorded");
     assert_eq!(block["total"], 12);
     assert_eq!(block["reasons"]["notRenamed"], 4);
     assert_eq!(block["reasons"]["evalFrozen"], 2);
@@ -117,4 +192,25 @@ fn the_runs_block_adds_every_reason_into_the_total() {
     let none = super::RunLeftovers::default().record();
     assert_eq!(none["total"], 0);
     assert_eq!(none["compared"]["vendorBodies"], false);
+}
+
+#[test]
+fn the_record_for_the_next_run_lists_no_kept_name_as_a_leftover_and_keeps_what_was_kept() {
+    use crate::rename::prior_names::PriorNameRule;
+    let app = Leftovers {
+        recorded: set(&["BUe", "Zk9"]),
+        kept: set(&["Zk9"]),
+        ..Leftovers::default()
+    };
+    let vendor = Leftovers {
+        recorded: set(&["cAs"]),
+        kept: set(&["x86"]),
+        ..Leftovers::default()
+    };
+    let rule = PriorNameRule::recorded(&[], &["p2s".to_string()]);
+    let names = super::input_names(&app, Some(&vendor), &rule);
+    assert_eq!(names.leftover, ["BUe", "cAs"]);
+    assert_eq!(names.kept, ["Zk9", "p2s", "x86"]);
+    let again = PriorNameRule::recorded(&names.leftover, &names.kept);
+    assert!(again.refuses("BUe") && !again.refuses("Zk9") && !again.refuses("p2s"));
 }

@@ -93,6 +93,7 @@ fn the_finish_reconcile_records_its_constituent_spans() {
         FinishSwitches::default(),
         super::PostSplitRules {
             name_profile: crate::rename::name_profile::NameProfile::Bun,
+            prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
             never_rename: crate::rename::eligibility::NeverRename::UNIVERSAL,
             differ: &gnu_diff,
         },

@@ -29,6 +29,7 @@ fn config() -> crate::naming::driver::NamingConfig {
         layout: crate::toolchain::BundleLayout::SingleWrapperFunction,
         module_wrappers: crate::toolchain::ModuleWrapperGrammar::BunAndEsbuild,
         name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: Default::default(),
         never_rename: crate::rename::eligibility::NeverRename::UNIVERSAL,
         module_group_size: 10,
         skip_libraries: true,

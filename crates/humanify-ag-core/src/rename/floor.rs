@@ -81,7 +81,7 @@ const DOMAIN_STEMS: &[&str] = &[
 const SUFFIX_REQUIRED_STEMS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "v1", "x0"];
 
 /// UTF-16 length (JS `name.length`).
-fn js_len(name: &str) -> usize {
+pub(crate) fn js_len(name: &str) -> usize {
     name.encode_utf16().count()
 }
 
@@ -99,7 +99,7 @@ fn is_word_tail_boundary(name: &str, index: usize) -> bool {
 }
 
 /// A constant-case name: `/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/`.
-fn is_constant_case(name: &str) -> bool {
+pub(crate) fn is_constant_case(name: &str) -> bool {
     let parts: Vec<&str> = name.split('_').collect();
     parts.len() >= 2
         && name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)

@@ -21,6 +21,7 @@ use crate::hash::forms::IDENTITY_KEY;
 use crate::hash::serialize::{SymbolTables, canonical_serialize};
 use crate::ingest::{Ingest, program_estree_json};
 use crate::prior_tree::PriorFiles;
+use crate::rename::prior_names::PriorNameRule;
 
 /// The kill-switch name (`VENDOR_INHERIT_SWITCH`).
 pub const VENDOR_INHERIT_SWITCH: &str = "vendor-inherit";
@@ -32,6 +33,10 @@ pub struct VendorInheritStats {
     pub considered: usize,
     /// Files written with the prior release's bytes.
     pub inherited: usize,
+    /// Files that are the prior's program but whose prior text declares a
+    /// name the previous run left as the minifier wrote it
+    /// (`rename::prior_names`): this run's text is written.
+    pub refused: usize,
 }
 
 /// The rename-invariant, literal-preserving signature of a whole file, or
@@ -91,13 +96,29 @@ pub fn same_program(prior: &str, fresh: &str) -> bool {
 /// tree (the one holding `vendor/`).
 pub struct VendorBodyInheritor<'p> {
     prior: &'p PriorFiles,
+    rule: &'p PriorNameRule,
     stats: VendorInheritStats,
 }
 
+/// Whether a text declares a binding under a name the rule refuses.
+fn declares_refused_name(code: &str, rule: &PriorNameRule) -> bool {
+    if *rule == PriorNameRule::NoPrior {
+        return false;
+    }
+    let allocator = Allocator::default();
+    let ingest = Ingest::parse_unambiguous(&allocator, code);
+    ingest
+        .semantic()
+        .scoping()
+        .symbol_names()
+        .any(|name| rule.refuses(name))
+}
+
 impl<'p> VendorBodyInheritor<'p> {
-    pub fn new(prior: &'p PriorFiles) -> VendorBodyInheritor<'p> {
+    pub fn new(prior: &'p PriorFiles, rule: &'p PriorNameRule) -> VendorBodyInheritor<'p> {
         VendorBodyInheritor {
             prior,
+            rule,
             stats: VendorInheritStats::default(),
         }
     }
@@ -115,6 +136,12 @@ impl<'p> VendorBodyInheritor<'p> {
             return fresh;
         }
         if same_program(&prior, &fresh) {
+            // The prior's bytes would bring its leftover names back
+            // whatever this run named them.
+            if declares_refused_name(&prior, self.rule) {
+                self.stats.refused += 1;
+                return fresh;
+            }
             self.stats.inherited += 1;
             return prior;
         }

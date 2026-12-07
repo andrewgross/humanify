@@ -34,6 +34,42 @@ pub struct Layout {
     /// The split's modules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modules: Option<Vec<FossilLedgerModule>>,
+    /// Which names of the named texts are still the input's own. Absent
+    /// when the run could not compare its named text with its input, and
+    /// in a tree written before the record held it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_names: Option<InputNames>,
+}
+
+/// The names of a tree's named texts (the app text and the vendor
+/// bodies) that the next run does not take for names
+/// (`rename::prior_names` is the reader), each list sorted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputNames {
+    /// Names a binding still wears from the input, short enough to be
+    /// the minifier's.
+    pub leftover: Vec<String>,
+    /// Names that were refused once and that a run then arrived at by
+    /// itself: carried from then on.
+    pub kept: Vec<String>,
+}
+
+/// The `inputNames` of a layout file, without reading the rest of it;
+/// `None` when the file has none or is not a layout.
+// default: a file that is not a layout holds no record, like a layout
+// written before the record existed; the reader then judges the tree's
+// names by shape
+#[allow(clippy::disallowed_methods)]
+pub fn input_names_of(text: &str) -> Option<InputNames> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Names {
+        #[serde(default)]
+        input_names: Option<InputNames>,
+    }
+    serde_json::from_str::<Names>(text)
+        .ok()
+        .and_then(|n| n.input_names)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

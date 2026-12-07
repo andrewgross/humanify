@@ -623,5 +623,6 @@ pub fn layout_of(run: &Run<'_>) -> Result<Layout, LayoutError> {
         }),
         hash_version: ledger.map(|l| l.hash_version),
         modules: ledger.and_then(|l| l.fossil_modules.clone()),
+        input_names: None,
     })
 }

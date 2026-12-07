@@ -376,6 +376,14 @@ fn pipeline_body(
         > {
             let prior = load_prior_inputs(config, renderer)?;
             let mut naming_config = naming_config(config, &toolchain);
+            if let Some(tree) = prior.tree.as_ref() {
+                use humanify_ag_core::layout_record::LAYOUT_PATH;
+                use humanify_ag_core::rename::prior_names::PriorNameRule;
+                naming_config.prior_names = std::sync::Arc::new(PriorNameRule::of_previous_tree(
+                    tree.files.text(LAYOUT_PATH),
+                    naming_config.name_profile,
+                ));
+            }
             // The module step names each recorded module once, for its
             // wrapper and its file — offered whenever the toolchain offers
             // the module markers (the step checks they describe the bundle,
@@ -446,6 +454,7 @@ fn pipeline_body(
         split_method,
         failed_calls,
         prompt_window,
+        prior_rule,
         vendor_bodies,
     } = crate::output_tree::build_then_write(
         crate::output_tree::tree_for(Path::new(out_dir)),
@@ -516,6 +525,7 @@ fn pipeline_body(
                     input_link: input_link.as_ref(),
                     unbound,
                     vendor_bodies: &vendor_bodies,
+                    prior_rule,
                 },
                 renderer,
             )?;
@@ -678,6 +688,9 @@ struct Built {
     failed_calls: crate::provider_failures::ProviderFailures,
     prompt_window: usize,
     vendor_bodies: VendorBodyRun,
+    /// How the previous tree's names were judged (the stats file's
+    /// `minifiedLeftovers.priorNames.rule`).
+    prior_rule: &'static str,
 }
 
 /// Stages 3-12 into the output tree: unpack (the Bun adapter names its
@@ -813,6 +826,7 @@ fn build_tree(
         naming.failed_calls.naming += vendor_bodies.errors;
         drop(ph);
     }
+    let prior_names = std::sync::Arc::clone(&naming.config.prior_names);
     renderer.message(&format!(
         "Done! You can find your unminified code in {out_dir}"
     ));
@@ -826,7 +840,18 @@ fn build_tree(
     let mut split_method = None;
     let mut failed_calls = naming.failed_calls;
     failed_calls.vendor = unpacked.vendor_naming.batches_failed;
+    let input_names = last
+        .as_ref()
+        .and_then(|named| named.outcome.leftovers.as_ref())
+        .map(|app| {
+            humanify_ag_core::naming::passes::leftovers::input_names(
+                app,
+                vendor_bodies.leftovers.as_ref(),
+                &prior_names,
+            )
+        });
     let layout = last.as_ref().map(|named| crate::layout_stage::LayoutInput {
+        input_names: input_names.as_ref(),
         link: input_link_map,
         unpack: unpacked.origins.as_ref(),
         marks: &named.marks,
@@ -929,6 +954,7 @@ fn build_tree(
         failed_calls,
         prompt_window,
         vendor_bodies,
+        prior_rule: prior_names.label(),
     })
 }
 
@@ -1743,6 +1769,8 @@ struct RunLevelStats<'a> {
     unbound: &'a humanify_ag_core::unbound::UnboundReport,
     /// The vendor body naming's part of the `minifiedLeftovers` block.
     vendor_bodies: &'a VendorBodyRun,
+    /// How the previous tree's names were judged.
+    prior_rule: &'a str,
 }
 
 /// A record as a JSON value (the diagnostics' run-level blocks).
@@ -1799,6 +1827,7 @@ fn write_stats_json(
         vendor_bodies: run.vendor_bodies.leftovers.as_ref(),
         unbound_left: run.unbound.left.len(),
         unformatted_bodies: run.vendor_bodies.unformatted,
+        prior_rule: run.prior_rule,
     };
     stats.minified_leftovers = Some(leftovers.record());
     crate::writers::write_eval_stats(Path::new(dest), &stats)
@@ -1931,6 +1960,8 @@ fn naming_config(config: &Config, toolchain: &Toolchain) -> NamingConfig {
         layout: toolchain.layout.piece,
         module_wrappers: toolchain.module_wrappers.piece,
         name_profile: toolchain.name_profile.piece,
+        // Set by the caller once the previous tree is read.
+        prior_names: Default::default(),
         skip_libraries: config.library.skips_libraries(),
         reconcile_prior_diff: config.matching.reconcile_prior_diff,
         naming_floor: config.naming.naming_floor,

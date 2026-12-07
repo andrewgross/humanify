@@ -42,6 +42,7 @@ use oxc_semantic::{Semantic, SymbolId};
 use crate::modules::soundness::{EvalWithTaint, is_binding_eval_taint_frozen};
 use crate::rename::floor::is_below_floor_name;
 use crate::rename::name_profile::NameProfile;
+use crate::rename::prior_names::PriorNameRule;
 use crate::trail::{Anchor, Attempt, Outcome, StrategyTrail, Tier, TrailTarget};
 
 pub mod ledger;
@@ -71,6 +72,9 @@ pub enum RejectionReason {
     /// (library-names plan step 4): library-placed code keeps the
     /// minifier's names as-is, so nothing may rename it.
     LibraryPlaced,
+    /// The new name is one the previous run left as the minifier wrote
+    /// it ([`crate::rename::prior_names`]): no name to carry.
+    PriorLeftover,
 }
 
 impl RejectionReason {
@@ -87,6 +91,7 @@ impl RejectionReason {
             RejectionReason::StaleBinding => "stale-binding",
             RejectionReason::ExportedName => "exported-name",
             RejectionReason::LibraryPlaced => "library-placed",
+            RejectionReason::PriorLeftover => "prior-leftover",
         }
     }
 }
@@ -864,6 +869,13 @@ impl RenameState {
         b.refs.iter().chain(&b.violations).any(inside)
     }
 
+    /// Which prior names this state's carrying tiers are refused
+    /// ([`crate::rename::prior_names`]). Every later pass state built
+    /// from this one's trail refuses the same.
+    pub fn set_prior_name_rule(&mut self, rule: std::sync::Arc<PriorNameRule>) {
+        self.trail.prior_names.rule = rule;
+    }
+
     // -- the writers -------------------------------------------------------------
 
     /// `attemptValidatedRename`: validate and apply, recording the attempt
@@ -875,9 +887,42 @@ impl RenameState {
         spec: TrailSpec,
     ) -> RenameAttempt {
         let trail_binding = self.binding_in(request.scope, request.old_name);
-        let attempt = self.validate_and_apply(request, false);
+        let attempt = if self.refuses_prior_name(request, spec, trail_binding) {
+            RenameAttempt::rejected(RejectionReason::PriorLeftover)
+        } else {
+            self.validate_and_apply(request, false)
+        };
         self.record_standard(spec, trail_binding, request, attempt);
         attempt
+    }
+
+    /// Whether this attempt would carry a name the previous run left as
+    /// the minifier wrote it: a tier that applies prior names, asking to
+    /// replace the binding's name with one the run's rule refuses (a
+    /// binding that already wears the name is left alone: nothing is
+    /// carried there). The refusal is noted for the run's
+    /// end. The binding keeps its name and its place in the ask ledger, so
+    /// the passes that ask the model see it as not yet named.
+    fn refuses_prior_name(
+        &mut self,
+        request: RenameRequest<'_>,
+        spec: TrailSpec,
+        binding: Option<BindingId>,
+    ) -> bool {
+        let tier = match spec {
+            TrailSpec::Standard { tier, .. } | TrailSpec::CallerRecords { tier } => tier,
+            TrailSpec::Untrailed { .. } => return false,
+        };
+        let carry = &mut self.trail.prior_names;
+        if binding.is_none()
+            || request.old_name == request.new_name
+            || !tier.carries_prior_name()
+            || !carry.rule.refuses(request.new_name)
+        {
+            return false;
+        }
+        carry.refused.note(request.old_name, request.new_name);
+        true
     }
 
     /// [`Self::attempt_validated_rename`] for the restoration capture's
