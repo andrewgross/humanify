@@ -4,6 +4,8 @@
 
 mod kept;
 mod label;
+mod linediff;
+mod order;
 mod report;
 mod tree;
 mod truth;

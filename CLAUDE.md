@@ -302,7 +302,7 @@ fails. It compares the inputs unit by unit (every function and top-level
 statement, identifiers ignored) to find input code that is certainly
 unchanged, and reads each tree's `.humanify/layout.json` (the layout record,
 held to its tree by `cargo dev layout check` and by e2e) to know which
-input bytes each output line came from. Labels fall into five groups:
+input bytes each output line came from. Labels fall into six groups:
 
 - **real**: from input code that changed, is new or was removed, with no
   like line on the other side (a line at another indentation counts here);
@@ -312,7 +312,28 @@ input bytes each output line came from. Labels fall into five groups:
   changed input).
 - **kept**: from changed input code, but the other side has the same line
   under other names (same hunk, in order) or in another hunk. Part real
-  edit, part names that did not carry over.
+  edit, part names that did not carry over. Also `displaced`: a line of
+  unchanged input with the same text in the same file whose stretch changed
+  order with no other stretch of unchanged code in the file. It did not
+  move; the line diff paired lines of other code across it (a changed
+  function printed above it now and below it before) and charged these
+  lines instead of those. It is in this group because the lines the diff
+  would otherwise charge are the other side's same lines in another place,
+  which is what `kept-moved` is.
+- **input-moved**: from unchanged input that the input itself has in
+  another order. `input-reordered`: the line has the same text in the same
+  file on both sides, and every stretch of unchanged code it changed order
+  with comes from the same input file and changed order with it in the input
+  too (from 2.1.248 Bun reorders the statements of a chunk between versions,
+  and the pipeline prints them in input order). `input-regrouped`: the
+  line has the same text in another file, and the input has its statement
+  in another module (the layout record's `modules` list says which module
+  declares a statement's names; two modules of two versions are the same
+  module when each holds most of the other's unchanged statements). A
+  statement with no declared name, or whose names several modules declare,
+  stays `moved-file`. Also a require or export
+  line that such lines use and no changed or kept line does. Neither an
+  edit nor the pipeline's doing, so it is in neither `real` nor `noise`.
 - **noise**: from unchanged input (renamed, moved, printed differently,
   linker text reordered or renamed), and a require or export line that
   only noise lines use. `renamed-by-change` is the part of renamed whose
@@ -326,6 +347,17 @@ input bytes each output line came from. Labels fall into five groups:
 A require or export line is labelled last, from the labels of the changed
 lines that use it. Repeated input text is paired when its copies stand
 between the same unchanged neighbours in both versions.
+
+The changed lines are the minimal diff's (`diff --minimal`), file by file.
+A file pair that may differ by more than 500,000 lines is counted by the
+plain diff, because the minimal search does not finish on it (two hops of
+the stored walk: 2.1.241 → 2.1.242 and 2.1.247 → 2.1.248, both on
+`.humanify/humanified.js`). The bound is computed from the two texts alone
+(`difflabel::linediff`), so the same trees always get the same diff. The
+card lists such files in `lineDiff.plainFiles`; the report, the `eval score`
+summary and the walk report name them. A card with a file there compares
+only with a card that lists the same file: the plain diff charges more lines
+than the minimal one.
 
 `eval score` writes one label card per pair (`<v>.json`) and a summary table
 of the groups; the walk report shows the same groups per hop. There are no

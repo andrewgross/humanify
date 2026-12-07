@@ -239,7 +239,7 @@ fn placement_passes_app_markers_in_src_and_library_markers_in_vendor() {
 }
 
 #[test]
-fn stays_passes_a_vendor_file_that_kept_its_path_and_names_one_that_moved() {
+fn stays_passes_a_file_that_kept_its_path_and_names_one_that_moved() {
     let fresh = files(&[("vendor/lib_aaaaaaaa.js", "YAML-MARK")]);
     let kept = files(&[("vendor/lib_aaaaaaaa.js", "YAML-MARK v2")]);
     let moved = files(&[("vendor/lib_bbbbbbbb.js", "YAML-MARK v2")]);
@@ -253,7 +253,7 @@ fn stays_passes_a_vendor_file_that_kept_its_path_and_names_one_that_moved() {
     );
     assert_eq!(
         stays_failures(&marks, &fresh, &Files::new()),
-        vec!["unpack: no vendor file holds \"YAML-MARK\" in both releases"]
+        vec!["unpack: no file holds \"YAML-MARK\" in both releases"]
     );
 }
 
@@ -295,4 +295,60 @@ fn the_leftover_count_is_held_to_what_the_fixture_declares() {
         leftover_failures(Some(0), None),
         vec!["leftovers: the fresh run's stats file has no minifiedLeftovers block"]
     );
+}
+
+#[test]
+fn stays_reads_app_files_too() {
+    let fresh = files(&[("src/elapsed.js", "ELAPSED-MARK")]);
+    let moved = files(&[("vendor/ms/module-aaaaaaaa.js", "ELAPSED-MARK")]);
+    let marks = ["ELAPSED-MARK".to_string()];
+    assert!(stays_failures(&marks, &fresh, &fresh).is_empty());
+    assert_eq!(
+        stays_failures(&marks, &fresh, &moved),
+        vec![
+            "unpack: \"ELAPSED-MARK\" moved from src/elapsed.js to vendor/ms/module-aaaaaaaa.js across the release"
+        ]
+    );
+}
+
+#[test]
+fn stays_names_a_file_other_files_require_under_another_name() {
+    let holder = ("vendor/ms/module-aaaaaaaa.js", "DURATION-MARK");
+    let fresh = files(&[
+        holder,
+        (
+            "src/loader.js",
+            "const moduleAaaaaaaa = require(\"../vendor/ms/module-aaaaaaaa.js\");",
+        ),
+    ]);
+    let renamed = files(&[
+        holder,
+        (
+            "src/loader.js",
+            "const durationLib = require(\"../vendor/ms/module-aaaaaaaa.js\");",
+        ),
+    ]);
+    let marks = ["DURATION-MARK".to_string()];
+    assert!(stays_failures(&marks, &fresh, &fresh).is_empty());
+    assert_eq!(
+        stays_failures(&marks, &fresh, &renamed),
+        vec![
+            "unpack: vendor/ms/module-aaaaaaaa.js (\"DURATION-MARK\") is required as moduleAaaaaaaa before the release and as durationLib after it"
+        ]
+    );
+}
+
+#[test]
+fn stays_ignores_a_require_of_another_file_with_the_same_name() {
+    let fresh = files(&[
+        ("vendor/ms/index.js", "DURATION-MARK"),
+        ("src/a.js", "const ms = require(\"../vendor/ms/index.js\");"),
+        ("src/b.js", "const other = require(\"./index.js\");"),
+    ]);
+    let prior = files(&[
+        ("vendor/ms/index.js", "DURATION-MARK"),
+        ("src/a.js", "const ms = require(\"../vendor/ms/index.js\");"),
+        ("src/b.js", "const renamed = require(\"./index.js\");"),
+    ]);
+    assert!(stays_failures(&["DURATION-MARK".to_string()], &fresh, &prior).is_empty());
 }

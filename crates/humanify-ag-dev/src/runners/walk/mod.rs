@@ -15,8 +15,9 @@
 //! - `runs/<v>.hop.json`: THE per-hop record (exit, wall, peak RSS, boot,
 //!   prior); `runs/<v>-run.json` the run manifest; `runs/<v>.stats.json`,
 //!   `.stdout`, `.log`, `-boot.json`;
-//! - `cards/<a>__<b>.labels.json`, `.lines.json`: the label card and the
-//!   changed-line counts of hop a->b (the report's).
+//! - `cards/<a>__<b>.labels.json`, `.labels.lines.tsv`, `.lines.json`: the
+//!   label card, every changed line with its label, and the changed-line
+//!   counts of hop a->b (the report's).
 //!
 //! Rules it obeys: cold — no LLM cache, ever (rule 10); the model comes
 //! from the eval's pairs.json and the endpoint from the same resolver the

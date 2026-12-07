@@ -483,12 +483,15 @@ fn group_lines(card: &JsValue, group: &str) -> f64 {
 
 /// The per-pair table of changed lines by group, with a total row.
 fn group_table(cards: &[JsValue]) -> Vec<String> {
+    let heads: Vec<String> = GROUPS.iter().map(|g| format!("{g:>11}")).collect();
     let mut out = vec![format!(
-        "{:<18} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10}",
-        "pair", "changed", "real", "kept", "noise", "wiring", "unknown"
+        "{:<18} {:>10} {}",
+        "pair",
+        "changed",
+        heads.join(" ")
     )];
     let row = |name: &str, of: &dyn Fn(&str) -> f64| {
-        let cells: Vec<String> = GROUPS.iter().map(|g| format!("{:>10}", of(g))).collect();
+        let cells: Vec<String> = GROUPS.iter().map(|g| format!("{:>11}", of(g))).collect();
         let changed: f64 = GROUPS.iter().map(|g| of(g)).sum();
         format!("{name:<18} {changed:>10} {}", cells.join(" "))
     };
@@ -502,11 +505,28 @@ fn group_table(cards: &[JsValue]) -> Vec<String> {
     }));
     out.push(
         "lines outside .humanify/; real = from changed input code, kept = changed \
-         input code the other side also has (renamed or moved), noise = from \
-         unchanged input, wiring = require and export lines of unknown cause"
+         input code the other side also has (renamed or moved), input-moved = \
+         unchanged input code the input itself reordered, noise = from unchanged \
+         input, wiring = require and export lines of unknown cause"
             .into(),
     );
     out
+}
+
+/// The banner line of a card with files the plain diff counted: its
+/// totals compare only with a card that names the same files.
+fn plain_diff_note(card: &JsValue) -> Option<String> {
+    let JsValue::Array(files) = at(card, "lineDiff.plainFiles")? else {
+        return None;
+    };
+    let files: Vec<&str> = files.iter().filter_map(JsValue::as_str).collect();
+    (!files.is_empty()).then(|| {
+        format!(
+            "!! {}: counted by the plain diff, not the minimal one: {}",
+            str_at(card, "pair").unwrap_or(""),
+            files.join(", ")
+        )
+    })
 }
 
 /// A label's cards -> `summary.json` and the console text: the run-health
@@ -547,6 +567,7 @@ pub fn summarize(dir: &Path, label: &str, reference: &SelfHopReference) -> Resul
             short.join(", ")
         ));
     }
+    banner_lines.extend(cards.iter().filter_map(plain_diff_note));
     let (llm_digests, mut llm_lines) = llm_section(dir, &cards);
     let (matching_digests, matching_lines) = matching_section(dir, &cards);
     llm_lines.extend(matching_lines);

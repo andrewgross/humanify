@@ -3,8 +3,14 @@
 //! approximating one.
 //!
 //! - each fossil module ([`crate::twins::fossil`]) becomes ONE file;
-//! - a module matched to the prior release ([`super::fossil_match`])
-//!   inherits its prior file path VERBATIM;
+//! - a statement with one prior statement is written to that statement's
+//!   file ([`prior_home`]): a module goes where its own init was, a
+//!   statement glued to another module this release stays where it was,
+//!   and a library claim that comes, goes or changes package moves no such
+//!   statement ([`keep_prior_places`]);
+//! - a module whose init has no prior place and that is matched to the
+//!   prior release ([`super::fossil_match`]) inherits its prior file path
+//!   VERBATIM;
 //! - an unmatched module is named by its MODULE NAME, read back from its
 //!   lazy-init wrapper (`initColorUtils` → `color-utils.js`): the naming
 //!   stage's module step (`naming::module_names`) asked the model what the
@@ -28,8 +34,10 @@ use humanify_ag_model::js::{cmp_utf16, utf16_len};
 use serde_json::Value;
 
 use super::fossil_match::{FossilSignature, match_fossil_modules};
+use crate::modules::vendor_names::package_of_vendor_path;
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
 use crate::place::library_layout::is_synthetic_vendor_path;
+use crate::place::prior_moves::{HeldBack, ModuleChange, PriorPair};
 use crate::place::stems::{module_stem_of_wrapper, stem_of};
 use crate::place::trail::{PlacementTrail, TrailEntry};
 use crate::twins::fossil::{
@@ -70,12 +78,17 @@ pub struct FossilPlacement {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FossilStats {
     pub modules: usize,
+    /// Modules filed where their own init statement was in the prior
+    /// ([`prior_home`]).
+    pub init_kept_files: usize,
+    /// Modules filed in the file of the prior module the matcher paired
+    /// them with.
     pub inherited_files: usize,
     /// Unmatched modules that kept the one prior file their carried
     /// statements lived in ([`kept_prior_file`]).
     pub kept_files: usize,
-    /// Carried statements filed in their prior file although their module
-    /// went elsewhere ([`keep_carried_statements`]).
+    /// Paired statements filed in their prior file although their module
+    /// or their library region went elsewhere ([`keep_prior_places`]).
     pub kept_statements: usize,
     pub fresh_named_files: usize,
     /// Fresh files named by their module name (read back from the
@@ -94,6 +107,15 @@ pub struct FossilAssignment {
     /// Every fresh module with its final file — the next hop's match targets.
     pub fossil_modules: Vec<FossilLedgerModule>,
     pub stats: FossilStats,
+    /// Per statement: its one prior statement, when it has exactly one
+    /// (empty without a prior).
+    pub prior_pairs: Vec<Option<PriorPair>>,
+    /// Per statement: the file its library claim names, when the statement
+    /// was kept in its prior file instead (the load-time cycle guard may
+    /// release it there).
+    pub claimed: Vec<Option<String>>,
+    /// What keeping prior places cost the library placement.
+    pub held_back: HeldBack,
 }
 
 /// A set of strings that also records insertion order (the `used` path
@@ -705,9 +727,9 @@ pub struct FossilOptions<'t> {
     pub min_folder_files: usize,
     /// The placement trail to record into (`--diagnostics`), if armed.
     pub trail: Option<&'t mut PlacementTrail>,
-    /// The names mode's placed modules: `(module index, vendor path)` pre-filled before the
-    /// prior match — the index's path wins over anything the prior or a
-    /// fresh name would say, and seeds `used` so nothing claims it.
+    /// The names mode's placed modules: `(module index, vendor path)`. The
+    /// path is where the module's statements go unless they have a prior
+    /// place ([`prior_home`]); it seeds `used` so no fresh name claims it.
     pub library: &'t [(usize, String)],
     /// The names mode's neighbour runs: `(statement index, vendor path)`
     /// per statement that leaves a module which stays.
@@ -787,35 +809,6 @@ pub fn assign_fossil(
         &fresh_signatures(&extract, &mechanical_stems, &fresh_tokens),
     );
 
-    let mut used = OrderedSet::default();
-    used.add(FOSSIL_BOOTSTRAP_FILE);
-    let mut file_of_module: Vec<Option<String>> = vec![None; extract.modules.len()];
-    // The names mode's placed modules first: their vendor paths
-    // are the index's spelling, decided upstream of any match — the prior
-    // hop's ledger inherited the same path, so the two mechanisms agree;
-    // on a disagreement the index wins, never the model's fresh name.
-    for &(i, ref path) in options.library {
-        if i >= extract.modules.len() {
-            return Err(FossilSplitError::LibraryOutside { module: i });
-        }
-        let path = carried_content_name(i, path, &matched.matches, prior_modules, options.library)
-            .unwrap_or(path);
-        used.add(path);
-        file_of_module[i] = Some(path.to_string());
-    }
-    for &(fresh_idx, prior_idx) in &matched.matches {
-        if file_of_module[fresh_idx].is_some() {
-            continue;
-        }
-        let file = prior_modules[prior_idx].file.clone();
-        used.add(&file);
-        file_of_module[fresh_idx] = Some(file);
-    }
-    // A module the matcher left unpaired whose carried statements all
-    // lived in ONE prior file keeps that file: upstream split a
-    // prior module in two (an init-less group, glued to the next module,
-    // got its own init), the matcher pairs the prior with one half, and
-    // the other half — unchanged code — would otherwise move to a new file.
     let prior_layout = prior.filter(|p| p.hashes_current());
     let prior_files = prior_hash_files(prior_layout, prior_modules);
     // Names are read from the same per-statement layout as the hashes:
@@ -823,23 +816,28 @@ pub fn assign_fossil(
     let name_layout = prior_layout.filter(|p| layout_is_usable(p, prior_modules));
     let mut evidence = CarriedEvidence::new(body, hashes, &prior_files, name_layout);
     evidence.module_files = prior_modules.iter().map(|m| m.file.as_str()).collect();
-    let run_files = run_files(options.library_statements, options.library, &evidence, body)?;
-    for (_, path) in &run_files {
-        used.add(path);
-    }
-    let mut kept_tiers = matched.pair_tiers.clone();
-    let mut kept_files = 0;
-    for (i, module) in extract.modules.iter().enumerate() {
-        if file_of_module[i].is_some() {
-            continue;
-        }
-        if let Some(file) = kept_prior_file(module, &evidence) {
-            used.add(file);
-            file_of_module[i] = Some(file.to_string());
-            kept_tiers.insert(i, KEPT_BY_CONTENT);
-            kept_files += 1;
-        }
-    }
+    let homes: Vec<Option<&str>> = (0..body.len())
+        .map(|s| prior_home(&evidence, body, s))
+        .collect();
+    let regions = library_regions(&extract, options.library, options.library_statements, body)?;
+    let region_files = region_files(&regions, &homes);
+
+    let PriorPlaces {
+        mut used,
+        mut file_of_module,
+        kept_tiers,
+        init_kept,
+        inherited,
+        kept_files,
+    } = prior_places(&PriorPlacesInput {
+        extract: &extract,
+        homes: &homes,
+        library: options.library,
+        region_files: &region_files,
+        matched: &matched,
+        prior_modules,
+        evidence: &evidence,
+    });
     let mut placements = infer_fossil_placements(
         &extract.modules,
         body,
@@ -876,21 +874,22 @@ pub fn assign_fossil(
     for &s in &extract.eager_zone {
         assignment[s] = FOSSIL_BOOTSTRAP_FILE.to_string();
     }
-    let kept_statements = keep_carried_statements(
-        &CarriedInput {
+    let kept = keep_prior_places(
+        &PlacesInput {
             extract: &extract,
             body,
             evidence: &evidence,
-            final_file: &final_file,
-            library: options.library,
+            homes: &homes,
+            regions: &regions,
+            region_files: &region_files,
         },
         &mut assignment,
     );
-    // A run's statements leave their module last: the index's claim
-    // outranks the file a statement lived in before.
-    for (s, path) in &run_files {
-        assignment[*s] = path.clone();
-    }
+    let kept_statements = kept.kept;
+    let run_statements: HashSet<usize> = regions[options.library.len()..]
+        .iter()
+        .flat_map(|r| r.members.iter().copied())
+        .collect();
     if let Some(trail) = options.trail {
         record_fossil_trail(
             trail,
@@ -902,14 +901,19 @@ pub fn assign_fossil(
                 prior_files: &prior_files,
                 matched: &kept_tiers,
                 library: options.library,
-                runs: &run_files.iter().map(|(s, _)| *s).collect(),
+                runs: &run_statements,
+                held: &kept.claimed,
                 final_file: &final_file,
                 assignment: &assignment,
             },
         );
     }
+    let prior_pairs = prior_pairs(&extract, &evidence, &homes, prior_modules);
     Ok(FossilAssignment {
         assignment,
+        prior_pairs,
+        claimed: kept.claimed,
+        held_back: kept.held_back,
         fossil_modules: extract
             .modules
             .iter()
@@ -927,7 +931,8 @@ pub fn assign_fossil(
             .collect(),
         stats: FossilStats {
             modules: extract.modules.len(),
-            inherited_files: matched.matches.len(),
+            init_kept_files: init_kept,
+            inherited_files: inherited,
             kept_files,
             kept_statements,
             fresh_named_files: fresh_named,
@@ -939,33 +944,308 @@ pub fn assign_fossil(
     })
 }
 
-/// The prior path a library module keeps instead of its synthetic one.
-/// A synthetic vendor name is the module's own content key
-/// ([`is_synthetic_vendor_path`]), so one edit to the module renames its
-/// file, and every app file that loads it changes its `require` line and
-/// its module alias. When the matcher pairs the module with a prior
-/// module whose file is ALSO a synthetic name in the SAME package folder,
-/// and no other library module of this run claims that path, the module
-/// keeps it. An index-composed path (the index named the file) always
-/// wins, as does any path in another package.
-fn carried_content_name<'p>(
-    module: usize,
-    path: &str,
-    matches: &[(usize, usize)],
+/// What [`prior_places`] reads.
+struct PriorPlacesInput<'a, 'p> {
+    extract: &'a FossilExtract,
+    homes: &'a [Option<&'p str>],
+    library: &'a [(usize, String)],
+    region_files: &'a [String],
+    matched: &'a super::fossil_match::FossilMatchResult,
     prior_modules: &'p [FossilLedgerModule],
-    library: &[(usize, String)],
-) -> Option<&'p str> {
-    if !is_synthetic_vendor_path(path) {
+    evidence: &'a CarriedEvidence<'a, 'p>,
+}
+
+/// The modules filed by what the prior or the library placement says,
+/// before any fresh name.
+struct PriorPlaces {
+    used: OrderedSet,
+    file_of_module: Vec<Option<String>>,
+    /// Module → the trail tier that placed it.
+    kept_tiers: HashMap<usize, &'static str>,
+    init_kept: usize,
+    inherited: usize,
+    kept_files: usize,
+}
+
+/// Each module's file from the prior, in this order: where its own init
+/// was ([`prior_home`]); a claimed module's region file; the matched prior
+/// module's file, while that file has room; the file its carried
+/// statements name ([`kept_prior_file`]). `None` is left for a fresh name.
+fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
+    let modules = &input.extract.modules;
+    let mut out = PriorPlaces {
+        used: OrderedSet::default(),
+        file_of_module: vec![None; modules.len()],
+        kept_tiers: input.matched.pair_tiers.clone(),
+        init_kept: 0,
+        inherited: 0,
+        kept_files: 0,
+    };
+    out.used.add(FOSSIL_BOOTSTRAP_FILE);
+    // How many more modules each prior file can take: it held that many
+    // modules, and each init placed in it is one of them.
+    let mut room: HashMap<&str, usize> = HashMap::new();
+    for m in input.prior_modules {
+        *room.entry(m.file.as_str()).or_default() += 1;
+    }
+    // A module goes where its own init statement was: the init is the
+    // module, so its one prior statement outranks the module match (which
+    // pairs small modules by weak signals) and a library claim.
+    for (i, module) in modules.iter().enumerate() {
+        if let Some(home) = input.homes[module.init_index] {
+            out.used.add(home);
+            out.file_of_module[i] = Some(home.to_string());
+            if let Some(left) = room.get_mut(home) {
+                *left = left.saturating_sub(1);
+            }
+            out.init_kept += 1;
+        }
+    }
+    // The names mode's placed modules next: a claimed module with no
+    // prior place takes its region's file.
+    for file in input.region_files {
+        out.used.add(file);
+    }
+    for (region, &(i, _)) in input.library.iter().enumerate() {
+        if out.file_of_module[i].is_none() {
+            out.file_of_module[i] = Some(input.region_files[region].clone());
+        }
+    }
+    place_matched(input, &mut room, &mut out);
+    // A module the matcher left unpaired whose carried statements all
+    // lived in ONE prior file keeps that file: upstream split a
+    // prior module in two (an init-less group, glued to the next module,
+    // got its own init), the matcher pairs the prior with one half, and
+    // the other half — unchanged code — would otherwise move to a new file.
+    for (i, module) in modules.iter().enumerate() {
+        if out.file_of_module[i].is_some() {
+            continue;
+        }
+        if let Some(file) = kept_prior_file(module, input.evidence) {
+            out.used.add(file);
+            out.file_of_module[i] = Some(file.to_string());
+            out.kept_tiers.insert(i, KEPT_BY_CONTENT);
+            out.kept_files += 1;
+        }
+    }
+    out
+}
+
+/// The module match's part of [`prior_places`]: a matched module with no
+/// file yet takes the prior module's, while that file has `room`.
+fn place_matched<'p>(
+    input: &PriorPlacesInput<'_, 'p>,
+    room: &mut HashMap<&'p str, usize>,
+    out: &mut PriorPlaces,
+) {
+    for &(fresh_idx, prior_idx) in &input.matched.matches {
+        let file = input.prior_modules[prior_idx].file.as_str();
+        if let Some(placed) = &out.file_of_module[fresh_idx] {
+            if placed != file {
+                out.kept_tiers.insert(fresh_idx, KEPT_BY_INIT);
+            }
+            continue;
+        }
+        // Every init the prior file held lives on in another module: the
+        // match paired this module with a module that is already here.
+        let left = room.entry(file).or_default();
+        if *left == 0 {
+            out.kept_tiers.remove(&fresh_idx);
+            continue;
+        }
+        *left -= 1;
+        out.used.add(file);
+        out.file_of_module[fresh_idx] = Some(file.to_string());
+        out.inherited += 1;
+    }
+    for (i, placed) in out.file_of_module.iter().enumerate() {
+        if placed.is_some() && !out.kept_tiers.contains_key(&i) {
+            out.kept_tiers.insert(i, KEPT_BY_INIT);
+        }
+    }
+}
+
+/// Every statement's one prior statement ([`prior_home`]: the hash this
+/// bundle holds once, else the names), with what upstream did to its
+/// module: the prior module is the one module holding the statement's
+/// hash. Empty without prior evidence.
+fn prior_pairs(
+    extract: &FossilExtract,
+    evidence: &CarriedEvidence<'_, '_>,
+    homes: &[Option<&str>],
+    prior_modules: &[FossilLedgerModule],
+) -> Vec<Option<PriorPair>> {
+    if evidence.prior_files.is_empty() {
+        return Vec::new();
+    }
+    let mut prior_module: HashMap<&str, Option<usize>> = HashMap::new();
+    for (i, m) in prior_modules.iter().enumerate() {
+        for h in &m.hashes {
+            prior_module
+                .entry(h.as_str())
+                .and_modify(|held| *held = held.filter(|&j| j == i))
+                .or_insert(Some(i));
+        }
+    }
+    let mut out = vec![None; evidence.hashes.len()];
+    let mut pair = |s: usize, fresh: Option<&FossilModule>| {
+        let Some(file) = homes[s] else {
+            return;
+        };
+        let by_hash = evidence.by_hash(s).is_some() && evidence.hash_is_unique(s);
+        let prior = prior_module
+            .get(evidence.hashes[s].as_str())
+            .copied()
+            .flatten()
+            .filter(|_| by_hash);
+        let module = match (fresh, prior) {
+            (Some(fresh), Some(prior)) => {
+                if same_module(&fresh.hashes, &prior_modules[prior].hashes) {
+                    ModuleChange::Same
+                } else {
+                    ModuleChange::Regrouped
+                }
+            }
+            _ => ModuleChange::Unknown,
+        };
+        out[s] = Some(PriorPair {
+            file: file.to_string(),
+            module,
+        });
+    };
+    for module in &extract.modules {
+        for &s in &module.statements {
+            pair(s, Some(module));
+        }
+    }
+    for &s in &extract.eager_zone {
+        pair(s, None);
+    }
+    out
+}
+
+/// Do two modules share at least half their statement hashes (multiset
+/// Jaccard over the two SORTED hash lists)?
+fn same_module(fresh: &[String], prior: &[String]) -> bool {
+    crate::similarity::sorted_jaccard(fresh, prior) >= 0.5
+}
+
+/// The file a statement with one prior statement is written to: that
+/// statement's. The ONE answer to "does this statement keep its prior
+/// place" — a module's file (through its init), a library region's file
+/// (through its members) and every single statement read it here. The
+/// entry file is no home: it is the eager zone's, and code that left the
+/// eager zone runs when its module does. An export registration has no
+/// home of its own either: its shape repeats for every module with the
+/// same number of exports, so its hash pairs it with another module's,
+/// and it goes where its namespace goes ([`follow_namespaces`]).
+fn prior_home<'p>(evidence: &CarriedEvidence<'_, 'p>, body: &[Value], s: usize) -> Option<&'p str> {
+    if export_registration_target(&body[s]).is_some() {
         return None;
     }
-    let &(_, prior) = matches.iter().find(|&&(fresh, _)| fresh == module)?;
-    let prior_path = prior_modules.get(prior)?.file.as_str();
-    (prior_path != path
-        && is_synthetic_vendor_path(prior_path)
-        && folder_of_path(prior_path) == folder_of_path(path)
-        && !library.iter().any(|(_, p)| p == prior_path))
-    .then_some(prior_path)
+    evidence
+        .prior_file(s, true)
+        .filter(|file| *file != FOSSIL_BOOTSTRAP_FILE)
 }
+
+/// One library region of this run: a wholly claimed module or a
+/// neighbour run, with the path the planner gave it (a name made from its
+/// content unless the index named the file).
+struct Region<'a> {
+    path: &'a str,
+    /// Statement order.
+    members: Vec<usize>,
+}
+
+/// The run's regions: the placed modules in `library` order, then the
+/// neighbour runs by path.
+fn library_regions<'a>(
+    extract: &FossilExtract,
+    library: &'a [(usize, String)],
+    statements: &'a [(usize, String)],
+    body: &[Value],
+) -> Result<Vec<Region<'a>>, FossilSplitError> {
+    let mut regions = Vec::with_capacity(library.len());
+    for (module, path) in library {
+        let Some(found) = extract.modules.get(*module) else {
+            return Err(FossilSplitError::LibraryOutside { module: *module });
+        };
+        regions.push(Region {
+            path,
+            members: found.statements.clone(),
+        });
+    }
+    if let Some(&(statement, _)) = statements.iter().find(|(s, _)| *s >= body.len()) {
+        return Err(FossilSplitError::RunOutside { statement });
+    }
+    let mut by_path: std::collections::BTreeMap<&str, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (s, path) in statements {
+        by_path.entry(path.as_str()).or_default().push(*s);
+    }
+    for (path, mut members) in by_path {
+        members.sort_unstable();
+        regions.push(Region { path, members });
+    }
+    Ok(regions)
+}
+
+/// The file of each region's statements that have no prior place. A
+/// region is named by its own content, so one edited or added statement
+/// renames it; a region whose members lived in a prior file that is also
+/// a content name in the same package folder is that file's successor and
+/// takes its path (the one most of those members lived in). One region per
+/// prior file — the one with the most members from it — and no path the
+/// planner gave a region of this run.
+fn region_files(regions: &[Region<'_>], homes: &[Option<&str>]) -> Vec<String> {
+    let planned: HashSet<&str> = regions.iter().map(|r| r.path).collect();
+    let wants: Vec<Option<(&str, usize)>> = regions
+        .iter()
+        .map(|region| predecessor(region, homes).filter(|(file, _)| !planned.contains(file)))
+        .collect();
+    let mut winner: HashMap<&str, (usize, usize)> = HashMap::new();
+    for (i, want) in wants.iter().enumerate() {
+        let Some((file, votes)) = *want else { continue };
+        if winner.get(file).is_none_or(|&(most, _)| votes > most) {
+            winner.insert(file, (votes, i));
+        }
+    }
+    regions
+        .iter()
+        .zip(&wants)
+        .enumerate()
+        .map(|(i, (region, want))| match want {
+            Some((file, _)) if winner[file].1 == i => file.to_string(),
+            _ => region.path.to_string(),
+        })
+        .collect()
+}
+
+/// The prior content-named file of the region's package folder that most
+/// of its placed members lived in (the first such file on a tie), with
+/// how many did.
+fn predecessor<'p>(region: &Region<'_>, homes: &[Option<&'p str>]) -> Option<(&'p str, usize)> {
+    if !is_synthetic_vendor_path(region.path) {
+        return None;
+    }
+    let folder = folder_of_path(region.path);
+    let mut votes: Vec<(&'p str, usize)> = Vec::new();
+    for &s in &region.members {
+        if let Some(home) = homes[s]
+            && home != region.path
+            && is_synthetic_vendor_path(home)
+            && folder_of_path(home) == folder
+        {
+            bump(&mut votes, &home);
+        }
+    }
+    let most = votes.iter().map(|&(_, n)| n).max()?;
+    votes.into_iter().find(|&(_, n)| n == most)
+}
+
+/// The trail tier of a module filed where its own init was, when the
+/// module match said nothing or another file.
+const KEPT_BY_INIT: &str = "kept-by-init";
 
 /// The trail tier of a module placed by [`kept_prior_file`].
 const KEPT_BY_CONTENT: &str = "kept-by-content";
@@ -1131,12 +1411,6 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         file
     }
 
-    /// Did the prior file hold a neighbour run's statements: a content
-    /// name under `vendor/` that is no prior module's file?
-    fn is_run_file(&self, prior: &str) -> bool {
-        is_synthetic_vendor_path(prior) && !self.module_files.contains(prior)
-    }
-
     /// The statement's prior file: its hash when the prior held it in one
     /// file (and, with `unique_hash`, this bundle holds it once), else
     /// its names.
@@ -1204,59 +1478,92 @@ fn kept_prior_file<'p>(
     }
 }
 
-/// What [`keep_carried_statements`] reads.
-struct CarriedInput<'a, 'p> {
+/// What [`keep_prior_places`] reads.
+struct PlacesInput<'a, 'p> {
     extract: &'a FossilExtract,
     body: &'a [Value],
     evidence: &'a CarriedEvidence<'a, 'p>,
-    final_file: &'a [String],
-    library: &'a [(usize, String)],
+    homes: &'a [Option<&'p str>],
+    regions: &'a [Region<'a>],
+    region_files: &'a [String],
 }
 
-/// Is `file` a path a carried statement may be filed back into? Library
-/// paths belong to the library placement (the index decides them), and
-/// the entry file to the eager zone.
+/// What [`keep_prior_places`] did.
+struct KeptPlaces {
+    /// Statements filed in their prior file instead of their module's or
+    /// their region's.
+    kept: usize,
+    claimed: Vec<Option<String>>,
+    held_back: HeldBack,
+}
+
+/// Is `file` a path an unmatched module may take by its statements'
+/// majority? Library paths are the library placement's to give, and the
+/// entry file is the eager zone's.
 fn app_module_file(file: &str) -> bool {
     !file.starts_with("vendor/") && file != FOSSIL_BOOTSTRAP_FILE
 }
 
-/// Every carried statement — a hash this bundle holds once and the prior
-/// held in exactly ONE file — goes back to that file when its module went
-/// to another. The
-/// markers cut a module at its init, so an init-less run of declarations
-/// is glued to whichever module the bundler emits next; when the bundler
-/// emits another module in between, or a new init appears, the run joins
-/// a different module and would change file although no statement in it
-/// changed. The module's own init stays with the module, as do library
-/// modules and statements whose prior file was a library module's path or
-/// the entry. A statement the prior held in a neighbour run's file goes
-/// back there too: a claim that comes and goes between releases moves no
-/// unchanged code. Returns how many statements were refiled.
-fn keep_carried_statements(input: &CarriedInput, assignment: &mut [String]) -> usize {
-    // The hash is rename-blind, so small shapes collide: a statement is
-    // the prior's by hash only when this bundle holds its hash once, and
-    // otherwise by its names.
-    let mut kept = 0;
-    for (i, module) in input.extract.modules.iter().enumerate() {
-        let file = input.final_file[i].as_str();
-        if !app_module_file(file) || input.library.iter().any(|&(lib, _)| lib == i) {
-            continue;
-        }
-        for &s in &module.statements {
-            if s == module.init_index {
-                continue;
+/// The per-statement half of the placement, over an `assignment` that
+/// holds each module's file: a library region's statements go to the
+/// region's file, and then every statement with a prior place
+/// ([`prior_home`]) goes back to it — whatever module the markers glue it
+/// to this release (an init-less run of declarations joins whichever
+/// module the bundler emits next), and whatever the library index now
+/// claims it for (a claim that comes, goes or changes package between
+/// releases moves no unchanged code). A module's init is the module's
+/// file and is left alone. New and changed statements have no prior place
+/// and stay where the module or the region put them.
+fn keep_prior_places(input: &PlacesInput, assignment: &mut [String]) -> KeptPlaces {
+    let mut claimed: Vec<Option<String>> = vec![None; assignment.len()];
+    let mut is_init = vec![false; assignment.len()];
+    for module in &input.extract.modules {
+        is_init[module.init_index] = true;
+    }
+    for (region, file) in input.regions.iter().zip(input.region_files) {
+        for &s in &region.members {
+            claimed[s] = Some(file.clone());
+            if !is_init[s] {
+                assignment[s] = file.clone();
             }
-            let Some(prior) = input.evidence.prior_file(s, true) else {
-                continue;
-            };
-            if prior != file && (app_module_file(prior) || input.evidence.is_run_file(prior)) {
-                assignment[s] = prior.to_string();
+        }
+    }
+    let mut kept = 0;
+    for module in &input.extract.modules {
+        let file = assignment[module.init_index].clone();
+        for &s in &module.statements {
+            if let Some(home) = input.homes[s].filter(|home| !is_init[s] && *home != assignment[s])
+            {
+                assignment[s] = home.to_string();
                 kept += 1;
             }
         }
-        kept += follow_namespaces(input, module, file, assignment);
+        kept += follow_namespaces(input, module, &file, assignment);
     }
-    kept
+    let mut held_back = HeldBack::default();
+    for (s, file) in assignment.iter().enumerate() {
+        match claimed[s].take() {
+            Some(region) if region != *file => {
+                match (
+                    package_of_vendor_path(file),
+                    package_of_vendor_path(&region),
+                ) {
+                    (None, _) => held_back.in_app += 1,
+                    (Some(at), Some(wanted)) if at == wanted => held_back.in_prior_vendor_file += 1,
+                    _ => held_back.in_other_package += 1,
+                }
+                claimed[s] = Some(region);
+            }
+            Some(_) => {}
+            None if file.starts_with("vendor/") => held_back.vendor_unclaimed += 1,
+            None => {}
+        }
+    }
+    KeptPlaces {
+        kept,
+        claimed,
+        held_back,
+    }
 }
 
 /// An export registration (`register(ns, { name: () => binding })`) goes
@@ -1265,7 +1572,7 @@ fn keep_carried_statements(input: &CarriedInput, assignment: &mut [String]) -> u
 /// every module with the same number of exports, so its hash never says
 /// which file it came from. Returns how many were refiled.
 fn follow_namespaces(
-    input: &CarriedInput,
+    input: &PlacesInput,
     module: &FossilModule,
     file: &str,
     assignment: &mut [String],
@@ -1288,68 +1595,11 @@ fn follow_namespaces(
     kept
 }
 
-/// The trail tier of a statement placed by [`keep_carried_statements`].
+/// The trail tier of a statement placed by [`keep_prior_places`].
 const KEPT_STATEMENT: &str = "fossil:kept-statement";
 
 /// The trail tier of a statement a neighbour run moved.
 const RUN_STATEMENT: &str = "library-run";
-
-/// The file of every statement a neighbour run moves, statement order.
-/// A run is named by its own content, so one edit renames its file; when
-/// more than half of its statements lived in ONE prior file that is also
-/// a content name in the same package folder, and no library placement of
-/// this run takes that path, the run keeps it (as an edited library
-/// module does, [`carried_content_name`]).
-fn run_files(
-    statements: &[(usize, String)],
-    library: &[(usize, String)],
-    evidence: &CarriedEvidence<'_, '_>,
-    body: &[Value],
-) -> Result<Vec<(usize, String)>, FossilSplitError> {
-    if let Some(&(statement, _)) = statements.iter().find(|(s, _)| *s >= body.len()) {
-        return Err(FossilSplitError::RunOutside { statement });
-    }
-    let mut by_path: std::collections::BTreeMap<&str, Vec<usize>> =
-        std::collections::BTreeMap::new();
-    for (s, path) in statements {
-        by_path.entry(path.as_str()).or_default().push(*s);
-    }
-    let taken =
-        |prior: &str| by_path.contains_key(prior) || library.iter().any(|(_, p)| p == prior);
-    let mut out: Vec<(usize, String)> = Vec::new();
-    for (path, members) in &by_path {
-        let kept = carried_run_name(path, members, evidence).filter(|prior| !taken(prior));
-        let file = kept.unwrap_or(path);
-        out.extend(members.iter().map(|&s| (s, file.to_string())));
-    }
-    out.sort();
-    Ok(out)
-}
-
-/// The one prior file more than half of a run's statements lived in, when
-/// it is a content name in the run's package folder.
-fn carried_run_name<'p>(
-    path: &str,
-    members: &[usize],
-    evidence: &CarriedEvidence<'_, 'p>,
-) -> Option<&'p str> {
-    if !is_synthetic_vendor_path(path) {
-        return None;
-    }
-    let mut votes: Vec<(&'p str, usize)> = Vec::new();
-    for &s in members {
-        let Some(f) = evidence.prior_file(s, true) else {
-            continue;
-        };
-        bump(&mut votes, &f);
-    }
-    let &(prior, n) = votes.iter().max_by_key(|&&(_, n)| n)?;
-    (n * 2 > members.len()
-        && prior != path
-        && is_synthetic_vendor_path(prior)
-        && folder_of_path(prior) == folder_of_path(path))
-    .then_some(prior)
-}
 
 struct FossilTrailInput<'a> {
     extract: &'a FossilExtract,
@@ -1361,8 +1611,10 @@ struct FossilTrailInput<'a> {
     /// The names mode's pre-filled modules: they record their
     /// own tier so the trail is the one record of what the index moved.
     library: &'a [(usize, String)],
-    /// The statements a neighbour run moved.
+    /// The statements of neighbour runs.
     runs: &'a HashSet<usize>,
+    /// Per statement: the claimed file it was kept out of, if any.
+    held: &'a [Option<String>],
     final_file: &'a [String],
     /// The per-statement files, kept statements included.
     assignment: &'a [String],
@@ -1373,7 +1625,8 @@ struct FossilTrailInput<'a> {
 /// statement's hash (ambiguous = no evidence).
 fn record_fossil_trail(trail: &mut PlacementTrail, input: &FossilTrailInput) {
     for (i, module) in input.extract.modules.iter().enumerate() {
-        let placed_by = if input.library.iter().any(|&(lib, _)| lib == i) {
+        let library = input.library.iter().any(|&(lib, _)| lib == i);
+        let placed_by = if library && input.final_file[i].starts_with("vendor/") {
             "library-index".to_string()
         } else {
             match input.matched.get(&i) {
@@ -1393,7 +1646,7 @@ fn record_fossil_trail(trail: &mut PlacementTrail, input: &FossilTrailInput) {
                 index: s,
                 span: Some(input.spans[s]),
                 names: declared_names(&input.body[s]),
-                placed_by: if input.runs.contains(&s) {
+                placed_by: if input.runs.contains(&s) && input.held[s].is_none() {
                     RUN_STATEMENT.to_string()
                 } else if input.assignment[s] == input.final_file[i] {
                     placed_by.clone()

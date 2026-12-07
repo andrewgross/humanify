@@ -17,6 +17,7 @@ use crate::place::input::{SplitInput, SplitInputError, split_input_with_original
 use crate::place::ledger::{SplitLedger, StableSplitLedger};
 use crate::place::method::{MarkerOffer, SplitChoice, bundle_marker_coverage, choose_split_method};
 use crate::place::placement_dump::{PlaceError, Placed, PlacementGate, Regime, assign_regime};
+use crate::place::prior_moves::{PriorMoves, count_prior_moves};
 use crate::place::tiers::{PlacementSwitches, PriorCarry, TierStats};
 use crate::place::trail::PlacementTrail;
 use crate::rename::validated::scopes::BabelScopes;
@@ -25,7 +26,7 @@ use super::align::AlignSwitches;
 use super::cjs::{
     EmitError, RunnableInput, WrapperView, emit_runnable_cjs, load_graph, wrapper_view,
 };
-use super::cycle_guard::{CycleRepair, break_load_time_cycles};
+use super::cycle_guard::{CycleRepair, app_or_claimed, break_load_time_cycles};
 use super::entry_order::read_prior_entry_order;
 use super::import_alias::read_prior_import_aliases;
 use super::load_order::{LoadOrderFacts, bundle_load_order_facts};
@@ -156,6 +157,9 @@ pub struct SplitStats {
     pub files: usize,
     pub folders: usize,
     pub tiers: TierStats,
+    /// Statements filed away from their prior file (the module split with
+    /// a prior; None otherwise).
+    pub prior_moves: Option<PriorMoves>,
 }
 
 /// What the split stage hands on.
@@ -337,6 +341,9 @@ pub fn stable_split(
         summary,
         fossil_modules,
         tier_stats,
+        prior_pairs,
+        claimed,
+        held_back,
     } = assign_regime(
         &input,
         shipped,
@@ -423,13 +430,21 @@ pub fn stable_split(
     };
     drop(ph);
     let mut written = write_split(&ctx, &assignment)?;
-    let guarded = guard_load_time_cycles(&ctx, &assignment, &written)?;
+    let guarded = guard_load_time_cycles(&ctx, &assignment, &claimed, &written)?;
+    let count = |assignment: &[String]| PriorMoves {
+        held_back,
+        ..count_prior_moves(&prior_pairs, assignment)
+    };
+    let mut prior_moves = (!prior_pairs.is_empty()).then(|| count(&assignment));
     let cycle_moves = match guarded {
         Some((repair, rewritten)) => {
             for (s, _, to) in &repair.moved {
                 trail.moved_by_cycle_guard(*s, to);
             }
             written = rewritten;
+            if prior_moves.is_some() {
+                prior_moves = Some(count(&repair.assignment));
+            }
             repair.moved
         }
         None => Vec::new(),
@@ -444,6 +459,7 @@ pub fn stable_split(
     ledger.fossil_modules = fossil_modules;
     let stats = SplitStats {
         tiers: tier_stats,
+        prior_moves,
         ..stats
     };
     // Only a runnable emit exports the accessors the bridges read; a
@@ -592,6 +608,7 @@ fn write_split(ctx: &WriteContext<'_, '_>, assignment: &[String]) -> Result<Writ
         files: review.files.len(),
         folders: folders.len(),
         tiers: TierStats::default(),
+        prior_moves: None,
     };
     drop(ph);
     let _ph = phase("split:runnable-cjs");
@@ -667,13 +684,17 @@ fn runnable_input<'s, 'a>(
 }
 
 /// The load-time cycle guard ([`super::cycle_guard`]): when the runnable
-/// emit declined on a load-time cycle between files, move the fewest app
-/// statements that break it and write the split again. None: no cycle,
-/// or none the guard can break (the emit's decline stands, and the run
-/// fails on it).
+/// emit declined on a load-time cycle between files, move the fewest
+/// statements that break it and write the split again. An app statement
+/// may join another app file; a statement kept in its prior file against
+/// a library claim (`claimed`) may be released to the claimed file — a
+/// tree that loads comes before a statement's prior place. None: no
+/// cycle, or none the guard can break (the emit's decline stands, and
+/// the run fails on it).
 fn guard_load_time_cycles(
     ctx: &WriteContext<'_, '_>,
     assignment: &[String],
+    claimed: &[Option<String>],
     written: &Written,
 ) -> Result<Option<(CycleRepair, Written)>, SplitError> {
     let (Some(scopes), Some(Err(decline))) = (ctx.scopes, &written.runnable) else {
@@ -686,10 +707,7 @@ fn guard_load_time_cycles(
     let Ok(graph) = load_graph(&input) else {
         return Ok(None);
     };
-    let vendor = format!("{}/", crate::place::layout::VENDOR_DIR);
-    let app_only =
-        |_: usize, from: &str, to: &str| !from.starts_with(&vendor) && !to.starts_with(&vendor);
-    let Some(repair) = break_load_time_cycles(assignment, &graph, &app_only) else {
+    let Some(repair) = break_load_time_cycles(assignment, &graph, &app_or_claimed(claimed)) else {
         return Ok(None);
     };
     let rewritten = write_split(ctx, &repair.assignment)?;

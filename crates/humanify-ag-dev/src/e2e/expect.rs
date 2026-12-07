@@ -9,8 +9,8 @@
 //! - `splitMethod` — the fresh run's stats file `splitMethod.method`;
 //! - `apart` — marker pairs that must sit in DIFFERENT files of `src/`;
 //! - `assets` — app text asset files expected in the fresh tree;
-//! - `stays` — markers whose vendor/ file keeps its path across the
-//!   release;
+//! - `stays` — markers whose file (under `src/` or `vendor/`) keeps its
+//!   path across the release, and the name other files require it under;
 //! - `sameLines` — markers whose lines in `src/` read the same in the fresh
 //!   tree and in the next release's tree;
 //! - `notRenamedLeftovers` — the fresh run's count of identifiers that
@@ -257,7 +257,49 @@ pub fn placement_failures(
     out
 }
 
-/// Each `stays` marker whose vendor file moved between the two releases.
+/// The file a `require("<spec>")` written in `importer` names.
+fn required_file(importer: &str, spec: &str) -> String {
+    let mut parts: Vec<&str> = importer.split('/').collect();
+    parts.pop();
+    for part in spec.split('/') {
+        match part {
+            "." | "" => {}
+            ".." => {
+                parts.pop();
+            }
+            name => parts.push(name),
+        }
+    }
+    parts.join("/")
+}
+
+/// The names the tree's files bind `file` to in a `<name> = require(...)`
+/// line, sorted.
+fn require_aliases(files: &Files, file: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (importer, text) in files {
+        for line in text.lines() {
+            let Some((head, rest)) = line.split_once(" = require(\"") else {
+                continue;
+            };
+            let Some((spec, _)) = rest.split_once('"') else {
+                continue;
+            };
+            if required_file(importer, spec) != file {
+                continue;
+            }
+            if let Some(alias) = head.split_whitespace().last() {
+                out.push(alias.to_string());
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Each `stays` marker whose file moved between the two releases, or whose
+/// file the other files require under another name after it.
 pub fn stays_failures(markers: &[String], fresh: &Files, prior: &Files) -> Vec<String> {
     let mut out = Vec::new();
     for m in markers {
@@ -265,10 +307,17 @@ pub fn stays_failures(markers: &[String], fresh: &Files, prior: &Files) -> Vec<S
             (Some(a), Some(b)) if a != b => out.push(format!(
                 "unpack: \"{m}\" moved from {a} to {b} across the release"
             )),
-            (Some(_), Some(_)) => {}
-            _ => out.push(format!(
-                "unpack: no vendor file holds \"{m}\" in both releases"
-            )),
+            (Some(file), Some(_)) => {
+                let (before, after) = (require_aliases(fresh, file), require_aliases(prior, file));
+                if before != after {
+                    out.push(format!(
+                        "unpack: {file} (\"{m}\") is required as {} before the release and as {} after it",
+                        before.join(", "),
+                        after.join(", ")
+                    ));
+                }
+            }
+            _ => out.push(format!("unpack: no file holds \"{m}\" in both releases")),
         }
     }
     out

@@ -67,9 +67,25 @@ fn a_require_and_an_export_used_only_by_noise_follow_the_noise() {
 }
 
 #[test]
+fn a_require_and_an_export_used_by_code_the_input_moved_are_there_for_the_move() {
+    assert_eq!(
+        wiring_labels(Some(Label::InputReordered), None),
+        (Label::RequireForInputMove, Label::ExportForInputMove)
+    );
+    assert_eq!(
+        wiring_labels(Some(Label::InputReordered), Some(Label::KeptMoved)).1,
+        Label::ExportForKept
+    );
+}
+
+#[test]
 fn a_user_that_is_not_in_the_diff_says_nothing() {
     assert_eq!(
         wiring_labels(None, None),
+        (Label::RequireEdge, Label::Export)
+    );
+    assert_eq!(
+        wiring_labels(Some(Label::Displaced), None),
         (Label::RequireEdge, Label::Export)
     );
 }
