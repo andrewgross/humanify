@@ -103,7 +103,7 @@ reconcile of the bundle and the family permute alike, so a departed
 module's init name is not handed to a look-alike; the refused wrapper is
 asked about like a new module's. A wrapper left unnamed whose init is the
 prior's statement by its unique hash, or whose module's other statements
-kept names one prior file declared, takes that prior init name first
+kept names one prior module declared, takes that prior init name first
 (`init_identity::carry_by_own_statements`).
 
 Stage 9 also names class-PRIVATE members (exp224,

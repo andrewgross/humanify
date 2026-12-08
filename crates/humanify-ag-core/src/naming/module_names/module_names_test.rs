@@ -1255,6 +1255,14 @@ fn prior_inits_of(prior: &str) -> crate::naming::module_names::PriorModuleCarry 
                     init_name: m.init_name.clone(),
                     app: true,
                     file: file_of(m),
+                    declared: m.declared[..m.declared.len() - 1].to_vec(),
+                    loads: {
+                        let mut loads: Vec<String> = (m.imports.iter())
+                            .map(|&k| extract.modules[k].init_name.clone())
+                            .collect();
+                        loads.sort();
+                        loads
+                    },
                 },
             )
             .collect(),
@@ -1679,6 +1687,85 @@ fn a_small_edited_module_keeps_its_init_name_by_the_name_its_function_kept() {
     assert_eq!(wrapper_after(&code, "picker-open"), "initPickerState");
     assert_eq!(report.identity.by_statement_names.len(), 1, "{report:?}");
     assert!(report.init_names.shipped.name_only.is_empty(), "{report:?}");
+}
+
+/// [`SMALL_MODULE`]'s picker module gone and, in its place, a new module
+/// of four functions and an empty setup body. One of the four is, to the
+/// function matcher, the prior modal function with an edit: a look-alike.
+const BIG_NEW_MODULE: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function z1() {\n  return \"lead-in\";\n}\n\
+var Gy = W(() => {\n  z1();\n});\n\
+function n1(x) {\n  return { x, kind: \"brand-new\" };\n}\n\
+function n2(x) {\n  return n1(x).kind.length > 3;\n}\n\
+function n3(x) {\n  return [n2(x), \"brand-newer\"];\n}\n\
+function a1(x) {\n  let y = x + \"modal-open\";\n  if (y.length > 4) {\n    return y.slice(2);\n  }\n  return [y, x];\n}\n\
+var Gn = W(() => {});\n";
+
+#[test]
+fn one_carried_name_in_a_large_module_does_not_name_its_init() {
+    let prior = run(SMALL_MODULE, None, &ModuleProvider::new(setup_or_start))
+        .code
+        .expect("shipped");
+    let out = run_with_prior_modules(
+        BIG_NEW_MODULE,
+        &prior,
+        &ModuleProvider::new(|entry| entry.contains("brand-new").then_some("brand-new-thing")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(
+        wrapper_after(&code, "brand-newer"),
+        "initBrandNewThing",
+        "one statement of four kept a prior name: that is one look-alike, not the module\n{code}\n{report:?}"
+    );
+    assert!(report.identity.by_statement_names.is_empty(), "{report:?}");
+}
+
+/// Three modules and two barrels that each start two of them. The two
+/// barrels are one statement of one shape; only what they start tells
+/// them apart.
+const TWO_BARRELS: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+var v1;\n\
+var Ga = W(() => {\n  v1 = a1(1);\n});\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+var v2;\n\
+var Gb = W(() => {\n  v2 = [b1(2)];\n});\n\
+function c1(x) {\n  return [x, \"store-open\"];\n}\n\
+var v3;\n\
+var Gc = W(() => {\n  v3 = { c: c1(3) };\n});\n\
+var Gx = W(() => {\n  Ga();\n  Gb();\n});\n\
+var Gy = W(() => {\n  Gb();\n  Gc();\n});\n";
+
+#[test]
+fn a_barrel_keeps_its_init_name_by_the_modules_it_starts() {
+    let barrel = |entry: &str| {
+        setup_purpose(entry).or_else(|| {
+            let first = entry.contains("initModalState").then_some("dialog-loader");
+            first.or(entry.contains("initStoreState").then_some("store-loader"))
+        })
+    };
+    let prior = run(TWO_BARRELS, None, &ModuleProvider::new(barrel))
+        .code
+        .expect("shipped");
+    let x = wrapper_after(
+        &prior[prior.find("store-open").expect("store")..],
+        "});\nvar ",
+    );
+    assert!(prior.contains("var initModalState = __esm("), "{prior}");
+    let out = run_with_prior_modules(
+        TWO_BARRELS,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(report.identity.by_loads.len(), 2, "{report:?}\n{code}");
+    assert_eq!(report.asked + report.barrels, 0, "{report:?}");
+    assert!(!code.contains("OtherName"), "{code}");
+    assert!(code.contains(&format!("var {x} = __esm(")), "{x}\n{code}");
 }
 
 #[test]

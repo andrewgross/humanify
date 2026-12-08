@@ -77,6 +77,10 @@ pub struct PriorModuleInit {
     pub app: bool,
     /// The file the prior split wrote the module to.
     pub file: String,
+    /// The names the module's other statements declared.
+    pub declared: Vec<String>,
+    /// The init names of the modules its setup body starts, sorted.
+    pub loads: Vec<String>,
 }
 
 /// What the step did, for the run's record.
@@ -94,8 +98,13 @@ pub struct InitIdentityReport {
     /// prior's statement by its unique hash.
     pub by_init_hash: Vec<(String, String)>,
     /// `(wrapper, prior init name)` per unnamed wrapper named after the
-    /// prior file its module's statements lived in by their carried names.
+    /// prior module its module's statements belonged to by their carried
+    /// names.
     pub by_statement_names: Vec<(String, String)>,
+    /// `(wrapper, prior init name)` per unnamed wrapper of a module that
+    /// declares nothing, named after the prior module that started the
+    /// same modules.
+    pub by_loads: Vec<(String, String)>,
 }
 
 /// The prior ledger's modules for this step. Empty for a ledger of
@@ -106,21 +115,26 @@ pub fn prior_module_inits(ledger: &StableSplitLedger) -> Vec<PriorModuleInit> {
     if !ledger.hashes_current() {
         return Vec::new();
     }
-    ledger
-        .fossil_modules
+    let modules = ledger.fossil_modules.as_deref().unwrap_or(&[]);
+    modules
         .iter()
-        .flatten()
         .filter_map(|m| {
             // The init statement closes the segment, so its name is the
             // last one the module declares.
             let init_name = m.declared.last()?.clone();
             let mut hashes = m.hashes.clone();
             hashes.sort();
+            let mut loads: Vec<String> = (m.imports.iter())
+                .filter_map(|&k| modules.get(k)?.declared.last().cloned())
+                .collect();
+            loads.sort();
             Some(PriorModuleInit {
                 hashes,
                 init_name,
                 app: !m.file.starts_with("vendor/"),
                 file: m.file.clone(),
+                declared: m.declared[..m.declared.len() - 1].to_vec(),
+                loads,
             })
         })
         .collect()
@@ -236,6 +250,14 @@ fn hold_candidates(
 /// [`crate::twins::init_pair::init_evidence`]. `body_hashes` are the
 /// bundle's statement hashes and `decl_starts` each module's wrapper
 /// identifier start.
+///
+/// The split asks the rule about ONE prior module, the one whose init
+/// name the wrapper already wears. Here no name is given yet, so point 2
+/// (half the statements) is read more narrowly: it counts only for the
+/// pair [`pair_modules_by_content`] makes, each module the other's
+/// strictly best match. Modules of one shape (`var x;` and an empty setup
+/// body) share every statement with each other, and a module of three
+/// statements shares two of them with hundreds.
 pub fn init_name_hold(
     modules: &[FossilModule],
     body_hashes: &[String],
@@ -261,6 +283,12 @@ pub fn init_name_hold(
     }
     let prior_side: Vec<&[String]> = prior.modules.iter().map(|m| m.hashes.as_slice()).collect();
     let hash_holders = holders(&prior_side);
+    // Half the statements say which module this is only when no other
+    // module says the same: modules of one shape share every statement.
+    let fresh_side: Vec<&[String]> = modules.iter().map(|m| m.hashes.as_slice()).collect();
+    let paired: HashMap<usize, usize> = pair_modules_by_content(&fresh_side, &prior_side)
+        .into_iter()
+        .collect();
     let mut claims: Vec<Claims> = Vec::with_capacity(modules.len());
     // The prior file of a statement this bundle holds once.
     let home_of = |t: usize| -> Option<&str> {
@@ -277,6 +305,7 @@ pub fn init_name_hold(
             .filter_map(|&t| home_of(t))
             .collect();
         let mut allowed = Claims::new();
+        let pair = paired.get(&i).copied();
         for j in hold_candidates(module, &lived_in, &hash_holders, &file_modules, init_hash) {
             let p = &prior.modules[j];
             // Two prior modules of one init name: the name does not say
@@ -285,18 +314,16 @@ pub fn init_name_hold(
             let holds_init = |k: &usize| prior.modules[*k].hashes.iter().any(|h| h == init_hash);
             let claim = InitClaim {
                 init_is_prior_statement: home_of(s) == Some(p.file.as_str())
-                    && file_modules[p.file.as_str()]
-                        .iter()
+                    && (file_modules[p.file.as_str()].iter())
                         .filter(|k| holds_init(k))
                         .count()
                         == 1
                     && holds_init(&j),
                 module: &module.hashes,
-                prior_module: named_once.then_some(p.hashes.as_slice()),
+                prior_module: (named_once && pair == Some(j)).then_some(p.hashes.as_slice()),
             };
             if let Some(evidence) = init_evidence(&claim, || lived_in.contains(&p.file.as_str())) {
-                let shared = crate::similarity::sorted_jaccard(&module.hashes, &p.hashes);
-                allowed.insert(p.init_name.clone(), (evidence, shared));
+                allowed.insert(p.init_name.clone(), evidence);
             }
         }
         claims.push(allowed);
@@ -308,36 +335,22 @@ pub fn init_name_hold(
     hold
 }
 
-/// One module's claims: prior init name to the evidence and the share of
-/// statements the two modules have in common.
-type Claims = BTreeMap<String, (InitEvidence, f64)>;
+/// One module's claims: prior init name to its evidence.
+type Claims = BTreeMap<String, InitEvidence>;
 
 /// Several modules can claim one prior init name, and the transfer would
-/// hand it to whichever it reaches first. A claim by half the statements
-/// stands only for the module that shares most (a tie stands for each),
-/// and a claim by a statement of the file only when no module claims the
-/// name by its init or by half its statements.
-fn strongest_claims(claims: Vec<Claims>) -> Vec<BTreeMap<String, InitEvidence>> {
-    let mut best: BTreeMap<&str, f64> = BTreeMap::new();
-    for (name, (evidence, shared)) in claims.iter().flatten() {
-        if evidence.names_the_module() {
-            let top = best.entry(name.as_str()).or_insert(0.0);
-            *top = top.max(*shared);
-        }
+/// hand it to whichever it reaches first. A claim by a statement of the
+/// file stands only when no module claims the name by its init or as the
+/// prior module's one match by content.
+fn strongest_claims(mut claims: Vec<Claims>) -> Vec<Claims> {
+    let named: std::collections::BTreeSet<String> = (claims.iter().flatten())
+        .filter(|(_, evidence)| evidence.names_the_module())
+        .map(|(name, _)| name.clone())
+        .collect();
+    for names in &mut claims {
+        names.retain(|name, evidence| evidence.names_the_module() || !named.contains(name));
     }
-    let stands = |name: &str, evidence: InitEvidence, shared: f64| match evidence {
-        InitEvidence::UniqueHash => true,
-        InitEvidence::SameModule => shared >= best[name],
-        InitEvidence::OwnStatement => !best.contains_key(name),
-    };
-    (claims.iter())
-        .map(|names| {
-            (names.iter())
-                .filter(|(name, (evidence, shared))| stands(name, *evidence, *shared))
-                .map(|(name, (evidence, _))| (name.clone(), *evidence))
-                .collect()
-        })
-        .collect()
+    claims
 }
 
 /// The wrappers that wear a prior init name, by what vouches for it.
@@ -349,6 +362,9 @@ pub struct InitNameCensus {
     pub same_module: usize,
     /// A statement of the module lived in the prior module's file.
     pub own_statement: usize,
+    /// The module declares nothing and starts the modules the prior
+    /// module started.
+    pub same_loads: usize,
     /// Nothing but the name: `(the wrapper as the input wrote it, the
     /// prior init name, the tier that applied it)`.
     pub name_only: Vec<(String, String, String)>,
@@ -357,7 +373,7 @@ pub struct InitNameCensus {
 impl InitNameCensus {
     /// The wrappers whose module's own statements vouch for the name.
     pub fn module_agrees(&self) -> usize {
-        self.same_module + self.own_statement
+        self.same_module + self.own_statement + self.same_loads
     }
 }
 
@@ -377,6 +393,7 @@ pub fn census(state: &RenameState, wrappers: &[Option<BindingId>]) -> InitNameCe
             Some(InitEvidence::UniqueHash) => out.unique_hash += 1,
             Some(InitEvidence::SameModule) => out.same_module += 1,
             Some(InitEvidence::OwnStatement) => out.own_statement += 1,
+            Some(InitEvidence::SameLoads) => out.same_loads += 1,
             None => {
                 let entry = state.trail().entry(state.trail_target(binding));
                 let tier = entry
@@ -411,6 +428,7 @@ pub fn census_of_names(
             Some(InitEvidence::UniqueHash) => out.unique_hash += 1,
             Some(InitEvidence::SameModule) => out.same_module += 1,
             Some(InitEvidence::OwnStatement) => out.own_statement += 1,
+            Some(InitEvidence::SameLoads) => out.same_loads += 1,
             None => {
                 let (before, pass) = match moved {
                     Some(m) => (m.from.clone(), "family-permute"),
@@ -704,39 +722,74 @@ impl Declared {
     }
 }
 
-/// The prior file statement `t` lived in by the names it declares. A name
-/// counts when the transfer carried it, this bundle declares it once and
-/// one prior statement declared it, in one file; not when that prior
-/// statement is still in this bundle as another statement (the name then
-/// sits on new code). Names that count for two files give no home. The
-/// split reads a statement's names the same way, but asks every declared
-/// name to count: here a `var a, b, c;` that gained a variable still
-/// lived where `a` was declared.
-fn home_by_names<'p>(
+/// The prior module statement `t` belonged to by the names it declares. A
+/// name counts when the transfer carried it, this bundle declares it once
+/// and one prior statement declared it, in one prior module; not when
+/// that prior statement is still in this bundle as another statement (the
+/// name then sits on new code). The names that count agree on the module,
+/// or the statement belonged to none. The split reads a statement's names
+/// the same way for its FILE, and asks every declared name to count; a
+/// module is asked for here because the split may have written a module's
+/// statements to several files, and a `var a, b, c;` that gained a
+/// variable still belonged where `a` was declared.
+fn module_by_names(
     t: usize,
-    input: &OwnStatements<'p>,
+    input: &OwnStatements<'_>,
     state: &RenameState,
     declared: &Declared,
-    fresh_hashes: &std::collections::HashSet<&str>,
-) -> Option<&'p str> {
-    let mut home: Option<&'p str> = None;
+    facts: &PriorFacts<'_>,
+) -> Option<usize> {
+    let mut home: Option<usize> = None;
     for &b in &declared.by_statement[t] {
         let name = state.name_of(b);
-        let Some((file, prior_hash)) = input.declared.get(name) else {
+        let (Some(&Some(module)), Some((_, prior_hash))) =
+            (facts.module_of_name.get(name), input.declared.get(name))
+        else {
             continue;
         };
         if declared.count[name] != 1 || !state.is_renamed(b) {
             continue;
         }
-        if *prior_hash != input.hashes[t] && fresh_hashes.contains(prior_hash.as_str()) {
+        if *prior_hash != input.hashes[t] && facts.fresh_hashes.contains(prior_hash.as_str()) {
             continue;
         }
-        if home.is_some_and(|h| h != file.as_str()) {
+        if home.is_some_and(|h| h != module) {
             return None;
         }
-        home = Some(file.as_str());
+        home = Some(module);
     }
     home
+}
+
+/// What the name evidence reads of the prior and of this bundle.
+struct PriorFacts<'a> {
+    /// A declared name to the one prior module that declared it (`None`:
+    /// several did).
+    module_of_name: HashMap<&'a str, Option<usize>>,
+    /// How many prior modules have each init name.
+    init_count: HashMap<&'a str, usize>,
+    /// Every statement hash of this bundle.
+    fresh_hashes: std::collections::HashSet<&'a str>,
+}
+
+impl<'a> PriorFacts<'a> {
+    fn of(input: &OwnStatements<'a>) -> PriorFacts<'a> {
+        let mut module_of_name: HashMap<&str, Option<usize>> = HashMap::new();
+        let mut init_count: HashMap<&str, usize> = HashMap::new();
+        for (j, m) in input.prior.iter().enumerate() {
+            *init_count.entry(m.init_name.as_str()).or_default() += 1;
+            for name in &m.declared {
+                (module_of_name.entry(name.as_str()))
+                    .and_modify(|held| *held = held.filter(|&k| k == j))
+                    .or_insert(Some(j));
+            }
+        }
+        PriorFacts {
+            module_of_name,
+            init_count,
+            fresh_hashes: input.hashes.iter().map(String::as_str).collect(),
+        }
+    }
 }
 
 /// One unnamed wrapper's claim to a prior init name.
@@ -744,38 +797,45 @@ struct NameClaim {
     module: usize,
     target: String,
     evidence: InitEvidence,
-    /// Statements of the module that lived in the prior module's file.
+    /// Statements of the module that belonged to the prior module.
     statements: usize,
 }
 
 /// The prior init name the statements of `module` vouch for by their
-/// carried names: the init of the one prior module in the file most of
-/// them lived in (a tie is no claim).
-fn claim_by_names<'p>(
+/// carried names: the init of the prior module most of them belonged to
+/// (a tie is no claim), when they are two or more, or half the module's
+/// statements that declare a name.
+fn claim_by_names(
     module: usize,
-    input: &OwnStatements<'p>,
-    home_of: impl Fn(usize) -> Option<&'p str>,
-    file_inits: &HashMap<&str, Vec<&str>>,
+    input: &OwnStatements<'_>,
+    declared: &Declared,
+    facts: &PriorFacts<'_>,
+    module_of: impl Fn(usize) -> Option<usize>,
 ) -> Option<NameClaim> {
     let m = &input.modules[module];
-    let mut votes: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut declaring = 0;
     for &t in m.statements.iter().filter(|&&t| t != m.init_index) {
-        if let Some(file) = home_of(t) {
-            *votes.entry(file).or_default() += 1;
+        declaring += usize::from(!declared.by_statement[t].is_empty());
+        if let Some(prior) = module_of(t) {
+            *votes.entry(prior).or_default() += 1;
         }
     }
-    let (file, statements) = votes.iter().max_by_key(|(_, n)| **n)?;
-    if votes.values().filter(|n| *n == statements).count() != 1 {
+    let (&prior, &statements) = votes.iter().max_by_key(|(_, n)| **n)?;
+    if votes.values().filter(|n| **n == statements).count() != 1 {
         return None;
     }
-    let [target] = file_inits.get(file)?.as_slice() else {
+    // One statement alone can be a look-alike the function matcher
+    // paired: it vouches only for a module it is half of.
+    if statements < 2 && statements * 2 < declaring {
         return None;
-    };
-    Some(NameClaim {
+    }
+    let target = &input.prior[prior].init_name;
+    (facts.init_count[target.as_str()] == 1).then(|| NameClaim {
         module,
-        target: target.to_string(),
+        target: target.clone(),
         evidence: InitEvidence::OwnStatement,
-        statements: *statements,
+        statements,
     })
 }
 
@@ -785,14 +845,15 @@ fn claim_by_names<'p>(
 ///
 /// - an init whose hash stands once on both sides takes the prior
 ///   statement's name;
-/// - a module whose other statements lived in one prior file BY THE NAMES
-///   they carried takes that file's init name. This is point 3 of the
-///   rule ([`crate::twins::init_pair`]) read after the transfer: a small
-///   module whose one function was edited shares no statement hash with
-///   its prior self, but the function kept its name. Only a file of one
-///   prior module lends its init name this way, only to the module with
-///   most statements from it, and not when another module claims the name
-///   by its init or by half its statements.
+/// - a module whose other statements belonged to one prior module BY THE
+///   NAMES they carried takes that module's init name. This is point 3 of
+///   the rule ([`crate::twins::init_pair`]) read after the transfer: a
+///   small module whose one function was edited shares no statement hash
+///   with its prior self, but the function kept its name. A prior module
+///   lends its init name this way only to the module with most statements
+///   from it, only for two such statements or half the module's declaring
+///   statements, and not when another module claims the name by its init
+///   or as the prior module's one match by content.
 pub fn carry_by_own_statements(
     graph: &UnifiedGraph,
     state: &mut RenameState,
@@ -808,13 +869,8 @@ pub fn carry_by_own_statements(
         .filter_map(|(row, b)| Some((state.view().binding_of_symbol(b.symbol)?, row)))
         .collect();
     let declared = Declared::of(input, state);
-    let fresh_hashes: std::collections::HashSet<&str> =
-        input.hashes.iter().map(String::as_str).collect();
-    let home_of = |t: usize| home_by_names(t, input, state, &declared, &fresh_hashes);
-    let mut file_inits: HashMap<&str, Vec<&str>> = HashMap::new();
-    for m in input.prior {
-        (file_inits.entry(m.file.as_str()).or_default()).push(m.init_name.as_str());
-    }
+    let facts = PriorFacts::of(input);
+    let module_of = |t: usize| module_by_names(t, input, state, &declared, &facts);
     let named: std::collections::BTreeSet<&str> = (hold.allowed.iter().flatten())
         .filter(|(_, evidence)| evidence.names_the_module())
         .map(|(name, _)| name.as_str())
@@ -836,7 +892,7 @@ pub fn carry_by_own_statements(
                 evidence,
                 statements: 0,
             }),
-            None => claim_by_names(module, input, home_of, &file_inits)
+            None => claim_by_names(module, input, &declared, &facts, module_of)
                 .filter(|c| !named.contains(c.target.as_str())),
         };
         claims.extend(claim);
@@ -880,6 +936,107 @@ pub fn carry_by_own_statements(
                 InitEvidence::UniqueHash => report.by_init_hash.push(row),
                 _ => report.by_statement_names.push(row),
             }
+        }
+    }
+}
+
+/// The sorted init names of the modules `module`'s setup body starts, as
+/// the run names them now; `None` when one of them is still unnamed.
+fn loads_of(
+    module: &FossilModule,
+    input: &OwnStatements<'_>,
+    state: &RenameState,
+    settled: &dyn Fn(BindingId) -> bool,
+) -> Option<Vec<String>> {
+    let mut loads: Vec<String> = (module.imports.iter())
+        .map(|&k| {
+            let binding = input.wrappers[k].filter(|&b| settled(b))?;
+            Some(state.name_of(binding).to_string())
+        })
+        .collect::<Option<_>>()?;
+    loads.sort();
+    Some(loads)
+}
+
+/// Name the unnamed wrappers of modules that declare nothing by what
+/// they start. Such a module is one statement, `var X = __esm(() => {
+/// a(); b(); })`, and every module that starts two others has that hash;
+/// what tells it from the next is which modules it starts. It takes the
+/// init name of the one prior module that declared nothing and started
+/// modules of exactly those init names. A module that starts nothing, a
+/// set two prior modules started, or one two modules of this bundle
+/// start, vouches for nothing. Runs to a fixpoint: a module may start
+/// another one of these.
+pub fn carry_barrels_by_loads(
+    graph: &UnifiedGraph,
+    state: &mut RenameState,
+    binding_state: &mut [Lifecycle],
+    input: &OwnStatements<'_>,
+    report: &mut InitIdentityReport,
+) {
+    if state.trail().prior_names.inits.is_empty() {
+        return;
+    }
+    let row_of: HashMap<BindingId, usize> = (graph.module_bindings.iter().enumerate())
+        .filter_map(|(row, b)| Some((state.view().binding_of_symbol(b.symbol)?, row)))
+        .collect();
+    let mut init_count: HashMap<&str, usize> = HashMap::new();
+    let mut by_loads: HashMap<&[String], Option<&str>> = HashMap::new();
+    for m in input.prior {
+        *init_count.entry(m.init_name.as_str()).or_default() += 1;
+        if m.declared.is_empty() && !m.loads.is_empty() {
+            (by_loads.entry(m.loads.as_slice()))
+                .and_modify(|held| *held = None)
+                .or_insert(Some(m.init_name.as_str()));
+        }
+    }
+    let declares_nothing = |m: &FossilModule| m.declared.iter().all(|d| *d == m.init_name);
+    loop {
+        let pending = |b: BindingId| {
+            row_of
+                .get(&b)
+                .is_some_and(|&r| binding_state[r].is_pending())
+        };
+        let settled = |b: BindingId| !pending(b);
+        let mut claims: Vec<(usize, &str)> = Vec::new();
+        for (i, module) in input.modules.iter().enumerate() {
+            let unnamed = input.wrappers[i].is_some_and(pending);
+            if !unnamed || !declares_nothing(module) || module.imports.is_empty() {
+                continue;
+            }
+            let target = loads_of(module, input, state, &settled)
+                .and_then(|loads| by_loads.get(loads.as_slice()).copied().flatten())
+                .filter(|target| init_count[target] == 1);
+            claims.extend(target.map(|t| (i, t)));
+        }
+        let once = |target: &str| claims.iter().filter(|(_, t)| *t == target).count() == 1;
+        let mut corrections: Vec<Correction> = Vec::new();
+        for &(module, target) in claims.iter().filter(|(_, t)| once(t)) {
+            let Some(binding) = input.wrappers[module] else {
+                continue;
+            };
+            let scope = state.scope_of_binding(binding);
+            if state.binding_in(scope, target).is_none() {
+                state.allow_init_name(module, target, InitEvidence::SameLoads);
+                corrections.push(Correction {
+                    binding,
+                    row: row_of[&binding],
+                    target: target.to_string(),
+                });
+            }
+        }
+        let before = report.by_loads.len();
+        for c in corrections {
+            let old = state.name_of(c.binding).to_string();
+            let carried = report.carried.len();
+            rename_wrapper(state, binding_state, &c, &old, report);
+            if report.carried.len() > carried {
+                let row = report.carried.pop().expect("just pushed");
+                report.by_loads.push(row);
+            }
+        }
+        if report.by_loads.len() == before {
+            return;
         }
     }
 }

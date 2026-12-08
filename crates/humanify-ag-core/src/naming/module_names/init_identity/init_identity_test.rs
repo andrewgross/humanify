@@ -98,12 +98,16 @@ fn the_ledger_lends_each_modules_last_declared_name_as_its_init() {
                 init_name: "initColorUtils".to_string(),
                 app: true,
                 file: "src/color.js".to_string(),
+                declared: vec!["round".to_string()],
+                loads: Vec::new(),
             },
             PriorModuleInit {
                 hashes: hs(&["h3"]),
                 init_name: "initMs".to_string(),
                 app: false,
                 file: "vendor/ms/index.js".to_string(),
+                declared: vec!["parse".to_string()],
+                loads: Vec::new(),
             },
         ],
         "a module recorded without its declared names lends nothing"
@@ -141,6 +145,8 @@ fn prior_module(name: &str, hashes: &[&str]) -> PriorModuleInit {
         init_name: name.to_string(),
         app: true,
         file: format!("src/{name}.js"),
+        declared: Vec::new(),
+        loads: Vec::new(),
     }
 }
 
@@ -296,4 +302,30 @@ fn of_two_modules_sharing_half_with_one_prior_module_the_closer_one_carries_its_
             vec![("initColor".to_string(), InitEvidence::SameModule)],
         ]
     );
+}
+
+#[test]
+fn modules_of_one_shape_do_not_vouch_for_each_others_names() {
+    // Every statement of these modules is a shape the others hold too
+    // (`var x;`, an empty setup body). One prior module is gone and a new
+    // module of the shape arrived: the statements cannot say which is
+    // which, so they vouch for no name at all.
+    let prior = [
+        prior_module("initCacheA", &["v", "i"]),
+        prior_module("initCacheB", &["v", "i"]),
+    ];
+    let got = allowed(&["v", "i", "v", "i"], &[&[0, 1], &[2, 3]], &prior);
+    assert_eq!(got, vec![vec![], vec![]]);
+    // With a third statement that changed, each still shares half with
+    // every prior module of the shape: no evidence either.
+    let prior = [
+        prior_module("initCacheA", &["v", "i", "a"]),
+        prior_module("initCacheB", &["v", "i", "b"]),
+    ];
+    let got = allowed(
+        &["v", "i", "a2", "v", "i", "n"],
+        &[&[0, 1, 2], &[3, 4, 5]],
+        &prior,
+    );
+    assert_eq!(got, vec![vec![], vec![]]);
 }

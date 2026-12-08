@@ -41,6 +41,12 @@ pub enum InitEvidence {
     SameModule,
     /// A statement of the module lived in the prior module's file.
     OwnStatement,
+    /// The module declares nothing and its setup body starts the modules
+    /// the prior module's did. Read by the naming stage only
+    /// (`naming::module_names::init_identity::carry_barrels_by_loads`):
+    /// such a module is one statement of a shape many share, and the
+    /// split files it by the module match's import edges.
+    SameLoads,
 }
 
 impl InitEvidence {
@@ -49,7 +55,7 @@ impl InitEvidence {
     /// only that the module was cut out of that file, and several modules
     /// can say so.
     pub fn names_the_module(self) -> bool {
-        self != InitEvidence::OwnStatement
+        matches!(self, InitEvidence::UniqueHash | InitEvidence::SameModule)
     }
 }
 

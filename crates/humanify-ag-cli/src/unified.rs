@@ -602,13 +602,14 @@ prior, {} calls ({} failed), {} named, {} retried as duplicates, {} disclosed re
             renderer.message(&format!(
                 "Module identity: {} modules paired with a prior module by content, {} already wore \
 its init name, {} renamed to it, {} refused; {} unnamed inits named by their unique hash, {} by \
-the names their module's statements kept",
+the names their module's statements kept, {} by the modules they start",
                 id.paired,
                 id.agreed,
                 id.carried.len(),
                 id.refused.len(),
                 id.by_init_hash.len(),
                 id.by_statement_names.len(),
+                id.by_loads.len(),
             ));
             let names = &m.init_names;
             let line =
