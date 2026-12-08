@@ -92,6 +92,9 @@ pub struct Placed {
     pub claimed: Vec<Option<String>>,
     /// What keeping prior places cost the library placement.
     pub held_back: super::prior_moves::HeldBack,
+    /// Where the fossil regime filed the statements with no prior
+    /// statement.
+    pub new_code: super::prior_moves::NewCode,
 }
 
 /// Run one placement regime over the split input:
@@ -109,6 +112,7 @@ pub fn assign_regime(
     let mut prior_pairs = Vec::new();
     let mut claimed = Vec::new();
     let mut held_back = super::prior_moves::HeldBack::default();
+    let mut new_code = super::prior_moves::NewCode::default();
     let assignment = match gate.regime {
         Regime::Fossil => {
             let assigned = assign_fossil(
@@ -139,6 +143,7 @@ pub fn assign_regime(
             prior_pairs = assigned.prior_pairs;
             claimed = assigned.claimed;
             held_back = assigned.held_back;
+            new_code = assigned.new_code;
             assigned.assignment
         }
         Regime::Cluster => {
@@ -205,5 +210,6 @@ pub fn assign_regime(
         prior_pairs,
         claimed,
         held_back,
+        new_code,
     })
 }

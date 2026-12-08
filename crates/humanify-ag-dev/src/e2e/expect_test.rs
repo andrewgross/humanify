@@ -106,6 +106,8 @@ fn expect() -> Expect {
         assets: None,
         stays: None,
         same_lines: None,
+        together_after: None,
+        apart_after: None,
         not_renamed_leftovers: None,
         placement: None,
     }
@@ -351,4 +353,23 @@ fn stays_ignores_a_require_of_another_file_with_the_same_name() {
         ("src/b.js", "const renamed = require(\"./index.js\");"),
     ]);
     assert!(stays_failures(&["DURATION-MARK".to_string()], &fresh, &prior).is_empty());
+}
+
+#[test]
+fn together_failures_name_a_pair_in_two_files_and_a_marker_no_file_holds() {
+    let f = files(&[
+        ("src/gauge.js", "GAUGE# GAUGE-NEW"),
+        ("src/desk.js", "DESK#"),
+    ]);
+    assert!(together_failures(&[pair("GAUGE#", "GAUGE-NEW")], &f).is_empty());
+    assert_eq!(
+        together_failures(&[pair("GAUGE#", "DESK#")], &f),
+        vec![
+            "split: \"GAUGE#\" is in src/gauge.js and \"DESK#\" in src/desk.js, expected one file"
+        ]
+    );
+    assert_eq!(
+        together_failures(&[pair("GAUGE#", "METER#")], &f),
+        vec!["split: no file holds \"METER#\""]
+    );
 }

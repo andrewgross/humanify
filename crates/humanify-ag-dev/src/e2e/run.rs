@@ -51,7 +51,7 @@ use crate::committed::e2e::{Expect, FixtureConfig, VersionPair, fixture_configs}
 use crate::e2e::expect::{
     Detection, Files, KNOWN_GAPS, ObservedRun, Verdict, apart_failures, asset_failures,
     expectation_failures, judge_known_gap, leftover_failures, or_undefined, placement_failures,
-    same_lines_failures, stale_known_gaps, stays_failures,
+    same_lines_failures, stale_known_gaps, stays_failures, together_failures,
 };
 use crate::e2e::launch_log::{LaunchLog, Setting, first_difference, setting, write_config};
 use crate::proc::{Finished, Spawn, run as run_child};
@@ -841,6 +841,13 @@ fn expectations_missed(
         &whole(&fresh),
         &whole(&root.join("prior-a")),
     ));
+    let next = whole(&root.join("prior-a"));
+    let together = e.and_then(|e| e.together_after.as_deref()).unwrap_or(&[]);
+    let apart = e.and_then(|e| e.apart_after.as_deref()).unwrap_or(&[]);
+    let after = together_failures(together, &next)
+        .into_iter()
+        .chain(apart_failures(apart, &next));
+    missed.extend(after.map(|m| format!("{m} (after the release)")));
     missed.extend(same_lines_failures(
         e.and_then(|e| e.same_lines.as_ref()).unwrap_or(&none),
         &app,
