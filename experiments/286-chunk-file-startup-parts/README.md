@@ -4,8 +4,9 @@ STATUS: step 1 BUILT, GATED (`cargo dev check`, all 14 stages) and run on
 four real Claude Code hops with the stub model, plus a second hop on its own
 tree and a cold run. All twelve trees boot and answer a prompt. Step 2 (startup parts) was simulated on the walk's
 real trees and is reported as a design with options; it was NOT built.
-Branch `exp286-chunk-file-startup-parts`, cut from main at 21b7b1aef. Not
-merged. No real-model run was made.
+Branch `exp286-chunk-file-startup-parts`, cut from main at 21b7b1aef. A
+real-model walk of eight hops (2.1.270 to 2.1.278) was then run on main
+and on the branch: see "The real-model walk".
 
 ## Totals
 
@@ -371,18 +372,49 @@ file once, then build parts; (c) leave the order as the input has it.
 The fixture does not hold step 2: nothing asserts that unchanged startup
 lines keep their place, because nothing keeps them there.
 
+## The real-model walk
+
+Two walks over 2.1.270 to 2.1.278 with the real model, one with main's
+binary and one with the branch's. Each is one run from its own cold tree,
+so file names differ between the two and small differences prove nothing.
+Lines outside `.humanify`, summed over the eight hops:
+
+| | main | branch |
+| --- | --- | --- |
+| trees that boot and answer a prompt | 9 of 9 | 9 of 9 |
+| real | 191,679 | 192,802 |
+| kept | 13,768 | 13,314 |
+| input-moved | 6,442 | 6,424 |
+| noise | 24,545 | 24,678 |
+| of which moved to another file | 2,819 | 2,828 |
+| of which renamed | 2,627 | 2,882 |
+| wiring | 1,098 | 1,165 |
+| unknown | 11,705 | 11,714 |
+| paired statements that changed file (the run's own counter) | 0 | 0 |
+
+The rise in moved lines that the second stub hop showed does not appear
+with a real model: 2,819 against 2,828.
+
+Where the branch put the 5,320 new statements of the eight hops:
+
+| | statements |
+| --- | --- |
+| joined the file of the paired statements around them | 218 |
+| written to 77 new files | 1,311 |
+| stayed in the chunk file | 3,791 |
+
+So about 29% of new statements left the chunk file. The largest file at
+2.1.278 is 289,948 lines against 291,101 on main: the rule stops some
+growth, it does not shrink what a cold run already put there.
+
 ## What this does not show
 
-- No real-model run. Placement is decided after naming, and the rule reads
-  names: the previous tree's names to tell new code from old, and the
-  first function's name for a new file. The stub leaves many new names as
-  the input's (`FTt$1`), so the stub trees' new files are named
-  `src/ftt-1.js`; what a model's names give was not run.
+- The real-model walk is one run per side with no band, over eight hops.
 - A name the model failed on can still name a file when it does not look
   like a minifier's token (`FTt$1` does not).
 - A statement that was edited and whose name was not carried is read as
   new and may change file. The second stub hop shows the effect at its
-  worst; a real-model hop is needed before this is merged.
+  worst; the real-model walk does not show it.
 - The size from which a run is a file is one number, chosen from four
   hops of one app.
 - A short run's file is chosen by the names it mentions, not by who reads
