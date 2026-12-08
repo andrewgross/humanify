@@ -10,7 +10,9 @@ pub enum Placed {
     /// It stands in the same order with every other stretch of the file.
     Kept,
     /// Every stretch it changed order with is of its own input file, and
-    /// the input changed the order of each of them with it too.
+    /// the input changed the order of each of them with it too; a stretch
+    /// that stayed in its chunk may also have changed order with stretches
+    /// the input moved to another chunk.
     InputMoved,
     /// The output changed its order with a stretch and the input did not.
     PipelineMoved,
@@ -26,6 +28,8 @@ pub struct Seat {
     pub input: (u32, u32),
     /// The input byte its first line came from.
     pub start: (u32, u32),
+    /// The input has its code in another chunk than it had.
+    pub left_chunk: bool,
 }
 
 /// One line of an unchanged unit that both trees have in one output
@@ -39,6 +43,10 @@ pub struct Link {
     pub pair: u32,
 }
 
+/// A pair's input file in each version, `(from, to)`, and whether the
+/// input has its unit in another chunk than it had.
+pub type Home = ((u32, u32), bool);
+
 /// What happened to the place of each run of lines that one unit has
 /// next to each other in both trees.
 #[derive(Default)]
@@ -49,9 +57,8 @@ pub struct Runs {
 }
 
 impl Runs {
-    /// The runs of one output file's links; `input` gives a pair's input
-    /// file in each version.
-    pub fn of(mut links: Vec<Link>, input: &dyn Fn(u32) -> Option<(u32, u32)>) -> Runs {
+    /// The runs of one output file's links; `input` gives a pair's home.
+    pub fn of(mut links: Vec<Link>, input: &dyn Fn(u32) -> Option<Home>) -> Runs {
         links.sort_unstable_by_key(|l| l.line.0);
         let mut firsts: Vec<(Link, u32)> = Vec::new();
         let mut before: Option<Link> = None;
@@ -66,10 +73,14 @@ impl Runs {
             before = Some(link);
         }
         firsts.retain(|(first, _)| input(first.pair).is_some());
-        let seat = |(first, _): &(Link, u32)| Seat {
-            line: first.line,
-            input: input(first.pair).unwrap_or_default(),
-            start: first.byte,
+        let seat = |(first, _): &(Link, u32)| {
+            let (input, left_chunk) = input(first.pair).unwrap_or_default();
+            Seat {
+                line: first.line,
+                input,
+                start: first.byte,
+                left_chunk,
+            }
         };
         let seats: Vec<Seat> = firsts.iter().map(seat).collect();
         let mut runs = Runs::default();
@@ -146,6 +157,19 @@ fn moved_by_input(seat: &Seat, group: &[&Seat]) -> Option<u32> {
     Some(count)
 }
 
+/// Whether the input moved a seat that changed output order with
+/// `moved` seats: it stayed in its chunk, it changed order with a seat of
+/// its own input file, the input changed the order of each of those with
+/// it too, and every other seat it changed order with left its chunk.
+fn moved_with_chunk_leavers(seat: &Seat, group: &[&Seat], leavers: &[&Seat], moved: u32) -> bool {
+    if seat.left_chunk {
+        return false;
+    }
+    let crossed = |other: &&&Seat| other.input != seat.input && swapped(|s| s.line, seat, other);
+    let left = leavers.iter().filter(crossed).count() as u32;
+    moved_by_input(seat, group).is_some_and(|own| own > 0 && own + left == moved)
+}
+
 /// What happened to each seat's place.
 pub fn placed(seats: &[Seat]) -> Vec<Placed> {
     let mut by_line: Vec<usize> = (0..seats.len()).collect();
@@ -156,12 +180,16 @@ pub fn placed(seats: &[Seat]) -> Vec<Placed> {
     for seat in seats {
         groups.entry(seat.input).or_default().push(seat);
     }
+    let leavers: Vec<&Seat> = seats.iter().filter(|s| s.left_chunk).collect();
     let moved_seats: Vec<(usize, u32)> = by_line.into_iter().zip(moved).collect();
     let of_seat = |(index, moved): &(usize, u32)| {
         let seat = &seats[*index];
+        let group = &groups[&seat.input];
         if *moved == 0 {
             Placed::Kept
-        } else if moved_by_input(seat, &groups[&seat.input]) == Some(*moved) {
+        } else if moved_by_input(seat, group) == Some(*moved)
+            || moved_with_chunk_leavers(seat, group, &leavers, *moved)
+        {
             Placed::InputMoved
         } else {
             Placed::PipelineMoved

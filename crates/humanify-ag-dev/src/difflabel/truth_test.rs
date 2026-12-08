@@ -166,3 +166,116 @@ fn a_repeated_text_inside_a_changed_unit_reads_as_the_changed_unit() {
     assert_eq!(at(&t, to, "()=>{return}", true), Standing::Changed);
     assert_eq!(at(&t, from, "()=>{return}", false), Standing::Changed);
 }
+
+const READER: &str = "function f(){return g()+1}";
+const READ: &str = "function g(){return 7}function k(y){return y*2}";
+
+/// The reader's standing on both sides when the to version has it in a
+/// chunk of its own, importing `imported` from the chunk it was in.
+fn moved_reader(imported: &str) -> (Standing, Standing) {
+    let from = format!("{READER}{READ}");
+    let to_a = format!("{READ}export{{g as G,k as K}};");
+    let to_b = format!(
+        "import{{{imported} as h}}from\"/$bunfs/root/chunk-a.js\";function f(){{return h()+1}}"
+    );
+    let t = Truth::compare(
+        vec![InputFile::parse("chunk-a.js", &from)],
+        vec![
+            InputFile::parse("chunk-a.js", &to_a),
+            InputFile::parse("chunk-b.js", &to_b),
+        ],
+    );
+    let was = t.from.at("chunk-a.js", 0);
+    (
+        was,
+        t.to.at("chunk-b.js", to_b.find("function f").unwrap() as u32),
+    )
+}
+
+#[test]
+fn a_unit_moved_to_another_file_that_imports_the_name_it_read_is_unchanged() {
+    let (was, is) = moved_reader("G");
+    assert!(matches!(was, Standing::Unchanged(_)), "{was:?}");
+    assert_eq!(was, is);
+}
+
+#[test]
+fn a_unit_moved_to_another_file_that_imports_another_name_is_not_unchanged() {
+    assert_eq!(
+        moved_reader("K"),
+        (Standing::Duplicate, Standing::Duplicate)
+    );
+}
+
+#[test]
+fn a_unit_whose_import_now_names_other_code_is_not_unchanged() {
+    let exporter = format!("{READ}export{{g as G,k as K}};");
+    let reader = |imported: &str| {
+        format!("import{{{imported} as h}}from\"./chunk-a.js\";function f(){{return h()+1}}")
+    };
+    let files = |imported: &str| {
+        vec![
+            InputFile::parse("chunk-a.js", &exporter),
+            InputFile::parse("chunk-b.js", &reader(imported)),
+        ]
+    };
+    let at = reader("G").find("function f").unwrap() as u32;
+    let same = Truth::compare(files("G"), files("G"));
+    assert!(matches!(
+        same.to.at("chunk-b.js", at),
+        Standing::Unchanged(_)
+    ));
+    let other = Truth::compare(files("G"), files("K"));
+    assert_eq!(other.to.at("chunk-b.js", at), Standing::Duplicate);
+}
+
+#[test]
+fn an_import_from_a_file_that_is_not_an_input_stays_a_name_of_its_own_file() {
+    let text = "import{x}from\"node:fs\";function f(){return x()+1}";
+    let t = truth(text, text);
+    assert!(matches!(
+        at(&t, text, "function f", true),
+        Standing::Unchanged(_)
+    ));
+}
+
+/// Three units, each `function fN(x){return x+N}`.
+fn file_of(name: &str, units: &[u32]) -> InputFile {
+    let unit = |n: &u32| format!("function f{n}(x){{return x+{n}}}");
+    InputFile::parse(name, &units.iter().map(unit).collect::<String>())
+}
+
+fn pair_at(truth: &Truth, file: &str, byte: u32) -> u32 {
+    match truth.from.at(file, byte) {
+        Standing::Unchanged(pair) => pair,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_unit_whose_file_is_paired_with_another_file_than_it_is_now_in_changed_chunk() {
+    let t = Truth::compare(
+        vec![
+            file_of("chunk-a.js", &[1, 2, 3]),
+            file_of("chunk-b.js", &[4, 5]),
+        ],
+        vec![
+            file_of("chunk-a.js", &[1, 2]),
+            file_of("chunk-b.js", &[4, 5, 3]),
+        ],
+    );
+    let third = "function f1(x){return x+1}function f2(x){return x+2}".len() as u32;
+    assert!(t.changed_chunk(pair_at(&t, "chunk-a.js", third)));
+    assert!(!t.changed_chunk(pair_at(&t, "chunk-a.js", 0)));
+    assert!(!t.changed_chunk(pair_at(&t, "chunk-b.js", 0)));
+}
+
+#[test]
+fn a_unit_whose_files_are_both_unpaired_is_not_known_to_have_changed_chunk() {
+    let t = Truth::compare(
+        vec![file_of("chunk-a.js", &[1, 2])],
+        vec![file_of("chunk-q.js", &[1]), file_of("chunk-r.js", &[2])],
+    );
+    assert_eq!(t.paired_files(), []);
+    assert!(!t.changed_chunk(pair_at(&t, "chunk-a.js", 0)));
+}

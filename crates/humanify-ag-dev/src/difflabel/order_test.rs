@@ -6,6 +6,7 @@ fn seats(rows: &[(u32, u32, u32, u32)]) -> Vec<Seat> {
         line: (row.0, row.1),
         input: (0, 0),
         start: (row.2, row.3),
+        left_chunk: false,
     };
     rows.iter().map(seat).collect()
 }
@@ -85,10 +86,54 @@ fn the_parts_of_one_unit_that_stand_apart_are_placed_each_on_its_own() {
         link((20, 10), (90, 30), 0),
         link((21, 11), (95, 35), 0),
     ];
-    let runs = Runs::of(links, &|_| Some((0, 0)));
+    let runs = Runs::of(links, &|_| Some(((0, 0), false)));
     assert_eq!(runs.at(false, 1), Some(Placed::Kept));
     assert_eq!(runs.at(false, 21), Some(Placed::InputMoved));
     assert_eq!(runs.at(true, 11), Some(Placed::InputMoved));
     assert_eq!(runs.at(true, 20), Some(Placed::InputMoved));
     assert_eq!(runs.at(true, 12), None);
+}
+
+/// The first two seats are of one chunk and the input swapped them; the
+/// third is code the input moved to another chunk, printed in the same
+/// output file below both and now above both.
+fn swapped_pair_and_one_that_left(input_swapped: bool) -> Vec<Seat> {
+    let starts = if input_swapped { (50, 0) } else { (0, 50) };
+    let mut all = seats(&[(1, 20, 0, starts.0), (10, 10, 50, starts.1), (20, 1, 90, 5)]);
+    all[2].input = (0, 1);
+    all[2].left_chunk = true;
+    all
+}
+
+#[test]
+fn a_unit_the_input_moved_that_also_crossed_code_that_left_its_chunk_is_the_inputs_doing() {
+    let placed = of(&swapped_pair_and_one_that_left(true));
+    assert_eq!(placed[..2], [Placed::InputMoved; 2]);
+}
+
+#[test]
+fn code_that_left_its_chunk_and_changed_order_with_code_that_stayed_is_the_pipelines_doing() {
+    let placed = of(&swapped_pair_and_one_that_left(true));
+    assert_eq!(placed[2], Placed::PipelineMoved);
+}
+
+#[test]
+fn a_unit_that_only_changed_order_with_code_that_left_its_chunk_is_not_the_inputs_doing() {
+    let mut moved = seats(&[(1, 10, 0, 0), (10, 1, 50, 5)]);
+    moved[1].input = (0, 1);
+    moved[1].left_chunk = true;
+    assert_eq!(of(&moved), [Placed::PipelineMoved; 2]);
+}
+
+#[test]
+fn a_unit_the_input_kept_in_order_is_not_excused_by_code_that_left_its_chunk() {
+    let placed = of(&swapped_pair_and_one_that_left(false));
+    assert_eq!(placed, [Placed::PipelineMoved; 3]);
+}
+
+#[test]
+fn a_crossing_with_code_of_another_chunk_that_stayed_in_its_chunk_is_not_excused() {
+    let mut all = swapped_pair_and_one_that_left(true);
+    all[2].left_chunk = false;
+    assert_eq!(of(&all), [Placed::PipelineMoved; 3]);
 }
