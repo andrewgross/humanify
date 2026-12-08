@@ -22,11 +22,15 @@ it stands (the place rule).
 
 Stub runs on the trees of the real-model walk of the first rule
 (`/work/mini-286/init/trees/2.1.N`). "before" is the first rule alone
-(binary 9dd9892c1), "after" is the tip of this branch. The tip also holds
-main's later changes; a binary of the merge alone (1dcac7acb) reads as
-"before" on every row of the two calm hops. For 2.1.226 → 2.1.227 "before"
-is the first rule's run of the table further down, on the full walk's
-2.1.226 tree.
+(binary 9dd9892c1), "after" is the code commit of the place rule (binary
+60bf7c11d). "after" also holds main's later changes, so each hop was run a
+third time on a binary of the merge alone (1dcac7acb): it reads as
+"before" on every row but the line totals of the two busy hops, which are
+given beside them. For 2.1.226 → 2.1.227 "before" is the first rule's run
+of the table further down, on the full walk's 2.1.226 tree, and "after"
+is a build of the working tree before it was committed (on the three other
+hops that build and the commit's binary wrote the same trees, byte for
+byte).
 
 | | before | after |
 | --- | --- | --- |
@@ -58,13 +62,16 @@ is the first rule's run of the table further down, on the full walk's
 | name alone, after the module step | 4 | 0 |
 | another prior module's name, in another file | 3 | 3 |
 | `linker-renamed` lines outside `.humanify` | 234 | 138 |
-| all changed lines outside `.humanify` | 57,824 | 57,872 |
+| all changed lines outside `.humanify` (the merge alone: 57,990) | 57,824 | 57,872 |
 | boots and answers a prompt | not tried | yes |
 | **2.1.226 → 2.1.227**, the hop of the first rule's totals (5,230 modules) | | |
 | wrappers asked about | 181 + 46 | 175 + 7 |
+| unchanged modules whose wrapper has another name (rough) | 32 | 1 |
 | carried by: what it starts / its place | 134 / none | 16 / 163 |
 | name alone, after the module step | 13 | 1 |
 | another prior module's name, in another file | 9 | 9 |
+| `linker-renamed` lines outside `.humanify` | 0 | 0 |
+| all changed lines outside `.humanify` (the merge alone: 111,574) | 108,231 | 111,343 |
 
 On the two calm hops no wrapper is asked about and none is renamed. The
 wrong carries of the first rule's totals did not come back: the
@@ -74,8 +81,13 @@ another file is the same on all four hops.
 "Unchanged in place" is counted from the two trees' layout records: the
 modules in bundle order, a module being its sorted statement hashes, the
 two orders aligned. On a busy hop that alignment pairs look-alike modules
-with each other, so the 32 and 8 hold some modules that are not the same
-module. The place rule counts are the pipeline's own.
+with each other, so the counts marked rough hold some modules that are not
+the same module. The place rule counts are the pipeline's own.
+
+The line totals of the two busy hops rise with the merge of main (new code
+goes to files of its own since exp286), not with the place rule: against
+the merge alone the place rule reads 57,990 → 57,872 and
+111,574 → 111,343.
 
 The stub gives every asked module four random words, so a wrapper it is
 asked about always changes name. With no wrapper asked, the model has no
