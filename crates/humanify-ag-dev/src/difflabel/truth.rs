@@ -53,6 +53,10 @@ type Settled = ((UnitRef, UnitRef), NamePairs);
 /// neighbours.
 const NEIGHBOUR_ROUNDS: usize = 4;
 
+/// How many files a name is followed through when each exports what it
+/// imports from the next.
+const IMPORT_HOPS: usize = 8;
+
 /// A declaration's own name outvotes every reader of it.
 const OWN_NAME_VOTE: u32 = 1 << 20;
 
@@ -93,7 +97,7 @@ fn name_pairs(from: &Side, to: &Side, a: UnitRef, b: UnitRef) -> Option<NamePair
                     return None;
                 }
                 let vote = if own(fa, a.1, x) { OWN_NAME_VOTE } else { 1 };
-                out.push(((a.0, x), (b.0, y), vote));
+                out.push((from.declaration((a.0, x)), to.declaration((b.0, y)), vote));
             }
             _ => return None,
         }
@@ -180,7 +184,7 @@ fn text_counts(file: &InputFile) -> TextCounts {
     for unit in &file.units {
         *out.entry((false, unit.text_key)).or_default() += 1;
     }
-    for name in &file.exports {
+    for name in file.exports.keys() {
         *out.entry((true, super::units::name_key(name))).or_default() += 1;
     }
     out
@@ -245,6 +249,30 @@ impl Side {
             partner: vec![None; files.len()],
             files,
         }
+    }
+
+    /// The declaration a name stands for: an import binding is the name
+    /// the file it imports from exports, when that file is an input and
+    /// declares it; every other name is itself.
+    fn declaration(&self, mut name: Name) -> Name {
+        for _ in 0..IMPORT_HOPS {
+            let Some(exported) = self.exported(name) else {
+                break;
+            };
+            name = exported;
+        }
+        name
+    }
+
+    /// The exported declaration an import binding reads.
+    fn exported(&self, (file, name): Name) -> Option<Name> {
+        let FreeName::Declared(binding) = name else {
+            return None;
+        };
+        let (source, imported) = self.files[file as usize].imports.get(&binding)?;
+        let exporter = *self.by_name.get(source)?;
+        let local = (*self.files[exporter].exports.get(imported)?)?;
+        Some((exporter as u32, FreeName::Declared(local)))
     }
 
     fn set(&mut self, unit: UnitRef, standing: Standing) {
@@ -463,6 +491,19 @@ impl Truth {
         };
         let start = side.files[unit.0 as usize].units[unit.1 as usize].start;
         Some((unit.0, start))
+    }
+
+    /// Whether the input has a pair's unit in another chunk than it had.
+    /// Its two files are not each other's partner, and at least one of
+    /// them has a partner: with no partner on either side nothing says
+    /// which file is which.
+    pub fn changed_chunk(&self, pair: u32) -> bool {
+        let Some((from, to)) = self.units.get(pair as usize) else {
+            return false;
+        };
+        let was = self.from.partner[from.0 as usize];
+        let is = self.to.partner[to.0 as usize];
+        was != Some(to.0) && (was.is_some() || is.is_some())
     }
 
     /// `(paired, from files, to files)`.

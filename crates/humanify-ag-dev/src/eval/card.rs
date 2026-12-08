@@ -2,9 +2,10 @@
 
 use crate::json::js::{JsObject, JsValue};
 
-/// The version label cards carry (`scorerVersion`): 4 is the diff
-/// labeller.
-pub const SCORER_VERSION: u64 = 4;
+/// The version label cards carry (`scorerVersion`): 5 is the diff
+/// labeller that follows an import binding to the declaration it reads
+/// and knows code the input moved to another chunk.
+pub const SCORER_VERSION: u64 = 5;
 
 /// An object from `(key, value)` pairs, in order.
 pub fn obj(entries: Vec<(&str, JsValue)>) -> JsValue {
