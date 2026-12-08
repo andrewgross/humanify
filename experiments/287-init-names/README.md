@@ -1,20 +1,93 @@
 # exp287 — an init wrapper carries a prior init name only when its module is that prior module
 
-STATUS: BUILT, GATED (`cargo dev check`, all 14 stages, on the tree of the
-code commit) and run on real Claude Code hops with the stub model. Not
-merged. Branch `exp287-init-names`, cut from main at 21b7b1aef, two code commits. No
-real-model run was made.
+STATUS: BUILT, GATED (`cargo dev check`, all 14 stages) and run on real
+Claude Code hops with the stub model. Not merged. Branch
+`exp287-init-names`, cut from main at 21b7b1aef: the first rule (two code
+commits), a merge of main at 5ab98480f, and the place rule. A real-model
+walk was made with the first rule only (2.1.270 to 2.1.278). It showed that
+the first rule renames start-up wrappers on hops where nothing near them
+changed; the place rule is the answer to that. No real-model run was made
+with the place rule.
 
 A lazy module's init wrapper (`var initX = __esm(() => { … })`) was given
 the init name of a prior module that had nothing to do with it. This
 branch counts those names inside the pipeline, finds the three passes that
-hand them out, and refuses them at one gate.
+hand them out, and refuses them at one gate (the first rule). A module that
+is unchanged but looks like many others then keeps its init name by where
+it stands (the place rule).
 
 ## Totals
 
+### The place rule: an unchanged look-alike module keeps its init name
+
+Stub runs on the trees of the real-model walk of the first rule
+(`/work/mini-286/init/trees/2.1.N`). "before" is the first rule alone
+(binary 9dd9892c1), "after" is the tip of this branch. The tip also holds
+main's later changes; a binary of the merge alone (1dcac7acb) reads as
+"before" on every row of the two calm hops. For 2.1.226 → 2.1.227 "before"
+is the first rule's run of the table further down, on the full walk's
+2.1.226 tree.
+
+| | before | after |
+| --- | --- | --- |
+| **2.1.277 → 2.1.278**, calm (1,843 modules, 1,776 with the same statements at the same place) | | |
+| wrappers asked about again (modules that declare something + barrels) | 2 + 28 | 0 |
+| unchanged modules whose wrapper has another name than in 2.1.277 | 24 | 0 |
+| carried by: unique hash / half the statements / a statement of the file or its names | 682 / 793 / 334 | 682 / 793 / 334 |
+| carried by: what it starts / its place | 3 / none | 0 / 33 |
+| wrappers wearing a prior init name on the name alone, after the module step | 6 | 0 |
+| inits whose name is another prior module's, in another file than that module's (independent count) | 1 | 1 |
+| `linker-renamed` lines outside `.humanify` | 96 | 0 |
+| all changed lines outside `.humanify` | 2,448 | 2,290 |
+| boots and answers a prompt | not tried | yes |
+| **2.1.275 → 2.1.276**, calm (1,817 modules, 1,755 unchanged in place) | | |
+| wrappers asked about again | 2 + 27 | 0 |
+| unchanged modules whose wrapper has another name | 23 | 0 |
+| carried by: unique hash / half the statements / a statement of the file or its names | 667 / 786 / 330 | 667 / 786 / 330 |
+| carried by: what it starts / its place | 4 / none | 0 / 33 |
+| name alone, after the module step | 6 | 0 |
+| another prior module's name, in another file | 1 | 1 |
+| `linker-renamed` lines outside `.humanify` | 92 | 0 |
+| all changed lines outside `.humanify` | 1,879 | 1,727 |
+| boots and answers a prompt | not tried | yes |
+| **2.1.273 → 2.1.274**, busy (1,786 modules, 1,087 changed, new or gone) | | |
+| wrappers asked about | 76 + 27 | 73 + 2 |
+| unchanged modules whose wrapper has another name (rough: see below) | 32 | 8 |
+| carried by: unique hash / half the statements / a statement of the file or its names | 373 / 912 / 395 | 373 / 912 / 395 |
+| carried by: what it starts / its place | 3 / none | 0 / 31 |
+| name alone, after the module step | 4 | 0 |
+| another prior module's name, in another file | 3 | 3 |
+| `linker-renamed` lines outside `.humanify` | 234 | 138 |
+| all changed lines outside `.humanify` | 57,824 | 57,872 |
+| boots and answers a prompt | not tried | yes |
+| **2.1.226 → 2.1.227**, the hop of the first rule's totals (5,230 modules) | | |
+| wrappers asked about | 181 + 46 | 175 + 7 |
+| carried by: what it starts / its place | 134 / none | 16 / 163 |
+| name alone, after the module step | 13 | 1 |
+| another prior module's name, in another file | 9 | 9 |
+
+On the two calm hops no wrapper is asked about and none is renamed. The
+wrong carries of the first rule's totals did not come back: the
+independent count of inits that wear another prior module's name in
+another file is the same on all four hops.
+
+"Unchanged in place" is counted from the two trees' layout records: the
+modules in bundle order, a module being its sorted statement hashes, the
+two orders aligned. On a busy hop that alignment pairs look-alike modules
+with each other, so the 32 and 8 hold some modules that are not the same
+module. The place rule counts are the pipeline's own.
+
+The stub gives every asked module four random words, so a wrapper it is
+asked about always changes name. With no wrapper asked, the model has no
+part in the wrappers' names on a calm hop, and the stub run says what a
+real run would do there.
+
+### The first rule: no init name on the name alone
+
 Stub runs on the walk's real previous trees
 (`/work/walk-2396c85be/up/trees/2.1.N`). "main" is main's code plus the
-counter and nothing else.
+counter and nothing else; "branch" is the first rule, before the place
+rule.
 
 | | main | branch |
 | --- | --- | --- |
@@ -43,6 +116,116 @@ There are no bands for the labels: nobody has measured how far they move
 between two runs of one commit. The stub names every asked identifier
 `<name>Renamed` and every asked module with four random words, so the
 labelled totals mean only "about the same"; the counts of inits are exact.
+
+## What the real-model walk found
+
+Two walks over 2.1.270 to 2.1.278 with the real model: main's binary
+(`/work/mini-286/main`) and the first rule (`/work/mini-286/init`, binary
+9dd9892c1). `linker-renamed` lines outside `.humanify`, 8 hops: 488 on
+main, 905 on the first rule. On the calm hops 2.1.275 → 2.1.276 and
+2.1.277 → 2.1.278: 0 and 0 on main, 76 and 84 on the first rule.
+
+The renamed wrappers, from the two trees of each hop (modules with the
+same statements at the same place in the module order whose init has
+another name):
+
+| hop | unchanged modules | renamed, main | renamed, first rule | of them barrels | of them written to another file |
+| --- | --- | --- | --- | --- | --- |
+| 2.1.275 → 2.1.276 | 1,755 | 0 | 20 | 20 | 2 |
+| 2.1.277 → 2.1.278 | 1,776 | 0 | 23 | 22 | 5 |
+
+Every one of these modules is unchanged in the input, and the previous
+tree holds its name. The first rule refuses that name because nothing of
+the module is its own:
+
+- 42 of the 43 are barrels: one statement, `var X = __esm(() => { a(); })`,
+  that declares nothing. The 2.1.277 tree has 34 barrels, and 21 of them
+  are in four groups that start exactly the same modules: 14 start only
+  `initModuleResolver`, 3 only `initCertificateStore`, and two pairs. The
+  rule that names a barrel by what it starts gives no name to a set that
+  two prior modules started. The other barrels start barrels of those
+  groups, which are unnamed when the rule looks.
+- one is a module of three statements (`initEnvConfig`), each of a shape
+  that 70 to 840 modules of the bundle hold.
+
+So the refused wrapper is asked of the model again on every hop, and the
+model answers differently. The earlier text of this write-up said such a
+module "starts no module"; nearly all of them start one. What they start
+does not tell them apart.
+
+```
+2.1.277  src/cert-store.js:5:  var initCertStoreIndex = (0, globalContext.__esm)(() => {
+2.1.278  src/cert-store.js:5:  var initCertificateStoreEntrySetup = (0, globalContext.__esm)(() => {
+```
+
+That barrel starts two barrels (`initCertStore`, one of the 3, and
+`initCoreBoot`, one of the 14), and both were themselves asked about again.
+
+The model's answer can also be the name another module had, and an answer
+is not held against the rule. The split then files the module where the
+init of that name was. `initCoreBoot` was the barrel of `src/core-boot.js`
+in 2.1.277. In 2.1.278 the model named it `initEntryPoint`, the 2.1.277
+name of a barrel sixteen modules later, and it was written to that
+barrel's file, `src/certificate-store-exports-chain/init-chain.js`;
+`src/core-boot.js` got a third barrel under a new name.
+
+## The place rule
+
+What tells twenty modules of one statement apart is where they stand. The
+bundler writes modules in one order, and on a calm hop that order does not
+change.
+
+`naming::module_names::init_identity::by_place`, evidence `SamePlace`,
+stats `initNames.*.moduleInSamePlace`:
+
+1. A module is KNOWN when its wrapper wears, with evidence of the first
+   rule, an init name that one prior module had.
+2. A stretch of unnamed modules with a known module directly before it and
+   directly after it is set against the prior modules that stood between
+   those two prior modules. The stretch must have the same length, so a
+   module that came or went inside it is always seen.
+3. Inside the stretch a module takes the init name of the prior module at
+   its place only when it has the same statement hashes, starts as many
+   modules, and every module it starts that has a name is one the prior
+   module started. Every module between it and one of the two known
+   modules must agree in the same way.
+4. The prior module is app code, no other prior module has its init name,
+   and no module of this bundle claims that name by its init or its
+   content.
+
+It runs before the module step plans its asks, in turn with the rule that
+names a barrel by what it starts, until neither names another wrapper. The
+gate of the first rule is unchanged: the place is one more kind of
+evidence, recorded for the wrapper before the name is applied.
+
+Before and after, the stub run of 2.1.278 on the walk's 2.1.277 tree:
+
+```
+2.1.277 (walk)  src/cert-store.js:5:  var initCertStoreIndex = (0, globalContext.__esm)(() => {
+before          src/cert-store.js:5:  var init<four random words> = (0, globalContext.__esm)(() => {
+after           src/cert-store.js:5:  var initCertStoreIndex = (0, globalContext.__esm)(() => {
+2.1.277 (walk)  src/core-boot.js:5:   var initCoreBoot = (0, globalContext.__esm)(() => {
+after           src/core-boot.js:5:   var initCoreBoot = (0, globalContext.__esm)(() => {
+```
+
+### What it can get wrong
+
+- Upstream removes a module and adds another with the same statements at
+  the same place, starting modules of the same names: the new module wears
+  the old name. The length check does not see a one-for-one exchange.
+- Upstream swaps two look-alike modules inside one stretch. When they start
+  different named modules the rule refuses both; when they start the same
+  ones, or nothing, each wears the other's name. Their text is the same, so
+  the output is the same except for who calls which.
+- It does not carry a name when a module beside the stretch is new or was
+  itself refused. On 2.1.273 → 2.1.274 another module stands in front of
+  two barrels (`initModuleDispatcher`, `initModuleDispatcherIndex`) than
+  in 2.1.273, and both were asked about again. Pairing from one side only would carry
+  them, and would shift every name when a look-alike is added at that end;
+  it was not built.
+- The names it keeps are the previous tree's, right or wrong. The walk's
+  trees hold barrels that traded names on earlier hops; they now keep
+  those.
 
 ## Where the wrong name came from
 
@@ -83,7 +266,7 @@ The pipeline's counter, same hop, main: after the transfer 1,936 inits wear
 a prior init name by the init's unique hash, 2,821 by their module's
 statements and 97 on the name alone. 2.1.259 → 2.1.260: 305 / 1,006 / 83.
 
-## The rule
+## The first rule
 
 One answer to "is this init the init of that prior module", in
 `twins::init_pair::init_evidence`, asked by the split (as before, with the
@@ -213,11 +396,9 @@ Branch, 2.1.228: 0 inits wear a prior init name on the name alone after
 the transfer (main 62), 10 in the shipped text (barrels named by rule),
 `priorPlacement.moved` 0, and the tree boots.
 
-The last row is a cost of the branch that is not solved. A module that is
-only shapes many modules share, declares no name the transfer carries and
-starts no module has no evidence on any hop, so it is asked about again on
-every hop. About 30 modules a hop here. The stub answers with new random
-words each time; what a model does was not measured.
+The last row was a cost of the first rule. The real-model walk measured
+it (see "What the real-model walk found": 20 and 23 wrappers renamed on
+calm hops), and the place rule is the answer.
 
 ## Labelled diff, lines outside `.humanify`
 
@@ -372,22 +553,42 @@ labeller's `repointed` rule reads declared names) reads the stale list.
   statement's name.
 - The existing rotation test changed: the transfer's two traded names are
   now refused and each wrapper takes its module's name directly.
+- `naming/module_names/init_identity/by_place`: a stretch between the same
+  two known modules pairs in order; another length, a missing or unknown
+  neighbour, or neighbours in another order pair nothing; a module pairs
+  only through agreeing modules back to a neighbour.
+- `naming/module_names` (whole naming runs with a prior): three barrels
+  that start the same module keep their names and none is asked; two
+  modules of a bare variable and an empty setup body keep theirs; a
+  stretch that lost a barrel carries nothing by place; a barrel at the
+  same place that starts another module is asked, and the two beside it
+  keep their names.
 
-No e2e fixture was added.
+No e2e fixture was added: the whole naming runs above cover the rule, and
+the committed fixtures hold no two modules of one shape side by side.
 
 ## What this does not show
 
-- No real-model run. The stub answers every ask, so nothing here shows
-  what names a model gives the refused inits, or how often it gives the
-  same name again.
-- One hop at a time on the walk's trees, and one second hop. A walk made
-  by this binary was not run.
+- No real-model run of the place rule. The real-model walk was made with
+  the first rule only. On a calm hop the place rule leaves no wrapper to
+  ask, so the model has no part there; on a busy hop the wrappers still
+  asked (75 on 2.1.273 → 2.1.274) get whatever the model says.
+- Three hops of one walk and one older hop, each run once on the walk's
+  tree. A walk made by this binary was not run, so what the place rule does
+  on its own trees, hop after hop, is not measured.
+- The place rule on a hop where Bun changes the order of modules was not
+  looked at. A stretch whose neighbours changed order is refused, so the
+  expected cost is asks, not wrong names; that is inferred from the rule.
 - The independent count reads statement hashes only. It counts as "name
   alone" the inits the carries named by their statements' names or by
   what they start, and as "shares half" look-alike modules.
-- A module with no evidence of any kind is asked about on every hop (see
-  "The next hop").
-- The clone census lists one more advisory group than main (24, was 23).
+- A look-alike module beside a new or refused module is still asked about
+  (see "What it can get wrong").
+- A previous tree's layout record can name an init the tree's text does
+  not hold: 3 of the 1,843 modules of the walk's 2.1.277 tree (the record
+  says `initMarketplaceUrl`, the bundle and the file say
+  `initRuntimeInit`, on every hop). The names are stable; why the record
+  differs was not looked into.
 - The per-file reconcile is not gated. A module the module match pairs
   with the wrong prior file still gets that file's init name there.
 - A model answer that happens to be a prior init name is applied. On

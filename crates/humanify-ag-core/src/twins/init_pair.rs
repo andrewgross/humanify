@@ -47,6 +47,11 @@ pub enum InitEvidence {
     /// such a module is one statement of a shape many share, and the
     /// split files it by the module match's import edges.
     SameLoads,
+    /// The module has a prior module's statements and stands where that
+    /// module stood, between the same two modules. Read by the naming
+    /// stage only (`naming::module_names::init_identity::by_place`): this
+    /// is what tells modules of one shape apart.
+    SamePlace,
 }
 
 impl InitEvidence {

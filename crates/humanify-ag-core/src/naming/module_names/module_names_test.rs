@@ -1768,6 +1768,177 @@ fn a_barrel_keeps_its_init_name_by_the_modules_it_starts() {
     assert!(code.contains(&format!("var {x} = __esm(")), "{x}\n{code}");
 }
 
+/// A modal module, three barrels that each start it and nothing else,
+/// and a picker module. The three barrels are one statement of one shape
+/// and start the same module: only their place tells them apart.
+const LOOK_ALIKE_BARRELS: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+var v1;\n\
+var Ga = W(() => {\n  v1 = a1(1);\n});\n\
+var Gp = W(() => {\n  Ga();\n});\n\
+var Gq = W(() => {\n  Ga();\n});\n\
+var Gr = W(() => {\n  Ga();\n});\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+var v2;\n\
+var Gb = W(() => {\n  v2 = [b1(2)];\n});\n";
+
+/// Every wrapper of `code`, in order.
+fn wrappers_of(code: &str) -> Vec<String> {
+    code.lines()
+        .filter_map(|l| l.strip_prefix("var ")?.split_once(" = __esm("))
+        .map(|(name, _)| name.to_string())
+        .collect()
+}
+
+/// Names a barrel by the one module it starts and how many barrels the
+/// model was asked about before it.
+fn numbered_barrels(entry: &str) -> Option<&'static str> {
+    setup_purpose(entry).or_else(|| {
+        let names = ["modal-entry", "modal-facade", "modal-gateway"];
+        names.iter().copied().find(|n| !entry.contains(n))
+    })
+}
+
+#[test]
+fn look_alike_barrels_keep_their_init_names_by_their_place() {
+    let prior = run(
+        LOOK_ALIKE_BARRELS,
+        None,
+        &ModuleProvider::new(numbered_barrels),
+    )
+    .code
+    .expect("shipped");
+    let before = wrappers_of(&prior);
+    assert_eq!(before.len(), 5, "{prior}");
+    let distinct: std::collections::BTreeSet<&String> = before.iter().collect();
+    assert_eq!(distinct.len(), 5, "{prior}");
+    let out = run_with_prior_modules(
+        LOOK_ALIKE_BARRELS,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(wrappers_of(&code), before, "{report:?}\n{code}");
+    assert_eq!(report.identity.by_place.len(), 3, "{report:?}");
+    assert_eq!(report.asked + report.barrels, 0, "{report:?}");
+    let names = &report.init_names.after_module_step;
+    assert!(names.name_only.is_empty(), "{names:?}");
+    assert_eq!(names.same_place, 3, "{names:?}");
+}
+
+/// A modal module, two modules that are each a bare variable and an empty
+/// setup body, and a picker module.
+const LOOK_ALIKE_MODULES: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+var v1;\n\
+var Ga = W(() => {\n  v1 = a1(1);\n});\n\
+var p1;\n\
+var Gp = W(() => {});\n\
+var q1;\n\
+var Gq = W(() => {});\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+var v2;\n\
+var Gb = W(() => {\n  v2 = [b1(2)];\n});\n";
+
+#[test]
+fn look_alike_modules_that_start_nothing_keep_their_init_names_by_their_place() {
+    let first = |entry: &str| setup_purpose(entry).or(Some("empty-slot"));
+    let prior = run(LOOK_ALIKE_MODULES, None, &ModuleProvider::new(first))
+        .code
+        .expect("shipped");
+    let before = wrappers_of(&prior);
+    let distinct: std::collections::BTreeSet<&String> = before.iter().collect();
+    assert_eq!(distinct.len(), 4, "{prior}");
+    let out = run_with_prior_modules(
+        LOOK_ALIKE_MODULES,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(wrappers_of(&code), before, "{report:?}\n{code}");
+    assert_eq!(report.identity.by_place.len(), 2, "{report:?}");
+    assert_eq!(report.asked + report.barrels, 0, "{report:?}");
+}
+
+/// [`LOOK_ALIKE_BARRELS`] with the middle barrel gone.
+const LOOK_ALIKE_BARRELS_ONE_GONE: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+var v1;\n\
+var Ga = W(() => {\n  v1 = a1(1);\n});\n\
+var Gp = W(() => {\n  Ga();\n});\n\
+var Gr = W(() => {\n  Ga();\n});\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+var v2;\n\
+var Gb = W(() => {\n  v2 = [b1(2)];\n});\n";
+
+#[test]
+fn a_stretch_of_look_alikes_that_lost_a_module_carries_no_name_by_place() {
+    let prior = run(
+        LOOK_ALIKE_BARRELS,
+        None,
+        &ModuleProvider::new(numbered_barrels),
+    )
+    .code
+    .expect("shipped");
+    let out = run_with_prior_modules(
+        LOOK_ALIKE_BARRELS_ONE_GONE,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names;
+    assert!(report.identity.by_place.is_empty(), "{report:?}");
+    assert_eq!(
+        report.barrels, 2,
+        "which two stayed is not known: {report:?}"
+    );
+    assert!(report.init_names.after_identity.name_only.is_empty());
+}
+
+/// [`LOOK_ALIKE_BARRELS`] with the middle barrel starting the picker
+/// module (moved in front of the barrels so that it can be started).
+const MIDDLE_BARREL_STARTS_ANOTHER: &str = "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function b1(x) {\n  return x * 2 + \"picker-open\";\n}\n\
+var v2;\n\
+var Gb = W(() => {\n  v2 = [b1(2)];\n});\n\
+function a1(x) {\n  return x + \"modal-open\";\n}\n\
+var v1;\n\
+var Ga = W(() => {\n  v1 = a1(1);\n});\n\
+var Gp = W(() => {\n  Ga();\n});\n\
+var Gq = W(() => {\n  Gb();\n});\n\
+var Gr = W(() => {\n  Ga();\n});\n\
+function c1(x) {\n  return [x, \"store-open\"];\n}\n\
+var v3;\n\
+var Gc = W(() => {\n  v3 = { c: c1(3) };\n});\n";
+
+#[test]
+fn a_module_at_the_same_place_that_starts_another_module_is_not_the_prior_one() {
+    let all_modal =
+        MIDDLE_BARREL_STARTS_ANOTHER.replace("Gb();\n});\nvar Gr", "Ga();\n});\nvar Gr");
+    assert_ne!(all_modal, MIDDLE_BARREL_STARTS_ANOTHER);
+    let prior = run(&all_modal, None, &ModuleProvider::new(numbered_barrels))
+        .code
+        .expect("shipped");
+    let before = wrappers_of(&prior);
+    let out = run_with_prior_modules(
+        MIDDLE_BARREL_STARTS_ANOTHER,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    let after = wrappers_of(&code);
+    assert_eq!(report.identity.by_place.len(), 2, "{report:?}\n{code}");
+    assert_eq!((&after[2], &after[4]), (&before[2], &before[4]), "{code}");
+    assert_ne!(after[3], before[3], "{code}");
+    assert!(!after.contains(&before[3]), "{code}");
+}
+
 #[test]
 fn an_init_that_is_the_priors_statement_takes_that_statements_name() {
     // The prior TEXT is the edited-setup build, so the transfer cannot

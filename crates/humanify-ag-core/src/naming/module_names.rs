@@ -771,6 +771,7 @@ impl InitNamesReport {
                 "moduleSharesHalf": c.same_module,
                 "moduleStatementInFile": c.own_statement,
                 "moduleStartsSameModules": c.same_loads,
+                "moduleInSamePlace": c.same_place,
                 "nameOnly": c.name_only.len(),
             })
         };
@@ -999,7 +1000,7 @@ pub fn plan_module_naming(
         declared: &prior.declared,
     };
     init_identity::carry_by_own_statements(graph, state, binding_state, &own, &mut plan.identity);
-    init_identity::carry_barrels_by_loads(graph, state, binding_state, &own, &mut plan.identity);
+    init_identity::carry_look_alikes(graph, state, binding_state, &own, &mut plan.identity);
     plan.after_identity = init_identity::census(state, &plan.wrappers);
     for (i, module) in extract.modules.iter().enumerate() {
         let Some(row) = plan.wrappers[i].and_then(|b| row_of.get(&b).copied()) else {

@@ -104,7 +104,12 @@ module's init name is not handed to a look-alike; the refused wrapper is
 asked about like a new module's. A wrapper left unnamed whose init is the
 prior's statement by its unique hash, or whose module's other statements
 kept names one prior module declared, takes that prior init name first
-(`init_identity::carry_by_own_statements`).
+(`init_identity::carry_by_own_statements`). Modules of one shape, which
+none of that tells apart (barrels that start the same module, a `var x;`
+with an empty setup body), keep their init names by what they start
+(`carry_barrels_by_loads`) and by where they stand: a stretch of unnamed
+modules between the same two known modules as in the prior, of the same
+length and the same statements (`init_identity::by_place`).
 
 Stage 9 also names class-PRIVATE members (exp224,
 `naming::private_members`), read from the rename state's class scopes:

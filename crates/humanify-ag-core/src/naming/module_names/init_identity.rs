@@ -37,6 +37,12 @@
 //! leave its name to a look-alike: the refused wrapper is asked about by
 //! the module step like any new module's. [`census`] counts the wrappers
 //! that wear a prior init name by what vouches for them.
+//!
+//! A module of statements many modules share has no such evidence on any
+//! release, so refusing it would ask about it again every time. Two
+//! carries name those before the module step plans ([`carry_look_alikes`]):
+//! by the modules a barrel starts, and by the place a module stands in
+//! ([`by_place`]).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -52,6 +58,7 @@ use crate::trail::Tier;
 use crate::twins::fossil::FossilModule;
 use crate::twins::init_pair::{InitClaim, InitEvidence, init_evidence};
 
+pub mod by_place;
 #[cfg(test)]
 mod init_identity_test;
 
@@ -105,6 +112,9 @@ pub struct InitIdentityReport {
     /// declares nothing, named after the prior module that started the
     /// same modules.
     pub by_loads: Vec<(String, String)>,
+    /// `(wrapper, prior init name)` per unnamed wrapper named after the
+    /// prior module that stood at its module's place.
+    pub by_place: Vec<(String, String)>,
 }
 
 /// The prior ledger's modules for this step. Empty for a ledger of
@@ -365,6 +375,9 @@ pub struct InitNameCensus {
     /// The module declares nothing and starts the modules the prior
     /// module started.
     pub same_loads: usize,
+    /// The module stands where the prior module stood, between the same
+    /// two modules.
+    pub same_place: usize,
     /// Nothing but the name: `(the wrapper as the input wrote it, the
     /// prior init name, the tier that applied it)`.
     pub name_only: Vec<(String, String, String)>,
@@ -373,7 +386,17 @@ pub struct InitNameCensus {
 impl InitNameCensus {
     /// The wrappers whose module's own statements vouch for the name.
     pub fn module_agrees(&self) -> usize {
-        self.same_module + self.own_statement + self.same_loads
+        self.same_module + self.own_statement + self.same_loads + self.same_place
+    }
+
+    fn count(&mut self, evidence: InitEvidence) {
+        *match evidence {
+            InitEvidence::UniqueHash => &mut self.unique_hash,
+            InitEvidence::SameModule => &mut self.same_module,
+            InitEvidence::OwnStatement => &mut self.own_statement,
+            InitEvidence::SameLoads => &mut self.same_loads,
+            InitEvidence::SamePlace => &mut self.same_place,
+        } += 1;
     }
 }
 
@@ -390,10 +413,7 @@ pub fn census(state: &RenameState, wrappers: &[Option<BindingId>]) -> InitNameCe
             continue;
         }
         match hold.evidence(module, name) {
-            Some(InitEvidence::UniqueHash) => out.unique_hash += 1,
-            Some(InitEvidence::SameModule) => out.same_module += 1,
-            Some(InitEvidence::OwnStatement) => out.own_statement += 1,
-            Some(InitEvidence::SameLoads) => out.same_loads += 1,
+            Some(evidence) => out.count(evidence),
             None => {
                 let entry = state.trail().entry(state.trail_target(binding));
                 let tier = entry
@@ -425,10 +445,7 @@ pub fn census_of_names(
             continue;
         }
         match hold.evidence(module, shipped) {
-            Some(InitEvidence::UniqueHash) => out.unique_hash += 1,
-            Some(InitEvidence::SameModule) => out.same_module += 1,
-            Some(InitEvidence::OwnStatement) => out.own_statement += 1,
-            Some(InitEvidence::SameLoads) => out.same_loads += 1,
+            Some(evidence) => out.count(evidence),
             None => {
                 let (before, pass) = match moved {
                     Some(m) => (m.from.clone(), "family-permute"),
@@ -440,6 +457,13 @@ pub fn census_of_names(
         }
     }
     out
+}
+
+/// Each top-level binding of the text to its row in the graph.
+fn wrapper_rows(graph: &UnifiedGraph, state: &RenameState) -> HashMap<BindingId, usize> {
+    (graph.module_bindings.iter().enumerate())
+        .filter_map(|(row, b)| Some((state.view().binding_of_symbol(b.symbol)?, row)))
+        .collect()
 }
 
 /// One wrapper to rename: its binding, graph row and the prior's name.
@@ -467,12 +491,7 @@ pub fn carry_init_names(
     }
     let fresh_side: Vec<&[String]> = modules.iter().map(|m| m.hashes.as_slice()).collect();
     let prior_side: Vec<&[String]> = prior.iter().map(|m| m.hashes.as_slice()).collect();
-    let row_of: HashMap<BindingId, usize> = graph
-        .module_bindings
-        .iter()
-        .enumerate()
-        .filter_map(|(row, b)| Some((state.view().binding_of_symbol(b.symbol)?, row)))
-        .collect();
+    let row_of = wrapper_rows(graph, state);
     let mut corrections: Vec<Correction> = Vec::new();
     for (f, p) in pair_modules_by_content(&fresh_side, &prior_side) {
         let (Some(binding), true) = (wrappers[f], prior[p].app) else {
@@ -865,9 +884,7 @@ pub fn carry_by_own_statements(
     if hold.is_empty() {
         return;
     }
-    let row_of: HashMap<BindingId, usize> = (graph.module_bindings.iter().enumerate())
-        .filter_map(|(row, b)| Some((state.view().binding_of_symbol(b.symbol)?, row)))
-        .collect();
+    let row_of = wrapper_rows(graph, state);
     let declared = Declared::of(input, state);
     let facts = PriorFacts::of(input);
     let module_of = |t: usize| module_by_names(t, input, state, &declared, &facts);
@@ -977,9 +994,7 @@ pub fn carry_barrels_by_loads(
     if state.trail().prior_names.inits.is_empty() {
         return;
     }
-    let row_of: HashMap<BindingId, usize> = (graph.module_bindings.iter().enumerate())
-        .filter_map(|(row, b)| Some((state.view().binding_of_symbol(b.symbol)?, row)))
-        .collect();
+    let row_of = wrapper_rows(graph, state);
     let mut init_count: HashMap<&str, usize> = HashMap::new();
     let mut by_loads: HashMap<&[String], Option<&str>> = HashMap::new();
     for m in input.prior {
@@ -1036,6 +1051,28 @@ pub fn carry_barrels_by_loads(
             }
         }
         if report.by_loads.len() == before {
+            return;
+        }
+    }
+}
+
+/// Name the unnamed wrappers of modules whose statements many modules
+/// share: by their place ([`by_place::carry_by_place`]) and by what they
+/// start ([`carry_barrels_by_loads`]), in turn until neither names
+/// another. A module one rule names is a known neighbour for the other
+/// rule, and a module that is started under a name.
+pub fn carry_look_alikes(
+    graph: &UnifiedGraph,
+    state: &mut RenameState,
+    binding_state: &mut [Lifecycle],
+    input: &OwnStatements<'_>,
+    report: &mut InitIdentityReport,
+) {
+    loop {
+        let before = report.by_place.len() + report.by_loads.len();
+        by_place::carry_by_place(graph, state, binding_state, input, report);
+        carry_barrels_by_loads(graph, state, binding_state, input, report);
+        if report.by_place.len() + report.by_loads.len() == before {
             return;
         }
     }
