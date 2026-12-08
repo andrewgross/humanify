@@ -568,3 +568,72 @@ fn a_statement_in_another_file_while_the_input_kept_its_module_moved_file() {
     assert_eq!(labeller.label(true, "src/n.js", 5), Label::MovedFile);
     assert_eq!(labeller.label(false, "src/m.js", 8), Label::MovedFile);
 }
+
+const DELTA_EPSILON: &str =
+    "function delta(w) {\n  return w / 4;\n}\nfunction epsilon(v) {\n  return v % 5;\n}\n";
+const ALPHA_BETA: &str =
+    "function alpha(x) {\n  return x + 1;\n}\nfunction beta(y) {\n  return y * 2;\n}\n";
+const CHUNK_A: &str = "function a(x){return x+1}function b(y){return y*2}";
+const CHUNK_B: &str = "function d(w){return w/4}function e(v){return v%5}";
+const MOVER: &str = "function c(z){return z-3}";
+
+/// Two trees with no module lists. Both print `gamma` in `src/m.js`
+/// first and in `src/n.js` then; `to_chunk_b` says whether the to input
+/// has its code in the second chunk, no longer in the first.
+fn gamma_in_another_file(to_chunk_b: bool) -> (Truth, Tree, Tree) {
+    let inputs = ["chunk-a.js", "chunk-b.js"];
+    let tree_of = |m: &str, n: &str, rows: &str| {
+        let files = BTreeMap::from([
+            ("src/m.js".to_string(), m.as_bytes().to_vec()),
+            ("src/n.js".to_string(), n.as_bytes().to_vec()),
+        ]);
+        Tree::from_parts(
+            files,
+            Some(&crate::difflabel::layout_of_rows(&inputs, rows)),
+        )
+        .unwrap()
+    };
+    let from = tree_of(
+        &format!("{ALPHA_BETA}{GAMMA}"),
+        DELTA_EPSILON,
+        r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]],"src/n.js":[[1,1,0],[4,1,25]]}"#,
+    );
+    let gamma_row = if to_chunk_b { "[7,1,50]" } else { "[7,0,50]" };
+    let to = tree_of(
+        ALPHA_BETA,
+        &format!("{DELTA_EPSILON}{GAMMA}"),
+        &format!(r#"{{"src/m.js":[[1,0,0],[4,0,25]],"src/n.js":[[1,1,0],[4,1,25],{gamma_row}]}}"#),
+    );
+    let (to_a, to_b) = if to_chunk_b {
+        (CHUNK_A.to_string(), format!("{CHUNK_B}{MOVER}"))
+    } else {
+        (format!("{CHUNK_A}{MOVER}"), CHUNK_B.to_string())
+    };
+    let truth = Truth::compare(
+        vec![
+            InputFile::parse("chunk-a.js", &format!("{CHUNK_A}{MOVER}")),
+            InputFile::parse("chunk-b.js", CHUNK_B),
+        ],
+        vec![
+            InputFile::parse("chunk-a.js", &to_a),
+            InputFile::parse("chunk-b.js", &to_b),
+        ],
+    );
+    (truth, from, to)
+}
+
+#[test]
+fn a_statement_with_no_known_module_that_the_input_has_in_another_chunk_is_input_regrouped() {
+    let (truth, from, to) = gamma_in_another_file(true);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 8), Label::InputRegrouped);
+    assert_eq!(labeller.label(false, "src/m.js", 8), Label::InputRegrouped);
+}
+
+#[test]
+fn a_statement_with_no_known_module_that_the_input_kept_in_its_chunk_moved_file() {
+    let (truth, from, to) = gamma_in_another_file(false);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 8), Label::MovedFile);
+    assert_eq!(labeller.label(false, "src/m.js", 8), Label::MovedFile);
+}

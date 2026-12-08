@@ -297,7 +297,7 @@ impl Label {
             Label::InputReordered => (
                 "input-reordered",
                 "input-moved",
-                "unchanged input, same text, same file, another position: the input has it in another order among the file's unchanged code, and the output follows",
+                "unchanged input, same text, same file, another position: the input has it in another order among its chunk's unchanged code, and the output follows; any other code it changed order with is code the input moved to another chunk",
             ),
             Label::RequireForInputMove => (
                 "require-for-input-move",
@@ -312,7 +312,7 @@ impl Label {
             Label::InputRegrouped => (
                 "input-regrouped",
                 "input-moved",
-                "unchanged input, same text, now in another file: the input has its statement in another module",
+                "unchanged input, same text, now in another file: the input has its statement in another module, or in another chunk when its module is not known",
             ),
             Label::Displaced => (
                 "displaced",
@@ -778,10 +778,11 @@ impl<'a> Labeller<'a> {
         let of_file = runs.entry(at.path).or_insert_with(|| {
             let links = self.links.borrow_mut().remove(at.path).unwrap_or_default();
             let input = |pair| {
-                Some((
+                let files = (
                     self.truth.place(false, pair)?.0,
                     self.truth.place(true, pair)?.0,
-                ))
+                );
+                Some((files, self.truth.changed_chunk(pair)))
             };
             Runs::of(links, &input)
         });
@@ -793,12 +794,13 @@ impl<'a> Labeller<'a> {
     }
 
     /// Whether the input has a pair's statements in another module than
-    /// it had: both modules are known and are not the same module.
+    /// it had: both modules are known and are not the same module, or
+    /// one is not known and the input has the pair in another chunk.
     fn regrouped(&self, pair: u32) -> bool {
         let module = |side: usize| self.modules[side].get(&pair).copied().flatten();
         match (module(0), module(1)) {
             (Some(from), Some(to)) => self.same_module.get(&from) != Some(&to),
-            _ => false,
+            _ => self.truth.changed_chunk(pair),
         }
     }
 

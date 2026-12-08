@@ -14,6 +14,9 @@
 #               `/$bunfs/root/<chunk>.js` siblings — Claude Code's layout
 #               from 2.1.242 (exp216). Four modules load through import().
 #
+#   bun-chunk-parts/  the `parts` app, built like bun-chunks: chunks that
+#               each hold several source modules as plain module code.
+#
 # both built with `bun build src/main.js --target=bun --format=cjs`
 # (unminified) — Bun's CommonJS output, the `// @bun @bun-cjs` wrapper.
 # The sources are written by source/gen.mjs (deterministic) into a
@@ -72,6 +75,18 @@ for ver in 1.0.0 1.1.0; do
   "$decompile" "$src/app" -o "$out" >/dev/null
 done
 
+# bun-chunk-parts: the parts app, the same build as bun-chunks.
+for ver in 1.0.0 1.1.0; do
+  src="$scratch/parts-v$ver"
+  node "$here/source/gen.mjs" parts "$ver" "$src"
+  (cd "$src" && "$bun_bin" build src/main.js --compile --splitting --format esm --minify \
+    --outfile="$src/app" >/dev/null)
+  out="$fixtures/bun-chunk-parts/build/v$ver/build"
+  rm -rf "$out"
+  mkdir -p "$(dirname "$out")"
+  "$decompile" "$src/app" -o "$out" >/dev/null
+done
+
 for app in plain mixed lazy library; do
   for ver in 1.0.0 1.1.0; do
     sha256sum "$fixtures/$(fixture_of "$app")/build/v$ver/build/index.js" | sed "s|$fixtures/||"
@@ -79,4 +94,7 @@ for app in plain mixed lazy library; do
 done
 for ver in 1.0.0 1.1.0; do
   (cd "$fixtures" && sha256sum bun-chunks/build/v$ver/build/*.js)
+done
+for ver in 1.0.0 1.1.0; do
+  (cd "$fixtures" && sha256sum bun-chunk-parts/build/v$ver/build/*.js)
 done

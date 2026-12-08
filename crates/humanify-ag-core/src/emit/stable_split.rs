@@ -344,6 +344,7 @@ pub fn stable_split(
         prior_pairs,
         claimed,
         held_back,
+        new_code,
     } = assign_regime(
         &input,
         shipped,
@@ -433,6 +434,7 @@ pub fn stable_split(
     let guarded = guard_load_time_cycles(&ctx, &assignment, &claimed, &written)?;
     let count = |assignment: &[String]| PriorMoves {
         held_back,
+        new_code,
         ..count_prior_moves(&prior_pairs, assignment)
     };
     let mut prior_moves = (!prior_pairs.is_empty()).then(|| count(&assignment));

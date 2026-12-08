@@ -321,17 +321,26 @@ input bytes each output line came from. Labels fall into six groups:
   would otherwise charge are the other side's same lines in another place,
   which is what `kept-moved` is.
 - **input-moved**: from unchanged input that the input itself has in
-  another order. `input-reordered`: the line has the same text in the same
-  file on both sides, and every stretch of unchanged code it changed order
-  with comes from the same input file and changed order with it in the input
-  too (from 2.1.248 Bun reorders the statements of a chunk between versions,
-  and the pipeline prints them in input order). `input-regrouped`: the
+  another order or another chunk. `input-reordered`: the line has the same
+  text in the same file on both sides, its code stayed in its chunk, and it
+  changed order with unchanged code of its own input file that changed
+  order with it in the input too (from 2.1.248 Bun reorders the statements
+  of a chunk between versions, and the pipeline prints them in input order).
+  Any other stretch it changed order with is code the input moved to
+  another chunk; one crossing with code that stayed in another chunk makes
+  the line `moved-in-file`. Code that itself changed chunk and is printed
+  in the same file at another position is `moved-in-file` too: the pipeline
+  chose that position. `input-regrouped`: the
   line has the same text in another file, and the input has its statement
   in another module (the layout record's `modules` list says which module
   declares a statement's names; two modules of two versions are the same
   module when each holds most of the other's unchanged statements). A
   statement with no declared name, or whose names several modules declare,
-  stays `moved-file`. Also a require or export
+  has no known module: it is `input-regrouped` when the input has it in
+  another chunk, and stays `moved-file` when it does not. Code changed chunk
+  when its two input files are not each other's partner and at least one
+  of them has a partner (two input files are partners when each holds most
+  of the other's unchanged units). Also a require or export
   line that such lines use and no changed or kept line does. Neither an
   edit nor the pipeline's doing, so it is in neither `real` nor `noise`.
 - **noise**: from unchanged input (renamed, moved, printed differently,
@@ -340,13 +349,23 @@ input bytes each output line came from. Labels fall into six groups:
   differing name is declared in changed input.
 - **wiring**: require and export lines with no changed line known to use
   them, the load-order file, the vendor module record.
-- **unknown**: repeated input text with no certain pair, linker text of an
-  input file whose code went to other chunks, files the layout record does
-  not cover.
+- **unknown**: repeated input text with no certain pair, unchanged-looking
+  code whose outside names do not agree with the other pairs (it may read
+  other code now), linker text of an input file whose code went to other
+  chunks, files the layout record does not cover.
 
 A require or export line is labelled last, from the labels of the changed
 lines that use it. Repeated input text is paired when its copies stand
 between the same unchanged neighbours in both versions.
+
+Two units are the same code only when the names they read from outside
+agree: each name is a declaration, `(input file, byte)`, and every
+declaration maps to one declaration of the other version. A name a chunk
+imports is the declaration the other chunk exports, so code that Bun moved
+to another chunk, and that now reads the same code through an import line,
+still pairs. A unit whose import now names another export does not pair.
+An import from a file that is not an input (`node:fs`) stays a name of its
+own file.
 
 The changed lines are the minimal diff's (`diff --minimal`), file by file.
 A file pair that may differ by more than 500,000 lines is counted by the

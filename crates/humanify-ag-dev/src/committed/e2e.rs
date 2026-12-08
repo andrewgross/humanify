@@ -48,6 +48,10 @@ pub struct Expect {
     pub split_method: Option<String>,
     /// Marker pairs the split must keep in different files.
     pub apart: Option<Vec<Vec<String>>>,
+    /// Marker pairs that share a file in the next release's tree.
+    pub together_after: Option<Vec<Vec<String>>>,
+    /// Marker pairs the next release's tree keeps in different files.
+    pub apart_after: Option<Vec<Vec<String>>>,
     /// Asset files the output must hold.
     pub assets: Option<Vec<String>>,
     /// Strings that must stay in the output.

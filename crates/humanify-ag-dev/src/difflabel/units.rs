@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use humanify_ag_core::ingest::Ingest;
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
-use oxc_ast::ast::{FunctionType, Statement};
+use oxc_ast::ast::{FunctionType, ImportDeclarationSpecifier, Statement};
 use oxc_span::GetSpan;
 use sha2::{Digest, Sha256};
 
@@ -52,8 +52,12 @@ pub struct InputFile {
     pub name: String,
     /// Sorted by start, an enclosing unit first.
     pub units: Vec<Unit>,
-    /// The names its export statements give.
-    pub exports: Vec<String>,
+    /// Per name its export statements give: the byte the exported name
+    /// is declared at, when it is a top-level name of the file.
+    pub exports: BTreeMap<String, Option<u32>>,
+    /// Per import binding, by the byte it is declared at: the file it
+    /// imports from, without its folder, and the name it imports.
+    pub imports: BTreeMap<u32, (String, String)>,
     tokens: Vec<Token>,
 }
 
@@ -154,17 +158,51 @@ fn collect(ingest: &Ingest<'_>) -> Collected {
     out
 }
 
-fn export_names(ingest: &Ingest<'_>) -> Vec<String> {
-    let mut out = Vec::new();
+fn export_names(ingest: &Ingest<'_>) -> BTreeMap<String, Option<u32>> {
+    let scoping = ingest.semantic().scoping();
+    let mut out = BTreeMap::new();
     for statement in &ingest.program.body {
-        if let Statement::ExportNamedDeclaration(export) = statement {
-            out.extend(
-                export
-                    .specifiers
-                    .iter()
-                    .map(|s| s.exported.name().to_string()),
-            );
+        let Statement::ExportNamedDeclaration(export) = statement else {
+            continue;
+        };
+        for specifier in &export.specifiers {
+            let local = scoping
+                .get_root_binding(specifier.local.name().into())
+                .map(|symbol| scoping.symbol_span(symbol).start);
+            out.insert(specifier.exported.name().to_string(), local);
         }
+    }
+    out
+}
+
+/// A named or default import's binding: where it is declared and the
+/// name it imports.
+fn import_binding(specifier: &ImportDeclarationSpecifier<'_>) -> Option<(u32, String)> {
+    match specifier {
+        ImportDeclarationSpecifier::ImportSpecifier(s) => {
+            Some((s.local.span.start, s.imported.name().to_string()))
+        }
+        ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
+            Some((s.local.span.start, "default".to_string()))
+        }
+        ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => None,
+    }
+}
+
+fn import_bindings(ingest: &Ingest<'_>) -> BTreeMap<u32, (String, String)> {
+    let mut out = BTreeMap::new();
+    for statement in &ingest.program.body {
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        let source = import.source.value.as_str();
+        let file = source.rsplit('/').next().unwrap_or(source);
+        let bindings = import
+            .specifiers
+            .iter()
+            .flatten()
+            .filter_map(import_binding);
+        out.extend(bindings.map(|(at, name)| (at, (file.to_string(), name))));
     }
     out
 }
@@ -235,6 +273,7 @@ impl InputFile {
             name: name.to_string(),
             units: with_parents(units),
             exports: export_names(&ingest),
+            imports: import_bindings(&ingest),
             tokens,
         }
     }

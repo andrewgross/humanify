@@ -167,7 +167,7 @@ pub fn is_minifier_token(profile: NameProfile, name: &str) -> bool {
 /// half-copied answers (`do7Function`) is
 /// the program lookup's job ([`borrowed_minified_stem`]: the answer wears
 /// one of THIS program's minified names), which works for any app.
-fn is_renamer_token(name: &str) -> bool {
+pub(crate) fn is_renamer_token(name: &str) -> bool {
     let whole = !is_exempt_shape(name)
         && (is_short_non_word(name)
             || ((3..=4).contains(&js_len(name))

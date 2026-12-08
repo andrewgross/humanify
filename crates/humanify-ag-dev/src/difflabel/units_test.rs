@@ -56,3 +56,19 @@ fn a_unit_lists_the_names_it_reads_from_outside_itself() {
     assert!(matches!(free[2], FreeName::Global(_)));
     assert_eq!(free[3], FreeName::Declared(f));
 }
+
+#[test]
+fn an_import_binding_names_its_source_file_and_an_export_names_its_declaration() {
+    let text = "import{G as h,k}from\"/$bunfs/root/chunk-a.js\";import*as n from\"./c.js\";var q=1;export{q as Q,h as H};";
+    let file = InputFile::parse("chunk-b.js", text);
+    let at = |needle: &str| text.find(needle).unwrap() as u32;
+    let import = |byte: u32| {
+        let (source, name) = file.imports.get(&byte)?;
+        Some((source.as_str(), name.as_str()))
+    };
+    assert_eq!(import(at("h,k")), Some(("chunk-a.js", "G")));
+    assert_eq!(import(at("k}")), Some(("chunk-a.js", "k")));
+    assert_eq!(import(at("n from")), None);
+    assert_eq!(file.exports.get("Q"), Some(&Some(at("q=1"))));
+    assert_eq!(file.exports.get("H"), Some(&Some(at("h,k"))));
+}
