@@ -209,9 +209,7 @@ construction; a part is a function declaration, which is hoisted, and the
 startup functions themselves (`var init = helper(() => …)`) keep an order
 the load allows (`emit::load_order`), else the file is written as before.
 A statement is known by its text, else by the name it sets; a statement
-that changed order inside its own startup function follows the input, and
-a statement the previous tree does not have stays in its function's own
-text, after the last statement before it that was there; a
+that changed order inside its own startup function follows the input; a
 startup function that reads `this` or `arguments`, returns, or declares
 something in its body is never cut. A part keeps its name while its first
 kept statement stands in it. The previous places are read from the
