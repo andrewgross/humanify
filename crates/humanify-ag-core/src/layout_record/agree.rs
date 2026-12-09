@@ -21,6 +21,7 @@ use oxc_span::GetSpan;
 use super::{Layout, Unit};
 use crate::babel_view::unparen;
 use crate::finish::library_names::library_import_symbols;
+use crate::finish::using::is_context_name;
 use crate::ingest::Ingest;
 use crate::modules::inline_modules::function_body;
 
@@ -75,9 +76,12 @@ struct Declared {
 /// (`finish::using`): its context variable or the parameter of its
 /// catch. The named text has neither.
 fn is_using_rewrite(text: &str, name: &str, end: u32) -> bool {
-    let digits = |rest: &str| rest.bytes().all(|b| b.is_ascii_digit());
-    name.strip_prefix("_usingCtx").is_some_and(digits)
-        || (name == "_" && text[end as usize..].starts_with(") {_usingCtx"))
+    let caught = || {
+        let after = text[end as usize..].strip_prefix(") {");
+        let context = after.and_then(|rest| rest.split('.').next());
+        context.is_some_and(is_context_name)
+    };
+    is_context_name(name) || (name == "_" && caught())
 }
 
 /// The statements of a function the whole text is wrapped in, called on

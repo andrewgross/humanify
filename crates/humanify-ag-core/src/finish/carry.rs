@@ -8,8 +8,8 @@
 //! in the tree and another here. Refused: a rename whose file still
 //! exports the binding under its old key ([`super::export_names`]), one
 //! that cannot be located, and one the bundle's scopes refuse. A
-//! binding the file names by itself (a library import) is neither: the
-//! bundle has no such name. A rename is located by the ledger's
+//! binding the file names by itself (a library import, a context variable
+//! of the `using` rewrite) is neither: the bundle has no such name. A rename is located by the ledger's
 //! `emitIndexes` (file slot → bundle statement) and its `nameOrdinal`
 //! among same-named declarations in that statement; nothing is guessed,
 //! and a rewrite that re-parses to another structural signature carries

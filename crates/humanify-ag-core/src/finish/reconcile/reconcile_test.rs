@@ -682,3 +682,39 @@ fn a_denied_rename_is_left_out_of_the_files_reconcile() {
     proposal.drop_renames("src/a.js");
     assert!(proposal.renames().is_empty() && proposal.texts().next().is_none());
 }
+
+/// The `using` rewrite numbers its context variables per file, and the
+/// bundle has no such variable: a restored number is the file's own.
+#[test]
+fn a_restored_using_context_number_is_the_files_own_name() {
+    let text = |n: &str| {
+        format!(
+            "function f(a) {{try {{var _usingCtx{n} = _usingCtx2();\n  const held = _usingCtx{n}.u(a);\n  return held;\n}} catch (_) {{_usingCtx{n}.e = _;}} finally {{_usingCtx{n}.d();}}}}\n"
+        )
+    };
+    let (fresh, prior) = (text("4"), text("3"));
+    let ledger = ledger(
+        "{\"version\":1,\"files\":[\"src/a.js\"],\"nameToFiles\":{},\"order\":[\"src/a.js\"],\"hashes\":[],\"emitHashes\":[],\"emitNames\":[\"a,f\"],\"hashVersion\":3,\"emitIndexes\":[0]}",
+    );
+    let read_fresh = |_: &str| Some(fresh.clone());
+    let read_prior = |_: &str| Some(prior.clone());
+    let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
+    let reads = super::FileReads::of(
+        &ledger,
+        (&read_fresh, &read_prior),
+        &eligible,
+        (
+            crate::rename::name_profile::NameProfile::Bun,
+            &crate::rename::prior_names::PriorNameRule::NoPrior,
+        ),
+        &gnu_diff,
+    );
+    let proposal = super::reconcile_files(&reads, &super::Denied::new());
+    let renames = proposal.renames();
+    assert_eq!(renames.len(), 1, "{renames:?}");
+    assert_eq!(
+        (renames[0].from_name.as_str(), renames[0].to_name.as_str()),
+        ("_usingCtx4", "_usingCtx3")
+    );
+    assert!(renames[0].per_file, "{renames:?}");
+}

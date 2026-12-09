@@ -54,6 +54,7 @@ use crate::rename::validated::scopes::{BabelScopes, SiteType};
 use crate::trail::Anchor;
 
 use super::relink::parse_or_err;
+use super::using::is_context_name;
 use super::vendor_inherit::file_signature;
 
 /// One rename the pass shipped (`PostSplitRename`).
@@ -69,8 +70,9 @@ pub struct PostSplitRename {
     /// ([`super::export_names`]).
     pub key: ExportKey,
     /// The file names this binding by itself — a library import
-    /// ([`super::library_names`]) or a require of another file — so the
-    /// named text has no name to follow it.
+    /// ([`super::library_names`]), a require of another file or a
+    /// context variable of the `using` rewrite ([`super::using`]) — so
+    /// the named text has no name to follow it.
     pub per_file: bool,
     /// (bodyOrdinal, nameOrdinal).
     pub locator: Option<(usize, usize)>,
@@ -562,7 +564,10 @@ fn locate_renames(
         else {
             continue;
         };
-        if re_decls[rank].stmt < header || imports.contains(&re_decls[rank].start) {
+        let own = re_decls[rank].stmt < header
+            || imports.contains(&re_decls[rank].start)
+            || (is_context_name(&rename.from_name) && is_context_name(&rename.to_name));
+        if own {
             rename.per_file = true;
             continue;
         }

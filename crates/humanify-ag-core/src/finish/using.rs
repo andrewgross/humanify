@@ -121,11 +121,23 @@ const HELPER_GLOBALS: [&str; 6] = [
     "Promise",
 ];
 
+/// The stem of the rewrite's context variables (`_usingCtx`,
+/// `_usingCtx3`, …).
+const CONTEXT_STEM: &str = "_usingCtx";
+
+/// Whether `name` is a context variable of the rewrite. An input that
+/// spells one is refused, so in a rewritten file such a name is the
+/// rewrite's: a split file has it, the named text has no such binding.
+pub(crate) fn is_context_name(name: &str) -> bool {
+    let number = name.strip_prefix(CONTEXT_STEM);
+    number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The inputs the desugar refuses rather than guess at (each fails the
 /// finishing stage loudly, as a Babel throw would). Comments are kept:
 /// the splices never move them.
 fn refuse(ingest: &Ingest<'_>, code: &str) -> Result<(), UsingError> {
-    if code.contains("_usingCtx") || code.contains("_setFunctionName") {
+    if code.contains(CONTEXT_STEM) || code.contains("_setFunctionName") {
         return Err(UsingError::Refused(
             "using desugar: an identifier spelled like a generated uid",
         ));
