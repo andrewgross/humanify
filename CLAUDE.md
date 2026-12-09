@@ -86,6 +86,8 @@ What the stages prove:
   (fresh, then with `--prior-version`) against the one stub LLM
   (`humanify-ag-testkit`) that names every identifier, run twice for
   byte-determinism, every launch held equal to `dev/eval/goldens/e2e.golden.txt`,
+  every tree's layout record held to the tree with one name per binding in
+  the split files, the bundle and the record (`cargo dev layout check`),
   and every output imported by Node and required to export the input's surface
   EXACTLY — an export name is the module's API (finding #55, fixed; the
   `esm-exports` fixture holds every ESM export form).
