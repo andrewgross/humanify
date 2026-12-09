@@ -118,6 +118,11 @@ fn the_deferred_sweep_asks_about_private_members_and_numbers_the_rest() {
         &Default::default(),
         &MinifiedStems::empty(NameProfile::Bun),
         &[],
+        super::SweepOrigin {
+            input_names: None,
+            library_named: Default::default(),
+            layout: crate::toolchain::BundleLayout::SingleWrapperFunction,
+        },
     )
     .expect("the sweep parses its text");
     let code = out.code.expect("names were applied");

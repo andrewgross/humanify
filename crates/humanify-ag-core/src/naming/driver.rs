@@ -287,6 +287,7 @@ pub fn run_naming<P: NameProvider>(
         naming_floor: config.naming_floor,
         pre_generate_sweep: config.naming_floor_sweep && !deferred,
         number_private_members: !deferred,
+        fallback_names: !deferred,
         skip_libraries: config.skip_libraries,
         library: input.library,
         rename_ledger: config.emit_rename_ledger,
@@ -358,6 +359,9 @@ pub fn run_naming<P: NameProvider>(
         library_imports,
         module_names,
         library_layout,
+        library_named,
+        input_names,
+        fallback: era_fallback,
         ..
     } = era;
     // The names mode's placed modules, in the GENERATED text's
@@ -485,6 +489,7 @@ pub fn run_naming<P: NameProvider>(
     drop(ph);
     let ph = crate::profiling::phase("naming:deferred-sweep");
     // -- the deferred sweep -----------------------------------------------
+    let mut deferred_fallback = crate::naming::passes::fallback::FallbackNames::default();
     let trail = if deferred && out.output_valid {
         let text = recon_code.clone().unwrap_or_else(|| generated.clone());
         let anchor = if recon_code.is_some() {
@@ -519,6 +524,11 @@ pub fn run_naming<P: NameProvider>(
             &decided,
             &stems,
             sweep_library_spans,
+            crate::naming::passes::sweep::SweepOrigin {
+                input_names: Some(input_names),
+                library_named: library_named.clone(),
+                layout: config.layout,
+            },
         ) {
             Ok(o) => {
                 ledger_stages.extend(o.ledger.map(|l| (text.clone(), l)));
@@ -532,6 +542,7 @@ pub fn run_naming<P: NameProvider>(
                 out.private_names.numbered += o.private_numbered;
                 out.private_names.refused += o.private_refused;
                 out.private_ask_requests += o.sweep.private_groups;
+                deferred_fallback = o.fallback;
                 out.deferred_sweep = Some((
                     anchor,
                     PassRun {
@@ -662,9 +673,15 @@ pub fn run_naming<P: NameProvider>(
         &shipped,
         &eligible,
         config.name_profile,
-        input.statement_holds,
+        &library_named,
         &out.trail.prior_names.refused,
     );
+    if let Some(leftovers) = out.leftovers.as_mut() {
+        let asked = |sweep: Option<&SweepResult>| sweep.map_or(0, |s| s.unnamed_targets);
+        leftovers.asked_as_unnamed = asked(out.pre_sweep.as_ref())
+            + asked(out.deferred_sweep.as_ref().map(|(_, run)| &run.result));
+        leftovers.fallback = era_fallback.plus(&deferred_fallback);
+    }
     // The ledger pins the text its whole chain must reproduce.
     if let Some(bundle) = out.rename_ledger.as_mut() {
         bundle.ledger.output_sha256 = Some(crate::rename::validated::ledger::sha256_hex(&shipped));

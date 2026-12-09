@@ -8,8 +8,7 @@
     "bundler": "bun",
     "unpackAdapter": "bun",
     "splitMethod": "fresh-grouping",
-    "sameLines": [".nodeType && unbound", "unbound1.count > 0", "unbound1 = null"],
-    "notRenamedLeftovers": 0
+    "sameLines": [".nodeType && unbound", "unbound1.count > 0", "unbound1 = null"]
   },
   "versionPairs": [
     {

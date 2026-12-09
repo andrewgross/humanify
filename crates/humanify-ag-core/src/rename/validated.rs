@@ -307,6 +307,9 @@ pub struct RenameState {
     /// every other mode. The lazy-init helper's ONE binding is exempted
     /// by the plumbing pass that owns its mask.
     library_held: BTreeSet<BindingId>,
+    /// Bindings that wear a name the library index restored and that are
+    /// not held ([`Self::name_library_spans`]).
+    library_named: BTreeSet<BindingId>,
     /// The lazy-init wrappers the run's init name hold covers, each with
     /// its module ([`crate::rename::prior_names::InitNameHold`]).
     init_held: BTreeMap<BindingId, usize>,
@@ -316,6 +319,10 @@ pub struct RenameState {
     /// floor/transfer/reconcile rows, whose leftovers the sweep exists to
     /// re-ask). Read by the sweep's target selection.
     decisions: BTreeMap<BindingId, Decision>,
+    /// Each symbol's name in the text the run started from, for a state
+    /// over a later naming of that text; None for a state over the input
+    /// text itself, whose crawl-time names are the input names.
+    input_names: Option<Vec<String>>,
     claims: RenameClaimStats,
     applied: Vec<AppliedRename>,
     trail: StrategyTrail,
@@ -401,8 +408,10 @@ impl RenameState {
             next_order,
             carried: BTreeSet::new(),
             library_held: BTreeSet::new(),
+            library_named: BTreeSet::new(),
             init_held,
             decisions: BTreeMap::new(),
+            input_names: None,
             claims: trail.claims,
             applied: Vec::new(),
             trail,
@@ -431,6 +440,25 @@ impl RenameState {
         self.names[binding.0 as usize]
             .as_deref()
             .unwrap_or(&self.view.binding(binding).name)
+    }
+
+    /// Tell a state over a later naming of the run's text what each
+    /// symbol was called in the input (symbol order: a rename changes no
+    /// symbol's place).
+    pub fn set_input_names(&mut self, names: Vec<String>) {
+        self.input_names = Some(names);
+    }
+
+    /// The name the binding had in the text the run started from: its
+    /// crawl-time name for a state over that text, else the recorded
+    /// input name of its symbol. None when this state cannot know (a
+    /// later text with no input names told, a binding with no symbol).
+    pub fn input_name_of(&self, binding: BindingId) -> Option<&str> {
+        let b = self.view.binding(binding);
+        match &self.input_names {
+            Some(names) => names.get(b.symbol?.index()).map(String::as_str),
+            None => (self.anchor == Anchor::Fresh).then_some(b.name.as_str()),
+        }
     }
 
     /// The current name of the binding an oxc symbol declares.
@@ -625,6 +653,55 @@ impl RenameState {
     /// library-placed code.
     pub fn is_library_held(&self, binding: BindingId) -> bool {
         self.library_held.contains(&binding)
+    }
+
+    /// Note the bindings declared at `spans` (sorted, this text's
+    /// coordinates) as wearing a name the library index restored without
+    /// holding them: no rename is refused them.
+    pub fn name_library_spans(&mut self, spans: &[(u32, u32)]) {
+        if spans.is_empty() {
+            return;
+        }
+        let named = (self.view.bindings.iter().enumerate())
+            .filter(|(_, b)| {
+                spans
+                    .binary_search(&(b.id_span.start, b.id_span.end))
+                    .is_ok()
+            })
+            .map(|(i, _)| BindingId(i as u32));
+        self.library_named.extend(named);
+    }
+
+    /// The same note for a later naming of the text, each binding by the
+    /// place of its symbol ([`Self::library_named_symbols`]).
+    pub fn name_library_symbols(&mut self, symbols: &BTreeSet<u32>) {
+        if symbols.is_empty() {
+            return;
+        }
+        let named = (self.view.bindings.iter().enumerate())
+            .filter(|(_, b)| {
+                b.symbol
+                    .is_some_and(|s| symbols.contains(&(s.index() as u32)))
+            })
+            .map(|(i, _)| BindingId(i as u32));
+        self.library_named.extend(named);
+    }
+
+    /// Whether the binding wears a name the library index restored: one
+    /// the run holds, or one noted by [`Self::name_library_spans`].
+    pub fn is_library_named(&self, binding: BindingId) -> bool {
+        self.library_held.contains(&binding) || self.library_named.contains(&binding)
+    }
+
+    /// The bindings that wear a name the library index restored, each by
+    /// the place of its symbol in the program: the one identity a binding
+    /// keeps in every naming of the text.
+    pub fn library_named_symbols(&self) -> BTreeSet<u32> {
+        (self.library_held.iter())
+            .chain(&self.library_named)
+            .filter_map(|&b| self.view.binding(b).symbol)
+            .map(|s| s.index() as u32)
+            .collect()
     }
 
     // -- the decision ledger --------------------------------------------------

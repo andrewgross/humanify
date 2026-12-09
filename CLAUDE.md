@@ -88,6 +88,9 @@ What the stages prove:
   byte-determinism, every launch held equal to `dev/eval/goldens/e2e.golden.txt`,
   every tree's layout record held to the tree with one name per binding in
   the split files, the bundle and the record (`cargo dev layout check`),
+  no identifier of the fresh run or of the next release's run left under
+  the minifier's name outside a scope a direct `eval` or a `with` freezes
+  (the stats file's `minifiedLeftovers`: `total` above `evalFrozen` fails),
   and every output imported by Node and required to export the input's surface
   EXACTLY — an export name is the module's API (finding #55, fixed; the
   `esm-exports` fixture holds every ESM export form).

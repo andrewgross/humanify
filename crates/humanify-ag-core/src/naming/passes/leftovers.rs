@@ -17,8 +17,10 @@
 //! - `notRenamed` — everything else: asked and kept, retries exhausted, or
 //!   not asked. `examples` holds the first of these.
 //!
-//! A name the library index restored inside a vendor body (`holds`) is
-//! the library's own and is not counted.
+//! A binding that wears a name the library index restored (`held`, by
+//! the place of the binding's symbol in the program, which is the same
+//! in every naming of it) wears the library's own name: it is counted
+//! apart as `libraryHeld` and is no leftover.
 //!
 //! `tokenShapedNewNames` is the other side, by shape because the origin
 //! is not in this run: a binding whose name CHANGED and is still
@@ -28,7 +30,6 @@
 use std::collections::BTreeSet;
 
 use oxc_allocator::Allocator;
-use oxc_span::{GetSpan, Span};
 
 use crate::ingest::Ingest;
 use crate::modules::soundness::collect_eval_with_taint;
@@ -52,8 +53,17 @@ pub struct Leftovers {
     pub placeholder: usize,
     pub not_renamed: usize,
     pub token_shaped_new_names: usize,
+    /// Bindings that wear a short input name the library index restored:
+    /// the library's own names, no leftovers.
+    pub library_held: usize,
     /// The first `notRenamed` names, in text order.
     pub examples: Vec<String>,
+    /// How many bindings the sweeps asked about because they still wore
+    /// a short input name (`sweep::SweepResult::unnamed_targets`).
+    pub asked_as_unnamed: usize,
+    /// The fallback names given (`fallback::FallbackNames`).
+    #[serde(skip)]
+    pub fallback: super::fallback::FallbackNames,
     /// How many renames were refused a name the previous run left as the
     /// minifier wrote it (`rename::prior_names`).
     pub prior_refusals: u64,
@@ -89,6 +99,9 @@ impl Leftovers {
         self.placeholder += other.placeholder;
         self.not_renamed += other.not_renamed;
         self.token_shaped_new_names += other.token_shaped_new_names;
+        self.library_held += other.library_held;
+        self.asked_as_unnamed += other.asked_as_unnamed;
+        self.fallback = std::mem::take(&mut self.fallback).plus(&other.fallback);
         let room = EXAMPLES.saturating_sub(self.examples.len());
         self.examples
             .extend(other.examples.iter().take(room).cloned());
@@ -172,6 +185,9 @@ impl RunLeftovers<'_> {
                 "vendorBodyUnformatted": self.unformatted_bodies,
             },
             "tokenShapedNewNames": both.token_shaped_new_names,
+            "libraryHeld": both.library_held,
+            "askedAsUnnamed": both.asked_as_unnamed,
+            "fallbackNames": both.fallback.record(),
             "priorNames": {
                 "rule": self.prior_rule,
                 "refusals": both.prior_refusals,
@@ -189,6 +205,70 @@ impl RunLeftovers<'_> {
     }
 }
 
+/// Why a binding that still wears a short input name wears it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WornInputName {
+    /// The library index restored the name: the library's own.
+    LibraryHeld,
+    /// A direct `eval` or a `with` sees the binding.
+    EvalFrozen,
+    /// The name is on the run's skip lists.
+    NeverRenameList,
+    /// `_`, `$`.
+    Placeholder,
+    /// Nothing says it may stay: a leftover.
+    Unnamed,
+}
+
+/// The one rule for a name that is still the input's: `name` is short
+/// enough to be the renamer's ([`is_short_renamer_name`]), and `held`,
+/// `frozen` say what the run knows of the binding. The count, the
+/// sweep's targets and the fallback names all read it.
+fn worn_reason(
+    profile: NameProfile,
+    eligible: &Eligibility,
+    name: &str,
+    held: bool,
+    frozen: bool,
+) -> Option<WornInputName> {
+    if !is_short_renamer_name(profile, name) {
+        return None;
+    }
+    Some(if held {
+        WornInputName::LibraryHeld
+    } else if frozen {
+        WornInputName::EvalFrozen
+    } else if !eligible.is_eligible(name) {
+        WornInputName::NeverRenameList
+    } else if is_convention_carveout(name) {
+        WornInputName::Placeholder
+    } else {
+        WornInputName::Unnamed
+    })
+}
+
+/// Whether `binding` still wears the short name it had in the run's
+/// input, and why ([`RenameState::input_name_of`]); None for a binding
+/// some pass renamed and for a name that is not short.
+pub fn worn_input_name(
+    state: &RenameState,
+    taint: &crate::modules::soundness::EvalWithTaint,
+    eligible: &Eligibility,
+    binding: crate::rename::validated::scopes::BindingId,
+) -> Option<WornInputName> {
+    let name = state.name_of(binding);
+    if state.input_name_of(binding) != Some(name) {
+        return None;
+    }
+    worn_reason(
+        state.name_profile(),
+        eligible,
+        name,
+        state.is_library_named(binding),
+        state.is_eval_taint_frozen(binding, taint),
+    )
+}
+
 /// Every symbol's name, in symbol order; None when the text does not parse.
 fn symbol_names(text: &str) -> Option<Vec<String>> {
     let allocator = Allocator::default();
@@ -203,15 +283,10 @@ fn symbol_names(text: &str) -> Option<Vec<String>> {
     })
 }
 
-/// Which top-level statement holds an offset.
-fn statement_at(statements: &[Span], offset: u32) -> Option<usize> {
-    let after = statements.partition_point(|s| s.start <= offset);
-    after.checked_sub(1).filter(|&i| offset < statements[i].end)
-}
-
 /// The count for one named text. `fresh` is the formatted input the naming
-/// ran on, `shipped` its named text; `holds[i]` the names the library
-/// index restored inside top-level statement `i`. None when either text
+/// ran on, `shipped` its named text; `held` the bindings that wear a
+/// name the library index restored, each by the place of its symbol
+/// (`RenameState::library_named_symbols`). None when either text
 /// fails to parse or the two declare different numbers of symbols
 /// (they are not one program under two namings).
 pub fn leftovers_of_text(
@@ -219,7 +294,7 @@ pub fn leftovers_of_text(
     shipped: &str,
     eligible: &Eligibility,
     profile: NameProfile,
-    holds: &[BTreeSet<String>],
+    held: &BTreeSet<u32>,
     refused: &RefusedPriorNames,
 ) -> Option<Leftovers> {
     if profile == NameProfile::NotMinified {
@@ -236,12 +311,6 @@ pub fn leftovers_of_text(
     let state =
         RenameState::with_trail(semantic, Anchor::Shipped, StrategyTrail::default(), profile);
     let taint = collect_eval_with_taint(semantic);
-    let statements: Vec<Span> = ingest.program.body.iter().map(GetSpan::span).collect();
-    let held = |symbol, name: &str| {
-        statement_at(&statements, scoping.symbol_span(symbol).start)
-            .and_then(|i| holds.get(i))
-            .is_some_and(|names| names.contains(name))
-    };
     let mut out = Leftovers {
         prior_refusals: refused.refusals,
         prior_refused_names: refused.prior_names.len(),
@@ -266,26 +335,25 @@ pub fn leftovers_of_text(
         if refused.input_names.contains(name) && is_recorded_leftover(profile, name) {
             out.kept.insert(name.to_string());
         }
-        if !is_short_renamer_name(profile, name) || held(symbol, name) {
-            continue;
-        }
         let frozen = state
             .view()
             .binding_of_symbol(symbol)
             .is_some_and(|b| state.is_eval_taint_frozen(b, &taint));
-        if frozen {
-            out.eval_frozen += 1;
-        } else if !eligible.is_eligible(name) {
-            out.never_rename_list += 1;
-        } else if is_convention_carveout(name) {
-            out.placeholder += 1;
-        } else {
-            out.not_renamed += 1;
-            if is_recorded_leftover(profile, name) {
-                out.recorded.insert(name.to_string());
-            }
-            if out.examples.len() < EXAMPLES {
-                out.examples.push(name.to_string());
+        let held = held.contains(&(symbol.index() as u32));
+        match worn_reason(profile, eligible, name, held, frozen) {
+            None => {}
+            Some(WornInputName::LibraryHeld) => out.library_held += 1,
+            Some(WornInputName::EvalFrozen) => out.eval_frozen += 1,
+            Some(WornInputName::NeverRenameList) => out.never_rename_list += 1,
+            Some(WornInputName::Placeholder) => out.placeholder += 1,
+            Some(WornInputName::Unnamed) => {
+                out.not_renamed += 1;
+                if is_recorded_leftover(profile, name) {
+                    out.recorded.insert(name.to_string());
+                }
+                if out.examples.len() < EXAMPLES {
+                    out.examples.push(name.to_string());
+                }
             }
         }
     }
