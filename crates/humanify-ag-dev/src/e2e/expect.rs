@@ -349,26 +349,29 @@ pub fn stays_failures(markers: &[String], fresh: &Files, prior: &Files) -> Vec<S
     out
 }
 
-/// The `notRenamedLeftovers` expectation against the fresh run's stats
-/// file text (None: not written or not read).
-pub fn leftover_failures(expected: Option<u64>, stats: Option<&str>) -> Vec<String> {
-    let Some(expected) = expected else {
-        return Vec::new();
-    };
+/// The leftover gate over one run's stats file text (None: not written
+/// or not read): no identifier may still wear the minifier's name, a
+/// scope a direct `eval` or a `with` freezes apart (the stats file's
+/// `minifiedLeftovers`: `total` less `reasons.evalFrozen`). `run` names
+/// the run in the message.
+pub fn leftover_failures(run: &str, stats: Option<&str>) -> Vec<String> {
     let block = stats
         .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
         .map(|v| v["minifiedLeftovers"].clone())
         .unwrap_or_default();
-    let Some(found) = block["reasons"]["notRenamed"].as_u64() else {
-        return vec!["leftovers: the fresh run's stats file has no minifiedLeftovers block".into()];
+    let Some(total) = block["total"].as_u64() else {
+        return vec![format!(
+            "leftovers: the {run} run's stats file has no minifiedLeftovers block"
+        )];
     };
-    if found == expected {
+    let left = total.saturating_sub(block["reasons"]["evalFrozen"].as_u64().unwrap_or(0));
+    if left == 0 {
         return Vec::new();
     }
     vec![format!(
-        "leftovers: {found} identifier(s) still wear the minifier's name with no declared reason, \
-         expected {expected} (first: {})",
-        block["examples"]
+        "leftovers: {left} identifier(s) of the {run} run still wear the minifier's name outside \
+         a frozen scope ({}; first: {})",
+        block["reasons"], block["examples"]
     )]
 }
 

@@ -108,7 +108,6 @@ fn expect() -> Expect {
         same_lines: None,
         together_after: None,
         apart_after: None,
-        not_renamed_leftovers: None,
         placement: None,
     }
 }
@@ -279,22 +278,32 @@ fn same_lines_passes_lines_the_next_release_holds_unchanged_and_names_one_that_d
 }
 
 #[test]
-fn the_leftover_count_is_held_to_what_the_fixture_declares() {
-    let stats = |n: u64| {
+fn a_tree_with_a_minified_name_outside_a_frozen_scope_fails() {
+    let stats = |not_renamed: u64, frozen: u64, unbound: u64| {
+        let total = not_renamed + frozen + unbound;
         format!(
-            "{{\"minifiedLeftovers\":{{\"total\":{n},\"reasons\":{{\"notRenamed\":{n}}},\"examples\":[\"Kq1\"]}}}}"
+            "{{\"minifiedLeftovers\":{{\"total\":{total},\"reasons\":{{\"notRenamed\":{not_renamed},\"evalFrozen\":{frozen},\"unboundEvidenceShort\":{unbound}}},\"examples\":[\"Kq1\"]}}}}"
         )
     };
-    assert!(leftover_failures(None, Some(&stats(7))).is_empty());
-    assert!(leftover_failures(Some(0), Some(&stats(0))).is_empty());
+    assert!(leftover_failures("fresh", Some(&stats(0, 0, 0))).is_empty());
+    assert!(
+        leftover_failures("fresh", Some(&stats(0, 3, 0))).is_empty(),
+        "a name a direct eval can see may stay"
+    );
     assert_eq!(
-        leftover_failures(Some(0), Some(&stats(2))),
+        leftover_failures("fresh", Some(&stats(2, 3, 0))),
         vec![
-            "leftovers: 2 identifier(s) still wear the minifier's name with no declared reason, expected 0 (first: [\"Kq1\"])"
+            "leftovers: 2 identifier(s) of the fresh run still wear the minifier's name outside a frozen scope ({\"evalFrozen\":3,\"notRenamed\":2,\"unboundEvidenceShort\":0}; first: [\"Kq1\"])"
         ]
     );
     assert_eq!(
-        leftover_failures(Some(0), None),
+        leftover_failures("next", Some(&stats(0, 0, 1))),
+        vec![
+            "leftovers: 1 identifier(s) of the next run still wear the minifier's name outside a frozen scope ({\"evalFrozen\":0,\"notRenamed\":0,\"unboundEvidenceShort\":1}; first: [\"Kq1\"])"
+        ]
+    );
+    assert_eq!(
+        leftover_failures("fresh", None),
         vec!["leftovers: the fresh run's stats file has no minifiedLeftovers block"]
     );
 }
