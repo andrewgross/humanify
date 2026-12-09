@@ -3,8 +3,8 @@
 STATUS: BUILT, GATED (`cargo dev check`, all 14 stages, on the tree of the
 last code commit, on the merge of main at b5cc57ba0 and on the tree with
 this write-up; the two code commits were gated together) and run on real
-Claude Code bundles with the stub model. No real-model result is in this
-write-up. Not merged. Branch `exp291-no-leftovers`, cut from main at
+Claude Code bundles with the stub model and on one real-model walk (see
+"The real-model walk"). Branch `exp291-no-leftovers`, cut from main at
 f70a2bb5e, main merged in at d4460b65e.
 
 The stats of every real tree said about 580 identifiers were still the
@@ -313,6 +313,26 @@ The marks agree with the other runs: a variable of the shape that is
 `value_acf8` in the 2.1.271 tree is `value_acf8` here, and `record_a98d`
 likewise.
 
+## The real-model walk
+
+A walk over 2.1.270 to 2.1.278 with the real model and the binary of the
+last code commit before main was merged in, against the walk of the main
+it was cut from. One run each, no band, same labeller on both sides.
+
+| | main | this branch |
+| --- | --- | --- |
+| trees that boot and answer a prompt | 9 of 9 | 9 of 9 |
+| bindings left under a short input name, per tree | 3 to 5 | 0 |
+| names frozen by a direct `eval`, per tree | 2 | 2 |
+| names given by the fallback rule, whole walk | none | 1 (`callback_302a`, cold tree) |
+| bindings the last sweep asked about, per tree | none | 0 to 6 |
+| all changed lines outside `.humanify`, eight hops | 243,890 | 244,094 |
+| noise | 15,116 | 15,380 |
+| of which renamed | 872 | 915 |
+
+The model named every binding the sweep asked about except one, so the
+fallback rule wrote one name in nine trees. The diff is level.
+
 ## Tests
 
 - `naming/passes/leftovers`: a binding the run notes as wearing a
@@ -391,9 +411,8 @@ covers it.
 
 ## What this does not show
 
-- **No real-model run.** Whether the model names `v` when the sweep asks
-  again, and what the re-asks cost, was not run. From the real log the
-  cold tree had 3 bindings to ask again and 0 to 3 a later tree.
+- **One real-model walk, no band.** It is eight hops of one app, and it
+  ran on the binary from before main was merged in.
 - **The first run on a tree written before this branch** asks about the
   bindings that tree left minified (the real 2.1.270 tree: 3) and about
   every binding whose previous name equals its input name. Measured with
