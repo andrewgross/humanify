@@ -202,10 +202,22 @@ output, because they run once the tree looks finished:
   the bundle names, so nothing carries.
 - **post-split reconcile** (`finish::reconcile`) — renames inside split
   files, after every prompt. Deterministic; this is why a draw-pinned A/B is
-  licensed to measure it.
-- **carry into bundle** (`finish::carry`) — writes names back into
-  `.humanify/humanified.js`, which becomes the NEXT release's prior. Top-level
-  renames must never carry: the export key is a string, and 238/238 drifted.
+  licensed to measure it. A file's renames are a proposal until the bundle
+  has taken them.
+- **carry into bundle** (`finish::carry`) — writes those names into
+  `.humanify/humanified.js`, which becomes the NEXT release's prior. Every
+  rename is carried or refused: a parameter or a local, a top-level binding
+  the file does not export, and one whose export key moved with it
+  (`finish::export_names`) are carried; one whose key is stuck, one the
+  bundle's scopes refuse and one that cannot be located are refused.
+  The driver (`finish::driver::reconcile_post_split`) then reconciles the
+  files of the refused renames again without them, so a binding has ONE name
+  in the split file, the bundle and the layout record's `names`
+  (`cargo dev layout check` and e2e fail a tree where they differ). The
+  names a file gives by itself are left out: a library import
+  (`finish::library_names`) and what the `using` rewrite adds. The pass
+  that puts a previous import alias back (`finish::alias_restore`) follows
+  the same rule for a binding that makes way for the alias.
 - **finish** (over the in-memory output tree; the shell writes it once) — scaffold, the vendor factory relink (bun and esbuild trees alike: the relink reads the one manifest format both adapters write), ledgers, eval stats. The relink has two answers for a vendor body's out-of-body references (finding #51/#60): recognized Bun interop helpers are bound from `.humanify/__bun-runtime.js`, and app-scope READS recorded by the unpack's scope plan are bridged — a lazy `require(<owner file>).<accessor>` splice through the live getter the emit was forced to export. Writes and non-statement-level bindings keep the factory in the app; nothing else may leave a free name in a vendor file.
 
 After those, the run's REPORTS are written, in this order: `--diagnostics`

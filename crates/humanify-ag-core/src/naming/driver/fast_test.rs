@@ -342,6 +342,60 @@ fn a_name_the_previous_run_left_minified_is_not_carried() {
     assert!(kept.code.as_deref().expect("code").contains("var Ql4 ="));
 }
 
+/// A bare `var a, b, c, d;` has no shape but its length, so a list that
+/// lost one variable and gained another is the same statement by its
+/// hash. Each variable keeps its name by what it is assigned, not by its
+/// place: the two after the dropped one keep their own names, and the
+/// new one takes none.
+#[test]
+fn a_bare_declaration_list_that_changed_carries_names_by_variable_not_by_place() {
+    let setter = |name: &str, var: &str, value: &str| {
+        format!("function {name}(v) {{\n  {var} = {value};\n  return {var};\n}}\n")
+    };
+    let prior = [
+        "var alpha, beta, gamma, delta;\n".to_string(),
+        setter("setAlpha", "alpha", "v * 2"),
+        setter("setBeta", "beta", "v + \"b\""),
+        setter("setGamma", "gamma", "[v, v]"),
+        setter("setDelta", "delta", "new Map([[v, 1]])"),
+        "console.log(setAlpha(1), setBeta(2), setGamma(3), setDelta(4));\n".to_string(),
+    ]
+    .concat();
+    let fresh = [
+        "var a, c, d, e;\n".to_string(),
+        setter("f1", "a", "v * 2"),
+        setter("f3", "c", "[v, v]"),
+        setter("f4", "d", "new Map([[v, 1]])"),
+        setter("f5", "e", "v % 9"),
+        "console.log(f1(1), f3(3), f4(4), f5(5));\n".to_string(),
+    ]
+    .concat();
+    let out = run_naming(
+        &NamingInput {
+            fresh: &fresh,
+            prior: Some(&prior),
+            library: None,
+            claimed_regions: &[],
+            prior_modules: &Default::default(),
+            era_bridge: None,
+            restorations: crate::naming::driver::no_restorations(),
+            statement_holds: &[],
+        },
+        &config(),
+        &LifoProvider::default(),
+        &gnu_diff,
+        &mut retain_log(),
+    )
+    .expect("the stage runs");
+    let code = out.code.as_deref().expect("code");
+    assert!(code.contains("alpha = v * 2;"), "{code}");
+    assert!(code.contains("gamma = [v, v];"), "{code}");
+    assert!(code.contains("delta = new Map([[v, 1]]);"), "{code}");
+    assert!(!code.contains("beta"), "{code}");
+    let list = code.lines().next().expect("a first line");
+    assert!(list.starts_with("var alpha, gamma, delta, "), "{list}");
+}
+
 // ---------------------------------------------------------------------------
 // The bounded rendered-prompt window, and the per-dispatch
 // log's modes

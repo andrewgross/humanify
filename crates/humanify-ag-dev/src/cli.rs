@@ -190,7 +190,7 @@ const VERBS: &[Verb] = &[
     Verb {
         words: &["layout", "check"],
         usage: "layout check <tree> [<previous-tree>]",
-        proves: "that a tree's layout record fits the tree (every entry has its file, lines rise, no identity is given twice) and, with the previous tree, that every partner it names is a function of that tree's record",
+        proves: "that a tree's layout record fits the tree (every entry has its file, lines rise, no identity is given twice), that every placed statement declares the same names in its split file, in the named text and in the record (a library import and the `using` rewrite left out) and, with the previous tree, that every partner it names is a function of that tree's record",
         cannot_prove: "that a line's recorded input byte is the right one; anything about a tree with no layout record",
         settings: &[],
         footprint: LIGHT,

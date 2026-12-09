@@ -9,8 +9,14 @@
 //! export, holding the name the previous copy gave the import, is new
 //! to that name and makes way for the alias; so does a local of that
 //! name in a function that reads the import.
+//!
+//! The alias is the file's own name. A binding that made way is not:
+//! the bundle has it too, so its new name is carried there
+//! ([`super::carry`]) and into the ledger, and when the bundle refuses
+//! it the file is done again with nothing making way.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 
 use oxc_allocator::Allocator;
 
@@ -19,6 +25,8 @@ use crate::emit::import_alias::parse_require_aliases;
 use crate::error::FileError;
 use crate::naming::validation::resolve_conflict;
 use crate::output_tree::OutputTree;
+use crate::place::layout::METADATA_DIR;
+use crate::place::ledger::SplitLedger;
 use crate::prior_tree::PriorFiles;
 use crate::rename::eligibility::{Eligibility, NeverRename};
 use crate::rename::name_profile::NameProfile;
@@ -26,13 +34,25 @@ use crate::rename::validated::scopes::{BScopeId, BindingId};
 use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
 use crate::trail::Anchor;
 
+use super::carry::carry_renames_into_bundle;
 use super::library_names::{may_keep, names_in_use, split_js_files};
-use super::reconcile::rewrite_renamed_text;
+use super::reconcile::{
+    ExportKey, PostSplitRename, locate_declaration, patch_ledger, rewrite_renamed_text,
+};
 use super::relink::parse_or_err;
 use super::vendor_inherit::file_signature;
 
 #[cfg(test)]
 mod alias_restore_test;
+
+/// A binding that made way: where the file's text declares it, its
+/// name there and its new name.
+struct MadeWay {
+    start: u32,
+    from: String,
+    to: String,
+    top_level: bool,
+}
 
 /// Rename the binding `name` of `scope` to a name the file does not
 /// use; false when the rename was refused.
@@ -41,8 +61,12 @@ fn make_way(
     scope: BScopeId,
     name: &str,
     taken: &mut HashSet<String>,
+    moved_away: &mut Vec<MadeWay>,
 ) -> bool {
     let away = resolve_conflict(name, |c| taken.contains(c));
+    let start = state
+        .get_binding(scope, name)
+        .map(|b| state.view().binding(b).id_span.start);
     let request = RenameRequest {
         scope,
         old_name: name,
@@ -53,7 +77,13 @@ fn make_way(
         why: "alias-restore",
     };
     let moved = state.attempt_validated_rename(request, why).applied;
-    if moved {
+    if let (true, Some(start)) = (moved, start) {
+        moved_away.push(MadeWay {
+            start,
+            from: name.to_string(),
+            to: away.clone(),
+            top_level: scope == state.view().program_scope(),
+        });
         taken.insert(away);
     }
     moved
@@ -93,14 +123,25 @@ fn shadowing_locals(
     owners
 }
 
+/// A file with its previous aliases back.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Restored {
+    pub text: String,
+    /// The bindings that made way for an alias, as renames the bundle
+    /// and the ledger are to follow.
+    pub made_way: Vec<PostSplitRename>,
+}
+
 /// The file's text with its previous aliases back; None when none moved.
+/// `make_way`: the file's ledger statement count when a binding may make
+/// way for an alias, None when none may (an alias that needs one stays).
 pub fn restore_aliases_in_file(
     file: &str,
     text: &str,
     prior_text: &str,
-    eligible: &Eligibility,
-    profile: NameProfile,
-) -> Option<String> {
+    (eligible, profile): (&Eligibility, NameProfile),
+    make_way_in: Option<usize>,
+) -> Option<Restored> {
     let mut before: HashMap<String, String> = HashMap::new();
     for (module, alias) in parse_require_aliases(file, prior_text) {
         before.entry(module).or_insert(alias);
@@ -121,17 +162,22 @@ pub fn restore_aliases_in_file(
     let mut state = RenameState::new(semantic, Anchor::Generated, profile);
     let scope = state.view().program_scope();
     let mut taken = names_in_use(semantic);
+    let mut moved_away = Vec::new();
     let mut restored = 0usize;
     for (alias, was) in &wanted {
         if !may_keep(was, semantic, eligible) {
             continue;
         }
         let top_level = state.get_binding(scope, was).is_some() && !exports_binding(text, was);
-        if top_level && !make_way(&mut state, scope, was, &mut taken) {
+        let in_the_way = shadowing_locals(&state, scope, alias, was);
+        if make_way_in.is_none() && (top_level || !in_the_way.is_empty()) {
             continue;
         }
-        for owner in shadowing_locals(&state, scope, alias, was) {
-            make_way(&mut state, owner, was, &mut taken);
+        if top_level && !make_way(&mut state, scope, was, &mut taken, &mut moved_away) {
+            continue;
+        }
+        for owner in in_the_way {
+            make_way(&mut state, owner, was, &mut taken, &mut moved_away);
         }
         let attempt = state.attempt_validated_rename(
             RenameRequest {
@@ -149,9 +195,27 @@ pub fn restore_aliases_in_file(
     if restored == 0 {
         return None;
     }
-    let rewritten = rewrite_renamed_text(semantic, &state, text, &DiffLines::new(text));
-    let same = file_signature(&rewritten).is_some_and(|s| Some(s) == file_signature(text));
-    same.then_some(rewritten)
+    let lines = DiffLines::new(text);
+    let rewritten = rewrite_renamed_text(semantic, &state, text, &lines);
+    if file_signature(&rewritten).is_none_or(|s| Some(s) != file_signature(text)) {
+        return None;
+    }
+    let statements = make_way_in.unwrap_or_default();
+    let located = |m: MadeWay| PostSplitRename {
+        file: file.to_string(),
+        locator: locate_declaration(state.view(), ingest.program, &lines, m.start, statements),
+        from_name: m.from,
+        to_name: m.to,
+        kind: "alias-restore",
+        votes: 0,
+        top_level: m.top_level,
+        key: ExportKey::NotExported,
+        per_file: false,
+    };
+    Some(Restored {
+        text: rewritten,
+        made_way: moved_away.into_iter().map(located).collect(),
+    })
 }
 
 /// Does the file export the top-level binding `name`?
@@ -161,37 +225,122 @@ fn exports_binding(text: &str, name: &str) -> bool {
         .any(|l| l.starts_with("Object.defineProperty(module.exports, ") && l.contains(&getter))
 }
 
+/// The tree's split ledger and bundle, as the pass reads and rewrites
+/// them when a binding made way.
+struct NamedSide {
+    ledger_path: PathBuf,
+    ledger: SplitLedger,
+    bundle_path: PathBuf,
+    bundle: String,
+    layout: crate::toolchain::BundleLayout,
+}
+
+impl NamedSide {
+    /// None when the tree has no ledger or no bundle to follow a
+    /// binding that made way: then none makes way.
+    // default: a tree without a readable ledger and bundle is one where
+    // no binding may make way
+    #[allow(clippy::disallowed_methods)]
+    fn of(tree: &OutputTree, layout: crate::toolchain::BundleLayout) -> Option<NamedSide> {
+        let ledger_path = tree.root().join(METADATA_DIR).join("split-ledger.json");
+        let bundle_path = tree.root().join(METADATA_DIR).join("humanified.js");
+        let ledger = serde_json::from_str(&tree.read_lossy(&ledger_path).ok()?).ok()?;
+        Some(NamedSide {
+            bundle: tree.read_lossy(&bundle_path).ok()?,
+            ledger_path,
+            ledger,
+            bundle_path,
+            layout,
+        })
+    }
+
+    /// The files whose made-way renames the bundle refuses, and the
+    /// bundle with the others carried (None: nothing to carry).
+    // default: a bundle that fails to parse takes no rename
+    #[allow(clippy::disallowed_methods)]
+    fn carry(&self, renames: &[PostSplitRename]) -> (BTreeSet<String>, Option<String>) {
+        let all = || renames.iter().map(|r| r.file.clone()).collect();
+        match carry_renames_into_bundle(&self.bundle, &self.ledger, renames, self.layout) {
+            Err(_) => (all(), None),
+            Ok(carried) => {
+                let refused = carried.refused.iter();
+                let files = refused.map(|(i, _)| renames[*i].file.clone()).collect();
+                (files, carried.code)
+            }
+        }
+    }
+}
+
 /// Restore the aliases of every split file that has a previous copy;
-/// returns how many files changed.
+/// returns how many files changed. A binding that made way for an alias
+/// is renamed in the bundle and the ledger as well; a file whose
+/// binding the bundle refuses is done again with nothing making way.
 pub fn restore_import_aliases(
     tree: &mut OutputTree,
     files: &[&str],
     prior: &PriorFiles,
-    never_rename: NeverRename,
-    profile: NameProfile,
+    (never_rename, profile): (NeverRename, NameProfile),
+    layout: crate::toolchain::BundleLayout,
 ) -> Result<usize, FileError> {
     let eligible = Eligibility::new(never_rename);
     let files = split_js_files(files);
+    let mut named = NamedSide::of(tree, layout);
+    let statements = |file: &str| {
+        let ledger = &named.as_ref()?.ledger;
+        Some(ledger.order.iter().filter(|f| *f == file).count())
+    };
     let reading: &OutputTree = tree;
-    let works = crate::par::map_ordered(&files, |file| {
+    let one = |file: &&str, make_way: bool| {
         let Some(prior_text) = prior.text_lossy(file) else {
             return Ok(None);
         };
         let text = reading.read_lossy(&reading.root().join(file))?;
+        let make_way = statements(file).filter(|_| make_way);
+        let rules = (&eligible, profile);
         Ok::<_, FileError>(restore_aliases_in_file(
             file,
             &text,
             &prior_text,
-            &eligible,
-            profile,
+            rules,
+            make_way,
         ))
-    });
+    };
+    let mut works = Vec::with_capacity(files.len());
+    for work in crate::par::map_ordered(&files, |file| one(file, true)) {
+        works.push(work?);
+    }
+    let mut carried = None;
+    loop {
+        let made = works.iter().flatten().flat_map(|w| w.made_way.clone());
+        let renames: Vec<PostSplitRename> = made.collect();
+        let Some(side) = named.as_ref().filter(|_| !renames.is_empty()) else {
+            break;
+        };
+        let (refused, code) = side.carry(&renames);
+        if refused.is_empty() {
+            carried = code;
+            break;
+        }
+        for (file, work) in files.iter().zip(works.iter_mut()) {
+            if refused.contains(*file) {
+                *work = one(file, false)?;
+            }
+        }
+    }
     let mut changed = 0;
     for (file, work) in files.iter().zip(works) {
-        if let Some(text) = work? {
-            tree.put_rel(file, text);
-            changed += 1;
+        let Some(work) = work else {
+            continue;
+        };
+        if let Some(side) = named.as_mut() {
+            patch_ledger(&mut side.ledger, file, &work.made_way);
         }
+        tree.put_rel(file, work.text);
+        changed += 1;
+    }
+    if let (Some(side), Some(code)) = (named, carried) {
+        tree.put(side.bundle_path, code);
+        tree.put(side.ledger_path, side.ledger.to_json());
     }
     Ok(changed)
 }

@@ -237,3 +237,113 @@ fn an_earlier_runs_record_on_disk_is_never_this_runs() {
     let own = record("bun");
     assert!(leftover_vendor_files(&on_disk, Some(&own), &["vendor/pkg/placed.js"]).is_empty());
 }
+
+// ---- one name per binding: the files, the bundle and the ledger ----
+
+const A_HEAD: &str = "\"use strict\";\nconst b = require(\"./b.js\");\n";
+
+/// A two-file tree: `src/a.js` holds a function and a variable, and
+/// `src/b.js` a variable called `cap`.
+fn two_file_tree(tag: &str, param: &str, limit: &str) -> (Scratch, crate::prior_tree::PriorFiles) {
+    let a = |param: &str, limit: &str| {
+        format!(
+            "{A_HEAD}function getId({param}) {{\n  return {param}.id + b.cap;\n}}\nvar {limit} = 200;\nfunction over(count) {{\n  return count > {limit};\n}}\n"
+        )
+    };
+    let b = "\"use strict\";\nObject.defineProperty(module.exports, \"cap\", { get: () => cap, enumerable: true, configurable: true });\nvar cap = 7;\n";
+    let bundle = format!(
+        "(function () {{\n  function getId({param}) {{\n    return {param}.id + cap;\n  }}\n  var {limit} = 200;\n  function over(count) {{\n    return count > {limit};\n  }}\n  var cap = 7;\n}})();\n"
+    );
+    let s = Scratch::new(tag);
+    s.write(&s.0, "src/a.js", &a(param, limit));
+    s.write(&s.0, "src/b.js", b);
+    s.write(&s.0, ".humanify/humanified.js", &bundle);
+    let ledger = serde_json::json!({
+        "version": 1,
+        "files": ["src/a.js", "src/b.js"],
+        "nameToFiles": {},
+        "order": ["src/a.js", "src/a.js", "src/a.js", "src/b.js"],
+        "hashes": ["h0", "h1", "h2", "h3"],
+        "emitHashes": ["h0", "h1", "h2", "h3"],
+        "emitNames": [format!("getId,{param}"), limit, "count,over", "cap"],
+        "hashVersion": 3,
+        "emitIndexes": [0, 1, 2, 3],
+    });
+    s.write(&s.0, ".humanify/split-ledger.json", &ledger.to_string());
+    let prior = crate::prior_tree::PriorFiles::new(
+        [
+            ("src/a.js".to_string(), a("entity", "cap").into_bytes()),
+            ("src/b.js".to_string(), b.as_bytes().to_vec()),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    (s, prior)
+}
+
+fn reconciled(
+    s: &Scratch,
+    prior: &crate::prior_tree::PriorFiles,
+) -> (FinishReport, crate::output_tree::OutputTree) {
+    let mut report = FinishReport::default();
+    let mut tree = crate::output_tree::disk_test::tree_on_disk(&s.0);
+    reconcile_post_split(
+        &mut tree,
+        Some(prior),
+        FinishSwitches::default(),
+        super::PostSplitRules {
+            name_profile: crate::rename::name_profile::NameProfile::Bun,
+            prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
+            never_rename: crate::rename::eligibility::NeverRename::UNIVERSAL,
+            differ: &gnu_diff,
+        },
+        crate::toolchain::BundleLayout::SingleWrapperFunction,
+        &mut report,
+    )
+    .expect("the reconcile runs");
+    crate::output_tree::disk_test::write(&tree);
+    (report, tree)
+}
+
+/// The previous file called the parameter `entity` and the variable
+/// `cap`. The bundle takes `entity`; it cannot take `cap`, which another
+/// file's variable holds there. So the file gets `entity` and keeps
+/// `limit`, and the bundle and the ledger say the same.
+#[test]
+fn a_restored_name_is_written_to_the_file_the_bundle_and_the_ledger_or_to_none() {
+    let (s, prior) = two_file_tree("one-name", "obj", "limit");
+    let (report, _tree) = reconciled(&s, &prior);
+    let read = |rel: &str| fs::read_to_string(s.0.join(rel)).unwrap();
+    let file = read("src/a.js");
+    let bundle = read(".humanify/humanified.js");
+    assert!(
+        file.contains("function getId(entity) {\n  return entity.id + b.cap;"),
+        "{file}"
+    );
+    assert!(
+        bundle.contains("function getId(entity) {\n    return entity.id + cap;"),
+        "{bundle}"
+    );
+    assert!(
+        file.contains("var limit = 200;") && file.contains("count > limit"),
+        "{file}"
+    );
+    assert!(
+        bundle.contains("var limit = 200;") && bundle.contains("var cap = 7;"),
+        "{bundle}"
+    );
+    let ledger: serde_json::Value =
+        serde_json::from_str(&read(".humanify/split-ledger.json")).unwrap();
+    assert_eq!(
+        ledger["emitNames"],
+        serde_json::json!(["entity,getId", "limit", "count,over", "cap"])
+    );
+    assert!(
+        report
+            .messages
+            .iter()
+            .any(|m| m.contains("not restored") && m.contains("target-in-scope")),
+        "{:?}",
+        report.messages
+    );
+}

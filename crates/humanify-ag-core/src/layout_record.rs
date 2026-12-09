@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::place::ledger::FossilLedgerModule;
 
+pub mod agree;
 pub mod ledger_view;
 pub mod write;
 
@@ -47,7 +48,7 @@ pub struct Layout {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputNames {
     /// Names a binding still wears from the input, short enough to be
-    /// the minifier's.
+    /// the minifier's, and that no binding was given.
     pub leftover: Vec<String>,
     /// Names that were refused once and that a run then arrived at by
     /// itself: carried from then on.

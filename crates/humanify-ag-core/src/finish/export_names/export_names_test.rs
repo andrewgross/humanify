@@ -11,7 +11,8 @@ fn rename(file: &str, from: &str, to: &str, top_level: bool) -> PostSplitRename 
         kind: "test",
         votes: 1,
         top_level,
-        key_moved: false,
+        key: crate::finish::reconcile::ExportKey::NotExported,
+        per_file: false,
         locator: None,
     }
 }
@@ -118,4 +119,16 @@ fn a_rename_in_a_file_that_does_not_use_the_list_leaves_the_list_alone() {
     let followed =
         follow_export_renames(&[rename("src/b.js", "initNew", "initAlpha", true)], &files);
     assert_eq!(followed, super::Followed::default());
+}
+
+#[test]
+fn a_key_that_did_not_follow_its_binding_is_seen() {
+    use super::exports_under_old_key;
+    assert!(exports_under_old_key(HOME, "initNew", "initOld"));
+    assert!(!exports_under_old_key(HOME, "initOld", "initOld"));
+    assert!(!exports_under_old_key(
+        "function f(initOld) {}\n",
+        "initNew",
+        "initOld"
+    ));
 }

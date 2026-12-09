@@ -140,3 +140,66 @@ fn split_statements_must_be_numbered_once_each() {
         ["the layout's 2 split statements are not numbered 0 to 2 once each"]
     );
 }
+
+/// A split tree on disk: one file of one function, the named text and
+/// the record.
+fn split_tree(tag: &str, in_file: &str, in_text: &str, recorded: &str) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("layoutcheck-names-{tag}-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join(".humanify")).unwrap();
+    let function = |name: &str| format!("function getId({name}) {{\n  return {name}.id;\n}}\n");
+    std::fs::write(
+        root.join("src/a.js"),
+        format!("\"use strict\";\n{}", function(in_file)),
+    )
+    .unwrap();
+    let named = format!("(function () {{\n{}}})();\n", function(in_text));
+    std::fs::write(root.join(".humanify/humanified.js"), named).unwrap();
+    let record = json!({
+        "format": 1, "inputs": ["index.js"], "priorLayout": null,
+        "namedText": ".humanify/humanified.js", "priorAmbiguous": [], "hashVersion": 3,
+        "files": {
+            ".humanify/humanified.js": {"units": [{"at": [0, 0], "line": 1}]},
+            "src/a.js": {"units": [
+                {"at": [0, 16], "line": 2, "n": 0, "hash": "h", "names": ["getId", recorded]},
+            ]},
+        },
+    });
+    std::fs::write(root.join(".humanify/layout.json"), record.to_string()).unwrap();
+    root
+}
+
+fn tree_failures(root: &std::path::Path) -> Vec<String> {
+    let checked = super::check_tree(root, None).unwrap();
+    std::fs::remove_dir_all(root).ok();
+    checked.failures.iter().map(|f| f.to_string()).collect()
+}
+
+#[test]
+fn a_binding_with_one_name_in_the_file_the_named_text_and_the_record_passes() {
+    assert_eq!(
+        tree_failures(&split_tree("same", "obj", "obj", "obj")),
+        [] as [&str; 0]
+    );
+}
+
+#[test]
+fn a_binding_the_file_names_otherwise_than_the_named_text_fails() {
+    assert_eq!(
+        tree_failures(&split_tree("file", "entity", "obj", "obj")),
+        [
+            "1 statement(s) whose names differ between the split file and the named text; first: src/a.js line 2: the file says `entity`, the named text `obj`"
+        ]
+    );
+}
+
+#[test]
+fn a_recorded_name_the_named_text_does_not_declare_fails() {
+    assert_eq!(
+        tree_failures(&split_tree("record", "obj", "obj", "request")),
+        [
+            "1 statement(s) whose recorded names the named text does not declare; first: src/a.js line 2: the record says `request`"
+        ]
+    );
+}

@@ -101,6 +101,14 @@ fn reads_renamed(
     Some(Some(out))
 }
 
+/// Whether `text` still exports the binding now called `to` under the
+/// key `from`: the key did not follow the rename.
+pub fn exports_under_old_key(text: &str, from: &str, to: &str) -> bool {
+    let (prefix, getter) = (accessor_prefix(from), format!("get: () => {to},"));
+    text.lines()
+        .any(|line| line.starts_with(&prefix) && line.contains(&getter))
+}
+
 type Moved<'r> = HashMap<&'r str, HashMap<&'r str, &'r str>>;
 
 /// One line of the load-order file with the moved key it calls renamed.
