@@ -1,10 +1,11 @@
 # exp291 — no binding is left under the minifier's name
 
 STATUS: BUILT, GATED (`cargo dev check`, all 14 stages, on the tree of the
-last code commit and again on the tree with this write-up; the two code
-commits were gated together) and run on real Claude Code bundles with the
-stub model. No real-model run. Not merged. Branch `exp291-no-leftovers`,
-cut from main at f70a2bb5e.
+last code commit, on the merge of main at b5cc57ba0 and on the tree with
+this write-up; the two code commits were gated together) and run on real
+Claude Code bundles with the stub model. No real-model result is in this
+write-up. Not merged. Branch `exp291-no-leftovers`, cut from main at
+f70a2bb5e, main merged in at d4460b65e.
 
 The stats of every real tree said about 580 identifiers were still the
 minifier's. Read one by one, 573 of them are names the library index had
@@ -284,6 +285,33 @@ Every number is a stub run (`cargo dev run stub`, library index
   tree. Two functions of one shape are numbered, and that number moved:
   `c$1` is `helperFunction_33da2` in one and `helperFunction_33da` in
   the other.
+
+### With start-up parts (main merged in)
+
+Main now keeps a module's start-up statements in place as part functions
+(`initFooPart2`). They are written when the tree is emitted, after the
+naming stage, and are named from the module's init name, so the count,
+the sweep and the fallback rule do not see them, and a top-level mark is
+made from the bundle's text before any part exists. Nothing had to
+change. One stub run of the merged binary (d4460b65e, frozen at
+`/work/build-bin/d4460b65e97d/target/release/humanify-ag`), 2.1.275 on
+the real-model tree `/work/mini-286/order2/trees/2.1.274`, which has
+parts:
+
+| | |
+| --- | --- |
+| `total` | 5: 2 frozen, 3 names nothing declares |
+| `notRenamed` | 0 |
+| restored library names, counted apart | 1,808 |
+| asked by the sweep as still unnamed / named by rule | 144 / 142 |
+| naming requests / identifiers asked | 4,185 / 10,083 |
+| part functions in the tree / of them built on a fallback name | 155 / 0 |
+| `cargo dev layout check` against the previous tree | every rule holds |
+| boots and answers a prompt | yes |
+
+The marks agree with the other runs: a variable of the shape that is
+`value_acf8` in the 2.1.271 tree is `value_acf8` here, and `record_a98d`
+likewise.
 
 ## Tests
 
