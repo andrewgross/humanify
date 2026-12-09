@@ -55,7 +55,7 @@ pub(super) fn order_by_hash_sequence(
 /// prior ranks, in list order (of equal runs, the one that ends
 /// earliest, built from the earliest statements). The other claims are
 /// statements the bundle moved.
-fn unmoved(ranks: &[Option<i64>]) -> Vec<bool> {
+pub(super) fn unmoved(ranks: &[Option<i64>]) -> Vec<bool> {
     let mut sorted: Vec<i64> = ranks.iter().flatten().copied().collect();
     sorted.sort_unstable();
     sorted.dedup();

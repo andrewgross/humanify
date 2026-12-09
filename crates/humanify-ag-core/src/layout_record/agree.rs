@@ -18,7 +18,7 @@ use oxc_ast::AstKind;
 use oxc_ast::ast::{Expression, Program, Statement};
 use oxc_span::GetSpan;
 
-use super::{Layout, Unit};
+use super::{Layout, STARTUP_PART, Unit};
 use crate::babel_view::unparen;
 use crate::finish::library_names::library_import_symbols;
 use crate::finish::using::is_context_name;
@@ -174,6 +174,30 @@ fn first_difference(file: &[Declared], named: &[Declared]) -> Option<(String, St
         .map(|i| (name(file, i).to_string(), name(named, i).to_string()))
 }
 
+/// A statement's names in its file: `first`, and when the file holds it
+/// in pieces (a startup function, `emit::startup_place`) the names of
+/// its later pieces in the order they run. A later piece's own name is
+/// the emit's, not a name of the statement.
+fn with_later_pieces(
+    units: &[Unit],
+    own: &[Declared],
+    n: u32,
+    first: &[Declared],
+) -> Vec<Declared> {
+    let mut out = first.to_vec();
+    let later =
+        |(_, u): &(usize, &Unit)| u.linker.as_deref() == Some(STARTUP_PART) && u.of == Some(n);
+    let mut pieces: Vec<(usize, &Unit)> = units.iter().enumerate().filter(later).collect();
+    pieces.sort_by_key(|(_, piece)| piece.nth);
+    for (at, piece) in pieces {
+        let end = units.get(at + 1).map_or(u32::MAX, |next| next.line);
+        let names = names_in(own, piece.line, end).iter();
+        let inner = names.filter(|d| !(d.line == piece.line && piece.names.contains(&d.name)));
+        out.extend(inner.cloned());
+    }
+    out
+}
+
 /// One split file's statements held against the named text and the
 /// record.
 fn file_disagreements(
@@ -193,7 +217,8 @@ fn file_disagreements(
             continue;
         };
         let end = units.get(i + 1).map_or(u32::MAX, |next| next.line);
-        let in_file = names_in(&own, unit.line, end);
+        let in_pieces = with_later_pieces(units, &own, n, names_in(&own, unit.line, end));
+        let in_file = in_pieces.as_slice();
         let n = n as usize;
         let named_end = statements.get(n + 1).copied().unwrap_or(u32::MAX);
         let in_named = names_in(named, statements[n], named_end);

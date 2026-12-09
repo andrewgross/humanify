@@ -15,6 +15,8 @@
 //!   path across the release, and the name other files require it under;
 //! - `sameLines` — markers whose lines in `src/` read the same in the fresh
 //!   tree and in the next release's tree;
+//! - `sameOrder` — marker lists that one file of `src/` holds in the
+//!   listed order, in the fresh tree and in the next release's tree;
 //! - `notRenamedLeftovers` — the fresh run's count of identifiers that
 //!   still wear the minifier's name with no declared reason;
 //! - `placement` — markers that must sit in `src/` or `vendor/` and NOT on
@@ -396,6 +398,51 @@ pub fn same_lines_failures(markers: &[String], fresh: &Files, prior: &Files) -> 
                 "hop: the line(s) holding \"{m}\" differ across the release: {a:?} became {b:?}"
             ));
         }
+    }
+    out
+}
+
+/// Where the first line holding `marker` stands: its file and line.
+fn first_line<'a>(files: &'a Files, marker: &str) -> Option<(&'a str, usize)> {
+    files.iter().find_map(|(file, text)| {
+        let line = text.lines().position(|l| l.contains(marker))?;
+        Some((file.as_str(), line))
+    })
+}
+
+/// One tree against one `sameOrder` list.
+fn order_failures_in(list: &[String], files: &Files, when: &str, out: &mut Vec<String>) {
+    let mut placed = Vec::with_capacity(list.len());
+    for marker in list {
+        match first_line(files, marker) {
+            Some(at) => placed.push((marker, at)),
+            None => out.push(format!("hop: no file holds \"{marker}\" ({when})")),
+        }
+    }
+    if placed.len() < list.len() {
+        return;
+    }
+    for pair in placed.windows(2) {
+        let ((before, (file, line)), (after, (other, next))) = (pair[0], pair[1]);
+        if file != other {
+            out.push(format!(
+                "hop: \"{before}\" is in {file} and \"{after}\" in {other} ({when}), expected one file"
+            ));
+        } else if next <= line {
+            out.push(format!(
+                "hop: \"{after}\" stands before \"{before}\" in {file} ({when}), expected after it"
+            ));
+        }
+    }
+}
+
+/// Each `sameOrder` list that a tree does not hold in one file in the
+/// listed order.
+pub fn order_failures(lists: &[Vec<String>], fresh: &Files, next: &Files) -> Vec<String> {
+    let mut out = Vec::new();
+    for list in lists {
+        order_failures_in(list, fresh, "before the release", &mut out);
+        order_failures_in(list, next, "after the release", &mut out);
     }
     out
 }

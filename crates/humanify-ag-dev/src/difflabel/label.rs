@@ -370,6 +370,9 @@ pub struct Labeller<'a> {
     /// Per output file, what happened to the place of each run of such
     /// lines.
     runs: RefCell<BTreeMap<&'a str, Runs>>,
+    /// Per side (from, to), per output file: the lines the diff holds,
+    /// rising.
+    charged: [BTreeMap<&'a str, Vec<u32>>; 2],
 }
 
 /// The line with every identifier-like word replaced by `$`.
@@ -643,7 +646,43 @@ impl<'a> Labeller<'a> {
             linker_lines: [linker_lines(from), linker_lines(to)],
             wiring: RefCell::new(BTreeMap::new()),
             runs: RefCell::new(BTreeMap::new()),
+            charged: [BTreeMap::new(), BTreeMap::new()],
         }
+    }
+
+    /// The labeller knowing the lines the diff holds, each as (to side,
+    /// path, line): a run of lines none of which the diff keeps is then
+    /// no reason another run is in the diff ([`Runs`]).
+    pub fn charging(mut self, lines: impl Iterator<Item = (bool, &'a str, u32)>) -> Labeller<'a> {
+        for (to_side, path, line) in lines {
+            let of_side = &mut self.charged[usize::from(to_side)];
+            of_side.entry(path).or_default().push(line);
+        }
+        for lines in self.charged.iter_mut().flat_map(BTreeMap::values_mut) {
+            lines.sort_unstable();
+            lines.dedup();
+        }
+        self
+    }
+
+    /// Which line a line of one side is among the lines the diff keeps
+    /// of its file; `None`: the diff holds it.
+    fn kept_rank(&self, to_side: bool, path: &str, line: u32) -> Option<u32> {
+        let held = self.charged[usize::from(to_side)].get(path);
+        let held = held.map_or(&[][..], Vec::as_slice);
+        let before = held.partition_point(|l| *l < line);
+        (held.get(before) != Some(&line)).then(|| line - before as u32)
+    }
+
+    /// Whether the diff keeps a line of a run of `length` lines as the
+    /// line it is on the other side. The lines a diff keeps pair up in
+    /// order, so a kept line of each side is the same line when both are
+    /// the same number among their file's kept lines.
+    fn keeps_a_line(&self, path: &str, first: (u32, u32), length: u32) -> bool {
+        (0..length).any(|k| {
+            let from = self.kept_rank(false, path, first.0 + k);
+            from.is_some() && from == self.kept_rank(true, path, first.1 + k)
+        })
     }
 
     fn tree(&self, to_side: bool) -> &'a Tree {
@@ -784,7 +823,10 @@ impl<'a> Labeller<'a> {
                 );
                 Some((files, self.truth.changed_chunk(pair)))
             };
-            Runs::of(links, &input)
+            let known = self.charged.iter().any(|side| side.contains_key(at.path));
+            let charged =
+                |line: (u32, u32), length: u32| known && !self.keeps_a_line(at.path, line, length);
+            Runs::of(links, &input, &charged)
         });
         match of_file.at(to_side, at.line) {
             Some(Placed::InputMoved) => Label::InputReordered,

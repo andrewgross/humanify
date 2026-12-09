@@ -31,6 +31,7 @@ use super::entry_order::read_prior_entry_order;
 use super::import_alias::read_prior_import_aliases;
 use super::load_order::{LoadOrderFacts, bundle_load_order_facts};
 use super::review::{ReconstructError, review_split, statement_align_name};
+use super::startup_place::{PriorStartup, read_prior_startup};
 use crate::finish::relink::VendorBridge;
 use crate::modules::vendor_names::ManifestCapture;
 use crate::twins::fossil::declared_names as fossil_declared_names;
@@ -160,6 +161,9 @@ pub struct SplitStats {
     /// Statements filed away from their prior file (the module split with
     /// a prior; None otherwise).
     pub prior_moves: Option<PriorMoves>,
+    /// Startup functions written in pieces or at another place than
+    /// their own; `None`: none was.
+    pub startup: Option<super::startup_place::StartupCounts>,
 }
 
 /// What the split stage hands on.
@@ -412,6 +416,7 @@ pub fn stable_split(
     let prior_entry = options
         .prior_tree
         .and_then(|tree| read_prior_entry_order(|f| tree.text(f).map(str::to_string)));
+    let prior_startup = options.prior_tree.and_then(prior_startup_of);
     let ctx = WriteContext {
         shipped,
         input: &input,
@@ -428,6 +433,7 @@ pub fn stable_split(
         view: &view,
         scopes: scopes.as_ref(),
         prior_entry: prior_entry.as_deref(),
+        prior_startup: prior_startup.as_ref(),
     };
     drop(ph);
     let mut written = write_split(&ctx, &assignment)?;
@@ -496,6 +502,7 @@ pub fn stable_split(
                 ledger.emit_names = tree.emit_names.clone();
                 ledger.emit_indexes = Some(tree.emit_indexes.clone());
             }
+            outcome.stats.startup = Some(tree.startup).filter(|s| !s.is_empty());
             outcome.runnable = Some(tree.files.iter().map(|(p, _)| p.clone()).collect());
             outcome.files = tree.files;
             outcome.lines = tree.lines;
@@ -538,6 +545,19 @@ pub fn stable_split(
     Ok(outcome)
 }
 
+/// Where the prior tree's files hold their startup statements; `None`:
+/// the tree has no layout record this binary reads.
+// default: a record this binary does not read gives no previous places,
+// like a tree with no record; the shell refuses such a tree before the
+// run starts
+#[allow(clippy::disallowed_methods)]
+fn prior_startup_of(tree: &crate::prior_tree::PriorFiles) -> Option<PriorStartup> {
+    let text = tree.text(crate::layout_record::LAYOUT_PATH)?;
+    let layout = crate::layout_record::Layout::parse(text).ok()?;
+    let text_of = |path: &str| tree.text(path).map(str::to_string);
+    Some(read_prior_startup(&layout, text_of))
+}
+
 /// What every write of the split reads, whatever the assignment.
 struct WriteContext<'c, 'a> {
     shipped: &'a str,
@@ -556,6 +576,7 @@ struct WriteContext<'c, 'a> {
     /// None under `--split-pure` (no runnable emit).
     scopes: Option<&'c BabelScopes>,
     prior_entry: Option<&'c [String]>,
+    prior_startup: Option<&'c PriorStartup>,
 }
 
 /// One assignment written: the review tree, its ledger (no fossil
@@ -611,6 +632,7 @@ fn write_split(ctx: &WriteContext<'_, '_>, assignment: &[String]) -> Result<Writ
         folders: folders.len(),
         tiers: TierStats::default(),
         prior_moves: None,
+        startup: None,
     };
     drop(ph);
     let _ph = phase("split:runnable-cjs");
@@ -676,6 +698,7 @@ fn runnable_input<'s, 'a>(
         emit_names: &review.emit_names,
         prior_aliases,
         prior_entry: ctx.prior_entry,
+        prior_startup: ctx.prior_startup,
         bundle_hashes: &ctx.input.hashes,
         bundle_names: ctx.names,
         facts: ctx.facts,

@@ -93,6 +93,10 @@ pub struct FinishInput<'a> {
     /// The system `diff` the post-split reconcile aligns with, handed in
     /// by the shell (`humanify_ag_io::diff`): core runs no process.
     pub differ: &'a dyn crate::naming::reconcile::hunks::Differ,
+    /// What the files that hold a startup function in pieces hold
+    /// (`reconcile::written_statements`): the post-split reconcile
+    /// locates a rename in such a file by them.
+    pub pieces: std::collections::HashMap<String, Vec<super::reconcile::WrittenStatement>>,
 }
 
 /// The vendor record as the finish reads it (`BunModulesManifest`).
@@ -445,6 +449,7 @@ pub fn finish_stage(
             prior_names: &prior_rule,
             never_rename: input.never_rename,
             differ: input.differ,
+            pieces: &input.pieces,
         },
         input.layout,
         report,
@@ -504,6 +509,8 @@ pub struct PostSplitRules<'r> {
     pub prior_names: &'r PriorNameRule,
     pub never_rename: NeverRename,
     pub differ: &'r dyn crate::naming::reconcile::hunks::Differ,
+    /// What the files that hold a startup function in pieces hold.
+    pub pieces: &'r std::collections::HashMap<String, Vec<super::reconcile::WrittenStatement>>,
 }
 
 /// How many times the files with a refused rename are reconciled again
@@ -659,6 +666,7 @@ pub fn reconcile_post_split(
         prior_names,
         never_rename,
         differ,
+        pieces,
     } = rules;
     let Some(prior) = prior else {
         return Ok(None);
@@ -687,13 +695,14 @@ pub fn reconcile_post_split(
         let reading: &OutputTree = tree;
         let read_fresh = |f: &str| read_opt(reading, f);
         let read_prior = |f: &str| prior.text_lossy(f).map(std::borrow::Cow::into_owned);
-        let reads = FileReads::of(
+        let mut reads = FileReads::of(
             &ledger,
             (&read_fresh, &read_prior),
             &eligible,
             (name_profile, prior_names),
             differ,
         );
+        reads.pieces = Some(pieces);
         let mut proposal = {
             // The per-file read + compute bulk (the reads interleave with
             // the diffing — one span spans it all).

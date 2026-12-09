@@ -16,6 +16,8 @@
 //!   (the (hash, name) key);
 //! - [`review`] — the byte-exact review tree + the fresh ledger's layout;
 //! - [`cjs`] — the runnable live-binding CommonJS module graph;
+//! - [`startup_place`] — where a file's startup statements are written
+//!   (where the previous tree had them);
 //! - [`import_alias`] — which alias each file binds a module it imports to;
 //! - [`paths`] / [`substitutions`] — the relative-import and positional
 //!   text-splice owners the post-split passes share.
@@ -29,4 +31,5 @@ pub mod load_order;
 pub mod paths;
 pub mod review;
 pub mod stable_split;
+pub mod startup_place;
 pub mod substitutions;

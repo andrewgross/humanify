@@ -2,10 +2,13 @@
 
 use crate::json::js::{JsObject, JsValue};
 
-/// The version label cards carry (`scorerVersion`): 5 is the diff
-/// labeller that follows an import binding to the declaration it reads
-/// and knows code the input moved to another chunk.
-pub const SCORER_VERSION: u64 = 5;
+/// The version label cards carry (`scorerVersion`): 6 is the diff
+/// labeller that follows an import binding to the declaration it reads,
+/// knows code the input moved to another chunk and code of another
+/// chunk a stretch had to pass on the way, and does not read a stretch
+/// the diff keeps no line of as the reason another stretch is in the
+/// diff.
+pub const SCORER_VERSION: u64 = 6;
 
 /// An object from `(key, value)` pairs, in order.
 pub fn obj(entries: Vec<(&str, JsValue)>) -> JsValue {

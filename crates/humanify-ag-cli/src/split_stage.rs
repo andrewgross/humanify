@@ -539,6 +539,7 @@ fn commit_and_finish(
         split_files: outcome.files.iter().map(|(p, _)| p.as_str()).collect(),
         embedded_files: input.embedded_files,
         differ: &humanify_ag_io::diff::compute_normal_diff,
+        pieces: humanify_ag_core::finish::reconcile::written_statements(&outcome.lines),
     };
     drop(ph);
     let mut report = FinishReport::default();
@@ -589,6 +590,7 @@ fn commit_and_finish(
             residue_locality: stats.tiers.residue_locality as u64,
             by_tier,
             prior_placement: stats.prior_moves.clone(),
+            startup_places: stats.startup,
         }),
     );
     let runnable = if outcome.runnable.is_some() {

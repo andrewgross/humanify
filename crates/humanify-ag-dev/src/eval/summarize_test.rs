@@ -78,7 +78,7 @@ fn the_summary_tables_each_pairs_lines_by_group_and_flags_a_card_that_does_not_a
     std::fs::create_dir_all(&dir).unwrap();
     let card = |pair: &str, says: u32| {
         format!(
-            r#"{{"pair":"{pair}","scorerVersion":5,"changedLines":10,"diffSays":{says},"labels":{{}},
+            r#"{{"pair":"{pair}","scorerVersion":6,"changedLines":10,"diffSays":{says},"labels":{{}},
             "groups":{{"real":{{"lines":6,"outsideMetadata":5}},"noise":{{"lines":3,"outsideMetadata":3}},
             "wiring":{{"lines":1,"outsideMetadata":1}},"unknown":{{"lines":0,"outsideMetadata":0}}}}}}"#
         )
@@ -114,7 +114,7 @@ fn the_summary_names_a_pair_with_a_file_counted_by_the_plain_diff() {
     std::fs::create_dir_all(&dir).unwrap();
     let card = |pair: &str, plain: &str| {
         format!(
-            r#"{{"pair":"{pair}","scorerVersion":5,"changedLines":1,"diffSays":1,"labels":{{}},
+            r#"{{"pair":"{pair}","scorerVersion":6,"changedLines":1,"diffSays":1,"labels":{{}},
             "lineDiff":{{"algorithm":"minimal","plainFiles":[{plain}]}},
             "groups":{{"real":{{"lines":1,"outsideMetadata":1}}}}}}"#
         )
