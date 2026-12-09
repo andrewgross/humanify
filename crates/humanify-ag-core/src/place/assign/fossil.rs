@@ -44,6 +44,7 @@ use crate::twins::fossil::{
     FossilExtract, FossilMapError, FossilModule, declared_names, export_registration_target,
     extract_fossil_modules,
 };
+use crate::twins::init_pair::{InitClaim, init_evidence, same_module};
 
 /// The eager zone's file: the program's entry file.
 pub const FOSSIL_BOOTSTRAP_FILE: &str = "src/index.js";
@@ -1128,12 +1129,6 @@ fn prior_pairs(
     out
 }
 
-/// Do two modules share at least half their statement hashes (multiset
-/// Jaccard over the two SORTED hash lists)?
-fn same_module(fresh: &[String], prior: &[String]) -> bool {
-    crate::similarity::sorted_jaccard(fresh, prior) >= 0.5
-}
-
 /// The file a statement with one prior statement is written to: that
 /// statement's. The ONE answer to "does this statement keep its prior
 /// place" — a module's file (through its init, [`prior_homes`]), a
@@ -1218,7 +1213,8 @@ enum InitPair {
 /// module that init closed share at least half their statements
 /// ([`same_module`]), or another statement of the module is, by its own
 /// hash, one that file held (upstream regrouped the module; its code was
-/// there).
+/// there). The rule is [`init_evidence`]'s, which the naming stage asks
+/// too before a wrapper carries a prior init name.
 fn init_prior_module(
     evidence: &CarriedEvidence<'_, '_>,
     module: &FossilModule,
@@ -1241,9 +1237,15 @@ fn init_prior_module(
         (Some(j), None) => Some(j),
         _ => None,
     };
-    let confirmed = by_hash
-        || only.is_some_and(|j| same_module(&module.hashes, &prior_modules[j].hashes))
-        || module.statements.iter().any(|&t| t != s && one_to_one(t));
+    let claim = InitClaim {
+        init_is_prior_statement: by_hash,
+        module: &module.hashes,
+        prior_module: only.map(|j| prior_modules[j].hashes.as_slice()),
+    };
+    let confirmed = init_evidence(&claim, || {
+        module.statements.iter().any(|&t| t != s && one_to_one(t))
+    })
+    .is_some();
     match only {
         _ if !confirmed => InitPair::Refused,
         Some(j) => InitPair::Module(j),
@@ -1359,7 +1361,7 @@ const KEPT_BY_CONTENT: &str = "kept-by-content";
 /// of its modules names (the split always writes a module's init to the
 /// module's file, so only a hand-edited ledger reads so), falls back to
 /// its modules' files.
-fn prior_hash_files<'p>(
+pub(crate) fn prior_hash_files<'p>(
     prior: Option<&'p StableSplitLedger>,
     prior_modules: &'p [FossilLedgerModule],
 ) -> HashMap<&'p str, Option<&'p str>> {
@@ -1418,7 +1420,7 @@ struct CarriedEvidence<'a, 'p> {
 /// Name → the hash of the one prior statement that declares it, read from
 /// the prior ledger's emitted layout (`emitNames` + `emitHashes`, the
 /// names as shipped).
-fn prior_name_hashes(prior: Option<&StableSplitLedger>) -> HashMap<&str, Option<&str>> {
+pub(crate) fn prior_name_hashes(prior: Option<&StableSplitLedger>) -> HashMap<&str, Option<&str>> {
     let mut out: HashMap<&str, Option<&str>> = HashMap::new();
     let Some((names, hashes)) =
         prior.and_then(|p| p.emit_names.as_ref().zip(p.emit_hashes.as_ref()))

@@ -716,6 +716,10 @@ pub struct ModulePlan {
     carried: usize,
     /// What the init-identity carry did before the plan.
     identity: init_identity::InitIdentityReport,
+    /// The wrappers wearing a prior init name as the transfer left them,
+    /// and after the init-identity carry.
+    after_transfer: init_identity::InitNameCensus,
+    after_identity: init_identity::InitNameCensus,
 }
 
 /// What the prior release's split ledger says about its modules, read
@@ -728,6 +732,69 @@ pub struct PriorModuleCarry {
     /// The prior's modules' content and init names
     /// ([`init_identity::prior_module_inits`]).
     pub inits: Vec<init_identity::PriorModuleInit>,
+    /// Statement hash to the prior file that held it
+    /// ([`init_identity::prior_statement_files`]).
+    pub statement_files: HashMap<String, Option<String>>,
+    /// The names the prior declared at its top level
+    /// ([`init_identity::prior_declared_names`]).
+    pub declared: init_identity::PriorDeclared,
+}
+
+/// What the init rule read from the bundle before the transfer: the
+/// statement hashes and which prior init names each wrapper may carry.
+pub struct InitNamePlan {
+    pub hashes: Vec<String>,
+    pub hold: std::sync::Arc<crate::rename::prior_names::InitNameHold>,
+}
+
+/// The wrappers that wear a prior init name, at three points of the run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InitNamesReport {
+    /// Prior init names the validated rename refused a wrapper, as
+    /// `(the wrapper as the input wrote it, the prior init name)`.
+    pub refused: Vec<(String, String)>,
+    pub after_transfer: init_identity::InitNameCensus,
+    pub after_identity: init_identity::InitNameCensus,
+    pub after_module_step: init_identity::InitNameCensus,
+    /// In the text the naming stage ships: after the prior-diff
+    /// reconcile, the sweep and the family permute.
+    pub shipped: init_identity::InitNameCensus,
+}
+
+impl InitNamesReport {
+    /// The stats file's `initNames` block.
+    pub fn record(&self) -> Value {
+        let census = |c: &init_identity::InitNameCensus| {
+            serde_json::json!({
+                "uniqueHash": c.unique_hash,
+                "moduleAgrees": c.module_agrees(),
+                "moduleSharesHalf": c.same_module,
+                "moduleStatementInFile": c.own_statement,
+                "moduleStartsSameModules": c.same_loads,
+                "moduleInSamePlace": c.same_place,
+                "moduleHasSameCallers": c.same_callers,
+                "nameOnly": c.name_only.len(),
+            })
+        };
+        let rows = |c: &init_identity::InitNameCensus| -> Vec<Value> {
+            (c.name_only.iter())
+                .map(|(input, name, tier)| {
+                    serde_json::json!({ "input": input, "name": name, "tier": tier })
+                })
+                .collect()
+        };
+        serde_json::json!({
+            "refused": self.refused.len(),
+            "refusedNames": self.refused,
+            "afterTransfer": census(&self.after_transfer),
+            "afterIdentity": census(&self.after_identity),
+            "afterModuleStep": census(&self.after_module_step),
+            "shipped": census(&self.shipped),
+            "nameOnlyAfterTransfer": rows(&self.after_transfer),
+            "nameOnlyAfterModuleStep": rows(&self.after_module_step),
+            "nameOnlyShipped": rows(&self.shipped),
+        })
+    }
 }
 
 /// What the step did, for the run's record.
@@ -744,6 +811,8 @@ pub struct ModuleNamingReport {
     /// The init-identity carry: wrappers named after the prior
     /// module they are by content, before the plan.
     pub identity: init_identity::InitIdentityReport,
+    /// The wrappers wearing a prior init name, by what vouches for it.
+    pub init_names: InitNamesReport,
     /// Provider calls, every round together.
     pub calls: usize,
     /// Calls that failed (every module in them fell back).
@@ -795,6 +864,67 @@ fn is_barrel(module: &FossilModule) -> bool {
     module.declared.iter().all(|d| *d == module.init_name)
 }
 
+/// The bundle's recorded modules; `None` for a bundle its markers fail
+/// to describe.
+fn recorded_modules(source: &ModuleSource<'_>, hashes: &[String]) -> Option<FossilExtract> {
+    let body = source.body;
+    let spans: Vec<(u32, u32)> = body
+        .iter()
+        .map(|s| node_span(s).unwrap_or((0, 0)))
+        .collect();
+    let factory = source.grammar.identify_factory_helper(source.text);
+    let coverage = marker_coverage(body, &spans, factory.as_ref().map(|h| h.name.as_str()));
+    if !crate::place::method::markers_describe_bundle(&coverage) {
+        return None;
+    }
+    let Ok(extract) = extract_fossil_modules(body, hashes) else {
+        return None;
+    };
+    Some(extract)
+}
+
+/// Read, before the transfer runs, which prior init names each recorded
+/// module's wrapper may carry ([`init_identity::init_name_hold`]). `None`
+/// without prior modules or recorded modules.
+pub fn plan_init_names(
+    source: &ModuleSource<'_>,
+    prior: &PriorModuleCarry,
+) -> Option<InitNamePlan> {
+    if prior.inits.is_empty() {
+        return None;
+    }
+    let hashes = init_identity::body_hashes(source.body);
+    let extract = recorded_modules(source, &hashes)?;
+    let decl_starts: Vec<Option<u32>> = (extract.modules.iter())
+        .map(|m| {
+            let (start, _) = node_span(wrapper_ident(&source.body[m.init_index], &m.init_name)?)?;
+            Some(start)
+        })
+        .collect();
+    let hold = init_identity::init_name_hold(
+        &extract.modules,
+        &hashes,
+        &decl_starts,
+        &init_identity::PriorInits {
+            modules: &prior.inits,
+            statement_files: &prior.statement_files,
+        },
+    );
+    Some(InitNamePlan {
+        hashes,
+        hold: std::sync::Arc::new(hold),
+    })
+}
+
+/// What [`plan_module_naming`] reads of the prior: its modules, and what
+/// the init rule read of this bundle before the transfer
+/// ([`plan_init_names`]; `None` without prior modules).
+#[derive(Clone, Copy)]
+pub struct PlanPrior<'a> {
+    pub modules: &'a PriorModuleCarry,
+    pub init_names: Option<&'a InitNamePlan>,
+}
+
 /// Plan the step and mark the modules it names, so no wave asks their
 /// wrappers. Empty (the step does not run) when the markers do not
 /// describe the bundle. `helper_names` are the lazy-init helpers' names
@@ -810,26 +940,22 @@ pub fn plan_module_naming(
     occ: &Occurrences,
     helper_names: &HashSet<String>,
     binding_state: &mut [Lifecycle],
-    prior_inits: &[init_identity::PriorModuleInit],
+    prior: PlanPrior<'_>,
 ) -> ModulePlan {
+    let PlanPrior {
+        modules: prior,
+        init_names,
+    } = prior;
+    let prior_inits = prior.inits.as_slice();
     let body = source.body;
-    let spans: Vec<(u32, u32)> = body
-        .iter()
-        .map(|s| node_span(s).unwrap_or((0, 0)))
-        .collect();
-    let factory = source.grammar.identify_factory_helper(source.text);
-    let coverage = marker_coverage(body, &spans, factory.as_ref().map(|h| h.name.as_str()));
-    if !crate::place::method::markers_describe_bundle(&coverage) {
-        return ModulePlan::default();
-    }
     // The hashes feed the cross-version signature, which only the
     // init-identity carry reads (and only with a prior).
-    let hashes = if prior_inits.is_empty() {
-        vec![String::new(); body.len()]
-    } else {
-        init_identity::body_hashes(body)
+    let hashes = match init_names {
+        Some(plan) => std::borrow::Cow::Borrowed(&plan.hashes),
+        None if prior_inits.is_empty() => std::borrow::Cow::Owned(vec![String::new(); body.len()]),
+        None => std::borrow::Cow::Owned(init_identity::body_hashes(body)),
     };
-    let Ok(extract) = extract_fossil_modules(body, &hashes) else {
+    let Some(extract) = recorded_modules(source, &hashes) else {
         return ModulePlan::default();
     };
     let row_of: HashMap<BindingId, usize> = graph
@@ -856,6 +982,7 @@ pub fn plan_module_naming(
                 .and_then(|(start, _)| occ.binding_at(start))
         })
         .collect();
+    plan.after_transfer = init_identity::census(state, &plan.wrappers);
     plan.identity = init_identity::carry_init_names(
         graph,
         state,
@@ -864,6 +991,25 @@ pub fn plan_module_naming(
         &plan.wrappers,
         prior_inits,
     );
+    let own = init_identity::OwnStatements {
+        modules: &extract.modules,
+        wrappers: &plan.wrappers,
+        body,
+        hashes: &hashes,
+        occ,
+        prior: prior_inits,
+        declared: &prior.declared,
+    };
+    init_identity::by_callers::carry_by_callers(
+        graph,
+        state,
+        binding_state,
+        &own,
+        &mut plan.identity,
+    );
+    init_identity::carry_by_own_statements(graph, state, binding_state, &own, &mut plan.identity);
+    init_identity::carry_look_alikes(graph, state, binding_state, &own, &mut plan.identity);
+    plan.after_identity = init_identity::census(state, &plan.wrappers);
     for (i, module) in extract.modules.iter().enumerate() {
         let Some(row) = plan.wrappers[i].and_then(|b| row_of.get(&b).copied()) else {
             continue;
@@ -1352,7 +1498,7 @@ pub fn run_module_naming<P: NameProvider>(
     provider: &P,
     log: &mut DispatchLog,
 ) -> ModuleNamingReport {
-    let report = ModuleNamingReport {
+    let mut report = ModuleNamingReport {
         modules: plan.modules.len(),
         asked: plan.asked.len(),
         barrels: plan.barrels.len(),
@@ -1361,6 +1507,7 @@ pub fn run_module_naming<P: NameProvider>(
         ..ModuleNamingReport::default()
     };
     if plan.asked.is_empty() && plan.barrels.is_empty() {
+        report.init_names = init_names_report(plan, state);
         return report;
     }
     let mut namer = ProviderSplitNamer::with_budget(provider, log, inputs.budget);
@@ -1377,5 +1524,19 @@ pub fn run_module_naming<P: NameProvider>(
     let mut report = step.report;
     report.calls = namer.dispatch.calls;
     report.failed_calls = namer.failed_batches;
+    report.init_names = init_names_report(plan, state);
     report
+}
+
+/// The step's count of wrappers wearing a prior init name.
+fn init_names_report(plan: &ModulePlan, state: &RenameState) -> InitNamesReport {
+    InitNamesReport {
+        refused: (state.trail().prior_names.init_refused.iter())
+            .cloned()
+            .collect(),
+        after_transfer: plan.after_transfer.clone(),
+        after_identity: plan.after_identity.clone(),
+        after_module_step: init_identity::census(state, &plan.wrappers),
+        shipped: Default::default(),
+    }
 }

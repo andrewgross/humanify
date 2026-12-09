@@ -31,6 +31,7 @@ use crate::naming::waves::render::render_program;
 use crate::rename::eligibility::Eligibility;
 use crate::rename::floor::{is_decorated_descriptive, is_minifier_token};
 use crate::rename::name_profile::NameProfile;
+use crate::rename::prior_names::InitNameHold;
 use crate::rename::validated::scopes::{BScopeId, BindingId};
 use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
 use crate::toolchain::BundleLayout;
@@ -65,11 +66,13 @@ fn is_restorable_target(profile: NameProfile, name: &str) -> bool {
             .any(|w| w[0].is_ascii_uppercase() && w[1].is_ascii_lowercase())
 }
 
-/// `assignBucket`.
+/// `assignBucket`. `may_take(fresh name, prior name)` says whether the
+/// fresh member may carry that prior name at all.
 pub fn assign_bucket(
     fresh: &[BucketMember],
     prior: &[BucketMember],
     is_eligible: &dyn Fn(&str) -> bool,
+    may_take: &dyn Fn(&str, &str) -> bool,
     profile: NameProfile,
 ) -> Vec<ContextAssignment> {
     let fresh_ctx: Vec<HashSet<&str>> = fresh
@@ -100,7 +103,7 @@ pub fn assign_bucket(
             .get(f.name.as_str())
             .map_or(0, |&own| support(fi, own));
         for (pi, p) in prior.iter().enumerate() {
-            if !is_restorable_target(profile, &p.name) {
+            if !is_restorable_target(profile, &p.name) || !may_take(&f.name, &p.name) {
                 continue;
             }
             let w = support(fi, pi);
@@ -359,10 +362,17 @@ fn plan_bucket_moves(
     prior: &HashMap<String, Vec<MemberInfo>>,
     eligible: &Eligibility,
     profile: NameProfile,
+    inits: &InitNameHold,
 ) -> (Vec<PlannedMove>, usize) {
     let mut to_apply = Vec::new();
     let mut buckets = 0;
     let is_eligible = |n: &str| eligible.is_eligible(n);
+    // A lazy-init wrapper takes a prior init name only when its module
+    // vouches for it: two empty setup bodies are one bucket, and every
+    // call of an init is the same masked line.
+    let may_take = |fresh: &str, prior: &str| {
+        (inits.by_name.get(fresh)).is_none_or(|&module| !inits.refuses(module, prior))
+    };
     for (hash, fresh_members) in fresh {
         let Some(prior_members) = prior.get(hash) else {
             continue;
@@ -374,6 +384,7 @@ fn plan_bucket_moves(
             &by_decl_order(fresh_members),
             &by_decl_order(prior_members),
             &is_eligible,
+            &may_take,
             profile,
         );
         if moves.is_empty() {
@@ -542,21 +553,24 @@ pub fn run_family_permute(
     eligible: &Eligibility,
     profile: NameProfile,
     layout: BundleLayout,
+    inits: &InitNameHold,
 ) -> Result<FamilyPermuteOutcome, PermuteError> {
     let ph = crate::profiling::phase("permute:prior-by-hash");
     let prior = PriorMembers::of(prior_text, profile, layout);
     drop(ph);
-    run_family_permute_with(code, prior, eligible, profile, layout)
+    run_family_permute_with(code, prior, eligible, profile, layout, inits)
 }
 
 /// [`run_family_permute`] over a prior index built beforehand (the same
-/// value: [`PriorMembers::of`] the same prior text).
+/// value: [`PriorMembers::of`] the same prior text). `inits` holds the
+/// lazy-init wrappers by the names `code` gives them.
 pub fn run_family_permute_with(
     code: &str,
     prior: PriorMembers,
     eligible: &Eligibility,
     profile: NameProfile,
     layout: BundleLayout,
+    inits: &InitNameHold,
 ) -> Result<FamilyPermuteOutcome, PermuteError> {
     let prior = prior.0?;
     let ph = crate::profiling::phase("permute:fresh-members");
@@ -571,7 +585,7 @@ pub fn run_family_permute_with(
     let fresh = by_hash(collect_members(semantic, &state, layout)?);
     drop(ph);
     let ph = crate::profiling::phase("permute:plan+apply");
-    let (to_apply, buckets) = plan_bucket_moves(&fresh, &prior, eligible, profile);
+    let (to_apply, buckets) = plan_bucket_moves(&fresh, &prior, eligible, profile, inits);
     if to_apply.is_empty() {
         return Ok(FamilyPermuteOutcome {
             buckets,

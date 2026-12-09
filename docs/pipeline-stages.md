@@ -93,6 +93,27 @@ strictly-best, Jaccard >= 0.5; `naming::module_names::init_identity`,
 exp232) that module's init name from the prior split ledger: the
 transfer's pairing of setup bodies can rotate names between neighbours,
 and an edited setup body would otherwise be asked anew.
+Before the transfer runs, the same step lists which prior init names each
+wrapper may carry at all (`init_identity::init_name_hold`): the names of
+the prior modules its module is, by the rule the split files a module by
+(`twins::init_pair::init_evidence`: the init's unique hash, half the
+statements, or a statement of that file). The validated rename refuses a
+wrapper any other prior init name, from the transfer, the prior-diff
+reconcile of the bundle and the family permute alike, so a departed
+module's init name is not handed to a look-alike; the refused wrapper is
+asked about like a new module's. A wrapper left unnamed whose init is the
+prior's statement by its unique hash, or whose module's other statements
+kept names one prior module declared, takes that prior init name first
+(`init_identity::carry_by_own_statements`). Before that, a wrapper that
+at least two exactly matched functions start under one prior init name,
+with three in four of all the callers' votes, takes that name when its module
+shares half its statements with the prior module of that name
+(`init_identity::by_callers`). Modules of one shape, which
+none of that tells apart (barrels that start the same module, a `var x;`
+with an empty setup body), keep their init names by what they start
+(`carry_barrels_by_loads`) and by where they stand: a stretch of unnamed
+modules between the same two known modules as in the prior, of the same
+length and the same statements (`init_identity::by_place`).
 
 Stage 9 also names class-PRIVATE members (exp224,
 `naming::private_members`), read from the rename state's class scopes:
