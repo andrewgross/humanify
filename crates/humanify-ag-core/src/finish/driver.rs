@@ -455,8 +455,8 @@ pub fn finish_stage(
             tree,
             &input.split_files,
             &prior.files,
-            input.never_rename,
-            input.name_profile,
+            (input.never_rename, input.name_profile),
+            input.layout,
         )?;
         report.messages.push(format!(
             "Import aliases: {files} file(s) took a previous alias back"

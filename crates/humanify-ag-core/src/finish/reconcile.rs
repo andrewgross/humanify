@@ -229,7 +229,11 @@ fn patch_name_homes(ledger: &mut SplitLedger, file: &str, applicable: &[&PostSpl
 /// declares its binding, and that statement only — the same name in
 /// another statement of the file is another binding. Returns how many
 /// slots still hold a renamed binding's old name (0 on a sound run).
-fn patch_ledger(ledger: &mut SplitLedger, file: &str, renames: &[PostSplitRename]) -> usize {
+pub(super) fn patch_ledger(
+    ledger: &mut SplitLedger,
+    file: &str,
+    renames: &[PostSplitRename],
+) -> usize {
     let mut stale = 0;
     let mut moved: Vec<&PostSplitRename> = Vec::new();
     for (slot, renames) in slots_of(ledger, file, renames) {
@@ -515,6 +519,26 @@ fn declaration_index(
         }
     }
     out
+}
+
+/// The (bodyOrdinal, nameOrdinal) of the binding declared at `start` in
+/// a split file's text, against the file's ledger statements (the LAST
+/// `ledger_statements` of the body); `None` for a declaration above
+/// them. The ordinal counts the same-named declarations of the
+/// statement before it, as the bundle carry finds it.
+pub(super) fn locate_declaration(
+    view: &BabelScopes,
+    program: &Program<'_>,
+    lines: &DiffLines<'_>,
+    start: u32,
+    ledger_statements: usize,
+) -> Option<(usize, usize)> {
+    let header = program.body.len().checked_sub(ledger_statements)?;
+    let decls = declaration_index(view, program, lines);
+    let me = decls.iter().find(|d| d.start == start)?;
+    let before = |d: &&Decl| d.stmt == me.stmt && d.name == me.name && d.start < start;
+    let ordinal = decls.iter().filter(before).count();
+    me.stmt.checked_sub(header).map(|body| (body, ordinal))
 }
 
 /// One parse of a file for [`locate_renames`]: its declarations.
