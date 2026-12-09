@@ -1,14 +1,15 @@
 # exp287 — an init wrapper carries a prior init name only when its module is that prior module
 
-STATUS: BUILT, GATED (`cargo dev check`, all 14 stages) and run on real
-Claude Code hops with the stub model. Not merged. Branch
+STATUS: BUILT, GATED (`cargo dev check`, all 14 stages), run on real
+Claude Code hops with the stub model and on three real-model walks. Branch
 `exp287-init-names`, cut from main at 21b7b1aef: the first rule (two code
 commits), a merge of main at 5ab98480f, the place rule, and the callers
 rule. Two real-model walks were made over 2.1.270 to 2.1.278, one with the
 first rule and one with the place rule. The first showed wrappers renamed
 on calm hops (answered by the place rule); the second showed four files
-rewritten on 2.1.270 → 2.1.271 (answered by the callers rule). No
-real-model run was made with the callers rule.
+rewritten on 2.1.270 → 2.1.271 (answered by the callers rule). A third
+walk with the callers rule passed: see "What the third real-model walk
+found".
 
 A lazy module's init wrapper (`var initX = __esm(() => { … })`) was given
 the init name of a prior module that had nothing to do with it. This
@@ -286,6 +287,32 @@ against the second walk: 292 and 422 on 2.1.273 → 2.1.274, 507 and 555 on
 hardest because two of the modules whose tables changed are very large
 (the session metrics table has about 480 entries) and their `var ns = {}`
 was mispaired.
+
+## What the third real-model walk found
+
+The walk over 2.1.270 to 2.1.278 with all three rules, against the walk of
+main's binary at 21b7b1aef, both labelled by the current labeller. Each is
+one run from its own cold tree, with no band. Lines outside `.humanify`,
+summed over the eight hops:
+
+| | main | all three rules |
+| --- | --- | --- |
+| trees that boot and answer a prompt | 9 of 9 | 9 of 9 |
+| real | 190,639 | 191,197 |
+| kept | 13,694 | 13,047 |
+| noise | 19,701 | 17,496 |
+| of which linker text renamed | 488 | 479 |
+| of which linker text moved | 1,406 | 1,514 |
+| of which moved within a file | 12,440 | 9,904 |
+| unknown | 1,365 | 1,370 |
+| linker text renamed on the two calm hops | 0 and 0 | 0 and 0 |
+| linker text moved on 2.1.270 → 2.1.271 | 50 | 42 |
+
+Both faults of the earlier walks are gone. On 2.1.276 → 2.1.277 the walk
+has 114 more moved linker lines than main (621 against 507); that hop was
+not traced. Lines moved within a file are about 2,500 fewer, on two hops
+(607 → 118 and 2,754 → 725), and all three walks of this branch show
+those two figures; why was not traced.
 
 ## The callers rule
 
