@@ -255,6 +255,52 @@ fn a_new_statement_stays_with_the_statement_before_it() {
     );
 }
 
+/// `a`'s function took `p` from a function that is gone. `p` keeps its
+/// text's place; the statement after it that the previous tree does not
+/// have stays in `a`'s own text, after the last statement that was there
+/// before, not with `p`.
+#[test]
+fn a_new_statement_after_one_from_another_function_stays_with_its_own_function() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;", "c = 3;"]),
+        ("initB", "initB", &["p = 1;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[("initA", &["a = 1;", "p = 1;", "fresh();", "c = 3;"])];
+    assert_eq!(
+        shown(now, &before),
+        [vec![
+            "initA[0..1]>initAPart2".to_string(),
+            "initAPart3[2..4]".to_string(),
+            "initAPart2[1..2]>initAPart3".to_string(),
+        ]]
+    );
+    // At the start of the function it goes before the function's first
+    // statement of its own.
+    let now: &[(&str, &[&str])] = &[("initA", &["p = 1;", "fresh();", "a = 1;", "c = 3;"])];
+    assert_eq!(
+        shown(now, &before),
+        [vec![
+            "initAPart2[1..4]".to_string(),
+            "initA[0..1]>initAPart2".to_string(),
+        ]]
+    );
+}
+
+/// A function that is no previous function has no text of its own: a
+/// new statement stays with the statement before it.
+#[test]
+fn a_new_statement_of_a_new_function_stays_with_the_statement_before_it() {
+    let before = prior(&[("initA", "initA", &["a = 1;", "b = 2;", "c = 3;", "d = 4;"])]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &["b = 2;", "fresh();", "c = 3;"]),
+        ("initA", &["a = 1;", "d = 4;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        ["initA[0..1]>initAPart2", "initN[0..3]", "initAPart2[1..2]"]
+    );
+}
+
 #[test]
 fn an_edited_statement_is_known_by_the_name_it_sets() {
     let before = prior(&[("initA", "initA", &["a = 1;", "other.b = old();", "c = 3;"])]);

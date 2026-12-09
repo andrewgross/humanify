@@ -209,7 +209,9 @@ construction; a part is a function declaration, which is hoisted, and the
 startup functions themselves (`var init = helper(() => …)`) keep an order
 the load allows (`emit::load_order`), else the file is written as before.
 A statement is known by its text, else by the name it sets; a statement
-that changed order inside its own startup function follows the input; a
+that changed order inside its own startup function follows the input, and
+a statement the previous tree does not have stays in its function's own
+text, after the last statement before it that was there; a
 startup function that reads `this` or `arguments`, returns, or declares
 something in its body is never cut. A part keeps its name while its first
 kept statement stands in it. The previous places are read from the
@@ -228,7 +230,10 @@ output, because they run once the tree looks finished:
   the bundle names, so nothing carries.
 - **post-split reconcile** (`finish::reconcile`) — renames inside split
   files, after every prompt. Deterministic; this is why a draw-pinned A/B is
-  licensed to measure it.
+  licensed to measure it. It tells the carry where a rename stands by the
+  file's statements; in a file that holds a startup function in pieces it
+  reads which statement each written entry is a piece of
+  (`emit::cjs::FileLines::pieces`).
 - **carry into bundle** (`finish::carry`) — writes names back into
   `.humanify/humanified.js`, which becomes the NEXT release's prior. Top-level
   renames must never carry: the export key is a string, and 238/238 drifted.

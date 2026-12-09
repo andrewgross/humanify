@@ -185,6 +185,8 @@ struct Seen<'a> {
     claims: &'a [Option<usize>],
     /// Per statement: the previous startup function it stood in.
     origins: Vec<Option<usize>>,
+    /// The previous startup function this function is.
+    home: Option<usize>,
 }
 
 impl Seen<'_> {
@@ -227,17 +229,36 @@ impl Seen<'_> {
         out
     }
 
+    /// Per statement, the next statement at or after it that is an
+    /// anchor of this function's own previous function, as a sort
+    /// position.
+    fn next_at_home(&self, anchors: &[bool]) -> Vec<Option<i64>> {
+        let mut next = None;
+        let mut out = vec![None; self.claims.len()];
+        for at in (0..self.claims.len()).rev() {
+            if anchors[at] && self.origins[at] == self.home {
+                next = self.claims[at].map(|claim| 2 * claim as i64);
+            }
+            out[at] = next;
+        }
+        out
+    }
+
     /// Each statement's sort position among the file's startup
     /// statements: an anchor's is its previous place; a statement that
     /// changed order inside its function follows the anchor of that
-    /// function before it; a new statement follows the statement before
-    /// it. `None`: the function has no statement of the previous tree.
+    /// function before it; a new statement follows the last statement
+    /// before it that stood in this function's own previous function
+    /// (the statement before it when this function is no previous one).
+    /// `None`: the function has no statement of the previous tree.
     fn positions(&self) -> Option<Vec<i64>> {
         let anchors = self.anchors();
         let first = (0..anchors.len()).find(|at| anchors[*at])?;
         let lead = 2 * self.claims[first]? as i64 - 1;
         let following = self.following(&anchors);
+        let next_at_home = self.next_at_home(&anchors);
         let mut last: HashMap<usize, i64> = HashMap::new();
+        let mut at_home: Option<i64> = None;
         let mut out: Vec<i64> = Vec::with_capacity(anchors.len());
         for at in 0..anchors.len() {
             let before = out.last().map_or(lead, |b| *b | 1);
@@ -251,8 +272,16 @@ impl Seen<'_> {
                     (None, Some(next)) => next - 1,
                     (None, None) => before,
                 },
-                _ => before,
+                _ if self.home.is_none() => before,
+                _ => match (at_home, next_at_home[at]) {
+                    (Some(own), _) => own | 1,
+                    (None, Some(next)) => next - 1,
+                    (None, None) => before,
+                },
             };
+            if self.origins[at].is_some() && self.origins[at] == self.home {
+                at_home = Some(position);
+            }
             out.push(position);
         }
         Some(out)
@@ -290,6 +319,40 @@ fn runs(positions: &[Option<Vec<i64>>]) -> Vec<Run> {
     out
 }
 
+/// Per previous startup function, the function being written that is
+/// it: each holds more of the other's statements than any other does,
+/// the function of the same name first when two hold as many.
+fn same_functions(
+    inits: &[Startup<'_>],
+    prior: &PriorFile,
+    prior_init: &[usize],
+    claims: &[Option<usize>],
+) -> BTreeMap<usize, usize> {
+    let mut named: HashMap<usize, &str> = HashMap::new();
+    for (function, init) in prior.functions.iter().zip(prior_init) {
+        named.entry(*init).or_insert(function.init.as_str());
+    }
+    let mut votes: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    let mut at = 0;
+    for (init, startup) in inits.iter().enumerate() {
+        for claim in claims[at..at + startup.statements.len()].iter().flatten() {
+            let before = prior_init[prior.statements[*claim].0];
+            *votes.entry((init, before)).or_insert(0) += 1;
+        }
+        at += startup.statements.len();
+    }
+    let mut ranked: Vec<((usize, usize), usize)> = votes.into_iter().collect();
+    let renamed = |(init, before): &(usize, usize)| named.get(before) != Some(&inits[*init].name);
+    ranked.sort_by_key(|(pair, count)| (std::cmp::Reverse(*count), renamed(pair), *pair));
+    let (mut of_fresh, mut of_before) = (HashMap::new(), BTreeMap::new());
+    for ((init, before), _) in ranked {
+        of_fresh.entry(init).or_insert(before);
+        of_before.entry(before).or_insert(init);
+    }
+    of_before.retain(|before, init| of_fresh.get(init) == Some(before));
+    of_before
+}
+
 /// What the previous tree says about the file being written.
 struct Reading<'a> {
     prior: &'a PriorFile,
@@ -300,21 +363,30 @@ struct Reading<'a> {
     starts: Vec<usize>,
     claims: Vec<Option<usize>>,
     positions: Vec<Option<Vec<i64>>>,
+    /// Per previous startup function, the function being written that
+    /// is it ([`same_functions`]).
+    same: BTreeMap<usize, usize>,
 }
 
 impl<'a> Reading<'a> {
     fn new(inits: &[Startup<'_>], prior: &'a PriorFile) -> Reading<'a> {
         let claims = claims(inits, prior);
         let prior_init = prior_inits(prior);
+        let same = same_functions(inits, prior, &prior_init, &claims);
+        let mut home: Vec<Option<usize>> = vec![None; inits.len()];
+        for (before, init) in &same {
+            home[*init] = Some(*before);
+        }
         let mut starts = Vec::with_capacity(inits.len());
         let mut positions = Vec::with_capacity(inits.len());
         let mut at = 0;
-        for init in inits {
+        for (init, home) in inits.iter().zip(home) {
             let own = &claims[at..at + init.statements.len()];
             let origin = |claim: &Option<usize>| claim.map(|c| prior_init[prior.statements[c].0]);
             let seen = Seen {
                 claims: own,
                 origins: own.iter().map(origin).collect(),
+                home,
             };
             positions.push(seen.positions());
             starts.push(at);
@@ -326,6 +398,7 @@ impl<'a> Reading<'a> {
             starts,
             claims,
             positions,
+            same,
         }
     }
 
@@ -337,45 +410,12 @@ impl<'a> Reading<'a> {
         Some(self.prior.statements[claim].0)
     }
 
-    /// Per previous startup function, the function being written that
-    /// is it: each holds more of the other's statements than any other
-    /// does, the function of the same name first when two hold as many.
-    fn same_function(&self, inits: &[Startup<'_>]) -> HashMap<usize, usize> {
-        let mut named: HashMap<usize, &str> = HashMap::new();
-        for (function, init) in self.prior.functions.iter().zip(&self.prior_init) {
-            named.entry(*init).or_insert(function.init.as_str());
-        }
-        let mut votes: BTreeMap<(usize, usize), usize> = BTreeMap::new();
-        for (init, start) in self.starts.iter().enumerate() {
-            let end = self
-                .starts
-                .get(init + 1)
-                .copied()
-                .unwrap_or(self.claims.len());
-            for claim in self.claims[*start..end].iter().flatten() {
-                let before = self.prior_init[self.prior.statements[*claim].0];
-                *votes.entry((init, before)).or_insert(0) += 1;
-            }
-        }
-        let mut ranked: Vec<((usize, usize), usize)> = votes.into_iter().collect();
-        let renamed =
-            |(init, before): &(usize, usize)| named.get(before) != Some(&inits[*init].name);
-        ranked.sort_by_key(|(pair, count)| (std::cmp::Reverse(*count), renamed(pair), *pair));
-        let (mut of_fresh, mut of_before) = (HashMap::new(), HashMap::new());
-        for ((init, before), _) in ranked {
-            of_fresh.entry(init).or_insert(before);
-            of_before.entry(before).or_insert(init);
-        }
-        of_before.retain(|before, init| of_fresh.get(init) == Some(before));
-        of_before
-    }
-
     /// The runs written at each function's place. A run whose first
     /// kept statement stood at the head of a previous startup function
     /// takes the place of the function that is it now; any other run
     /// follows the run before it.
-    fn places(&self, inits: &[Startup<'_>], runs: &[Run]) -> Vec<Vec<usize>> {
-        let same = self.same_function(inits);
+    fn places(&self, runs: &[Run]) -> Vec<Vec<usize>> {
+        let same = &self.same;
         let mut seen: HashSet<usize> = HashSet::new();
         let mut at: Vec<Vec<usize>> = vec![Vec::new(); self.starts.len()];
         let mut waiting: Vec<usize> = Vec::new();
@@ -445,7 +485,7 @@ pub fn place(
 ) -> Option<Vec<Vec<Piece>>> {
     let reading = Reading::new(inits, prior);
     let runs = runs(&reading.positions);
-    let mut at = reading.places(inits, &runs);
+    let mut at = reading.places(&runs);
     let whole = |init: usize| Run {
         init,
         from: 0,
