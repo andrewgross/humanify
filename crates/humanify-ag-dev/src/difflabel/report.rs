@@ -313,7 +313,6 @@ fn label_trees_with(
         read_input(inputs.1, to.inputs())?,
     );
     let read_seconds = started.elapsed().as_secs_f64();
-    let labeller = Labeller::new(&truth, &from, &to);
     let mut tally = Tally::default();
     let mut lines = String::new();
     let Diffed {
@@ -321,6 +320,10 @@ fn label_trees_with(
         plain,
         not_text,
     } = changed(&from, &to, plain_above)?;
+    let held = changed
+        .iter()
+        .map(|(_, to_side, path, line)| (*to_side, *path, *line));
+    let labeller = Labeller::new(&truth, &from, &to).charging(held);
     let text = |to_side: bool, path: &str, line: u32| -> &str {
         let tree = if to_side { &to } else { &from };
         tree.line(path, line).unwrap_or("")
