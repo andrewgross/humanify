@@ -772,6 +772,7 @@ impl InitNamesReport {
                 "moduleStatementInFile": c.own_statement,
                 "moduleStartsSameModules": c.same_loads,
                 "moduleInSamePlace": c.same_place,
+                "moduleHasSameCallers": c.same_callers,
                 "nameOnly": c.name_only.len(),
             })
         };
@@ -999,6 +1000,13 @@ pub fn plan_module_naming(
         prior: prior_inits,
         declared: &prior.declared,
     };
+    init_identity::by_callers::carry_by_callers(
+        graph,
+        state,
+        binding_state,
+        &own,
+        &mut plan.identity,
+    );
     init_identity::carry_by_own_statements(graph, state, binding_state, &own, &mut plan.identity);
     init_identity::carry_look_alikes(graph, state, binding_state, &own, &mut plan.identity);
     plan.after_identity = init_identity::census(state, &plan.wrappers);

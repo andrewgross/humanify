@@ -1229,6 +1229,13 @@ impl RenameState {
         {
             self.decisions.insert(binding, Decision::Kept);
         }
+        if attempt.outcome == Outcome::Vote
+            && let (Some(&module), Some(name)) =
+                (self.init_held.get(&binding), &attempt.proposed_name)
+        {
+            let exact = attempt.tier == Tier::ExactMatch;
+            (self.trail.prior_names).note_init_vote(module, name, exact);
+        }
         let target = self.trail_target(binding);
         if post_pass {
             self.trail.record_post_pass(target, old_name, attempt);

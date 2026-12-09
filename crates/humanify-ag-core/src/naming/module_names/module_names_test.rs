@@ -1768,6 +1768,110 @@ fn a_barrel_keeps_its_init_name_by_the_modules_it_starts() {
     assert!(code.contains(&format!("var {x} = __esm(")), "{x}\n{code}");
 }
 
+/// A lead module, two modules that are each an empty object, a list and an
+/// empty setup body, and a module whose three functions start them. `picker` and
+/// `store` are the lists' own texts.
+fn export_tables(picker: &str, store: &str) -> String {
+    format!(
+        "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function z1() {{\n  return \"lead-in\";\n}}\n\
+var Gy = W(() => {{\n  z1();\n}});\n\
+var p1 = {{}};\nvar p2 = [{picker}];\nvar Gp = W(() => {{}});\n\
+var q1 = {{}};\nvar q2 = [{store}];\nvar Gq = W(() => {{}});\n\
+function go1() {{\n  Gp();\n  return \"start-all\";\n}}\n\
+function go2(x) {{\n  Gp();\n  Gq();\n  return x ? 1 : 2;\n}}\n\
+function go3(x) {{\n  Gq();\n  return [x, x];\n}}\n\
+var Gz = W(() => {{\n  go1();\n  go2(1);\n  go3(2);\n}});\n"
+    )
+}
+
+#[test]
+fn a_changed_look_alike_module_keeps_its_init_name_by_its_callers() {
+    let prior = run(
+        &export_tables("\"picker-open\"", "\"store-open\""),
+        None,
+        &ModuleProvider::new(setup_or_start),
+    )
+    .code
+    .expect("shipped");
+    let before = wrappers_of(&prior);
+    assert_eq!(
+        &before[1..3],
+        ["initPickerState", "initStoreState"],
+        "{prior}"
+    );
+    // Both lists changed: each module shares two statements of three with
+    // BOTH prior modules, so its statements name neither.
+    let out = run_with_prior_modules(
+        &export_tables("\"picker-shut\", 2", "\"store-shut\", 3, 4"),
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(wrappers_of(&code), before, "{report:?}\n{code}");
+    assert_eq!(report.identity.by_callers.len(), 2, "{report:?}");
+    assert_eq!(report.init_names.after_module_step.same_callers, 2);
+    assert!(report.init_names.after_module_step.name_only.is_empty());
+}
+
+#[test]
+fn callers_that_agree_outweigh_a_record_that_names_the_content_otherwise() {
+    let bundle = export_tables("\"picker-open\"", "\"store-open\"");
+    let prior = run(&bundle, None, &ModuleProvider::new(setup_or_start))
+        .code
+        .expect("shipped");
+    let before = wrappers_of(&prior);
+    // The record says the picker module's statements closed with
+    // `initStoreState` and the store module's with `initPickerState`. Two
+    // unchanged functions start each wrapper under the name the text has.
+    let carry = traded(prior_inits_of(&prior), "initPickerState", "initStoreState");
+    let out = run_with_prior_modules(
+        &bundle,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &carry,
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(wrappers_of(&code), before, "{report:?}\n{code}");
+    assert_eq!(report.identity.by_callers.len(), 2, "{report:?}");
+}
+
+#[test]
+fn callers_do_not_hand_a_departed_modules_name_to_a_module_of_other_statements() {
+    let prior = run(
+        &export_tables("\"picker-open\"", "\"store-open\""),
+        None,
+        &ModuleProvider::new(setup_or_start),
+    )
+    .code
+    .expect("shipped");
+    // The picker module is gone; the module the same functions now start
+    // is two functions and a setup body with code.
+    let fresh = export_tables("\"picker-open\"", "\"store-open\"").replace(
+        "var p1 = {};\nvar p2 = [\"picker-open\"];\nvar Gp = W(() => {});\n",
+        "function p1(x) {\n  return { x, kind: \"brand-new\" };\n}\n\
+function p2(x) {\n  return p1(x).kind.length > 3;\n}\nvar Gp = W(() => {\n  p2(p1);\n});\n",
+    );
+    assert!(fresh.contains("brand-new"));
+    let out = run_with_prior_modules(
+        &fresh,
+        &prior,
+        &ModuleProvider::new(setup_or_start),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(
+        wrapper_after(&code, "brand-new"),
+        "initBrandNewThing",
+        "{report:?}\n{code}"
+    );
+    assert!(!code.contains("initPickerState"), "{code}");
+}
+
 /// A modal module, three barrels that each start it and nothing else,
 /// and a picker module. The three barrels are one statement of one shape
 /// and start the same module: only their place tells them apart.

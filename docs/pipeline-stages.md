@@ -104,7 +104,11 @@ module's init name is not handed to a look-alike; the refused wrapper is
 asked about like a new module's. A wrapper left unnamed whose init is the
 prior's statement by its unique hash, or whose module's other statements
 kept names one prior module declared, takes that prior init name first
-(`init_identity::carry_by_own_statements`). Modules of one shape, which
+(`init_identity::carry_by_own_statements`). Before that, a wrapper that
+at least two exactly matched functions start under one prior init name,
+with three in four of all the callers' votes, takes that name when its module
+shares half its statements with the prior module of that name
+(`init_identity::by_callers`). Modules of one shape, which
 none of that tells apart (barrels that start the same module, a `var x;`
 with an empty setup body), keep their init names by what they start
 (`carry_barrels_by_loads`) and by where they stand: a stretch of unnamed

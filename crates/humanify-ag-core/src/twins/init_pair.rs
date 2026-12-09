@@ -52,6 +52,13 @@ pub enum InitEvidence {
     /// stage only (`naming::module_names::init_identity::by_place`): this
     /// is what tells modules of one shape apart.
     SamePlace,
+    /// The functions that start the init, matched to prior functions,
+    /// started the prior module's init there, and the two modules share
+    /// at least half their statements. Read by the naming stage only
+    /// (`naming::module_names::init_identity::by_callers`): the callers
+    /// say which prior module is meant, so the half is asked of that one
+    /// module, as the split asks it.
+    SameCallers,
 }
 
 impl InitEvidence {

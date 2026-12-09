@@ -207,6 +207,17 @@ impl InitNameHold {
     }
 }
 
+/// What the matched functions that start one lazy-init wrapper say about
+/// one prior name for it: a matched function started the binding of that
+/// name at the same place in its prior text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CallerVotes {
+    /// Votes of functions matched exactly.
+    pub exact: u32,
+    /// Votes of every other matched function.
+    pub other: u32,
+}
+
 /// The rules and what they refused, as the strategy trail carries them.
 #[derive(Clone, Debug, Default)]
 pub struct PriorNameCarry {
@@ -216,4 +227,20 @@ pub struct PriorNameCarry {
     /// `(the wrapper's name then, the prior init name)` per refusal of
     /// [`InitNameHold`].
     pub init_refused: BTreeSet<(String, String)>,
+    /// Per recorded module: the prior names its wrapper's callers voted
+    /// for (`naming::module_names::init_identity::by_callers` reads them).
+    pub init_votes: BTreeMap<usize, BTreeMap<String, CallerVotes>>,
+}
+
+impl PriorNameCarry {
+    /// Count one caller's vote that `module`'s wrapper is `name`.
+    pub fn note_init_vote(&mut self, module: usize, name: &str, exact: bool) {
+        let votes = self.init_votes.entry(module).or_default();
+        let votes = votes.entry(name.to_string()).or_default();
+        if exact {
+            votes.exact += 1;
+        } else {
+            votes.other += 1;
+        }
+    }
 }

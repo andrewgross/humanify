@@ -42,7 +42,8 @@
 //! release, so refusing it would ask about it again every time. Two
 //! carries name those before the module step plans ([`carry_look_alikes`]):
 //! by the modules a barrel starts, and by the place a module stands in
-//! ([`by_place`]).
+//! ([`by_place`]). A module whose own statements changed is named first by
+//! the functions that start it ([`by_callers`]).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -58,6 +59,7 @@ use crate::trail::Tier;
 use crate::twins::fossil::FossilModule;
 use crate::twins::init_pair::{InitClaim, InitEvidence, init_evidence};
 
+pub mod by_callers;
 pub mod by_place;
 #[cfg(test)]
 mod init_identity_test;
@@ -115,6 +117,9 @@ pub struct InitIdentityReport {
     /// `(wrapper, prior init name)` per unnamed wrapper named after the
     /// prior module that stood at its module's place.
     pub by_place: Vec<(String, String)>,
+    /// `(wrapper, prior init name)` per unnamed wrapper named after the
+    /// prior module its matched callers started.
+    pub by_callers: Vec<(String, String)>,
 }
 
 /// The prior ledger's modules for this step. Empty for a ledger of
@@ -378,6 +383,9 @@ pub struct InitNameCensus {
     /// The module stands where the prior module stood, between the same
     /// two modules.
     pub same_place: usize,
+    /// The functions that start it started the prior module, and the two
+    /// modules share half their statements.
+    pub same_callers: usize,
     /// Nothing but the name: `(the wrapper as the input wrote it, the
     /// prior init name, the tier that applied it)`.
     pub name_only: Vec<(String, String, String)>,
@@ -386,7 +394,11 @@ pub struct InitNameCensus {
 impl InitNameCensus {
     /// The wrappers whose module's own statements vouch for the name.
     pub fn module_agrees(&self) -> usize {
-        self.same_module + self.own_statement + self.same_loads + self.same_place
+        self.same_module
+            + self.own_statement
+            + self.same_loads
+            + self.same_place
+            + self.same_callers
     }
 
     fn count(&mut self, evidence: InitEvidence) {
@@ -396,6 +408,7 @@ impl InitNameCensus {
             InitEvidence::OwnStatement => &mut self.own_statement,
             InitEvidence::SameLoads => &mut self.same_loads,
             InitEvidence::SamePlace => &mut self.same_place,
+            InitEvidence::SameCallers => &mut self.same_callers,
         } += 1;
     }
 }
@@ -466,6 +479,46 @@ fn wrapper_rows(graph: &UnifiedGraph, state: &RenameState) -> HashMap<BindingId,
         .collect()
 }
 
+/// Each prior init name to the one prior module that has it (`None`: two
+/// modules have it, and the name does not say which is meant).
+fn prior_by_init_name(prior: &[PriorModuleInit]) -> HashMap<&str, Option<usize>> {
+    let mut by_name: HashMap<&str, Option<usize>> = HashMap::new();
+    for (j, m) in prior.iter().enumerate() {
+        (by_name.entry(m.init_name.as_str()))
+            .and_modify(|held| *held = None)
+            .or_insert(Some(j));
+    }
+    by_name
+}
+
+/// Give each unnamed wrapper of `claims` (module, wrapper) its prior init
+/// name on `evidence`, unless another binding holds the name. Returns the
+/// `(wrapper before, prior init name)` rows of the ones named.
+fn carry_claims(
+    state: &mut RenameState,
+    binding_state: &mut [Lifecycle],
+    claims: Vec<(usize, Correction)>,
+    evidence: InitEvidence,
+    report: &mut InitIdentityReport,
+) -> Vec<(String, String)> {
+    let mut named = Vec::new();
+    for (module, c) in claims {
+        let old = state.name_of(c.binding).to_string();
+        let scope = state.scope_of_binding(c.binding);
+        if state.binding_in(scope, &c.target).is_some() {
+            (report.refused).push((old, c.target, "target-held".to_string()));
+            continue;
+        }
+        state.allow_init_name(module, &c.target, evidence);
+        let carried = report.carried.len();
+        rename_wrapper(state, binding_state, &c, &old, report);
+        if report.carried.len() > carried {
+            named.extend(report.carried.pop());
+        }
+    }
+    named
+}
+
 /// One wrapper to rename: its binding, graph row and the prior's name.
 struct Correction {
     binding: BindingId,
@@ -509,8 +562,15 @@ pub fn carry_init_names(
         // that statement's name whatever its module became: the split
         // files it there.
         let worn = state.name_of(binding);
-        let hold = &state.trail().prior_names.inits;
-        if hold.evidence(f, worn) == Some(InitEvidence::UniqueHash) {
+        let carry = &state.trail().prior_names;
+        if carry.inits.evidence(f, worn) == Some(InitEvidence::UniqueHash) {
+            continue;
+        }
+        // Two functions matched exactly that start the wrapper under
+        // another name outweigh the pairing: small modules pair with a
+        // look-alike, and a record can name a module's init otherwise
+        // than the text does.
+        if by_callers::callers_vouch_for_another(carry.init_votes.get(&f), &prior[p].init_name) {
             continue;
         }
         corrections.push(Correction {
@@ -872,7 +932,9 @@ fn claim_by_names(
 ///   lends its init name this way only to the module with most statements
 ///   from it, only for two such statements or half the module's declaring
 ///   statements, and not when another module claims the name by its init
-///   or as the prior module's one match by content.
+///   or as the prior module's one match by content, and not when matched
+///   functions start the module and none of them votes that name
+///   ([`by_callers::callers_say_otherwise`]).
 pub fn carry_by_own_statements(
     graph: &UnifiedGraph,
     state: &mut RenameState,
@@ -892,6 +954,7 @@ pub fn carry_by_own_statements(
         .filter(|(_, evidence)| evidence.names_the_module())
         .map(|(name, _)| name.as_str())
         .collect();
+    let votes = state.trail().prior_names.init_votes.clone();
     let mut claims: Vec<NameClaim> = Vec::new();
     for module in 0..input.modules.len() {
         let pending = (input.wrappers[module])
@@ -909,8 +972,11 @@ pub fn carry_by_own_statements(
                 evidence,
                 statements: 0,
             }),
+            // A name the statements kept can be a look-alike's; the
+            // functions that start the module are asked too.
             None => claim_by_names(module, input, &declared, &facts, module_of)
-                .filter(|c| !named.contains(c.target.as_str())),
+                .filter(|c| !named.contains(c.target.as_str()))
+                .filter(|c| !by_callers::callers_say_otherwise(votes.get(&module), &c.target)),
         };
         claims.extend(claim);
     }

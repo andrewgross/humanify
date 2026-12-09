@@ -13,9 +13,9 @@
 //! same statements at the same place, or swaps two such modules inside one
 //! stretch. The newcomer then wears the old name.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
-use super::{Correction, InitIdentityReport, OwnStatements, PriorModuleInit, rename_wrapper};
+use super::{Correction, InitIdentityReport, OwnStatements, PriorModuleInit};
 use crate::graph::UnifiedGraph;
 use crate::rename::transfer::lifecycle::Lifecycle;
 use crate::rename::validated::RenameState;
@@ -117,12 +117,7 @@ pub fn carry_by_place(
     }
     let row_of = super::wrapper_rows(graph, state);
     let unnamed = |b: BindingId| (row_of.get(&b)).is_some_and(|&r| binding_state[r].is_pending());
-    let mut prior_of: HashMap<&str, Option<usize>> = HashMap::new();
-    for (j, m) in input.prior.iter().enumerate() {
-        (prior_of.entry(m.init_name.as_str()))
-            .and_modify(|held| *held = None)
-            .or_insert(Some(j));
-    }
+    let prior_of = super::prior_by_init_name(input.prior);
     let known = |module: usize, name: &str| {
         let prior = prior_of.get(name).copied().flatten()?;
         hold.evidence(module, name).map(|_| prior)
@@ -163,19 +158,12 @@ pub fn carry_by_place(
             Some((fresh, correction))
         })
         .collect();
-    for (module, c) in corrections {
-        let old = state.name_of(c.binding).to_string();
-        let scope = state.scope_of_binding(c.binding);
-        if state.binding_in(scope, &c.target).is_some() {
-            (report.refused).push((old, c.target, "target-held".to_string()));
-            continue;
-        }
-        state.allow_init_name(module, &c.target, InitEvidence::SamePlace);
-        let carried = report.carried.len();
-        rename_wrapper(state, binding_state, &c, &old, report);
-        if report.carried.len() > carried {
-            let row = report.carried.pop().expect("just pushed");
-            report.by_place.push(row);
-        }
-    }
+    let named = super::carry_claims(
+        state,
+        binding_state,
+        corrections,
+        InitEvidence::SamePlace,
+        report,
+    );
+    report.by_place.extend(named);
 }

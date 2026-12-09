@@ -3,20 +3,71 @@
 STATUS: BUILT, GATED (`cargo dev check`, all 14 stages) and run on real
 Claude Code hops with the stub model. Not merged. Branch
 `exp287-init-names`, cut from main at 21b7b1aef: the first rule (two code
-commits), a merge of main at 5ab98480f, and the place rule. A real-model
-walk was made with the first rule only (2.1.270 to 2.1.278). It showed that
-the first rule renames start-up wrappers on hops where nothing near them
-changed; the place rule is the answer to that. No real-model run was made
-with the place rule.
+commits), a merge of main at 5ab98480f, the place rule, and the callers
+rule. Two real-model walks were made over 2.1.270 to 2.1.278, one with the
+first rule and one with the place rule. The first showed wrappers renamed
+on calm hops (answered by the place rule); the second showed four files
+rewritten on 2.1.270 → 2.1.271 (answered by the callers rule). No
+real-model run was made with the callers rule.
 
 A lazy module's init wrapper (`var initX = __esm(() => { … })`) was given
 the init name of a prior module that had nothing to do with it. This
 branch counts those names inside the pipeline, finds the three passes that
 hand them out, and refuses them at one gate (the first rule). A module that
 is unchanged but looks like many others then keeps its init name by where
-it stands (the place rule).
+it stands (the place rule), and a module whose own statements changed
+keeps it by the functions that start it (the callers rule).
 
 ## Totals
+
+### The callers rule: a changed look-alike module keeps its init name and its file
+
+Stub runs. "main" is main's binary (5ab98480f), "before" the place rule
+(fe3356cbb), "after" this branch's tip. 2.1.270 → 2.1.271 runs on the
+second real-model walk's tree (`/work/mini-286/init2/trees/2.1.270`), the
+other hops on the first walk's trees as in the next table.
+
+| | main | before | after |
+| --- | --- | --- | --- |
+| **2.1.270 → 2.1.271** (1,655 modules) | | | |
+| `linker-moved` lines under `src/` | 48 | 1,631 | 44 |
+| `src/policy-settings.js`, lines (98 in 2.1.270) | 100 | 499 | 100 |
+| wrappers asked about (declaring + barrels) | not counted | 42 + 5 | 43 + 4 |
+| carried by: callers / the names the statements kept / place | none | none / 337 / 28 | 265 / 97 / 5 |
+| inits wearing another prior module's name in another file (independent count) | not counted | 2 | 0 |
+| namespace modules with an unchanged table whose init wears another module's init name | 1 | 2 | 1 |
+| all changed lines outside `.humanify` | 60,207 | 62,091 | 60,339 |
+| boots and answers a prompt | not tried | not tried | yes |
+| **2.1.277 → 2.1.278**, calm | | | |
+| wrappers asked about | not run | 0 | 0 |
+| `linker-renamed` / `linker-moved` lines | not run | 0 / 0 | 0 / 0 |
+| all changed lines outside `.humanify` | not run | 2,290 | 2,290 |
+| boots and answers a prompt | not run | yes | yes |
+| **2.1.275 → 2.1.276**, calm | | | |
+| wrappers asked about | not run | 0 | 0 |
+| `linker-renamed` / `linker-moved` lines | not run | 0 / 0 | 0 / 0 |
+| all changed lines outside `.humanify` | not run | 1,727 | 1,727 |
+| boots and answers a prompt | not run | yes | yes |
+| **2.1.273 → 2.1.274**, busy | | | |
+| wrappers asked about | 93 + 0 | 73 + 2 | 79 + 2 |
+| `linker-renamed` lines outside `.humanify` | 170 | 138 | 152 |
+| `linker-moved` lines under `src/` | 176 | 458 | 234 |
+| another prior module's name in another file | not counted | 3 | 2 |
+| all changed lines outside `.humanify` | 57,682 | 57,872 | 57,632 |
+| boots and answers a prompt | not tried | yes | yes |
+| **2.1.226 → 2.1.227** | | | |
+| wrappers asked about | not run | 175 + 7 | 182 + 7 |
+| another prior module's name in another file | not run | 9 | 9 |
+| all changed lines outside `.humanify` | not run | 111,343 | 111,373 |
+
+On the two calm hops the trees are the same as before, file for file,
+outside `.humanify`. On 2.1.270 → 2.1.271 the four rewritten files are
+back at main's level. The busy hop had the same fault at lower volume
+(458 `linker-moved` lines where main has 176) and is at 234; it asks
+about six more wrappers than before, because names the callers contradict
+are no longer carried. The lines left over main are in two files (34 and
+33 lines) of modules the branch asks about and main carries; which
+condition refused those two was not traced.
 
 ### The place rule: an unchanged look-alike module keeps its init name
 
@@ -180,6 +231,139 @@ in 2.1.277. In 2.1.278 the model named it `initEntryPoint`, the 2.1.277
 name of a barrel sixteen modules later, and it was written to that
 barrel's file, `src/certificate-store-exports-chain/init-chain.js`;
 `src/core-boot.js` got a third barrel under a new name.
+
+## What the second real-model walk found
+
+The walk with the place rule (`/work/mini-286/init2`) is clean on the calm
+hops, and on 2.1.270 → 2.1.271 it has 1,622 `linker-moved` lines under
+`src/` where main has 50. The walk with the first rule alone has 1,624, so
+this comes from the first rule. Four files hold most of them:
+`src/policy-settings.js` 564, `src/session-metrics.js` 481, `src/oauth.js`
+224, `src/oauth-utils.js` 185.
+
+Each is a namespace module: three statements, `var ns = {}`, an export
+table `__export(ns, { … })` and a setup body that starts one module. On
+this hop their export tables gained entries, so the table's hash is new
+and the two statements left are ones hundreds of modules have. The first
+rule finds no evidence and refuses the names the transfer offers, though
+they are right. The stub run's trail for the two wrappers of the example
+(the same on main's binary up to the refusal):
+
+```
+wrapper of the policy settings module
+  13 exactly matched functions and 2 closely matched vote  initPolicySettings
+  binding-cascade, module-vote: initPolicySettings          refused, prior-init-name
+  module step                                               asked again
+wrapper of the session metrics module
+  13 + 4 matched functions vote                             initSessionMetrics
+  binding-cascade, module-vote: initSessionMetrics          refused, prior-init-name
+  its `var ns = {}`: binding-cascade                        policySettingsModule (applied, on main too)
+  carry by the names the statements kept                    initPolicySettings (applied)
+```
+
+The binding matcher pairs the session metrics module's `var ns = {}` with
+the policy settings module's, on main as well. On main that costs one
+variable name, because the wrapper is named by its callers. On the branch
+that one name was the module's only declared name, so the carry by the
+names the statements kept read it as "this module was the policy settings
+module" and named the init after it. The split then wrote the session
+metrics module (490 lines) into `src/policy-settings.js` and the policy
+settings module into a new file:
+
+```
+2.1.270  src/policy-settings.js:9:   AUTO_MODE_TRUSTED_SOURCES: () => gitIgnoreManager.AUTO_MODE_TRUSTED_SOURCES,
+2.1.271  src/policy-settings.js:9:   NOTIF_ACTIVE_THRESHOLD_MS: () => idValidationMap.NOTIF_ACTIVE_THRESHOLD_MS,
+2.1.271  src/settings-utils.js:9:    AUTO_MODE_TRUSTED_SOURCES: () => gitIgnoreManager.AUTO_MODE_TRUSTED_SOURCES,
+```
+
+So the cause is not a re-ask alone and not the place rule: a correct name
+was refused for want of evidence, and a carry that reads one look-alike
+statement then gave the module another module's name.
+
+Later hops have it at lower volume. `linker-moved` under `src/`, main
+against the second walk: 292 and 422 on 2.1.273 → 2.1.274, 507 and 555 on
+2.1.276 → 2.1.277, level on the other five. 2.1.270 → 2.1.271 is hit
+hardest because two of the modules whose tables changed are very large
+(the session metrics table has about 480 entries) and their `var ns = {}`
+was mispaired.
+
+## The callers rule
+
+The functions that start a module know which module it is. A function the
+matcher paired with a prior function votes, for each binding it reads,
+the name that binding had at the same place in the prior text. The
+transfer already had these votes; the first rule refused what they
+applied.
+
+`naming::module_names::init_identity::by_callers`, evidence `SameCallers`,
+stats `initNames.*.moduleHasSameCallers`:
+
+1. The rename state counts, for every wrapper the first rule holds, the
+   votes of the matched functions that start it.
+2. The callers vouch for a name when at least two functions matched
+   exactly voted it and it has at least three in four of all the votes.
+   One stray vote among many does not undo the rest: a function that
+   starts two modules can be matched one call off.
+3. The votes name one prior module, so the module is held against that
+   module alone, as the split holds it: the two share at least half their
+   statements. Votes alone carry nothing: a module that replaced another
+   is started where the other was.
+4. The prior module is app code, no other prior module has its init name,
+   and no second unnamed wrapper's callers vouch for the same name.
+
+It runs first of the carries. The same votes are asked in two more
+places:
+
+- the carry by the names the statements kept is refused when matched
+  functions start the module and none of them votes that name, or they
+  vouch for another;
+- the pairing by content does not rename a wrapper whose callers vouch
+  for another name.
+
+How often the votes and the other evidence agree, counted on the stub
+runs' trails before the rule was built: of the wrappers that two or more
+exactly matched functions vote one name for, 917 ended with that name by
+other evidence on 2.1.270 → 2.1.271 and 4 with another; 1,707 and 1 on
+2.1.277 → 2.1.278; 820 and 3 on 2.1.273 → 2.1.274; 1,896 and 1 on
+2.1.226 → 2.1.227. The ones looked at were the other evidence's mistakes
+(the two modules above, a third namespace module, and a record that names
+an init otherwise than the text).
+
+The share of three in four was set from the stub runs' trails of four
+hops (2.1.226, 2.1.270, 2.1.273, 2.1.277), made with the rule as it was
+first built (every vote for one name). Among wrappers
+whose callers split, with two exact votes for the leading name: at 90% or
+more of the votes that name is the final one 179 times and not once; from
+75% to 90%, 305 times and not 4; above half, 147 and 5; at half or less,
+86 and 35. The one miss at 90% was a wrong carry of this branch:
+on 2.1.273 → 2.1.274, 10 of 11 callers voted `initArtifactConstants`, one
+voted `initBootOrg`, the name was refused and the module was named
+`initBootOrg` by the names its statements kept (main names it by the
+votes).
+
+### What it can get wrong
+
+- Upstream replaces a module by another that shares half its statements
+  with it, and every function that started the old one starts the new one:
+  the new module wears the old name. For a namespace module half the
+  statements is `var ns = {}` and the setup body's shape, so a new
+  namespace module that takes over all of an old one's callers would pass.
+- It does not carry a name when less than half the module is left,
+  whatever the callers say. Wrappers asked about again although their
+  callers vouch for one name: 7 on 2.1.270 → 2.1.271, 7 on
+  2.1.273 → 2.1.274 and 16 on 2.1.226 → 2.1.227 (one of them,
+  `initLazySchema`, has 205 votes). Main keeps those names. Which of the
+  rule's conditions refused each was not traced; relaxing the half for a
+  module with many callers would carry them and would also carry a module
+  that replaced another.
+- One exactly matched caller is not enough, so a module only one function
+  starts gets nothing from this rule.
+- It does not correct a wrapper the transfer already named with some
+  evidence. On 2.1.270 → 2.1.271 the retention cleanup module wears
+  `initTeammateStart` (four callers vote `initRetentionCleanup`); main
+  does the same.
+- The mispaired `var ns = {}` keeps the other module's variable name, as
+  on main.
 
 ## The place rule
 
@@ -576,18 +760,29 @@ labeller's `repointed` rule reads declared names) reads the stale list.
   same place that starts another module is asked, and the two beside it
   keep their names.
 
-No e2e fixture was added: the whole naming runs above cover the rule, and
+- `naming/module_names/init_identity/by_callers`: two exact callers and
+  no other name vouch; one exact caller, or a vote for another name, does
+  not; when callers say otherwise and when they vouch for another name.
+- `naming/module_names` (whole naming runs with a prior): two look-alike
+  modules whose own statement changed keep their init names by their
+  callers; the same callers do not hand a departed module's name to a
+  module of other statements; callers that agree outweigh a record that
+  names the module's content otherwise.
+
+No e2e fixture was added: the whole naming runs above cover the rules, and
 the committed fixtures hold no two modules of one shape side by side.
 
 ## What this does not show
 
-- No real-model run of the place rule. The real-model walk was made with
-  the first rule only. On a calm hop the place rule leaves no wrapper to
-  ask, so the model has no part there; on a busy hop the wrappers still
-  asked (75 on 2.1.273 → 2.1.274) get whatever the model says.
-- Three hops of one walk and one older hop, each run once on the walk's
-  tree. A walk made by this binary was not run, so what the place rule does
-  on its own trees, hop after hop, is not measured.
+- No real-model run of the callers rule. The second real-model walk was
+  made with the place rule. On a calm hop no wrapper is left to ask, so
+  the model has no part there; on a busy hop the wrappers still asked (80
+  on 2.1.273 → 2.1.274) get whatever the model says.
+- Four hops of two walks and one older hop, each run once on a walk's
+  tree. A walk made by this binary was not run, so what the rules do on
+  their own trees, hop after hop, is not measured.
+- 2.1.276 → 2.1.277, where the second walk has 48 more `linker-moved`
+  lines than main, was not run.
 - The place rule on a hop where Bun changes the order of modules was not
   looked at. A stretch whose neighbours changed order is refused, so the
   expected cost is asks, not wrong names; that is inferred from the rule.
