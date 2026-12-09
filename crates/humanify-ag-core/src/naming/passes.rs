@@ -51,6 +51,7 @@
 //! class-id skips + decoration skips + both sweeps' skips.
 
 pub mod census;
+pub mod fallback;
 pub mod family_permute;
 pub mod floor_passes;
 pub mod leftovers;

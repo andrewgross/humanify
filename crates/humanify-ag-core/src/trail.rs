@@ -70,6 +70,9 @@ pub enum Tier {
     /// A class-private member's name (`naming::private_members`): the
     /// previous version's, or one its class implies.
     PrivateMember,
+    /// A name made from what the binding is, for a binding no other
+    /// tier named (`naming::passes::fallback`).
+    FallbackName,
 }
 
 impl Tier {
@@ -105,7 +108,8 @@ impl Tier {
             | Tier::ToolchainPlumbing
             | Tier::LibraryImport
             | Tier::ModuleNaming
-            | Tier::Restoration => false,
+            | Tier::Restoration
+            | Tier::FallbackName => false,
         }
     }
 
@@ -138,6 +142,7 @@ impl Tier {
             Tier::Restoration => "restoration",
             Tier::ModuleIdentity => "module-identity",
             Tier::PrivateMember => "private-member",
+            Tier::FallbackName => "fallback-name",
         }
     }
 }

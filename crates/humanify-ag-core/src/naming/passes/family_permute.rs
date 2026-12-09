@@ -209,7 +209,7 @@ fn statement_json_index<'v>(
 
 /// The wrapper function's Babel scope when its body is a block — the
 /// wrapper the run's bundle `layout` finds.
-fn wrapper_scope(
+pub(crate) fn wrapper_scope(
     semantic: &Semantic<'_>,
     state: &RenameState,
     layout: BundleLayout,

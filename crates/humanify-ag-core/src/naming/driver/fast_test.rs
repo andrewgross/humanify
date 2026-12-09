@@ -350,23 +350,23 @@ fn a_name_the_previous_run_left_minified_is_not_carried() {
 #[test]
 fn a_bare_declaration_list_that_changed_carries_names_by_variable_not_by_place() {
     let setter = |name: &str, var: &str, value: &str| {
-        format!("function {name}(v) {{\n  {var} = {value};\n  return {var};\n}}\n")
+        format!("function {name}(input) {{\n  {var} = {value};\n  return {var};\n}}\n")
     };
     let prior = [
         "var alpha, beta, gamma, delta;\n".to_string(),
-        setter("setAlpha", "alpha", "v * 2"),
-        setter("setBeta", "beta", "v + \"b\""),
-        setter("setGamma", "gamma", "[v, v]"),
-        setter("setDelta", "delta", "new Map([[v, 1]])"),
+        setter("setAlpha", "alpha", "input * 2"),
+        setter("setBeta", "beta", "input + \"b\""),
+        setter("setGamma", "gamma", "[input, input]"),
+        setter("setDelta", "delta", "new Map([[input, 1]])"),
         "console.log(setAlpha(1), setBeta(2), setGamma(3), setDelta(4));\n".to_string(),
     ]
     .concat();
     let fresh = [
         "var a, c, d, e;\n".to_string(),
-        setter("f1", "a", "v * 2"),
-        setter("f3", "c", "[v, v]"),
-        setter("f4", "d", "new Map([[v, 1]])"),
-        setter("f5", "e", "v % 9"),
+        setter("f1", "a", "input * 2"),
+        setter("f3", "c", "[input, input]"),
+        setter("f4", "d", "new Map([[input, 1]])"),
+        setter("f5", "e", "input % 9"),
         "console.log(f1(1), f3(3), f4(4), f5(5));\n".to_string(),
     ]
     .concat();
@@ -388,9 +388,9 @@ fn a_bare_declaration_list_that_changed_carries_names_by_variable_not_by_place()
     )
     .expect("the stage runs");
     let code = out.code.as_deref().expect("code");
-    assert!(code.contains("alpha = v * 2;"), "{code}");
-    assert!(code.contains("gamma = [v, v];"), "{code}");
-    assert!(code.contains("delta = new Map([[v, 1]]);"), "{code}");
+    assert!(code.contains("alpha = input * 2;"), "{code}");
+    assert!(code.contains("gamma = [input, input];"), "{code}");
+    assert!(code.contains("delta = new Map([[input, 1]]);"), "{code}");
     assert!(!code.contains("beta"), "{code}");
     let list = code.lines().next().expect("a first line");
     assert!(list.starts_with("var alpha, gamma, delta, "), "{list}");

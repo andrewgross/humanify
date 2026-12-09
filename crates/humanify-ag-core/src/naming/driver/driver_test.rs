@@ -748,21 +748,26 @@ fn a_bound_prior_does_not_warn() {
 
 /// The survivor split of
 /// `the_census_splits_single_letter_survivors_by_provenance`'s fixture:
-/// three survivors, one per class — `i` (model-chosen), `j` (asked, kept),
-/// `x` (never processed). All three are single letters, so the general
-/// split and its single-letter slice assert the same numbers.
+/// two survivors — `i` (model-chosen) and `x` (not processed). The
+/// declined `j` is no survivor: it got a fallback name. Both are single
+/// letters, so the general split and its single-letter slice assert the
+/// same numbers.
 fn assert_survivor_split(p: &humanify_ag_model::stats::ProvenanceSplit) {
-    assert_eq!(p.total, 3, "i, j and x all survive");
+    assert_eq!(p.total, 2, "i and x survive");
     assert_eq!(p.model_chosen, 1, "the deliberately applied i");
-    assert_eq!(p.asked_kept, 1, "the declined j");
+    assert_eq!(
+        p.asked_kept, 0,
+        "the declined j was named by the fallback rule"
+    );
     assert_eq!(p.exhausted, 0);
     assert_eq!(p.never_asked, 1, "the taint-hidden x — finding #64's class");
 }
 
-/// The same fixture's in-stage per-binding classification: the eval-taint
-/// rule keeps `x` and every module-level name out of the universe
-/// (protected, not missed), leaving `i` (carried) and `j` (asked, kept) —
-/// neverAsked ZERO: the sweep asked everything that had no record.
+/// The same fixture's in-stage per-binding classification, as the sweep
+/// left it (before the fallback names): the eval-taint rule keeps `x`
+/// and every module-level name out of the universe (protected, not
+/// missed), leaving `i` (carried) and `j` (asked, kept) — neverAsked
+/// ZERO: the sweep asked everything that had no record.
 fn assert_binding_split(b: &humanify_ag_model::stats::BindingProvenance) {
     assert_eq!(b.join, "per-binding");
     assert_eq!(
@@ -781,13 +786,13 @@ fn assert_binding_split(b: &humanify_ag_model::stats::BindingProvenance) {
 
 /// End to end: single letters are
 /// processed like every other name, and the minted census SPLITS their
-/// provenance so the moved numbers stay interpretable. Three survivors in
-/// one run, one per class:
+/// provenance so the moved numbers stay interpretable. Three letters in
+/// one run:
 ///
 /// - `i` — the model DELIBERATELY answered a letter for `Kq_`; it lands
 ///   (carried, protected from re-rolling): `model-chosen`.
-/// - `j` — asked by the waves AND the sweep, declined both times: it
-///   stays `j` with a record on both sides: `asked, kept`.
+/// - `j` — asked by the waves AND the sweep, declined both times: the
+///   fallback rule names it `value` from its initializer.
 /// - `x` — lives in `keep`, the eval-tainted function (skipped by the
 ///   waves pre-emptively, excluded from the sweep targets by the taint
 ///   freeze): no record anywhere: `unprocessed` — the real-gap
@@ -830,8 +835,16 @@ fn the_census_splits_single_letter_survivors_by_provenance() {
     let code = out.code.as_deref().expect("shipped");
     assert!(code.contains("var i = start();"), "landed: {code}");
     assert!(
-        code.contains("var j = i + 1;"),
-        "kept with a record: {code}"
+        code.contains("var value = i + 1;"),
+        "declined twice, named by the fallback rule: {code}"
+    );
+    let leftovers = out.leftovers.as_ref().expect("counted");
+    assert_eq!(leftovers.not_renamed, 0, "{:?}", leftovers.examples);
+    assert_eq!(leftovers.fallback.named, 1);
+    assert_eq!(leftovers.fallback.examples, ["j -> value"]);
+    assert_eq!(
+        leftovers.asked_as_unnamed, 1,
+        "the sweep asked about j again"
     );
     assert!(code.contains("var x = 1;"), "never reached: {code}");
 
@@ -840,10 +853,10 @@ fn the_census_splits_single_letter_survivors_by_provenance() {
         .as_ref()
         .and_then(|c| c.minted_census.as_ref())
         .expect("a minted census");
-    // The single-letter slice: i, j and x all survive as single letters.
+    // The single-letter slice: i and x survive as single letters.
     assert_survivor_split(census.single_letters.as_ref().expect("the slice"));
     // The GENERAL provenance block: every census survivor has
-    // a class now, not just the letters — same three survivors here (all
+    // a class now, not just the letters — same two survivors here (all
     // single letters in this fixture), so the slice equals the whole.
     assert_survivor_split(census.provenance.as_ref().expect("the general split"));
     // The in-stage PER-BINDING half — exact (a fresh run's era sweep holds
@@ -865,7 +878,6 @@ fn the_census_splits_single_letter_survivors_by_provenance() {
     assert!(text.contains("Binding provenance:"), "{text}");
     assert!(text.contains("(per-binding join)"), "{text}");
     assert!(text.contains("Model-chosen:"), "{text}");
-    assert!(text.contains("Asked, kept:"), "{text}");
     // `Retries exhausted:` follows the printed block's zero-suppression
     // rule (`push_count_line` skips empty classes) — it is pinned by the
     // JSON blocks above, not by this fixture's text.

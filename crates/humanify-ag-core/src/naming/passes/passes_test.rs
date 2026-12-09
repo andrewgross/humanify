@@ -675,10 +675,11 @@ fn a_never_asked_destructure_value_slot_is_a_sweep_target_even_when_descriptive(
 /// model was already asked about is NOT re-targeted (the p2sBytes-class
 /// re-roll ends), and neither is one renamed this run — while an identifier
 /// whose retry budget EXHAUSTED still-unrenamed remains a target (it is
-/// exactly the thing that is not properly renamed).
+/// exactly the thing that is not properly renamed), and so does a
+/// declined one that still wears the minifier's short name.
 #[test]
 fn decided_bindings_are_not_retargeted_but_exhausted_ones_are() {
-    let text = "function f() {\n  var used = one();\n  var Kq_ = two();\n  var Och_ = three();\n  return used + Kq_ + Och_;\n}";
+    let text = "function f() {\n  var used = one();\n  var p2sBytes = two();\n  var Och_ = three();\n  var Zk9 = four();\n  return used + p2sBytes + Och_ + Zk9;\n}";
     let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
     let allocator = Allocator::default();
     let ingest = Ingest::parse_unambiguous(&allocator, text);
@@ -689,7 +690,7 @@ fn decided_bindings_are_not_retargeted_but_exhausted_ones_are() {
         Anchor::Fresh,
         crate::rename::name_profile::NameProfile::Bun,
     );
-    let f_scope = scope_holding(&state, "Kq_");
+    let f_scope = scope_holding(&state, "Zk9");
     // `used` was renamed this run.
     let used = state.get_binding(f_scope, "used").expect("used");
     let applied = state.attempt_validated_rename(
@@ -711,15 +712,18 @@ fn decided_bindings_are_not_retargeted_but_exhausted_ones_are() {
             .proposed("usedValue"),
         false,
     );
-    // `Kq_` was asked and the model declined — a terminal keep.
-    let kq = state.get_binding(f_scope, "Kq_").expect("Kq_");
-    state.record(
-        kq,
-        "Kq_",
-        crate::trail::Attempt::new(crate::trail::Tier::Llm, crate::trail::Outcome::Abstained)
-            .reason("llm-declined"),
-        false,
-    );
+    // `p2sBytes` and `Zk9` were asked and the model declined — a
+    // terminal keep for a name that is not the minifier's short one.
+    for name in ["p2sBytes", "Zk9"] {
+        let binding = state.get_binding(f_scope, name).expect(name);
+        state.record(
+            binding,
+            name,
+            crate::trail::Attempt::new(crate::trail::Tier::Llm, crate::trail::Outcome::Abstained)
+                .reason("llm-declined"),
+            false,
+        );
+    }
     // `Och_` was asked, every suggestion collided, the budget died.
     let och = state.get_binding(f_scope, "Och_").expect("Och_");
     state.record(
@@ -738,8 +742,12 @@ fn decided_bindings_are_not_retargeted_but_exhausted_ones_are() {
         "a rename applied this run is not re-asked: {names:?}"
     );
     assert!(
-        !names.contains(&"Kq_"),
+        !names.contains(&"p2sBytes"),
         "a model-kept name is not re-asked — the p2sBytes churn ends: {names:?}"
+    );
+    assert!(
+        names.contains(&"Zk9"),
+        "a declined name that is still the minifier's short one is asked again: {names:?}"
     );
     assert!(
         names.contains(&"Och_"),
@@ -804,6 +812,11 @@ fn the_deferred_sweep_skips_decided_names_and_keeps_exhausted_ones() {
         &decided,
         &crate::rename::floor::MinifiedStems::empty(crate::rename::name_profile::NameProfile::Bun),
         &[],
+        crate::naming::passes::sweep::SweepOrigin {
+            input_names: None,
+            library_named: Default::default(),
+            layout: crate::toolchain::BundleLayout::SingleWrapperFunction,
+        },
     )
     .expect("the sweep parses its text");
     let asked: Vec<String> = provider

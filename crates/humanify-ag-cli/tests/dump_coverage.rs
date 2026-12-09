@@ -11,9 +11,10 @@ use humanify_ag_testkit::ScratchDir;
 use humanify_ag_testkit::answers::renamed;
 use humanify_ag_testkit::stub_server::StubServer;
 
-/// The fixture: a minified Bun CJS app with a vendored library, two
-/// releases (so the prior-version stages run) and a split tree.
-const FIXTURE: &str = "../../test/e2e/fixtures/bun-cjs-app/build";
+/// The fixture: a minified Bun app in two releases (so the
+/// prior-version stages run) and a split tree; the second release holds
+/// new code, so the run with a prior still asks the model.
+const FIXTURE: &str = "../../test/e2e/fixtures/bun-lazy/build";
 
 /// Every section a prior-version split run writes.
 const KEPT: [&str; 12] = [

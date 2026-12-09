@@ -75,6 +75,9 @@ pub struct EraOptions<'o> {
     /// The era numbers the private members still unnamed at generate;
     /// false when a deferred sweep asks about them first.
     pub number_private_members: bool,
+    /// The era gives the bindings its sweep left unnamed their fallback
+    /// names; false when a deferred sweep does, after it asked.
+    pub fallback_names: bool,
     /// `skipLibraries` (default true) and the file's library
     /// classification (None = no banner regions).
     pub skip_libraries: bool,
@@ -302,6 +305,14 @@ pub struct NamingEra {
     /// moved modules' vendor paths for the split, and their spans (the
     /// freeze already applied them). Empty when nothing moved.
     pub library_layout: crate::naming::module_names::LibraryLayout,
+    /// The bindings that wear the library's own name, each by the place
+    /// of its symbol in the program
+    /// (`RenameState::library_named_symbols`).
+    pub library_named: std::collections::BTreeSet<u32>,
+    /// Each symbol's name in the text the era parsed, in symbol order.
+    pub input_names: Vec<String>,
+    /// The fallback names the era gave.
+    pub fallback: crate::naming::passes::fallback::FallbackNames,
 }
 
 /// The match's carry before the names settle: the matcher's texts and
@@ -641,6 +652,9 @@ fn run_era<P: NameProvider>(
             .map(|s| crate::ingest::node_span(s).unwrap_or((0, 0)))
             .collect()
     });
+    start
+        .rename
+        .name_library_spans(&library_layout.restored_token_spans);
     let mut frozen: Vec<(usize, u32, String)> = Vec::new();
     let mut holds = RestoredHolds::new(graph);
     if !library_layout.spans.is_empty() {
@@ -887,6 +901,11 @@ fn run_era<P: NameProvider>(
         // Filled after `era:generate` (the moved modules' spans are
         // folded into the generated text's coordinates first).
         library_layout: Default::default(),
+        library_named: Default::default(),
+        input_names: (semantic.scoping().symbol_names())
+            .map(str::to_string)
+            .collect(),
+        fallback: Default::default(),
         era_dump,
     };
     drop(ph);
@@ -922,6 +941,16 @@ fn run_era<P: NameProvider>(
                 + sweep.as_ref().map_or(0, |s| s.skipped),
         });
         era.pre_sweep = sweep;
+        if opts.fallback_names {
+            era.fallback = crate::naming::passes::fallback::name_unnamed_bindings(
+                semantic,
+                &mut state,
+                &eligible,
+                &taint,
+                opts.layout,
+                (era.pre_sweep.as_ref()).is_some_and(SweepResult::is_answered),
+            );
+        }
     }
     // Every naming-era pass has run: the matched module bindings'
     // declarations carry their final (pre-reconcile) names — the prior
@@ -990,6 +1019,7 @@ fn run_era<P: NameProvider>(
     });
     era.generated = Some(generated);
     era.claims = state.claim_stats();
+    era.library_named = state.library_named_symbols();
     let outcome = state.finish();
     era.trail = outcome.trail;
     era.exhausted_names = outcome.exhausted_names;
@@ -1118,7 +1148,7 @@ fn plan_layout(
                 .iter()
                 .map(|s| crate::ingest::node_span(s).unwrap_or((0, 0)))
                 .collect();
-            layout.spans = held_binding_spans(
+            let restored = held_binding_spans(
                 semantic,
                 &body_spans,
                 |i| {
@@ -1128,6 +1158,8 @@ fn plan_layout(
                 },
                 opts.name_profile,
             );
+            layout.spans = restored.held;
+            layout.restored_token_spans = restored.tokens;
         }
         return layout;
     };
@@ -1158,13 +1190,15 @@ fn plan_layout(
     )
     .moved_files;
     layout.ordinal_regions = ordinal_regions;
-    layout.spans = restored_binding_spans(
+    let restored = restored_binding_spans(
         semantic,
         &body_spans,
         &era_raw,
         bridge.bridge,
         opts.name_profile,
     );
+    layout.spans = restored.held;
+    layout.restored_token_spans = restored.tokens;
     layout.regions = regions;
     layout.conversion = Some(conversion);
     layout.era_raw = era_raw;
@@ -1178,16 +1212,16 @@ fn plan_layout(
 /// — `i`, `k`, `_a` from the package's own source) is NOT held: it says
 /// nothing the minified name did not, and a short name can coincide with
 /// an unrelated minifier name in the same statement. It takes the normal
-/// flow. Sorted, era coordinates.
+/// flow and is listed apart. Sorted, era coordinates.
 fn restored_binding_spans(
     semantic: &oxc_semantic::Semantic<'_>,
     body_spans: &[(u32, u32)],
     era_raw: &[Option<(u32, u32)>],
     bridge: &crate::naming::module_names::EraBridge,
     profile: crate::rename::name_profile::NameProfile,
-) -> Vec<(u32, u32)> {
+) -> RestoredBindings {
     if bridge.restored.is_empty() {
-        return Vec::new();
+        return RestoredBindings::default();
     }
     held_binding_spans(
         semantic,
@@ -1200,20 +1234,30 @@ fn restored_binding_spans(
     )
 }
 
+/// The bindings that wear a restored name, in two lists.
+#[derive(Default)]
+struct RestoredBindings {
+    /// Held: the name is no minifier token.
+    held: Vec<(u32, u32)>,
+    /// Not held: the name has a minifier token's shape.
+    tokens: Vec<(u32, u32)>,
+}
+
 /// The ONE hold rule over a statement list (shared by the
 /// vendored bodies): a binding declared inside statement `i` is held
 /// when its name is one `names_of(i)` restored there and is not itself a
-/// minifier token. Sorted, the text's coordinates.
+/// minifier token; one whose restored name is a token is listed apart.
+/// Each list sorted, the text's coordinates.
 fn held_binding_spans<'n>(
     semantic: &oxc_semantic::Semantic<'_>,
     body_spans: &[(u32, u32)],
     names_of_statement: impl Fn(usize) -> Option<std::collections::HashSet<&'n str>>,
     profile: crate::rename::name_profile::NameProfile,
-) -> Vec<(u32, u32)> {
+) -> RestoredBindings {
     let scoping = semantic.scoping();
     let mut names_of: std::collections::HashMap<usize, Option<std::collections::HashSet<&str>>> =
         std::collections::HashMap::new();
-    let mut out = Vec::new();
+    let mut out = RestoredBindings::default();
     for symbol in scoping.symbol_ids() {
         let span = scoping.symbol_span(symbol);
         let Some(i) = statement_of_span(body_spans, span) else {
@@ -1231,11 +1275,17 @@ fn held_binding_spans<'n>(
             continue;
         };
         let name = scoping.symbol_name(symbol);
-        if names.contains(name) && !crate::rename::floor::is_minifier_token(profile, name) {
-            out.push((span.start, span.end));
+        if !names.contains(name) {
+            continue;
+        }
+        if crate::rename::floor::is_minifier_token(profile, name) {
+            out.tokens.push((span.start, span.end));
+        } else {
+            out.held.push((span.start, span.end));
         }
     }
-    out.sort_unstable();
+    out.held.sort_unstable();
+    out.tokens.sort_unstable();
     out
 }
 

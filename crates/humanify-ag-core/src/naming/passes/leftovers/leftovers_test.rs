@@ -6,17 +6,18 @@ use crate::rename::name_profile::NameProfile;
 use crate::rename::prior_names::RefusedPriorNames;
 
 fn count(fresh: &str, shipped: &str) -> Leftovers {
-    count_held(fresh, shipped, &[])
+    count_held(fresh, shipped, &BTreeSet::new())
 }
 
-fn count_held(fresh: &str, shipped: &str, holds: &[BTreeSet<String>]) -> Leftovers {
+/// `held`: the places of the held bindings' symbols in the program.
+fn count_held(fresh: &str, shipped: &str, held: &BTreeSet<u32>) -> Leftovers {
     let eligible = Eligibility::new(NeverRename::UNIVERSAL);
     leftovers_of_text(
         fresh,
         shipped,
         &eligible,
         NameProfile::Bun,
-        holds,
+        held,
         &RefusedPriorNames::default(),
     )
     .expect("comparable")
@@ -32,7 +33,8 @@ fn refused(pairs: &[(&str, &str)]) -> RefusedPriorNames {
 
 fn count_refused(fresh: &str, shipped: &str, refused: &RefusedPriorNames) -> Leftovers {
     let eligible = Eligibility::new(NeverRename::UNIVERSAL);
-    leftovers_of_text(fresh, shipped, &eligible, NameProfile::Bun, &[], refused)
+    let held = BTreeSet::new();
+    leftovers_of_text(fresh, shipped, &eligible, NameProfile::Bun, &held, refused)
         .expect("comparable")
 }
 
@@ -117,13 +119,22 @@ fn a_name_frozen_by_a_direct_eval_is_counted_under_its_reason() {
 #[test]
 fn a_name_the_library_index_restored_is_the_librarys_own() {
     let text = "(function (e, t) {\n  var i = e;\n  t.exports = i;\n});\n(function (r) {\n  return r;\n});\n";
-    let holds = [
-        BTreeSet::from(["i".to_string(), "e".to_string()]),
-        BTreeSet::new(),
-    ];
-    let got = count_held(text, text, &holds);
+    // The first function's `e` and `i`, by their symbols' places.
+    let got = count_held(text, text, &BTreeSet::from([0, 2]));
     assert_eq!(got.not_renamed, 2, "{:?}", got.examples);
     assert_eq!(got.examples, ["t", "r"]);
+    assert_eq!(got.library_held, 2);
+}
+
+#[test]
+fn a_held_binding_is_the_librarys_own_and_its_namesake_beside_it_is_not() {
+    // One statement declares `buf` twice: the index restored the first
+    // function's, the second function's is the minifier's draw.
+    let text = "var handlers = {\n  read: function (buf) {\n    return buf;\n  },\n  write: function (buf) {\n    return buf;\n  }\n};\n";
+    let got = count_held(text, text, &BTreeSet::from([1]));
+    assert_eq!(got.not_renamed, 1, "{:?}", got.examples);
+    assert_eq!(got.library_held, 1);
+    assert_eq!(got.recorded, set(&["buf"]));
 }
 
 #[test]
@@ -134,7 +145,7 @@ fn texts_that_are_not_one_program_under_two_namings_are_not_compared() {
         "var a = 1, b = 2;\n",
         &eligible,
         NameProfile::Bun,
-        &[],
+        &BTreeSet::new(),
         &RefusedPriorNames::default(),
     );
     assert!(got.is_none());
@@ -149,7 +160,7 @@ fn an_unminified_input_has_no_minifier_names() {
         text,
         &eligible,
         NameProfile::NotMinified,
-        &[],
+        &BTreeSet::new(),
         &RefusedPriorNames::default(),
     )
     .unwrap();

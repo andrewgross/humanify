@@ -120,3 +120,32 @@ fn unrelated_and_case_changed_keys_are_stray() {
     assert!(keyed.tolerant.is_empty());
     assert_eq!(keyed.stray, ["getValue", "XIU"]);
 }
+
+/// The ask named one identifier and the answer holds one key: the key
+/// is that identifier's, whatever its letter case.
+#[test]
+fn a_lone_key_in_another_letter_case_answers_the_one_asked_identifier() {
+    let asked = strings(&["LXo"]);
+    let keyed = key_answer(&answer(&[("LXO", "handleFileUpload")]), &asked, NO_NAMES);
+    assert_eq!(keyed.renames.get("LXo"), Some("handleFileUpload"));
+    assert_eq!(keyed.tolerant, [("LXo".to_string(), "LXO".to_string())]);
+    assert!(keyed.stray.is_empty());
+}
+
+/// With two identifiers asked, or a key that is another binding's name,
+/// a key in another letter case stays stray.
+#[test]
+fn a_key_in_another_letter_case_is_stray_when_it_could_be_another_binding() {
+    let two = key_answer(
+        &answer(&[("LXO", "handleFileUpload"), ("s", "signal")]),
+        &strings(&["LXo", "s"]),
+        NO_NAMES,
+    );
+    assert_eq!(two.stray, ["LXO"]);
+    let named = key_answer(
+        &answer(&[("LXO", "handleFileUpload")]),
+        &strings(&["LXo"]),
+        &|key| key == "LXO",
+    );
+    assert_eq!(named.stray, ["LXO"]);
+}
