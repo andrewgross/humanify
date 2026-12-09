@@ -1,7 +1,7 @@
 //! The import alias a file's previous copy used comes back when the
 //! file's final text has room for it.
 
-use super::restore_aliases_in_file;
+use super::{Written, WrittenStatement, restore_aliases_in_file};
 use crate::rename::eligibility::{Eligibility, NeverRename};
 use crate::rename::name_profile::NameProfile;
 
@@ -12,10 +12,19 @@ fn file(alias: &str, rest: &str) -> String {
     )
 }
 
-fn run_with(text: &str, prior: &str, make_way: Option<usize>) -> Option<super::Restored> {
+fn run_written(text: &str, prior: &str, written: Option<Written<'_>>) -> Option<super::Restored> {
     let eligible = Eligibility::new(NeverRename::default());
     let rules = (&eligible, NameProfile::Bun);
-    restore_aliases_in_file("src/a.js", text, prior, rules, make_way)
+    restore_aliases_in_file("src/a.js", text, prior, rules, written)
+}
+
+/// The file with `make_way` ledger statements, none of them in pieces.
+fn run_with(text: &str, prior: &str, make_way: Option<usize>) -> Option<super::Restored> {
+    let whole = |ledger_statements| Written {
+        ledger_statements,
+        pieces: None,
+    };
+    run_written(text, prior, make_way.map(whole))
 }
 
 /// The file's text when its statements under the require line are the
@@ -60,6 +69,22 @@ fn a_binding_that_made_way_is_a_rename_located_in_its_statement() {
 }
 
 #[test]
+fn a_binding_that_made_way_is_located_past_a_startup_function_written_in_pieces() {
+    // Three ledger statements (load, size, init); init is written as two.
+    let rest = "function size(pluginCache) {\n  return (0, srcPluginCache.read)(pluginCache);\n}\n\
+        var init = () => {\n  initPart2();\n};\nfunction initPart2() {}\n";
+    let text = file("srcPluginCache", rest);
+    let piece = |statement, piece| WrittenStatement { statement, piece };
+    let pieces = [piece(0, 0), piece(1, 0), piece(2, 0), piece(2, 1)];
+    let written = Written {
+        ledger_statements: 3,
+        pieces: Some(&pieces),
+    };
+    let restored = run_written(&text, &file("pluginCache", ""), Some(written)).expect("restored");
+    assert_eq!(restored.made_way[0].locator, Some((1, 0)));
+}
+
+#[test]
 fn a_new_top_level_binding_of_that_name_makes_way_for_the_alias() {
     let top = |name: &str| {
         format!("var {name} = new Map();\nfunction has(k) {{\n  return {name}.has(k);\n}}\n")
@@ -89,42 +114,74 @@ fn an_alias_the_previous_copy_also_used_is_left_alone() {
     );
 }
 
+/// What a scratch tree holds beside `src/a.js`'s require line, `load`
+/// and the function with the shadowing local.
+#[derive(Default)]
+struct Extra {
+    /// More lines in the body of the bundle's `size`.
+    in_size: &'static str,
+    /// The file's later statements and the bundle's.
+    after: (&'static str, &'static str),
+    /// Their names in the ledger, one entry per statement.
+    names: &'static [&'static str],
+}
+
 /// A scratch tree: `src/a.js` whose alias moved away from a local, the
-/// bundle and the ledger of its two statements.
+/// bundle and the ledger of its statements.
 // io: test code writes a scratch tree; it is not the pipeline
 #[allow(clippy::disallowed_methods)]
-fn tree_with_a_shadowing_local(tag: &str, bundle_extra: &str) -> std::path::PathBuf {
+fn tree_with_a_shadowing_local(tag: &str, extra: &Extra) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("alias-restore-{tag}-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join(".humanify")).unwrap();
     let local =
         "function size(pluginCache) {\n  return (0, srcPluginCache.read)(pluginCache);\n}\n";
-    std::fs::write(root.join("src/a.js"), file("srcPluginCache", local)).unwrap();
+    let text = file("srcPluginCache", &format!("{local}{}", extra.after.0));
+    std::fs::write(root.join("src/a.js"), text).unwrap();
     let bundle = format!(
-        "(function () {{\n  function load(key) {{\n    return read(key);\n  }}\n  function size(pluginCache) {{{bundle_extra}\n    return read(pluginCache);\n  }}\n}})();\n"
+        "(function () {{\n  function load(key) {{\n    return read(key);\n  }}\n  function size(pluginCache) {{{}\n    return read(pluginCache);\n  }}\n{}}})();\n",
+        extra.in_size, extra.after.1
     );
     std::fs::write(root.join(".humanify/humanified.js"), bundle).unwrap();
-    let ledger = "{\"version\":1,\"files\":[\"src/a.js\"],\"nameToFiles\":{},\"order\":[\"src/a.js\",\"src/a.js\"],\"hashes\":[],\"emitHashes\":[],\"emitNames\":[\"key,load\",\"pluginCache,size\"],\"hashVersion\":3,\"emitIndexes\":[0,1]}";
-    std::fs::write(root.join(".humanify/split-ledger.json"), ledger).unwrap();
+    let mut names = vec!["key,load", "pluginCache,size"];
+    names.extend(extra.names);
+    let ledger = serde_json::json!({
+        "version": 1, "files": ["src/a.js"], "nameToFiles": {},
+        "order": vec!["src/a.js"; names.len()], "hashes": [], "emitHashes": [],
+        "emitNames": names, "hashVersion": 3,
+        "emitIndexes": (0..names.len()).collect::<Vec<_>>(),
+    });
+    std::fs::write(root.join(".humanify/split-ledger.json"), ledger.to_string()).unwrap();
     root
+}
+
+type Pieces = std::collections::HashMap<String, Vec<WrittenStatement>>;
+
+fn restored_tree(root: &std::path::Path, pieces: &Pieces) -> (String, String, String) {
+    let (texts, _) = restored_tree_and_counts(root, pieces);
+    texts
 }
 
 // io: test code reads a scratch tree back; it is not the pipeline
 #[allow(clippy::disallowed_methods)]
-fn restored_tree(root: &std::path::Path) -> (String, String, String) {
+fn restored_tree_and_counts(
+    root: &std::path::Path,
+    pieces: &Pieces,
+) -> ((String, String, String), super::AliasesRestored) {
     let prior = crate::prior_tree::PriorFiles::new(
         [("src/a.js".to_string(), file("pluginCache", "").into_bytes())]
             .into_iter()
             .collect(),
     );
     let mut tree = crate::output_tree::disk_test::tree_on_disk(root);
-    super::restore_import_aliases(
+    let counts = super::restore_import_aliases(
         &mut tree,
         &["src/a.js"],
         &prior,
         (NeverRename::default(), NameProfile::Bun),
         crate::toolchain::BundleLayout::SingleWrapperFunction,
+        pieces,
     )
     .unwrap();
     crate::output_tree::disk_test::write(&tree);
@@ -135,14 +192,17 @@ fn restored_tree(root: &std::path::Path) -> (String, String, String) {
         read(".humanify/split-ledger.json"),
     );
     std::fs::remove_dir_all(root).ok();
-    out
+    (out, counts)
 }
 
 /// The local that makes way for the alias gets its new name in the
 /// bundle and the ledger too.
 #[test]
 fn a_local_that_made_way_has_its_new_name_in_the_bundle_and_the_ledger() {
-    let (text, bundle, ledger) = restored_tree(&tree_with_a_shadowing_local("carried", ""));
+    let (text, bundle, ledger) = restored_tree(
+        &tree_with_a_shadowing_local("carried", &Extra::default()),
+        &Pieces::new(),
+    );
     assert!(
         text.contains(
             "function size(pluginCacheVal) {\n  return (0, pluginCache.read)(pluginCacheVal);"
@@ -163,11 +223,50 @@ fn a_local_that_made_way_has_its_new_name_in_the_bundle_and_the_ledger() {
 /// its name and the alias stays where the emit put it.
 #[test]
 fn a_local_the_bundle_cannot_rename_keeps_its_name_and_the_alias_stays() {
-    let taken = "\n    var pluginCacheVal = 1;";
-    let root = tree_with_a_shadowing_local("refused", taken);
+    let taken = Extra {
+        in_size: "\n    var pluginCacheVal = 1;",
+        ..Extra::default()
+    };
+    let root = tree_with_a_shadowing_local("refused", &taken);
     let local =
         "function size(pluginCache) {\n  return (0, srcPluginCache.read)(pluginCache);\n}\n";
-    let (text, bundle, _) = restored_tree(&root);
+    let ((text, bundle, _), counts) = restored_tree_and_counts(&root, &Pieces::new());
+    let (files, made_way, refused) = (0, 0, 1);
+    let want = super::AliasesRestored {
+        files,
+        made_way,
+        refused,
+    };
+    assert_eq!(counts, want);
     assert_eq!(text, file("srcPluginCache", local));
     assert!(bundle.contains("function size(pluginCache) {"), "{bundle}");
+}
+
+/// In a file that holds a startup function in two pieces, the local
+/// that makes way is found in its own statement of the bundle.
+#[test]
+fn a_local_makes_way_in_a_file_that_holds_a_startup_function_in_pieces() {
+    let startup = Extra {
+        after: (
+            "var init = () => {\n  initPart2();\n};\nfunction initPart2() {}\n",
+            "  var init = () => {};\n",
+        ),
+        names: &["init"],
+        ..Extra::default()
+    };
+    let piece = |statement, piece| WrittenStatement { statement, piece };
+    let written = vec![piece(0, 0), piece(1, 0), piece(2, 0), piece(2, 1)];
+    let pieces: Pieces = [("src/a.js".to_string(), written)].into_iter().collect();
+    let root = tree_with_a_shadowing_local("pieces", &startup);
+    let ((text, bundle, ledger), counts) = restored_tree_and_counts(&root, &pieces);
+    assert_eq!((counts.files, counts.made_way, counts.refused), (1, 1, 0));
+    assert!(
+        text.contains("const pluginCache = require(\"./plugin-cache.js\");"),
+        "{text}"
+    );
+    assert!(
+        bundle.contains("function size(pluginCacheVal) {\n    return read(pluginCacheVal);"),
+        "{bundle}"
+    );
+    assert!(ledger.contains("\"pluginCacheVal,size\""), "{ledger}");
 }
