@@ -569,10 +569,11 @@ fn piece_window(part: &PartLines, first: u32, held: u32) -> (Window, u32) {
 /// A piece's unit as the record holds it: a later piece is linker text
 /// under its own name, and a piece that calls the next one lists that
 /// line.
-fn as_piece(mut unit: Unit, part: &PartLines, at: u32, count: u32) -> Unit {
+fn as_piece(mut unit: Unit, part: &PartLines, (at, count): (u32, u32), statement: u32) -> Unit {
     let file = unit.at.map(|at| (at.0, None));
     if let Some(name) = &part.name {
         unit.at = file;
+        unit.of = Some(statement);
         unit.linker = Some(STARTUP_PART.to_string());
         unit.nth = Some(part.nth);
         unit.names = vec![name.clone()];
@@ -632,7 +633,7 @@ fn split_file(
             unit.names = names.get(statement).cloned().unwrap_or_default();
         }
         units.push(match part {
-            Some(part) => as_piece(unit, part, at, count),
+            Some(part) => as_piece(unit, part, (at, count), statement as u32),
             None => unit,
         });
         at += count;

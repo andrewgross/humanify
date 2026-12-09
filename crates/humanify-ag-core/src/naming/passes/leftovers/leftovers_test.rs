@@ -214,3 +214,32 @@ fn the_record_for_the_next_run_lists_no_kept_name_as_a_leftover_and_keeps_what_w
     let again = PriorNameRule::recorded(&names.leftover, &names.kept);
     assert!(again.refuses("BUe") && !again.refuses("Zk9") && !again.refuses("p2s"));
 }
+
+#[test]
+fn a_short_name_a_binding_was_given_is_noted_and_a_token_shaped_one_is_not() {
+    // `ref` is one parameter's input name and another's given name;
+    // `fd` was given too, and no model chooses a name of that shape.
+    let fresh = "function f(e) {\n  return e;\n}\nfunction g(ref) {\n  return ref;\n}\nvar Kq1 = 1, Zz2 = 2;\n";
+    let shipped = "function read(ref) {\n  return ref;\n}\nfunction g(ref) {\n  return ref;\n}\nvar Kq1 = 1, fd = 2;\n";
+    let got = count(fresh, shipped);
+    assert_eq!(got.recorded, set(&["Kq1", "ref"]));
+    assert_eq!(got.given, set(&["ref"]));
+}
+
+#[test]
+fn a_name_some_binding_was_given_is_no_leftover_for_the_next_run() {
+    use crate::rename::prior_names::PriorNameRule;
+    let app = Leftovers {
+        recorded: set(&["Kq1", "ref", "uri"]),
+        given: set(&["ref"]),
+        ..Leftovers::default()
+    };
+    let vendor = Leftovers {
+        recorded: set(&["doc"]),
+        given: set(&["uri"]),
+        ..Leftovers::default()
+    };
+    let names = super::input_names(&app, Some(&vendor), &PriorNameRule::NoPrior);
+    assert_eq!(names.leftover, ["Kq1", "doc"]);
+    assert!(names.kept.is_empty());
+}

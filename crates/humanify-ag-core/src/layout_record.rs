@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::place::ledger::FossilLedgerModule;
 
+pub mod agree;
 pub mod ledger_view;
 pub mod write;
 
@@ -57,7 +58,7 @@ pub struct Layout {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputNames {
     /// Names a binding still wears from the input, short enough to be
-    /// the minifier's.
+    /// the minifier's, and that no binding was given.
     pub leftover: Vec<String>,
     /// Names that were refused once and that a run then arrived at by
     /// itself: carried from then on.
@@ -106,6 +107,10 @@ pub struct Unit {
     /// function's pieces it is, in the order they run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nth: Option<u32>,
+    /// Of a later piece of a startup function: the position in the named
+    /// text (`n`) of the statement it is a piece of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<u32>,
     /// Its first line in the output file.
     pub line: u32,
     /// Of a statement the split placed: its position in the named text.

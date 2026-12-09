@@ -86,6 +86,8 @@ What the stages prove:
   (fresh, then with `--prior-version`) against the one stub LLM
   (`humanify-ag-testkit`) that names every identifier, run twice for
   byte-determinism, every launch held equal to `dev/eval/goldens/e2e.golden.txt`,
+  every tree's layout record held to the tree with one name per binding in
+  the split files, the bundle and the record (`cargo dev layout check`),
   and every output imported by Node and required to export the input's surface
   EXACTLY — an export name is the module's API (finding #55, fixed; the
   `esm-exports` fixture holds every ESM export form).
@@ -138,7 +140,7 @@ cargo dev eval score <label>            # cold scored run of the binary
 cargo dev eval neutrality <ref>         # byte-identity gate for should-change-nothing edits
 cargo dev diff label <from-tree> <to-tree> <from-input-dir> <to-input-dir> [out.json]   # one label per changed line
 cargo dev eval walk <from>..<to> --walk-dir D   # a real version walk; its report flags the hops to read
-cargo dev layout check <tree> [<previous-tree>]   # a tree's layout record held against the tree and its previous tree
+cargo dev layout check <tree> [<previous-tree>]   # a tree's layout record held against the tree and its previous tree; one name per binding in the files, the bundle and the record
 cargo dev library score <label> --index D --rule agreement|structural   # library naming P/R on a frozen corpus
 ```
 

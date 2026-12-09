@@ -14,7 +14,8 @@
 //!
 //! - `leftover` — names a binding of the previous named texts still wore
 //!   from its input, short enough to be the renamer's
-//!   ([`is_recorded_leftover`]);
+//!   ([`is_recorded_leftover`]), and that no binding of those texts was
+//!   given (a model's `ref` beside a `ref` the input declares);
 //! - `kept` — names that were refused once and that the run then arrived
 //!   at by itself ([`RefusedPriorNames`]): the model gave the name again,
 //!   or the binding was left under its own input name after the passes
@@ -25,8 +26,11 @@
 //! name is that very name (code the minifier did not rename, or a draw it
 //! did not change) is left as it was.
 //! The lists hold names, not bindings: the transfer's evidence is a pair
-//! of names. A real name spelled like a leftover is refused once, asked of
-//! the model again, and lands on `kept` when the model gives it again.
+//! of names. So a name is listed only when every binding that wore it wore
+//! it from the input; a short name that is some bindings' input name and
+//! other bindings' given name is carried for all of them. A listed name
+//! that is real after all is refused once, asked of the model again, and
+//! lands on `kept` when the model gives it again.
 //!
 //! A previous tree with no record (one written before the record existed)
 //! is judged by shape ([`is_leftover_shaped`]).
@@ -224,6 +228,9 @@ pub struct PriorNameCarry {
     pub rule: std::sync::Arc<PriorNameRule>,
     pub refused: RefusedPriorNames,
     pub inits: std::sync::Arc<InitNameHold>,
+    /// Renames `(from, to)` refused whatever the name: the named text
+    /// did not take them (`finish::reconcile::Denied`).
+    pub denied: std::sync::Arc<BTreeSet<(String, String)>>,
     /// `(the wrapper's name then, the prior init name)` per refusal of
     /// [`InitNameHold`].
     pub init_refused: BTreeSet<(String, String)>,

@@ -6,7 +6,9 @@
 //! [`OutputTree`]; everything here rewrites
 //! the tree's files in memory, and the shell writes the result once.
 //! [`finish_split_output`] then [`reconcile_post_split`] — the reconcile
-//! runs only when the finish succeeded (an error ends the stage).
+//! runs only when the finish succeeded (an error ends the stage). The
+//! reconcile's renames are settled with the bundle before a file is
+//! written: one name per binding in the files, the bundle and the ledger.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -21,7 +23,10 @@ use crate::rename::prior_names::PriorNameRule;
 use crate::unpack::bun::{BUN_MODULES_MANIFEST, VENDOR_DIR};
 
 use super::carry::{CarryResult, carry_renames_into_bundle};
-use super::reconcile::{PostSplitInput, PostSplitResult, post_split_reconcile};
+use super::export_names::exports_under_old_key;
+use super::reconcile::{
+    Denied, ExportKey, FileReads, PostSplitResult, Reconciled, reconcile_files,
+};
 
 use super::relink::{
     FactoryLookup, RelinkError, VendorBridge, relink_factory_references, wrap_extracted_factory,
@@ -455,8 +460,8 @@ pub fn finish_stage(
             tree,
             &input.split_files,
             &prior.files,
-            input.never_rename,
-            input.name_profile,
+            (input.never_rename, input.name_profile),
+            input.layout,
         )?;
         report.messages.push(format!(
             "Import aliases: {files} file(s) took a previous alias back"
@@ -508,9 +513,146 @@ pub struct PostSplitRules<'r> {
     pub pieces: &'r std::collections::HashMap<String, Vec<super::reconcile::WrittenStatement>>,
 }
 
+/// How many times the files with a refused rename are reconciled again
+/// before they ship as the split wrote them.
+const DENY_ROUNDS: usize = 3;
+
+/// One attempt to put a proposal's names into the named text.
+#[derive(Default)]
+struct Settling {
+    followed: super::export_names::Followed,
+    carry: Option<CarryResult>,
+    /// `(file, from, to)` of each rename the named text refused.
+    refused: Vec<(String, String, String)>,
+}
+
+/// Every JavaScript file of the tree a moved export key can touch: the
+/// split files and the load-order file, by path from the tree root.
+fn linked_files(tree: &OutputTree) -> std::collections::BTreeMap<String, String> {
+    let root = tree.root().to_path_buf();
+    let load_order = root
+        .join(METADATA_DIR)
+        .join(crate::emit::cjs::LOAD_ORDER_FILE);
+    tree.files()
+        .filter_map(|(path, file)| {
+            let TreeFile::Bytes(bytes) = file else {
+                return None;
+            };
+            let Ok(rel) = path.strip_prefix(&root) else {
+                return None;
+            };
+            let rel = rel.to_str()?;
+            (rel.ends_with(".js") && (!rel.starts_with(METADATA_DIR) || *path == load_order))
+                .then(|| (rel.to_string(), String::from_utf8_lossy(bytes).into_owned()))
+        })
+        .collect()
+}
+
+/// Try the proposal against the tree's export keys and the named text.
+/// Nothing is written.
+// default: a named text that does not parse takes no name, so every
+// rename is refused and the files ship as the split wrote them
+#[allow(clippy::disallowed_methods)]
+fn settle(
+    proposal: &mut Reconciled,
+    files: &std::collections::BTreeMap<String, String>,
+    bundle: Option<&str>,
+    ledger: &crate::place::ledger::SplitLedger,
+    layout: crate::toolchain::BundleLayout,
+) -> Settling {
+    let mut files = files.clone();
+    for (file, text) in proposal.texts() {
+        files.insert(file.to_string(), text.to_string());
+    }
+    let followed = super::export_names::follow_export_renames(&proposal.renames(), &files);
+    proposal.set_keys(&|r| {
+        let text = files.get(&r.file).map_or("", String::as_str);
+        if !r.top_level {
+            ExportKey::NotExported
+        } else if followed
+            .moved
+            .contains(&(r.file.clone(), r.from_name.clone()))
+        {
+            ExportKey::Moved
+        } else if exports_under_old_key(text, &r.from_name, &r.to_name) {
+            ExportKey::Stuck
+        } else {
+            ExportKey::NotExported
+        }
+    });
+    let renames = proposal.renames();
+    let carry = bundle.and_then(|b| carry_renames_into_bundle(b, ledger, &renames, layout).ok());
+    let refused: Vec<usize> = match &carry {
+        Some(carry) => carry.refused.iter().map(|(index, _)| *index).collect(),
+        None => (0..renames.len())
+            .filter(|&i| !renames[i].per_file)
+            .collect(),
+    };
+    let named = |i: usize| {
+        let r = &renames[i];
+        (r.file.clone(), r.from_name.clone(), r.to_name.clone())
+    };
+    Settling {
+        followed,
+        carry,
+        refused: refused.into_iter().map(named).collect(),
+    }
+}
+
+/// Settle the proposal with the named text: a rename it refuses is
+/// denied to its file, which is reconciled again without it; a file
+/// still refused after [`DENY_ROUNDS`] ships as the split wrote it. Ends
+/// when the named text takes every rename left. Returns the last attempt
+/// and, by reason, how many renames were taken back out.
+// default: a bundle that cannot be read takes no name, so every rename
+// is refused and the files ship as the split wrote them
+#[allow(clippy::disallowed_methods)]
+fn settle_with_named_text(
+    proposal: &mut Reconciled,
+    reads: &FileReads<'_>,
+    tree: &OutputTree,
+    ledger: &crate::place::ledger::SplitLedger,
+    layout: crate::toolchain::BundleLayout,
+) -> (Settling, Vec<(String, usize)>) {
+    let bundle_path = tree.root().join(METADATA_DIR).join("humanified.js");
+    let bundle = tree.read_lossy(&bundle_path).ok();
+    let files = linked_files(tree);
+    let mut denied = Denied::new();
+    let mut taken_back: Vec<(String, usize)> = Vec::new();
+    let mut round = 0;
+    loop {
+        round += 1;
+        let settling = settle(proposal, &files, bundle.as_deref(), ledger, layout);
+        if settling.refused.is_empty() {
+            return (settling, taken_back);
+        }
+        let reasons = settling.carry.as_ref().map(|c| c.refused.as_slice());
+        for (_, reason) in reasons.unwrap_or_default() {
+            humanify_ag_model::ordered::bump(&mut taken_back, reason);
+        }
+        if settling.carry.is_none() {
+            let count = settling.refused.len();
+            taken_back.push(("named-text-unreadable".to_string(), count));
+        }
+        let again: std::collections::BTreeSet<String> =
+            settling.refused.iter().map(|r| r.0.clone()).collect();
+        if round > DENY_ROUNDS {
+            for file in &again {
+                proposal.drop_renames(file);
+            }
+            continue;
+        }
+        for (file, from, to) in settling.refused {
+            denied.entry(file).or_default().insert((from, to));
+        }
+        proposal.redo(reads, &denied, &again);
+    }
+}
+
 /// `reconcilePostSplit(opts, ledger, isEligible)` over the output tree:
 /// the ledger is `.humanify/split-ledger.json` (rewritten when a file
-/// changed), the bundle `.humanify/humanified.js`.
+/// changed), the bundle `.humanify/humanified.js`. A file's rename is
+/// written only when the bundle took it too.
 pub fn reconcile_post_split(
     tree: &mut OutputTree,
     prior: Option<&crate::prior_tree::PriorFiles>,
@@ -543,27 +685,41 @@ pub fn reconcile_post_split(
             Eligibility::new(never_rename),
         )
     };
-    let reading: &OutputTree = tree;
-    let read_fresh = |f: &str| read_opt(reading, f);
-    let read_prior = |f: &str| prior.text_lossy(f).map(std::borrow::Cow::into_owned);
-    let mut result = {
-        // The per-file read + compute bulk (the reads interleave with the
-        // diffing inside post_split_reconcile — one span spans it all).
-        let _ph = crate::profiling::phase("split:finish:reconcile");
-        post_split_reconcile(PostSplitInput {
-            ledger: &mut ledger,
-            read_fresh: &read_fresh,
-            read_prior: &read_prior,
-            eligible: &eligible,
-            name_profile,
-            prior_names,
-            disabled: switches.post_split_reconcile_disabled,
+    if switches.post_split_reconcile_disabled {
+        report
+            .messages
+            .push("Post-split reconcile: no changes (considered 0 file(s))".to_string());
+        return Ok(Some(ReconcileReport::default()));
+    }
+    let (proposal, settling, taken_back) = {
+        let reading: &OutputTree = tree;
+        let read_fresh = |f: &str| read_opt(reading, f);
+        let read_prior = |f: &str| prior.text_lossy(f).map(std::borrow::Cow::into_owned);
+        let mut reads = FileReads::of(
+            &ledger,
+            (&read_fresh, &read_prior),
+            &eligible,
+            (name_profile, prior_names),
             differ,
-            pieces,
-        })
+        );
+        reads.pieces = Some(pieces);
+        let mut proposal = {
+            // The per-file read + compute bulk (the reads interleave with
+            // the diffing — one span spans it all).
+            let _ph = crate::profiling::phase("split:finish:reconcile");
+            reconcile_files(&reads, &Denied::new())
+        };
+        let _ph = crate::profiling::phase("split:finish:carry");
+        let (settling, taken_back) =
+            settle_with_named_text(&mut proposal, &reads, reading, &ledger, layout);
+        (proposal, settling, taken_back)
     };
+    let result = proposal.join(&mut ledger);
     if let Some(warning) = super::reconcile::diff_failure_warning(&result) {
         report.messages.push(warning);
+    }
+    if !taken_back.is_empty() {
+        report.messages.push(taken_back_message(&taken_back));
     }
     if result.changed.is_empty() {
         report.messages.push(format!(
@@ -580,13 +736,26 @@ pub fn reconcile_post_split(
         for (file, text) in &result.changed {
             tree.put_rel(file, text.as_str());
         }
+        for (file, text) in settling.followed.changed {
+            tree.put_rel(&file, text);
+        }
         tree.put(ledger_path, ledger.to_json());
-        follow_exports(tree, &mut result.renames);
+        if let Some(code) = settling.carry.as_ref().and_then(|c| c.code.as_deref()) {
+            let bundle_path = tree.root().join(METADATA_DIR).join("humanified.js");
+            tree.put(bundle_path, code);
+        }
     }
-    let carry = {
-        let _ph = crate::profiling::phase("split:finish:carry");
-        carry_into_bundle(tree, &ledger, &result.renames, layout, report)
-    };
+    let carried = settling.carry.as_ref().map_or(0, |c| c.carried);
+    let per_file = settling.carry.as_ref().map_or(0, |c| c.per_file);
+    report.messages.push(format!(
+        "Post-split reconcile: carried {carried}/{} name(s) into the bundle for the next release{}",
+        result.renames.len(),
+        if per_file > 0 {
+            format!(" ({per_file} named per file)")
+        } else {
+            String::new()
+        }
+    ));
     report.messages.push(format!(
         "Post-split reconcile: restored {} prior name(s) across {} of {} file(s){}",
         result.renames.len(),
@@ -604,76 +773,20 @@ pub fn reconcile_post_split(
             result.stats.incoherent
         ));
     }
-    Ok(Some(ReconcileReport { result, carry }))
+    Ok(Some(ReconcileReport {
+        result,
+        carry: settling.carry,
+    }))
 }
 
-/// Each renamed top-level binding's export key, and the key's uses in
-/// the tree's other files, take the binding's name.
-fn follow_exports(tree: &mut OutputTree, renames: &mut [super::reconcile::PostSplitRename]) {
-    if !renames.iter().any(|r| r.top_level) {
-        return;
-    }
-    let root = tree.root().to_path_buf();
-    let files: std::collections::BTreeMap<String, String> = tree
-        .files()
-        .filter_map(|(path, file)| {
-            let TreeFile::Bytes(bytes) = file else {
-                return None;
-            };
-            let Ok(rel) = path.strip_prefix(&root) else {
-                return None;
-            };
-            let rel = rel.to_str()?;
-            let load_order = Path::new(METADATA_DIR).join(crate::emit::cjs::LOAD_ORDER_FILE);
-            (rel.ends_with(".js")
-                && (!rel.starts_with(METADATA_DIR) || path == root.join(load_order)))
-            .then(|| (rel.to_string(), String::from_utf8_lossy(bytes).into_owned()))
-        })
-        .collect();
-    let followed = super::export_names::follow_export_renames(renames, &files);
-    for (file, text) in followed.changed {
-        tree.put_rel(&file, text);
-    }
-    for r in renames.iter_mut().filter(|r| r.top_level) {
-        r.key_moved = followed
-            .moved
-            .contains(&(r.file.clone(), r.from_name.clone()));
-    }
-}
-
-/// `carryIntoBundle`: give `.humanify/humanified.js` the names the tree
-/// shipped; abstentions are counted by reason.
-// default: legacy, untriaged: a Result error becomes a value here
-#[allow(clippy::disallowed_methods)]
-fn carry_into_bundle(
-    tree: &mut OutputTree,
-    ledger: &crate::place::ledger::SplitLedger,
-    renames: &[super::reconcile::PostSplitRename],
-    layout: crate::toolchain::BundleLayout,
-    report: &mut FinishReport,
-) -> Option<CarryResult> {
-    let bundle_path = tree.root().join(METADATA_DIR).join("humanified.js");
-    let bundle = tree.read_lossy(&bundle_path).ok()?;
-    let carry = match carry_renames_into_bundle(&bundle, ledger, renames, layout) {
-        Ok(c) => c,
-        Err(_) => return None, // "bundle carry skipped" (debug only)
-    };
-    if let Some(code) = &carry.code {
-        tree.put(bundle_path, code.as_str());
-    }
-    let missed: usize = carry.abstained.iter().map(|(_, n)| n).sum();
-    let mut by_reason = carry.abstained.clone();
+/// The line for the renames the named text refused.
+fn taken_back_message(taken_back: &[(String, usize)]) -> String {
+    let total: usize = taken_back.iter().map(|(_, n)| n).sum();
+    let mut by_reason = taken_back.to_vec();
     by_reason.sort_by_key(|x| std::cmp::Reverse(x.1));
     let reasons: Vec<String> = by_reason.iter().map(|(r, n)| format!("{r} x{n}")).collect();
-    report.messages.push(format!(
-        "Post-split reconcile: carried {}/{} name(s) into the bundle for the next release{}",
-        carry.carried,
-        renames.len(),
-        if missed > 0 {
-            format!(" ({missed} abstained: {})", reasons.join(", "))
-        } else {
-            String::new()
-        }
-    ));
-    Some(carry)
+    format!(
+        "Post-split reconcile: {total} prior name(s) not restored, the bundle could not take them ({})",
+        reasons.join(", ")
+    )
 }

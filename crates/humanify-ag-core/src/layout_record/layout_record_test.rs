@@ -691,7 +691,7 @@ fn a_startup_function_written_in_pieces_lists_each_piece() {
              ]},
             {"at": [0, null], "linker": "init", "line": 8,
              "body": [{"at": [0, 7], "line": 9}]},
-            {"at": [1, null], "linker": "initPart", "nth": 1, "line": 11,
+            {"at": [1, null], "linker": "initPart", "nth": 1, "of": 1, "line": 11,
              "names": ["ibPart2"],
              "body": [{"at": [1, 44], "line": 12}, {"at": [1, 48], "line": 13}]},
         ])
