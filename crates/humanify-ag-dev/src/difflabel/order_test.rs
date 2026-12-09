@@ -202,3 +202,50 @@ fn a_run_is_charged_when_the_diff_holds_every_line_of_it() {
     let kept = Runs::of(links, &home, &|_, _| false);
     assert_eq!(kept.at(false, 5), Some(Placed::PipelineMoved));
 }
+
+/// A seat and a seat of its own chunk that the input swapped, with a
+/// seat of another chunk that stayed in its chunk: `(from line, to line)`
+/// of that third seat.
+fn swapped_pair_around(other: (u32, u32)) -> Vec<Seat> {
+    let mut all = seats(&[(1, 30, 0, 60), (20, 10, 50, 0), (other.0, other.1, 7, 7)]);
+    all[2].input = (1, 1);
+    all
+}
+
+#[test]
+fn a_crossing_with_another_chunk_that_follows_from_a_swap_the_input_made_is_the_inputs_doing() {
+    // The other chunk's seat stands between the two in the from tree and
+    // is still before the seat the input moved the first one past.
+    let placed = of(&swapped_pair_around((10, 5)));
+    assert_eq!(placed[..2], [Placed::InputMoved; 2]);
+    assert_eq!(placed[2], Placed::PipelineMoved);
+}
+
+#[test]
+fn a_crossing_with_another_chunk_beyond_the_swap_is_not_the_inputs_doing() {
+    let placed = of(&swapped_pair_around((25, 5)));
+    assert_eq!(placed, [Placed::PipelineMoved; 3]);
+}
+
+#[test]
+fn a_crossing_with_another_chunk_that_changed_sides_of_the_swapped_seat_is_not_the_inputs_doing() {
+    let placed = of(&swapped_pair_around((10, 15)));
+    assert_eq!(placed[0], Placed::PipelineMoved);
+}
+
+#[test]
+fn a_crossing_that_follows_from_a_swap_is_the_inputs_doing_in_the_other_direction_too() {
+    // The first seat is last in the from tree and first in the to tree.
+    let mut all = seats(&[(30, 1, 60, 0), (10, 20, 0, 50), (20, 25, 7, 7)]);
+    all[2].input = (1, 1);
+    assert_eq!(of(&all)[..2], [Placed::InputMoved; 2]);
+    all[2].line = (5, 25);
+    assert_eq!(of(&all)[0], Placed::PipelineMoved);
+}
+
+#[test]
+fn code_that_left_its_chunk_gets_nothing_from_a_crossing_that_follows_from_a_swap() {
+    let mut all = swapped_pair_around((10, 5));
+    all[0].left_chunk = true;
+    assert_eq!(of(&all)[0], Placed::PipelineMoved);
+}

@@ -4,8 +4,9 @@ use crate::json::js::{JsObject, JsValue};
 
 /// The version label cards carry (`scorerVersion`): 6 is the diff
 /// labeller that follows an import binding to the declaration it reads,
-/// knows code the input moved to another chunk, and does not read a
-/// stretch the diff holds whole as the reason another stretch is in the
+/// knows code the input moved to another chunk and code of another
+/// chunk a stretch had to pass on the way, and does not read a stretch
+/// the diff keeps no line of as the reason another stretch is in the
 /// diff.
 pub const SCORER_VERSION: u64 = 6;
 

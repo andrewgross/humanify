@@ -9,10 +9,11 @@ use std::collections::BTreeMap;
 pub enum Placed {
     /// It stands in the same order with every other stretch of the file.
     Kept,
-    /// Every stretch it changed order with is of its own input file, and
-    /// the input changed the order of each of them with it too; a stretch
+    /// It changed order with a stretch of its own input file, and the
+    /// input changed the order of each of those with it too; a stretch
     /// that stayed in its chunk may also have changed order with stretches
-    /// the input moved to another chunk.
+    /// the input moved to another chunk, and with stretches of another
+    /// chunk that stand between it and one of its own file's.
     InputMoved,
     /// The output changed its order with a stretch and the input did not.
     PipelineMoved,
@@ -191,15 +192,82 @@ fn moved_by_input(seat: &Seat, group: &[&Seat], witnesses: Witnesses) -> Option<
     Some(count)
 }
 
-/// Whether the input moved a seat that changed output order with
-/// `moved` seats: it changed order with a seat of its own input file,
-/// the input changed the order of each of those with it too, and every
-/// other seat it changed order with left its chunk while it stayed in
-/// its own.
-fn moved_with_chunk_leavers(
+/// The seats of its own input file that a seat changed order with, as
+/// `(from line, to line)` by from line: the ones after it in the from
+/// tree, each with the last to line of itself and the seats after it,
+/// and the ones before it, each with the first to line of itself and
+/// the seats before it.
+fn own_crossed(seat: &Seat, group: &[&Seat], witnesses: Witnesses) -> [Vec<(u32, u32)>; 2] {
+    let crossed = |o: &&&Seat| witnesses.counts(o) && swapped(|s| s.line, seat, o);
+    let [mut after, mut before] = [Vec::new(), Vec::new()];
+    for other in group.iter().filter(crossed) {
+        match other.line.0 < seat.line.0 {
+            true => before.push(other.line),
+            false => after.push(other.line),
+        }
+    }
+    after.sort_unstable();
+    before.sort_unstable();
+    let mut last = 0;
+    for own in after.iter_mut().rev() {
+        last = last.max(own.1);
+        own.1 = last;
+    }
+    let mut first = u32::MAX;
+    for own in &mut before {
+        first = first.min(own.1);
+        own.1 = first;
+    }
+    [after, before]
+}
+
+/// Whether a seat had to pass `other`, a seat of another chunk, once it
+/// had passed a seat of its own file: `other` stands between the two in
+/// the from tree and is on the same side of the own seat in both trees.
+fn passed_on_the_way(seat: &Seat, other: &Seat, own: &[Vec<(u32, u32)>; 2]) -> bool {
+    let [after, before] = own;
+    if other.line.0 > seat.line.0 {
+        let beyond = after.partition_point(|k| k.0 < other.line.0);
+        after.get(beyond).is_some_and(|k| k.1 > other.line.1)
+    } else {
+        let beyond = before.partition_point(|k| k.0 < other.line.0);
+        let nearest = beyond.checked_sub(1).and_then(|at| before.get(at));
+        nearest.is_some_and(|k| k.1 < other.line.1)
+    }
+}
+
+/// Whether every seat of another chunk that a seat changed order with,
+/// and that stayed in its chunk, is one the seat had to pass on the way
+/// past a seat of its own file ([`passed_on_the_way`]).
+fn others_passed_on_the_way(
     seat: &Seat,
     group: &[&Seat],
-    leavers: &[&Seat],
+    seats: &[Seat],
+    witnesses: Witnesses,
+) -> bool {
+    let own = own_crossed(seat, group, witnesses);
+    let crossed = |o: &&Seat| {
+        o.input != seat.input
+            && !o.left_chunk
+            && witnesses.counts(o)
+            && swapped(|s| s.line, seat, o)
+    };
+    seats
+        .iter()
+        .filter(crossed)
+        .all(|other| passed_on_the_way(seat, other, &own))
+}
+
+/// Whether the input moved a seat that changed output order with
+/// `moved` seats: it changed order with a seat of its own input file and
+/// the input changed the order of each of those with it too. When it
+/// stayed in its chunk, any other seat it changed order with either left
+/// its chunk or is one it had to pass on the way past a seat of its own
+/// file.
+fn moved_with_other_chunks(
+    seat: &Seat,
+    group: &[&Seat],
+    (leavers, seats): (&[&Seat], &[Seat]),
     (moved, witnesses): (u32, Witnesses),
 ) -> bool {
     let Some(own) = moved_by_input(seat, group, witnesses).filter(|own| *own > 0) else {
@@ -208,10 +276,14 @@ fn moved_with_chunk_leavers(
     if own == moved {
         return true;
     }
+    if seat.left_chunk {
+        return false;
+    }
     let crossed = |other: &&&Seat| {
         other.input != seat.input && witnesses.counts(other) && swapped(|s| s.line, seat, other)
     };
-    !seat.left_chunk && own + leavers.iter().filter(crossed).count() as u32 == moved
+    own + leavers.iter().filter(crossed).count() as u32 == moved
+        || others_passed_on_the_way(seat, group, seats, witnesses)
 }
 
 /// What happened to each seat's place.
@@ -233,8 +305,7 @@ pub fn placed(seats: &[Seat]) -> Vec<Placed> {
         let seat = &seats[*index];
         let group = &groups[&seat.input];
         let by_input = |count: (u32, Witnesses)| {
-            moved_by_input(seat, group, count.1) == Some(count.0)
-                || moved_with_chunk_leavers(seat, group, &leavers, count)
+            moved_with_other_chunks(seat, group, (&leavers, seats), count)
         };
         if *moved == 0 {
             Placed::Kept
