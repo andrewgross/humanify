@@ -505,8 +505,40 @@ struct DeclSide<'s, 'a> {
     lines: &'s DiffLines<'s>,
 }
 
+/// Which ledger statement each statement of a written file is, and
+/// which piece of it.
+#[derive(Clone, Copy)]
+struct Written<'w> {
+    /// The file's ledger statements: the last ones of its body.
+    ledger_statements: usize,
+    /// Of a file that holds a startup function in pieces: every written
+    /// statement, the pieces included.
+    pieces: Option<&'w [WrittenStatement]>,
+}
+
+impl Written<'_> {
+    /// How many statements the file holds after its header.
+    fn count(&self) -> usize {
+        self.pieces.map_or(self.ledger_statements, <[_]>::len)
+    }
+
+    /// A body statement after a header of `header` statements.
+    fn at(&self, header: usize, stmt: usize) -> Option<WrittenStatement> {
+        let after = stmt.checked_sub(header)?;
+        match self.pieces {
+            Some(pieces) => pieces.get(after).copied(),
+            None => Some(WrittenStatement {
+                statement: after,
+                piece: 0,
+            }),
+        }
+    }
+}
+
 /// `locateRenames`: each rename's (bodyOrdinal, nameOrdinal) against the
-/// file's ledger statements (the LAST `ledger_statements` of the body).
+/// file's ledger statements (the LAST statements of the body; a startup
+/// function written in pieces is one of them, its pieces read in the
+/// order they run).
 ///
 /// The bundle carry looks the binding up among the BUNDLE statement's
 /// declarations named `from_name` — and the bundle still holds the FRESH
@@ -522,9 +554,9 @@ fn locate_renames(
     rewritten: &DeclSide<'_, '_>,
     renames: &mut [PostSplitRename],
     decl_lines: &[usize],
-    ledger_statements: usize,
+    written: Written<'_>,
 ) {
-    let Some(header) = rewritten.program.body.len().checked_sub(ledger_statements) else {
+    let Some(header) = rewritten.program.body.len().checked_sub(written.count()) else {
         return;
     };
     let by_start = |side: &DeclSide<'_, '_>| {
@@ -548,11 +580,17 @@ fn locate_renames(
         if me.name != rename.from_name || me.stmt != re_decls[rank].stmt {
             continue;
         }
-        let name_ordinal = fresh_decls[..rank]
-            .iter()
-            .filter(|d| d.stmt == me.stmt && d.name == rename.from_name)
-            .count();
-        rename.locator = Some((me.stmt - header, name_ordinal));
+        let Some(mine) = written.at(header, me.stmt) else {
+            continue;
+        };
+        let earlier = |d: &&Decl| {
+            let theirs = written.at(header, d.stmt);
+            theirs.is_some_and(|t| t.statement == mine.statement)
+                && d.name == rename.from_name
+                && theirs.map(|t| (t.piece, d.start)) < Some((mine.piece, me.start))
+        };
+        let name_ordinal = fresh_decls.iter().filter(earlier).count();
+        rename.locator = Some((mine.statement, name_ordinal));
     }
 }
 
@@ -623,7 +661,7 @@ fn reconcile_one_file(
         NameProfile,
         &std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
     ),
-    ledger_statements: usize,
+    written: Written<'_>,
     differ: &dyn Differ,
 ) -> FileWork {
     let diff_text = match differ.normal_diff(prior, fresh) {
@@ -713,7 +751,7 @@ fn reconcile_one_file(
         },
         &mut renames,
         &decl_lines,
-        ledger_statements,
+        written,
     );
     finish(FileOutcome {
         text: Some(rewritten),
@@ -744,6 +782,38 @@ pub struct PostSplitInput<'i> {
     /// How a file pair is diffed: the system `diff` the shell hands in
     /// (`humanify_ag_io::diff`); a test may hand in a failing one.
     pub differ: &'i dyn Differ,
+    /// Per file that holds a startup function in pieces: what each of
+    /// its written statements is ([`WrittenStatement`]), in written
+    /// order.
+    pub pieces: &'i HashMap<String, Vec<WrittenStatement>>,
+}
+
+/// What the files that hold a startup function in pieces hold, from the
+/// emit's record of each written file.
+pub fn written_statements(
+    files: &[crate::emit::cjs::FileLines],
+) -> HashMap<String, Vec<WrittenStatement>> {
+    let mut out = HashMap::new();
+    for lines in files {
+        let Some(pieces) = lines.pieces() else {
+            continue;
+        };
+        let written = pieces.into_iter();
+        let written = written.map(|(statement, piece)| WrittenStatement { statement, piece });
+        out.insert(lines.path.clone(), written.collect());
+    }
+    out
+}
+
+/// A statement of a file that holds a startup function in pieces
+/// ([`crate::emit::startup_place`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WrittenStatement {
+    /// Which of the file's ledger statements it is or is a piece of, in
+    /// the order the file starts them.
+    pub statement: usize,
+    /// Which piece of that statement it is, in the order they run.
+    pub piece: u32,
 }
 
 /// `postSplitReconcile(input)`: the per-file read+compute is a PURE
@@ -766,6 +836,7 @@ pub fn post_split_reconcile(input: PostSplitInput<'_>) -> PostSplitResult {
         prior_names,
         disabled: _,
         differ,
+        pieces,
     } = input;
     let prior_names = std::sync::Arc::new(prior_names.clone());
     let mut ledger_statements: HashMap<String, usize> = HashMap::new();
@@ -779,14 +850,17 @@ pub fn post_split_reconcile(input: PostSplitInput<'_>) -> PostSplitResult {
         let (Some(fresh), Some(prior)) = ((read_fresh)(file), (read_prior)(file)) else {
             return None;
         };
-        let statements = ledger_statements.get(file).copied().unwrap_or(0);
+        let written = Written {
+            ledger_statements: ledger_statements.get(file).copied().unwrap_or(0),
+            pieces: pieces.get(file).map(Vec::as_slice),
+        };
         Some(reconcile_one_file(
             file,
             &fresh,
             &prior,
             eligible,
             (name_profile, &prior_names),
-            statements,
+            written,
             differ,
         ))
     });

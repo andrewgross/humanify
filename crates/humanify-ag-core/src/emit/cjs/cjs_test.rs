@@ -931,6 +931,11 @@ fn a_cut_startup_function_records_the_lines_of_each_piece() {
         [(0, 0, 5, None, true), (2, 5, 1, Some("initAPart2"), false)]
     );
     assert_eq!(m.lifted, [(3, 1, 1)]);
+    // `a` is the first statement the file starts and `n` the second;
+    // the last entry is the second piece of `a`.
+    assert_eq!(m.pieces(), Some(vec![(0, 0), (1, 0), (0, 1)]));
+    let whole = tree.lines.iter().find(|l| l.path == "h.js").unwrap();
+    assert_eq!(whole.pieces(), None);
     assert_eq!(
         tree.layout.iter().find(|l| l.0 == "m.js").unwrap().1,
         [3, 2]

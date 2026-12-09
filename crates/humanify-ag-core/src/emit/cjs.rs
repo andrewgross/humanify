@@ -204,6 +204,30 @@ impl FileLines {
     pub fn total(&self) -> u32 {
         self.header_lines + self.statements.iter().map(|s| s.1).sum::<u32>()
     }
+
+    /// Of a file that holds a startup function in pieces: per entry of
+    /// `statements`, which of the statements the file starts it is or
+    /// is a piece of (numbered in the order the file starts them), and
+    /// which piece. `None`: every entry is a whole statement.
+    pub fn pieces(&self) -> Option<Vec<(usize, u32)>> {
+        if self.parts.is_empty() {
+            return None;
+        }
+        let parts: HashMap<usize, &PartLines> = self.parts.iter().map(|p| (p.entry, p)).collect();
+        let later = |entry: usize| parts.get(&entry).is_some_and(|p| p.name.is_some());
+        let mut started: HashMap<usize, usize> = HashMap::new();
+        for (entry, (statement, _)) in self.statements.iter().enumerate() {
+            if !later(entry) {
+                let next = started.len();
+                started.insert(*statement, next);
+            }
+        }
+        let of_entry = |(entry, (statement, _)): (usize, &(usize, u32))| {
+            let piece = parts.get(&entry).map_or(0, |p| p.nth);
+            Some((*started.get(statement)?, piece))
+        };
+        self.statements.iter().enumerate().map(of_entry).collect()
+    }
 }
 
 fn line_count(text: &str) -> u32 {

@@ -88,6 +88,10 @@ pub struct FinishInput<'a> {
     /// The system `diff` the post-split reconcile aligns with, handed in
     /// by the shell (`humanify_ag_io::diff`): core runs no process.
     pub differ: &'a dyn crate::naming::reconcile::hunks::Differ,
+    /// What the files that hold a startup function in pieces hold
+    /// (`reconcile::written_statements`): the post-split reconcile
+    /// locates a rename in such a file by them.
+    pub pieces: std::collections::HashMap<String, Vec<super::reconcile::WrittenStatement>>,
 }
 
 /// The vendor record as the finish reads it (`BunModulesManifest`).
@@ -440,6 +444,7 @@ pub fn finish_stage(
             prior_names: &prior_rule,
             never_rename: input.never_rename,
             differ: input.differ,
+            pieces: &input.pieces,
         },
         input.layout,
         report,
@@ -499,6 +504,8 @@ pub struct PostSplitRules<'r> {
     pub prior_names: &'r PriorNameRule,
     pub never_rename: NeverRename,
     pub differ: &'r dyn crate::naming::reconcile::hunks::Differ,
+    /// What the files that hold a startup function in pieces hold.
+    pub pieces: &'r std::collections::HashMap<String, Vec<super::reconcile::WrittenStatement>>,
 }
 
 /// `reconcilePostSplit(opts, ledger, isEligible)` over the output tree:
@@ -517,6 +524,7 @@ pub fn reconcile_post_split(
         prior_names,
         never_rename,
         differ,
+        pieces,
     } = rules;
     let Some(prior) = prior else {
         return Ok(None);
@@ -551,6 +559,7 @@ pub fn reconcile_post_split(
             prior_names,
             disabled: switches.post_split_reconcile_disabled,
             differ,
+            pieces,
         })
     };
     if let Some(warning) = super::reconcile::diff_failure_warning(&result) {

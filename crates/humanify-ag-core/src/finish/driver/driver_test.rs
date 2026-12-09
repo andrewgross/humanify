@@ -96,6 +96,7 @@ fn the_finish_reconcile_records_its_constituent_spans() {
             prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
             never_rename: crate::rename::eligibility::NeverRename::UNIVERSAL,
             differ: &gnu_diff,
+            pieces: &std::collections::HashMap::new(),
         },
         crate::toolchain::BundleLayout::SingleWrapperFunction,
         &mut report,
