@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::ledger_view::{LedgerViewError, ledger_of};
 use super::write::{Input, LayoutError, Previous, Run, Split, Text, layout_of};
 use super::{FunctionId, Layout, Match};
-use crate::emit::cjs::FileLines;
+use crate::emit::cjs::{FileLines, PartLines};
 use crate::format::{FormatOptions, Formatted, format_file_with_origins};
 use crate::matching::decisions::MatchDecisions;
 use crate::place::ledger::{FossilLedgerModule, SplitLedger};
@@ -170,6 +170,7 @@ fn a_statement_written_with_other_lines_is_one_unit_without_rows() {
         header_lines: 0,
         statements: vec![(0, 5), (1, 1)],
         lifted: Vec::new(),
+        parts: Vec::new(),
     }];
     let run = Run {
         named_text: ".humanify/humanified.js",
@@ -266,6 +267,7 @@ fn a_start_list_written_as_one_line_keeps_the_lines_after_it() {
         header_lines: 2,
         statements: vec![(1, 4)],
         lifted: vec![(1, 1, 3)],
+        parts: Vec::new(),
     }];
     let run = Run {
         input: Input {
@@ -474,6 +476,7 @@ fn split_layout(ledger: Option<&SplitLedger>) -> Layout {
         header_lines: 1,
         statements: vec![(1, 1), (0, 3)],
         lifted: Vec::new(),
+        parts: Vec::new(),
     }];
     let run = Run {
         text: text(&f, &shipped),
@@ -551,6 +554,7 @@ fn an_input_statement_with_a_start_list_keeps_the_rows_after_it() {
         header_lines: 1,
         statements: vec![(0, 5)],
         lifted: vec![(0, 1, 2)],
+        parts: Vec::new(),
     }];
     let run = Run {
         named_text: ".humanify/humanified.js",
@@ -585,4 +589,111 @@ fn the_input_names_are_read_back_without_the_rest_of_the_layout() {
     assert_eq!(super::input_names_of(&text), Some(names));
     assert_eq!(Layout::parse(&text).unwrap(), layout);
     assert_eq!(super::input_names_of("not json"), None);
+}
+
+/// Two startup functions: `a.js`'s runs `x()`, `b.js`'s starts it and
+/// runs `y()`, `z()` and `v()`.
+fn linked_statements() -> (String, LinkMap) {
+    let code = "var ia=w(()=>{x()});var ib=w(()=>{ia();y();z();v()});".to_string();
+    let at = |needle: &str| code.find(needle).unwrap() as u32;
+    let mark = |out: u32, len: usize, chunk, text| LinkMark {
+        out,
+        len: len as u32,
+        chunk,
+        text,
+    };
+    let run = |from: &str, chunk, src| LinkRun {
+        out: at(from),
+        chunk,
+        src,
+        len: 3,
+        edited: false,
+    };
+    let map = LinkMap {
+        files: vec!["a.js".into(), "b.js".into()],
+        runs: vec![
+            run("x()", 0, 7),
+            run("y()", 1, 40),
+            run("z()", 1, 44),
+            run("v()", 1, 48),
+        ],
+        spans: vec![
+            ChunkSpan {
+                out: 0,
+                end: at("var ib"),
+                chunk: 0,
+            },
+            ChunkSpan {
+                out: at("var ib"),
+                end: code.len() as u32,
+                chunk: 1,
+            },
+        ],
+        marks: vec![
+            mark(at("var ia"), "var ia=w(()=>{".len(), 0, LinkerText::Init),
+            mark(at("});var ib"), 3, 0, LinkerText::Init),
+            mark(at("var ib"), "var ib=w(()=>{".len(), 1, LinkerText::Init),
+            mark(at("ia();"), 5, 1, LinkerText::Call { target: 0 }),
+            mark(code.rfind("});").unwrap() as u32, 3, 1, LinkerText::Init),
+        ],
+    };
+    (code, map)
+}
+
+/// `b.js`'s startup function written in two pieces with `a.js`'s
+/// between them: each piece lists the statements it holds at the lines
+/// the file has them, the first piece the call of the next.
+#[test]
+fn a_startup_function_written_in_pieces_lists_each_piece() {
+    let (code, map) = linked_statements();
+    let f = formatted(&code);
+    let second = f.text.find("var ib").unwrap() as u32;
+    let spans = [(0, second - 1), (second, f.text.len() as u32)];
+    let part = |entry, first, count, name: Option<&str>, nth| PartLines {
+        entry,
+        first,
+        count,
+        name: name.map(str::to_string),
+        nth,
+        calls_next: name.is_none(),
+    };
+    let files = [FileLines {
+        path: "src/b.js".into(),
+        header_lines: 2,
+        statements: vec![(1, 5), (0, 3), (1, 4)],
+        lifted: vec![(1, 1, 1)],
+        parts: vec![part(0, 0, 3, None, 0), part(2, 3, 2, Some("ibPart2"), 1)],
+    }];
+    let run = Run {
+        input: Input {
+            link: Some(&map),
+            name: "a.js",
+            unpack: None,
+        },
+        named_text: ".humanify/humanified.js",
+        split: Some(Split {
+            spans: &spans,
+            files: &files,
+            line_count: &|_| 14,
+            ledger: None,
+        }),
+        ..one_file(&f, None)
+    };
+    let got = value(&layout_of(&run).unwrap());
+    assert_eq!(
+        got["files"]["src/b.js"]["units"],
+        json!([
+            {"at": [1, null], "linker": "init", "line": 3,
+             "body": [
+                {"at": [1, null], "linker": "startList", "line": 4},
+                {"at": [1, 40], "line": 5},
+                {"at": [1, null], "linker": "nextPart", "nth": 0, "line": 6},
+             ]},
+            {"at": [0, null], "linker": "init", "line": 8,
+             "body": [{"at": [0, 7], "line": 9}]},
+            {"at": [1, null], "linker": "initPart", "nth": 1, "line": 11,
+             "names": ["ibPart2"],
+             "body": [{"at": [1, 44], "line": 12}, {"at": [1, 48], "line": 13}]},
+        ])
+    );
 }

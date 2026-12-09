@@ -334,7 +334,9 @@ input bytes each output line came from. Labels fall into six groups:
   with a stretch the diff keeps a line of is judged by those stretches
   alone (card version 6). Code that itself
   changed chunk and is printed in the same file at another position is
-  `moved-in-file` too: the pipeline chose that position. `input-regrouped`: the
+  `moved-in-file` too: the pipeline chose that position (since exp289 a
+  startup statement keeps its place when its chunk's startup function is
+  in the same file, `emit::startup_place`). `input-regrouped`: the
   line has the same text in another file, and the input has its statement
   in another module (the layout record's `modules` list says which module
   declares a statement's names; two modules of two versions are the same

@@ -2,9 +2,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::{FORMAT, FileEntry, FunctionId, Layout, LayoutParseError, Match, Row, Unit, checksum};
+use super::{
+    FORMAT, FileEntry, FunctionId, Layout, LayoutParseError, Match, NEXT_PART, Row, START_LIST,
+    STARTUP, STARTUP_PART, Unit, checksum,
+};
 use crate::babel_view::{line_of, line_starts};
-use crate::emit::cjs::FileLines;
+use crate::emit::cjs::{FileLines, PartLines};
 use crate::matching::decisions::MatchDecisions;
 use crate::place::ledger::SplitLedger;
 use crate::unpack::bun::UnpackOrigins;
@@ -120,7 +123,7 @@ impl Source {
 
 fn linker_name(text: LinkerText) -> &'static str {
     match text {
-        LinkerText::Init => "init",
+        LinkerText::Init => STARTUP,
         LinkerText::Namespace => "namespace",
         LinkerText::Exports => "exports",
         LinkerText::ExternalNames => "externalNames",
@@ -129,9 +132,6 @@ fn linker_name(text: LinkerText) -> &'static str {
         LinkerText::Decl { .. } => "decl",
     }
 }
-
-/// The linker kind of the line a file holds in place of its start list.
-const START_LIST: &str = "startList";
 
 fn unit_at(source: Option<Source>, line: u32) -> Unit {
     let mut unit = Unit {
@@ -209,12 +209,32 @@ struct Place<'a> {
     /// Lines of the named text (first, count) the written statement
     /// holds as one line: its start list.
     lifted: Option<(u32, u32)>,
+    /// Of a piece of a startup function: the lines it holds.
+    window: Option<Window>,
+}
+
+/// The lines of the named text one piece of a startup function holds.
+#[derive(Clone, Copy)]
+struct Window {
+    first: u32,
+    last: u32,
+    /// The piece is the function's start: it also holds the lines
+    /// before `first`.
+    head: bool,
 }
 
 impl Place<'_> {
     /// Where a line of the named text stands in the written file, when
     /// the file has it.
     fn written(&self, line: u32) -> Option<u32> {
+        match self.window {
+            Some(window) if line > window.last => return None,
+            Some(window) if !window.head => {
+                let within = line.checked_sub(window.first)?;
+                return Some(self.at + 1 + within);
+            }
+            _ => {}
+        }
         let at = self.at + (line - self.lines.0);
         match self.lifted {
             Some((first, count)) if line >= first + count => Some(at - (count - 1)),
@@ -393,11 +413,15 @@ impl Marked {
         let (first, last) = place.lines;
         let own = marks.first().filter(|m| m.line == first);
         let inner: Vec<u32> = match own {
-            Some(own) if place.same_lines && self.holds_statements(own) => marks
-                .iter()
-                .filter(|m| m.depth == own.depth + 1 && m.line > first)
-                .map(|m| m.line)
-                .collect(),
+            Some(own)
+                if place.same_lines && (self.holds_statements(own) || place.window.is_some()) =>
+            {
+                marks
+                    .iter()
+                    .filter(|m| m.depth == own.depth + 1 && m.line > first)
+                    .map(|m| m.line)
+                    .collect()
+            }
             _ => Vec::new(),
         };
         let Some(&first_inner) = inner.first() else {
@@ -423,6 +447,7 @@ impl Marked {
                 lines: (from, to),
                 at,
                 lifted: None,
+                window: None,
                 ..*place
             })?);
         }
@@ -520,9 +545,49 @@ fn whole_text(run: &Run<'_>, marked: &Marked) -> Result<FileEntry, LayoutError> 
             same_lines: true,
             functions: true,
             lifted: None,
+            window: None,
         })?);
     }
     Ok(FileEntry { units })
+}
+
+/// A piece of a startup function as the file holds it: the lines of
+/// the function it holds, and how many lines that takes in the file.
+fn piece_window(part: &PartLines, first: u32, held: u32) -> (Window, u32) {
+    let window = Window {
+        first: first + part.first,
+        last: first + part.first + part.count - 1,
+        head: part.name.is_none(),
+    };
+    let own = match window.head {
+        true => window.last - first + 1 - held,
+        false => 1 + part.count,
+    };
+    (window, own + u32::from(part.calls_next) + 1)
+}
+
+/// A piece's unit as the record holds it: a later piece is linker text
+/// under its own name, and a piece that calls the next one lists that
+/// line.
+fn as_piece(mut unit: Unit, part: &PartLines, at: u32, count: u32) -> Unit {
+    let file = unit.at.map(|at| (at.0, None));
+    if let Some(name) = &part.name {
+        unit.at = file;
+        unit.linker = Some(STARTUP_PART.to_string());
+        unit.nth = Some(part.nth);
+        unit.names = vec![name.clone()];
+        unit.rows.clear();
+    }
+    if part.calls_next && !unit.body.is_empty() {
+        unit.body.push(Unit {
+            line: at + count - 2,
+            at: file,
+            linker: Some(NEXT_PART.to_string()),
+            nth: Some(part.nth),
+            ..Unit::default()
+        });
+    }
+    unit
 }
 
 /// One file the split wrote. Later passes add lines above the first
@@ -537,30 +602,39 @@ fn split_file(
     let written = (split.line_count)(&lines.path);
     let mut at = 1 + lines.header_lines + written.saturating_sub(lines.total());
     let mut units = Vec::with_capacity(lines.statements.len());
-    for &(statement, count) in &lines.statements {
+    let parts: HashMap<usize, &PartLines> = lines.parts.iter().map(|p| (p.entry, p)).collect();
+    for (entry, &(statement, count)) in lines.statements.iter().enumerate() {
         if count == 0 {
             continue;
         }
         let (start, end) = split.spans[statement];
         let first = line_of(shipped_starts, start);
         let last = line_of(shipped_starts, end.saturating_sub(1).max(start));
-        let lifted = lines.lifted.iter().find(|l| l.0 == statement);
+        let part = parts.get(&entry).copied();
+        let starts = part.is_none_or(|p| p.name.is_none());
+        let lifted = lines.lifted.iter().find(|l| l.0 == statement && starts);
         let lifted = lifted.map(|&(_, line, count)| (first + line, count));
         let held = lifted.map_or(0, |(_, count)| count - 1);
+        let piece = part.map(|p| piece_window(p, first, held));
+        let takes = piece.map_or(last - first + 1 - held, |p| p.1);
         let mut unit = marked.unit(&Place {
             path: &lines.path,
             lines: (first, last),
             at,
-            same_lines: last - first + 1 == count + held,
+            same_lines: takes == count,
             functions: false,
             lifted,
+            window: piece.map(|p| p.0),
         })?;
-        if let Some(ledger) = split.ledger {
+        if let (Some(ledger), true) = (split.ledger, starts) {
             unit.n = Some(statement as u32);
             unit.hash = ledger.hashes.get(statement).cloned();
             unit.names = names.get(statement).cloned().unwrap_or_default();
         }
-        units.push(unit);
+        units.push(match part {
+            Some(part) => as_piece(unit, part, at, count),
+            None => unit,
+        });
         at += count;
     }
     Ok(FileEntry { units })

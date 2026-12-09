@@ -12,6 +12,16 @@ pub mod write;
 
 pub const LAYOUT_PATH: &str = ".humanify/layout.json";
 
+/// The linker kind of a startup function.
+pub const STARTUP: &str = "init";
+/// The linker kind of a later piece of a startup function written in
+/// pieces: a function the piece before it calls.
+pub const STARTUP_PART: &str = "initPart";
+/// The linker kind of the line that calls the next piece.
+pub const NEXT_PART: &str = "nextPart";
+/// The linker kind of the line a file holds in place of a start list.
+pub const START_LIST: &str = "startList";
+
 /// The one format this binary reads and writes.
 pub const FORMAT: u32 = 1;
 
@@ -91,7 +101,9 @@ pub struct Unit {
     /// Of a `call`: the input file whose startup function it calls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<u32>,
-    /// Of a `load`: which of the file's loads it is.
+    /// Of a `load`: which of the file's loads it is. Of a piece of a
+    /// startup function and of the call of the next piece: which of the
+    /// function's pieces it is, in the order they run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nth: Option<u32>,
     /// Its first line in the output file.

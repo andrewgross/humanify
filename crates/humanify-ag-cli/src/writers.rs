@@ -74,6 +74,10 @@ pub struct PlacementStats {
     /// a prior).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prior_placement: Option<humanify_ag_core::place::prior_moves::PriorMoves>,
+    /// Startup functions written in pieces so that a statement the input
+    /// moved to another startup function keeps its place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub startup_places: Option<humanify_ag_core::emit::startup_place::StartupCounts>,
 }
 
 /// A JSON document, pretty (indent 2) with a trailing newline.

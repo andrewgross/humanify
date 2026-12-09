@@ -58,6 +58,9 @@ pub struct Expect {
     pub stays: Option<Vec<String>>,
     /// Markers whose lines read the same in the next release's tree.
     pub same_lines: Option<Vec<String>>,
+    /// Marker lists that one file holds in the listed order, in the
+    /// fresh tree and in the next release's tree.
+    pub same_order: Option<Vec<Vec<String>>>,
     /// How many identifiers of the fresh run still wear the minifier's
     /// name with no declared reason (the stats file's
     /// `minifiedLeftovers.reasons.notRenamed`).
