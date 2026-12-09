@@ -69,6 +69,11 @@ pub struct Leftovers {
     /// and the shipped symbols are joined by what they are called.
     #[serde(skip)]
     pub kept: BTreeSet<String>,
+    /// Short names a binding wears that are not its input name and that
+    /// a model can choose ([`is_recorded_leftover`], no minifier token):
+    /// such a name is no leftover wherever else it stands.
+    #[serde(skip)]
+    pub given: BTreeSet<String>,
 }
 
 impl Leftovers {
@@ -91,6 +96,7 @@ impl Leftovers {
         self.prior_refused_names += other.prior_refused_names;
         self.recorded.extend(other.recorded.iter().cloned());
         self.kept.extend(other.kept.iter().cloned());
+        self.given.extend(other.given.iter().cloned());
         self
     }
 }
@@ -98,7 +104,10 @@ impl Leftovers {
 /// The tree's record for the next run (`layout_record::InputNames`): the
 /// two named texts' short input names, and the names kept — the previous
 /// record's, and the ones this run arrived at again after refusing them.
-/// A kept name is not listed as a leftover.
+/// A kept name is not listed as a leftover, and neither is a name some
+/// binding of either text was given: the list holds names, and a binding
+/// that was given `ref` cannot be told from one that wears it from the
+/// input.
 pub fn input_names(
     app: &Leftovers,
     vendor_bodies: Option<&Leftovers>,
@@ -111,11 +120,12 @@ pub fn input_names(
         .flat_map(|l| &l.kept)
         .chain(rule.kept())
         .collect();
+    let given = |name: &String| both.iter().flatten().any(|l| l.given.contains(name));
     let leftover: BTreeSet<&String> = both
         .iter()
         .flatten()
         .flat_map(|l| &l.recorded)
-        .filter(|n| !kept.contains(n))
+        .filter(|n| !kept.contains(n) && !given(n))
         .collect();
     crate::layout_record::InputNames {
         leftover: leftover.into_iter().cloned().collect(),
@@ -168,6 +178,7 @@ impl RunLeftovers<'_> {
                 "refusedNames": both.prior_refused_names,
                 "keptNames": both.kept.len(),
                 "recordedLeftovers": both.recorded.len(),
+                "alsoGivenNames": both.recorded.intersection(&both.given).count(),
             },
             "examples": both.examples,
             "compared": {
@@ -246,6 +257,9 @@ pub fn leftovers_of_text(
             // that wears it now was given it by this run.
             if refused.prior_names.contains(name) {
                 out.kept.insert(name.to_string());
+            }
+            if is_recorded_leftover(profile, name) && !is_below_floor_name(profile, name) {
+                out.given.insert(name.to_string());
             }
             continue;
         }
