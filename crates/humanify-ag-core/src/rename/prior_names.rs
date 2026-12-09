@@ -228,6 +228,9 @@ pub struct PriorNameCarry {
     pub rule: std::sync::Arc<PriorNameRule>,
     pub refused: RefusedPriorNames,
     pub inits: std::sync::Arc<InitNameHold>,
+    /// Renames `(from, to)` refused whatever the name: the named text
+    /// did not take them (`finish::reconcile::Denied`).
+    pub denied: std::sync::Arc<BTreeSet<(String, String)>>,
     /// `(the wrapper's name then, the prior init name)` per refusal of
     /// [`InitNameHold`].
     pub init_refused: BTreeSet<(String, String)>,

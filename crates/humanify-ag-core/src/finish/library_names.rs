@@ -238,6 +238,13 @@ fn file_require_specifier<'a>(
     ok.then_some(spec.value.as_str())
 }
 
+/// The symbols of a split file's library imports: the bindings this pass
+/// names per file, so the file's name for one is not the named text's.
+pub(crate) fn library_import_symbols(semantic: &Semantic<'_>) -> HashSet<SymbolId> {
+    let imports = library_imports(semantic);
+    imports.iter().map(|i| i.symbol).collect()
+}
+
 /// The file-level library imports, in source order of the require call.
 fn library_imports(semantic: &Semantic<'_>) -> Vec<Import> {
     let scoping = semantic.scoping();

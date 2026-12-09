@@ -9,7 +9,7 @@ use oxc_semantic::Semantic;
 use oxc_span::GetSpan;
 
 use super::{carry_renames_into_bundle, wrapper_body};
-use crate::finish::reconcile::PostSplitRename;
+use crate::finish::reconcile::{ExportKey, PostSplitRename};
 use crate::toolchain::BundleLayout;
 
 const LAYOUT: BundleLayout = BundleLayout::SingleWrapperFunction;
@@ -116,7 +116,8 @@ fn rename(from: &str, to: &str) -> PostSplitRename {
         kind: "local",
         votes: 1,
         top_level: false,
-        key_moved: false,
+        key: ExportKey::NotExported,
+        per_file: false,
         locator: Some((0, 0)),
     }
 }
@@ -174,22 +175,69 @@ fn two_statement_ledger() -> crate::place::ledger::SplitLedger {
     }
 }
 
-/// A top-level rename reaches the bundle only when the tree's export key
-/// moved with it.
+/// A top-level rename reaches the bundle unless the file still exports
+/// the binding under its old key; the refusal names the rename.
 #[test]
-fn a_top_level_rename_is_carried_when_its_export_key_moved() {
+fn a_top_level_rename_is_carried_unless_its_export_key_is_stuck() {
     let bundle = "(function () {\n  var a = 1;\n  var b = a;\n})();\n";
     let ledger = two_statement_ledger();
-    let top = |key_moved| PostSplitRename {
+    let top = |key| PostSplitRename {
         top_level: true,
-        key_moved,
+        key,
         ..rename("a", "alpha")
     };
-    let left = carry_renames_into_bundle(bundle, &ledger, &[top(false)], LAYOUT).unwrap();
-    assert_eq!(left.code, None);
-    let moved = carry_renames_into_bundle(bundle, &ledger, &[top(true)], LAYOUT).unwrap();
+    let stuck =
+        carry_renames_into_bundle(bundle, &ledger, &[top(ExportKey::Stuck)], LAYOUT).unwrap();
+    assert_eq!(stuck.code, None);
+    assert_eq!(stuck.refused, [(0, "export-key-did-not-move".to_string())]);
+    let carried = "(function () {\n  var alpha = 1;\n  var b = alpha;\n})();\n";
+    for key in [ExportKey::Moved, ExportKey::NotExported] {
+        let got = carry_renames_into_bundle(bundle, &ledger, &[top(key)], LAYOUT).unwrap();
+        assert_eq!(got.code.as_deref(), Some(carried), "{key:?}");
+        assert!(got.refused.is_empty());
+    }
+}
+
+/// A parameter of a top-level function is no export: its rename is
+/// carried like any local's.
+#[test]
+fn a_parameter_of_a_top_level_function_is_carried() {
+    let bundle = "(function () {\n  function getId(obj) {\n    return obj.id;\n  }\n  var b = getId;\n})();\n";
+    let ledger = two_statement_ledger();
+    let param = PostSplitRename {
+        top_level: true,
+        ..rename("obj", "entity")
+    };
+    let got = carry_renames_into_bundle(bundle, &ledger, &[param], LAYOUT).unwrap();
     assert_eq!(
-        moved.code.as_deref(),
-        Some("(function () {\n  var alpha = 1;\n  var b = alpha;\n})();\n")
+        got.code.as_deref(),
+        Some(
+            "(function () {\n  function getId(entity) {\n    return entity.id;\n  }\n  var b = getId;\n})();\n"
+        )
+    );
+    assert_eq!((got.carried, got.refused.len()), (1, 0));
+}
+
+/// Every rename the bundle does not take is refused by its place among
+/// the renames given; a binding the file names by itself is neither
+/// carried nor refused.
+#[test]
+fn a_rename_the_bundle_cannot_take_is_refused_and_a_per_file_name_is_left_out() {
+    let bundle = "(function () {\n  var a = 1;\n  var b = a;\n})();\n";
+    let ledger = two_statement_ledger();
+    let per_file = PostSplitRename {
+        per_file: true,
+        locator: None,
+        ..rename("path", "pathModule")
+    };
+    let renames = [per_file, rename("a", "b"), rename("missing", "found")];
+    let got = carry_renames_into_bundle(bundle, &ledger, &renames, LAYOUT).unwrap();
+    assert_eq!((got.carried, got.per_file), (0, 1));
+    assert_eq!(
+        got.refused,
+        [
+            (1, "rename-rejected:target-in-scope".to_string()),
+            (2, "binding-not-found".to_string())
+        ]
     );
 }

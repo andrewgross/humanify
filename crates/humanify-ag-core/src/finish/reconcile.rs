@@ -6,9 +6,14 @@
 //! Renames land in the file's rename overlay; the TEXT is then rewritten at
 //! every identifier position whose name changed (shorthand-aware), never
 //! re-generated, and the rewrite must re-parse to the same structural
-//! signature or the file ships as emitted. Top-level renames patch the
-//! ledger's `emitNames` / `nameToFiles` (never `emitHashes`: the statement
-//! hash masks names).
+//! signature or the file ships as emitted. A rename patches the
+//! `emitNames` of its own statement and `nameToFiles`; `emitHashes`
+//! stay, the statement hash masks names.
+//!
+//! A file's renames are a proposal until the named text has taken them
+//! ([`super::carry`]): the stage's driver hands the ones it refused back
+//! as [`Denied`] and those files are reconciled again without them, so a
+//! binding has one name in the file, the named text and the ledger.
 //!
 //! Best-effort throughout: any failure is a DISCARD of that
 //! file, never a failed run.
@@ -26,7 +31,7 @@
 //! equal a serial run's by construction. The determinism pin over that boundary is
 //! `results_are_byte_identical_under_scrambled_completion_order`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{BindingPattern, ForStatementLeft, Program, Statement};
@@ -60,12 +65,32 @@ pub struct PostSplitRename {
     pub kind: &'static str,
     pub votes: usize,
     pub top_level: bool,
-    /// The file's export key and its uses in other files took the name
-    /// too ([`super::export_names`]).
-    pub key_moved: bool,
+    /// What became of the key the file exports the binding under
+    /// ([`super::export_names`]).
+    pub key: ExportKey,
+    /// The file names this binding by itself — a library import
+    /// ([`super::library_names`]) or a require of another file — so the
+    /// named text has no name to follow it.
+    pub per_file: bool,
     /// (bodyOrdinal, nameOrdinal).
     pub locator: Option<(usize, usize)>,
 }
+
+/// The export key of a renamed binding.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExportKey {
+    /// The file exports nothing under the binding's old name.
+    #[default]
+    NotExported,
+    /// The key and its uses in other files took the new name.
+    Moved,
+    /// The file still exports the binding under its old name.
+    Stuck,
+}
+
+/// Per file: the renames `(from, to)` the named text refused. The file's
+/// reconcile leaves those bindings as they are.
+pub type Denied = BTreeMap<String, BTreeSet<(String, String)>>;
 
 /// The pass's counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -117,35 +142,51 @@ names (first: {file}: {error}) — this tree differs from a run where diff worke
 // The ledger patches
 // ---------------------------------------------------------------------------
 
-/// `patchEmitNames`: re-point this file's slots at the shipped names; a
-/// slot's key is every declared name, sorted and comma-joined.
-fn patch_emit_names(ledger: &mut SplitLedger, file: &str, by_from: &HashMap<String, String>) {
-    let SplitLedger {
-        order, emit_names, ..
-    } = ledger;
-    for (slot, entry) in emit_names.iter_mut().enumerate() {
-        if order.get(slot).map(String::as_str) != Some(file) {
-            continue;
-        }
-        let Some(current) = entry else {
-            continue;
-        };
-        let mut changed = false;
-        let mut parts: Vec<String> = current
-            .split(',')
-            .map(|name| match by_from.get(name) {
-                Some(next) => {
-                    changed = true;
-                    next.clone()
-                }
-                None => name.to_string(),
-            })
-            .collect();
-        if changed {
-            parts.sort_by(|a, b| cmp_utf16(a, b));
-            *current = parts.join(",");
+/// The ledger slot of each located rename of `file`: the statement that
+/// declares the renamed binding.
+fn slots_of<'r>(
+    ledger: &SplitLedger,
+    file: &str,
+    renames: &'r [PostSplitRename],
+) -> BTreeMap<usize, Vec<&'r PostSplitRename>> {
+    let order = ledger.order.iter().enumerate();
+    let slots: Vec<usize> = order.filter(|(_, f)| *f == file).map(|(i, _)| i).collect();
+    let mut by_slot: BTreeMap<usize, Vec<&PostSplitRename>> = BTreeMap::new();
+    for rename in renames.iter().filter(|r| !r.per_file) {
+        let slot = rename.locator.and_then(|(ordinal, _)| slots.get(ordinal));
+        if let Some(slot) = slot {
+            by_slot.entry(*slot).or_default().push(rename);
         }
     }
+    by_slot
+}
+
+/// `patchEmitNames`: re-point one slot at the shipped names; a slot's
+/// key is every declared name, sorted and comma-joined. Returns the
+/// renames whose old name the slot held.
+fn patch_emit_names<'r>(
+    entry: &mut Option<String>,
+    renames: &[&'r PostSplitRename],
+) -> Vec<&'r PostSplitRename> {
+    let Some(current) = entry else {
+        return Vec::new();
+    };
+    let mut applied = Vec::new();
+    let mut parts: Vec<String> = current
+        .split(',')
+        .map(|name| match renames.iter().find(|r| r.from_name == name) {
+            Some(rename) => {
+                applied.push(*rename);
+                rename.to_name.clone()
+            }
+            None => name.to_string(),
+        })
+        .collect();
+    if !applied.is_empty() {
+        parts.sort_by(|a, b| cmp_utf16(a, b));
+        *current = parts.join(",");
+    }
+    applied
 }
 
 /// `patchNameHomes`: move each renamed name's home entries, all removals
@@ -159,20 +200,18 @@ fn patch_name_homes(ledger: &mut SplitLedger, file: &str, applicable: &[&PostSpl
         let Some(at) = position(homes, &rename.from_name) else {
             continue;
         };
-        let before = homes[at].1.len();
-        homes[at].1.retain(|f| f != file);
-        let removed = before - homes[at].1.len();
-        if removed == 0 {
+        let Some(own) = homes[at].1.iter().position(|f| f == file) else {
             continue;
-        }
+        };
+        homes[at].1.remove(own);
         // An emptied name leaves the record; a later assignment of it
         // appends (JS `delete` then `obj[k] = v`).
         if homes[at].1.is_empty() {
             homes.remove(at);
         }
         match to_add.iter_mut().find(|(n, _)| *n == rename.to_name) {
-            Some((_, c)) => *c += removed,
-            None => to_add.push((rename.to_name.clone(), removed)),
+            Some((_, c)) => *c += 1,
+            None => to_add.push((rename.to_name.clone(), 1)),
         }
     }
     for (to_name, count) in to_add {
@@ -184,49 +223,27 @@ fn patch_name_homes(ledger: &mut SplitLedger, file: &str, applicable: &[&PostSpl
     }
 }
 
-/// `patchLedger`: only TOP-LEVEL renames describe declared statements.
-fn patch_ledger(ledger: &mut SplitLedger, file: &str, renames: &[PostSplitRename]) {
-    let applicable: Vec<&PostSplitRename> = renames.iter().filter(|r| r.top_level).collect();
-    if applicable.is_empty() {
-        return;
-    }
-    let by_from: HashMap<String, String> = applicable
-        .iter()
-        .map(|r| (r.from_name.clone(), r.to_name.clone()))
-        .collect();
-    patch_emit_names(ledger, file, &by_from);
-    patch_name_homes(ledger, file, &applicable);
-}
-
-/// Stale ledger entries after the patch (a stat: 0 on a sound run).
-fn count_stale(ledger: &SplitLedger, file: &str, renames: &[PostSplitRename]) -> usize {
-    let top: Vec<&PostSplitRename> = renames.iter().filter(|r| r.top_level).collect();
-    let targets: HashSet<&str> = top.iter().map(|r| r.to_name.as_str()).collect();
-    let order = &ledger.order;
-    let emit_names = &ledger.emit_names;
-    let homes = &ledger.name_to_files.0;
+/// `patchLedger`: each located rename patches the statement that
+/// declares its binding, and that statement only — the same name in
+/// another statement of the file is another binding. Returns how many
+/// slots still hold a renamed binding's old name (0 on a sound run).
+fn patch_ledger(ledger: &mut SplitLedger, file: &str, renames: &[PostSplitRename]) -> usize {
     let mut stale = 0;
-    for r in top
-        .iter()
-        .filter(|r| !targets.contains(r.from_name.as_str()))
-    {
-        if homes
-            .iter()
-            .find(|(k, _)| *k == r.from_name)
-            .is_some_and(|(_, v)| v.iter().any(|f| f == file))
-        {
-            stale += 1;
-        }
-        for (slot, entry) in emit_names.iter().enumerate() {
-            if order.get(slot).map(String::as_str) == Some(file)
-                && entry
-                    .as_deref()
-                    .is_some_and(|e| e.split(',').any(|n| n == r.from_name))
-            {
-                stale += 1;
-            }
-        }
+    let mut moved: Vec<&PostSplitRename> = Vec::new();
+    for (slot, renames) in slots_of(ledger, file, renames) {
+        let Some(entry) = ledger.emit_names.get_mut(slot) else {
+            continue;
+        };
+        let applied = patch_emit_names(entry, &renames);
+        let targets: HashSet<&str> = applied.iter().map(|r| r.to_name.as_str()).collect();
+        let names = entry.as_deref().unwrap_or_default();
+        let left = |r: &&&PostSplitRename| {
+            !targets.contains(r.from_name.as_str()) && names.split(',').any(|n| n == r.from_name)
+        };
+        stale += applied.iter().filter(left).count();
+        moved.extend(applied);
     }
+    patch_name_homes(ledger, file, &moved);
     stale
 }
 
@@ -523,6 +540,7 @@ fn locate_renames(
     renames: &mut [PostSplitRename],
     decl_lines: &[usize],
     ledger_statements: usize,
+    imports: &HashSet<u32>,
 ) {
     let Some(header) = rewritten.program.body.len().checked_sub(ledger_statements) else {
         return;
@@ -540,10 +558,14 @@ fn locate_renames(
     for (i, rename) in renames.iter_mut().enumerate() {
         let Some(rank) = re_decls
             .iter()
-            .position(|d| d.name == rename.to_name && d.line == decl_lines[i] && d.stmt >= header)
+            .position(|d| d.name == rename.to_name && d.line == decl_lines[i])
         else {
             continue;
         };
+        if re_decls[rank].stmt < header || imports.contains(&re_decls[rank].start) {
+            rename.per_file = true;
+            continue;
+        }
         let me = &fresh_decls[rank];
         if me.name != rename.from_name || me.stmt != re_decls[rank].stmt {
             continue;
@@ -609,6 +631,15 @@ impl FileWork {
     }
 }
 
+/// Which names one file's reconcile may restore.
+struct FileRules<'r> {
+    profile: NameProfile,
+    /// Which of the prior file's names are restored nowhere.
+    prior_names: &'r std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
+    /// The renames the named text refused this file.
+    denied: Option<&'r BTreeSet<(String, String)>>,
+}
+
 /// `reconcileOneFile`. Infallible: any failure is a discard of this
 /// file, never a failed run — and what the pass already recorded (the
 /// trail rows, the claim counters) stays recorded wherever the file
@@ -619,13 +650,15 @@ fn reconcile_one_file(
     fresh: &str,
     prior: &str,
     eligible: &Eligibility,
-    (profile, prior_names): (
-        NameProfile,
-        &std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
-    ),
+    rules: FileRules<'_>,
     ledger_statements: usize,
     differ: &dyn Differ,
 ) -> FileWork {
+    let FileRules {
+        profile,
+        prior_names,
+        denied,
+    } = rules;
     let diff_text = match differ.normal_diff(prior, fresh) {
         Ok(text) => text,
         Err(error) => return FileWork::diff_failed(error.0),
@@ -648,6 +681,9 @@ fn reconcile_one_file(
         profile,
     );
     state.set_prior_name_rule(prior_names.clone());
+    if let Some(denied) = denied {
+        state.refuse_renames(std::sync::Arc::new(denied.clone()));
+    }
     let opts = ReconcileOptions::pipeline(ReconcilePass::SplitFile, prior);
     let result = reconcile_diff_noise(ingest.semantic(), &mut state, &diff_text, eligible, &opts);
     // Recorded as the pass ran — whatever the file's fate below.
@@ -692,7 +728,8 @@ fn reconcile_one_file(
             kind: r.kind.as_str(),
             votes: r.votes,
             top_level: declared.contains(&r.to_name),
-            key_moved: false,
+            key: ExportKey::NotExported,
+            per_file: false,
             locator: None,
         })
         .collect();
@@ -700,6 +737,11 @@ fn reconcile_one_file(
     let re_lines = DiffLines::new(&rewritten);
     let re_view = BabelScopes::build(reparsed.semantic());
     let fresh_view = BabelScopes::build(ingest.semantic());
+    let scoping = reparsed.semantic().scoping();
+    let imports: HashSet<u32> = super::library_names::library_import_symbols(reparsed.semantic())
+        .into_iter()
+        .map(|symbol| scoping.symbol_span(symbol).start)
+        .collect();
     locate_renames(
         &DeclSide {
             view: &fresh_view,
@@ -714,6 +756,7 @@ fn reconcile_one_file(
         &mut renames,
         &decl_lines,
         ledger_statements,
+        &imports,
     );
     finish(FileOutcome {
         text: Some(rewritten),
@@ -724,14 +767,17 @@ fn reconcile_one_file(
     })
 }
 
+/// Reads one file of a tree by its path from the tree root.
+pub type ReadFile<'i> = &'i (dyn Fn(&str) -> Option<String> + Sync);
+
 /// What the pass is given. The read closures
 /// run on the rayon pool's workers (the per-file reads), so they must be
 /// `Sync` — they are shared, immutable-side reads of the two trees.
 pub struct PostSplitInput<'i> {
     /// The split ledger (patched in place).
     pub ledger: &'i mut SplitLedger,
-    pub read_fresh: &'i (dyn Fn(&str) -> Option<String> + Sync),
-    pub read_prior: &'i (dyn Fn(&str) -> Option<String> + Sync),
+    pub read_fresh: ReadFile<'i>,
+    pub read_prior: ReadFile<'i>,
     pub eligible: &'i Eligibility,
     /// The run's minifier name profile (the reconcile gate's half-mint
     /// check, the carried rule).
@@ -746,82 +792,190 @@ pub struct PostSplitInput<'i> {
     pub differ: &'i dyn Differ,
 }
 
-/// `postSplitReconcile(input)`: the per-file read+compute is a PURE
-/// per-file map (see the module docs) so it runs on the rayon pool in
-/// [`crate::par::map_ordered`]'s input-order pattern — plain data out,
-/// results back in ledger order — and the cross-file half (the ledger
-/// patches, the stale counts, the trail, the claim totals, the changed
-/// list, the renames) is re-joined serially below in that same order.
-pub fn post_split_reconcile(input: PostSplitInput<'_>) -> PostSplitResult {
-    let mut result = PostSplitResult::default();
-    if input.disabled {
-        return result;
+/// What the per-file half reads: the ledger's files and how many
+/// statements each holds, the two trees, and the rules.
+pub struct FileReads<'i> {
+    pub files: Vec<String>,
+    pub statements: HashMap<String, usize>,
+    pub read_fresh: ReadFile<'i>,
+    pub read_prior: ReadFile<'i>,
+    pub eligible: &'i Eligibility,
+    pub name_profile: NameProfile,
+    pub prior_names: std::sync::Arc<crate::rename::prior_names::PriorNameRule>,
+    pub differ: &'i dyn Differ,
+}
+
+impl<'i> FileReads<'i> {
+    /// The reads of one pass over `ledger`'s files.
+    pub fn of(
+        ledger: &SplitLedger,
+        trees: (ReadFile<'i>, ReadFile<'i>),
+        eligible: &'i Eligibility,
+        names: (NameProfile, &crate::rename::prior_names::PriorNameRule),
+        differ: &'i dyn Differ,
+    ) -> FileReads<'i> {
+        let mut statements: HashMap<String, usize> = HashMap::new();
+        for f in &ledger.order {
+            *statements.entry(f.clone()).or_insert(0) += 1;
+        }
+        FileReads {
+            files: ledger.files.clone(),
+            statements,
+            read_fresh: trees.0,
+            read_prior: trees.1,
+            eligible,
+            name_profile: names.0,
+            prior_names: std::sync::Arc::new(names.1.clone()),
+            differ,
+        }
     }
-    let PostSplitInput {
-        ledger,
-        read_fresh,
-        read_prior,
-        eligible,
-        name_profile,
-        prior_names,
-        disabled: _,
-        differ,
-    } = input;
-    let prior_names = std::sync::Arc::new(prior_names.clone());
-    let mut ledger_statements: HashMap<String, usize> = HashMap::new();
-    for f in &ledger.order {
-        *ledger_statements.entry(f.clone()).or_insert(0) += 1;
-    }
-    let files = ledger.files.clone();
-    let works: Vec<Option<FileWork>> = crate::par::map_ordered(&files, |file| {
+
+    fn one(&self, file: &str, denied: &Denied) -> Option<FileWork> {
         // The reads run on the worker: both trees are immutable here and
         // a file's texts are its per-item input.
-        let (Some(fresh), Some(prior)) = ((read_fresh)(file), (read_prior)(file)) else {
+        let (Some(fresh), Some(prior)) = ((self.read_fresh)(file), (self.read_prior)(file)) else {
             return None;
         };
-        let statements = ledger_statements.get(file).copied().unwrap_or(0);
+        let statements = self.statements.get(file).copied().unwrap_or(0);
         Some(reconcile_one_file(
             file,
             &fresh,
             &prior,
-            eligible,
-            (name_profile, &prior_names),
+            self.eligible,
+            FileRules {
+                profile: self.name_profile,
+                prior_names: &self.prior_names,
+                denied: denied.get(file),
+            },
             statements,
-            differ,
+            self.differ,
         ))
-    });
-    for (file, work) in files.iter().zip(works) {
-        let Some(work) = work else {
-            continue;
-        };
-        result.stats.considered += 1;
-        if work.outcome.corpus_gated {
-            result.stats.corpus_gated += 1;
-        }
-        if work.outcome.discarded {
-            result.stats.discarded += 1;
-        }
-        if let Some(error) = work.outcome.diff_failed {
-            result.stats.diff_failed += 1;
-            result
-                .first_diff_failure
-                .get_or_insert_with(|| (file.clone(), error));
-        }
-        if let Some(trail) = work.trail {
-            result.trail.push(trail);
-        }
-        crate::naming::driver::add_claims(&mut result.claims, &work.claims);
-        let Some(text) = work.outcome.text else {
-            continue;
-        };
-        let renames = work.outcome.renames;
-        result.changed.push((file.clone(), text));
-        result.stats.changed += 1;
-        patch_ledger(ledger, file, &renames);
-        result.stats.incoherent += count_stale(ledger, file, &renames);
-        result.renames.extend(renames);
     }
-    result
+}
+
+/// Every file's reconcile, nothing written yet: the proposal the
+/// stage's driver settles with the named text.
+pub struct Reconciled {
+    files: Vec<String>,
+    works: Vec<Option<FileWork>>,
+}
+
+/// The per-file half: a PURE per-file map (see the module docs), run on
+/// the rayon pool in [`crate::par::map_ordered`]'s input-order pattern —
+/// plain data out, results in ledger file order.
+pub fn reconcile_files(reads: &FileReads<'_>, denied: &Denied) -> Reconciled {
+    let works = crate::par::map_ordered(&reads.files, |file| reads.one(file, denied));
+    Reconciled {
+        files: reads.files.clone(),
+        works,
+    }
+}
+
+impl Reconciled {
+    /// Reconcile `again` once more, now with `denied`; every other
+    /// file's result stands.
+    pub fn redo(&mut self, reads: &FileReads<'_>, denied: &Denied, again: &BTreeSet<String>) {
+        let at: Vec<usize> = (0..self.files.len())
+            .filter(|&i| again.contains(&self.files[i]))
+            .collect();
+        let redone = crate::par::map_ordered(&at, |&i| reads.one(&self.files[i], denied));
+        for (i, work) in at.into_iter().zip(redone) {
+            self.works[i] = work;
+        }
+    }
+
+    /// Ship `file` as the split wrote it: its renames are dropped, what
+    /// the pass recorded stays.
+    pub fn drop_renames(&mut self, file: &str) {
+        let at = self.files.iter().position(|f| f == file);
+        if let Some(work) = at.and_then(|i| self.works[i].as_mut()) {
+            work.outcome.text = None;
+            work.outcome.renames.clear();
+            work.outcome.discarded = true;
+        }
+    }
+
+    fn outcomes(&self) -> impl Iterator<Item = (&str, &FileOutcome)> {
+        let works = self.files.iter().zip(&self.works);
+        works.filter_map(|(file, work)| Some((file.as_str(), &work.as_ref()?.outcome)))
+    }
+
+    /// The rewritten files, in ledger order.
+    pub fn texts(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.outcomes()
+            .filter_map(|(file, outcome)| Some((file, outcome.text.as_deref()?)))
+    }
+
+    /// Every proposed rename, in ledger file order.
+    pub fn renames(&self) -> Vec<PostSplitRename> {
+        let rewritten = self.outcomes().filter(|(_, o)| o.text.is_some());
+        rewritten.flat_map(|(_, o)| o.renames.clone()).collect()
+    }
+
+    /// Record what became of each renamed binding's export key.
+    pub fn set_keys(&mut self, key_of: &dyn Fn(&PostSplitRename) -> ExportKey) {
+        for work in self.works.iter_mut().flatten() {
+            for rename in &mut work.outcome.renames {
+                rename.key = key_of(rename);
+            }
+        }
+    }
+
+    /// The cross-file half, serially in ledger file order so the outputs
+    /// equal a serial run's by construction: the ledger patches, the
+    /// stale counts, the trail, the claim totals, the changed list and
+    /// the renames.
+    pub fn join(self, ledger: &mut SplitLedger) -> PostSplitResult {
+        let mut result = PostSplitResult::default();
+        for (file, work) in self.files.iter().zip(self.works) {
+            let Some(work) = work else {
+                continue;
+            };
+            result.stats.considered += 1;
+            if work.outcome.corpus_gated {
+                result.stats.corpus_gated += 1;
+            }
+            if work.outcome.discarded {
+                result.stats.discarded += 1;
+            }
+            if let Some(error) = work.outcome.diff_failed {
+                result.stats.diff_failed += 1;
+                result
+                    .first_diff_failure
+                    .get_or_insert_with(|| (file.clone(), error));
+            }
+            if let Some(trail) = work.trail {
+                result.trail.push(trail);
+            }
+            crate::naming::driver::add_claims(&mut result.claims, &work.claims);
+            let Some(text) = work.outcome.text else {
+                continue;
+            };
+            let renames = work.outcome.renames;
+            result.changed.push((file.clone(), text));
+            result.stats.changed += 1;
+            result.stats.incoherent += patch_ledger(ledger, file, &renames);
+            result.renames.extend(renames);
+        }
+        result
+    }
+}
+
+/// `postSplitReconcile(input)`: every file reconciled and joined, with
+/// nothing denied. The stage's driver runs the two halves itself, with
+/// the named text between them.
+pub fn post_split_reconcile(input: PostSplitInput<'_>) -> PostSplitResult {
+    if input.disabled {
+        return PostSplitResult::default();
+    }
+    let reads = FileReads::of(
+        input.ledger,
+        (input.read_fresh, input.read_prior),
+        input.eligible,
+        (input.name_profile, input.prior_names),
+        input.differ,
+    );
+    reconcile_files(&reads, &Denied::new()).join(input.ledger)
 }
 
 #[cfg(test)]

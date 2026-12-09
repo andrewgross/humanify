@@ -154,17 +154,23 @@ fn reconcile_and_carry_match_the_ts() {
         crate::toolchain::BundleLayout::SingleWrapperFunction,
     )
     .unwrap();
-    assert_eq!(carry.code.as_deref(), fx["carry"]["code"].as_str());
+    // The recorded run left a top-level rename out of the bundle
+    // (`alphaNew` stayed, the file said `alpha`). The bundle now takes
+    // every rename whose export key is not stuck, so the two agree.
+    let recorded = fx["carry"]["code"].as_str().unwrap();
+    assert_eq!(
+        carry.code.as_deref(),
+        Some(recorded.replace("alphaNew", "alpha").as_str())
+    );
     assert_eq!(
         carry.carried as u64,
-        fx["carry"]["carried"].as_u64().unwrap()
+        fx["carry"]["carried"].as_u64().unwrap() + 1
     );
-    let abstained: Vec<Value> = carry
-        .abstained
-        .iter()
-        .map(|(r, n)| serde_json::json!([r, n]))
-        .collect();
-    assert_eq!(Value::Array(abstained), fx["carry"]["abstained"]);
+    assert_eq!(
+        fx["carry"]["abstained"],
+        serde_json::json!([["top-level-would-move-an-export-key", 1]])
+    );
+    assert!(carry.abstained.is_empty() && carry.refused.is_empty());
 }
 
 #[test]
@@ -242,7 +248,7 @@ fn a_non_ascii_identifier_is_left_intact() {
 /// order, so the pin cannot pass vacuously.
 /// The scenario for the determinism pin below: six files rename
 /// `Rb`→`value` (top-level: patches emitNames AND nameToFiles), three
-/// rename `Xq`→`total` inside a function (locator paths, no patch), one
+/// rename `Xq`→`total` inside a function (it patches its own slot), one
 /// is a rename chain (`Rb`→`value`, `value`→`total`), one is identical
 /// to its prior (empty diff),
 /// one is missing its prior (skipped) and one is missing its fresh text
@@ -306,20 +312,27 @@ fn scramble_scenario() -> (HashMap<String, String>, HashMap<String, String>, Str
     .to_vec();
     sorted.sort_unstable();
     let quoted: Vec<String> = sorted.iter().map(|f| format!("\"{f}\"")).collect();
-    let emit_names: Vec<String> = sorted
+    // One ledger slot per statement of each file, in file order: the
+    // a-files hold a declaration and a use, the others one statement.
+    let slots = |f: &str| -> Vec<&'static str> {
+        match f {
+            f if f.starts_with("src/a") => vec!["\"Rb\"", "null"],
+            f if f.starts_with("src/b") => vec!["\"f,Xq\""],
+            "src/c.js" | "src/g.js" => vec!["null", "null"],
+            "src/d.js" => vec!["null"],
+            _ => vec!["\"f\""],
+        }
+    };
+    let order: Vec<String> = sorted
         .iter()
-        .map(|f| match *f {
-            f if f.starts_with("src/a") => "\"Rb\"".to_string(),
-            f if f.starts_with("src/b") => "\"f,Xq\"".to_string(),
-            "src/c.js" | "src/d.js" | "src/g.js" => "null".to_string(),
-            _ => "\"f\"".to_string(),
-        })
+        .flat_map(|f| slots(f).into_iter().map(move |_| format!("\"{f}\"")))
         .collect();
-    let emit_indexes: Vec<String> = (0..sorted.len()).map(|i| i.to_string()).collect();
+    let emit_names: Vec<&str> = sorted.iter().flat_map(|f| slots(f)).collect();
+    let emit_indexes: Vec<String> = (0..order.len()).map(|i| i.to_string()).collect();
     let ledger_text = format!(
         "{{\"version\":1,\"files\":[{}],\"nameToFiles\":{{\"Rb\":[\"src/a0.js\",\"src/a1.js\",\"src/a2.js\",\"src/a3.js\",\"src/a4.js\",\"src/a5.js\"],\"Xq\":[\"src/b0.js\",\"src/b1.js\",\"src/b2.js\"]}},\"order\":[{}],\"hashes\":[],\"emitHashes\":[],\"emitNames\":[{}],\"hashVersion\":3,\"emitIndexes\":[{}]}}",
         quoted.join(","),
-        quoted.join(","),
+        order.join(","),
         emit_names.join(","),
         emit_indexes.join(",")
     );
@@ -417,7 +430,7 @@ fn results_are_byte_identical_under_scrambled_completion_order() {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect::<String>(),
-        "2aed7c5501302f66fddae4c7a1a7d19c49e6a7d6926acd03b0fc49f2612b3958",
+        "29ae0aa4cd537ae3bb302071875c59bc1b67d5a41aa7b70cd9ff1a9809294ecc",
         "the patched ledger's bytes"
     );
     assert_eq!(result.stats.considered, 11, "one per file with both texts");
@@ -567,4 +580,105 @@ fn a_clean_reconcile_has_no_diff_warning() {
     });
     assert_eq!(result.stats.diff_failed, 0);
     assert_eq!(super::diff_failure_warning(&result), None);
+}
+
+/// Two functions of one file have a parameter of one name, and the
+/// previous file gives only the first another: the ledger's names of the
+/// second statement are left as they are.
+#[test]
+fn a_rename_patches_the_ledger_names_of_its_own_statement_only() {
+    let text = |first: &str| {
+        format!(
+            "function one({first}) {{\n  return {first}.id;\n}}\nfunction two(request) {{\n  return request.name;\n}}\n"
+        )
+    };
+    let (fresh, prior) = (text("request"), text("artifactSlug"));
+    let mut ledger = ledger(
+        "{\"version\":1,\"files\":[\"src/a.js\"],\"nameToFiles\":{\"one\":[\"src/a.js\"],\"request\":[\"src/a.js\",\"src/a.js\"],\"two\":[\"src/a.js\"]},\"order\":[\"src/a.js\",\"src/a.js\"],\"hashes\":[],\"emitHashes\":[],\"emitNames\":[\"one,request\",\"request,two\"],\"hashVersion\":3,\"emitIndexes\":[0,1]}",
+    );
+    let read_fresh = |_: &str| Some(fresh.clone());
+    let read_prior = |_: &str| Some(prior.clone());
+    let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
+    let result = post_split_reconcile(PostSplitInput {
+        name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
+        ledger: &mut ledger,
+        read_fresh: &read_fresh,
+        read_prior: &read_prior,
+        eligible: &eligible,
+        disabled: false,
+        differ: &gnu_diff,
+    });
+    assert_eq!(result.changed, [("src/a.js".to_string(), prior.clone())]);
+    assert_eq!(
+        ledger.emit_names,
+        [
+            Some("artifactSlug,one".to_string()),
+            Some("request,two".to_string())
+        ]
+    );
+    let homes = |name: &str| {
+        let all = ledger.name_to_files.0.iter();
+        all.filter(|(k, _)| k == name)
+            .map(|(_, v)| v.len())
+            .sum::<usize>()
+    };
+    assert_eq!((homes("request"), homes("artifactSlug")), (1, 1));
+    assert_eq!(result.stats.incoherent, 0);
+}
+
+/// A rename the named text refused is denied to its file: the file's
+/// reconcile leaves that binding and still restores the others.
+#[test]
+fn a_denied_rename_is_left_out_of_the_files_reconcile() {
+    let text = |a: &str, b: &str| {
+        format!(
+            "function one({a}) {{\n  return {a}.id;\n}}\nfunction two({b}) {{\n  return {b}.name;\n}}\n"
+        )
+    };
+    let (fresh, prior) = (text("obj", "item"), text("entity", "record"));
+    let ledger = ledger(
+        "{\"version\":1,\"files\":[\"src/a.js\"],\"nameToFiles\":{},\"order\":[\"src/a.js\",\"src/a.js\"],\"hashes\":[],\"emitHashes\":[],\"emitNames\":[\"obj,one\",\"item,two\"],\"hashVersion\":3,\"emitIndexes\":[0,1]}",
+    );
+    let read_fresh = |_: &str| Some(fresh.clone());
+    let read_prior = |_: &str| Some(prior.clone());
+    let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
+    let reads = super::FileReads::of(
+        &ledger,
+        (&read_fresh, &read_prior),
+        &eligible,
+        (
+            crate::rename::name_profile::NameProfile::Bun,
+            &crate::rename::prior_names::PriorNameRule::NoPrior,
+        ),
+        &gnu_diff,
+    );
+    let mut proposal = super::reconcile_files(&reads, &super::Denied::new());
+    let names = |p: &super::Reconciled| -> Vec<(String, String)> {
+        let renames = p.renames();
+        renames
+            .into_iter()
+            .map(|r| (r.from_name, r.to_name))
+            .collect()
+    };
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        names(&proposal),
+        [pair("obj", "entity"), pair("item", "record")]
+    );
+    let mut denied = super::Denied::new();
+    denied
+        .entry("src/a.js".to_string())
+        .or_default()
+        .insert(pair("obj", "entity"));
+    proposal.redo(
+        &reads,
+        &denied,
+        &["src/a.js".to_string()].into_iter().collect(),
+    );
+    assert_eq!(names(&proposal), [pair("item", "record")]);
+    let texts: Vec<(&str, &str)> = proposal.texts().collect();
+    assert_eq!(texts, [("src/a.js", text("obj", "record").as_str())]);
+    proposal.drop_renames("src/a.js");
+    assert!(proposal.renames().is_empty() && proposal.texts().next().is_none());
 }

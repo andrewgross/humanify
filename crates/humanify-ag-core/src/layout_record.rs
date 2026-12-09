@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::place::ledger::FossilLedgerModule;
 
+pub mod agree;
 pub mod ledger_view;
 pub mod write;
 

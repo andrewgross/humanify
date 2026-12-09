@@ -123,7 +123,7 @@ fn iife_module<'a>(e: &'a Expression<'a>) -> Option<InlineModule<'a>> {
 }
 
 /// The statements of a function or block-bodied arrow.
-fn function_body<'a>(e: &'a Expression<'a>) -> Option<&'a [Statement<'a>]> {
+pub(crate) fn function_body<'a>(e: &'a Expression<'a>) -> Option<&'a [Statement<'a>]> {
     match unparen(e) {
         Expression::FunctionExpression(f) => Some(f.body.as_ref()?.statements.as_slice()),
         Expression::ArrowFunctionExpression(a) => arrow_body(a),

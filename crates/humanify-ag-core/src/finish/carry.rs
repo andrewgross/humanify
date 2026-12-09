@@ -2,12 +2,18 @@
 //!
 //! `.humanify/humanified.js` is the NEXT release's prior; without the carry
 //! the tree and the bundle disagree by exactly the post-split renames.
-//! A TOP-LEVEL rename is carried only when the tree's export key moved
-//! with it ([`super::export_names`]); otherwise the bundle and the key
-//! would disagree. A rename is located by the ledger's `emitIndexes` (file slot →
-//! bundle statement) and its `nameOrdinal` among same-named declarations
-//! in that statement; everything abstains rather than guesses, and the
-//! rewrite must re-parse to the same structural signature.
+//! Every rename is carried or REFUSED, with the reason: the stage's
+//! driver takes a refused rename back out of its file
+//! ([`super::driver::reconcile_post_split`]), so no binding has one name
+//! in the tree and another here. Refused: a rename whose file still
+//! exports the binding under its old key ([`super::export_names`]), one
+//! that cannot be located, and one the bundle's scopes refuse. A
+//! binding the file names by itself (a library import) is neither: the
+//! bundle has no such name. A rename is located by the ledger's
+//! `emitIndexes` (file slot → bundle statement) and its `nameOrdinal`
+//! among same-named declarations in that statement; nothing is guessed,
+//! and a rewrite that re-parses to another structural signature carries
+//! nothing.
 
 use humanify_ag_model::ordered::bump;
 use std::collections::{BTreeMap, HashMap};
@@ -25,7 +31,7 @@ use crate::rename::validated::scopes::BScopeId;
 use crate::rename::validated::{RenameRequest, RenameState, TrailSpec};
 use crate::trail::Anchor;
 
-use super::reconcile::{PostSplitRename, ident_at, statement_of, substitution_text};
+use super::reconcile::{ExportKey, PostSplitRename, ident_at, statement_of, substitution_text};
 use super::relink::parse_or_err;
 use super::vendor_inherit::file_signature;
 
@@ -40,6 +46,11 @@ pub struct CarryResult {
     pub carried: usize,
     /// Reason → count, in first-occurrence order.
     pub abstained: Vec<(String, usize)>,
+    /// The renames the bundle did not take: index into the renames
+    /// given, and why. A binding the file names by itself is not here.
+    pub refused: Vec<(usize, String)>,
+    /// Renames of bindings the files name by themselves.
+    pub per_file: usize,
     /// The validated renames' claim counters (run-wide).
     pub claims: crate::rename::validated::RenameClaimStats,
 }
@@ -86,17 +97,37 @@ pub(crate) fn wrapper_body(
         .collect())
 }
 
-/// One located rename: its bundle statement index.
+/// One located rename: its place among the renames given and its bundle
+/// statement index.
 struct Target<'r> {
+    index: usize,
     rename: &'r PostSplitRename,
     stmt: usize,
+}
+
+impl CarryResult {
+    fn refuse(&mut self, index: usize, reason: &str) {
+        bump(&mut self.abstained, reason);
+        self.refused.push((index, reason.to_string()));
+    }
+
+    /// Every rename refused for one reason: the bundle as a whole could
+    /// not take them.
+    fn refuse_all(&mut self, renames: &[PostSplitRename], reason: &str) {
+        self.refused.clear();
+        for (index, _) in renames.iter().enumerate().filter(|(_, r)| !r.per_file) {
+            self.refused.push((index, reason.to_string()));
+        }
+        set(&mut self.abstained, reason, self.refused.len());
+        self.carried = 0;
+    }
 }
 
 fn resolve_targets<'r>(
     renames: &'r [PostSplitRename],
     ledger: &SplitLedger,
     body_len: usize,
-    abstained: &mut Vec<(String, usize)>,
+    result: &mut CarryResult,
 ) -> Vec<Target<'r>> {
     let order = &ledger.order;
     let mut slots: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -105,13 +136,17 @@ fn resolve_targets<'r>(
     }
     let indexes = ledger.emit_indexes.as_ref();
     let mut targets = Vec::new();
-    for rename in renames {
-        if rename.top_level && !rename.key_moved {
-            bump(abstained, "top-level-would-move-an-export-key");
+    for (index, rename) in renames.iter().enumerate() {
+        if rename.per_file {
+            result.per_file += 1;
+            continue;
+        }
+        if rename.key == ExportKey::Stuck {
+            result.refuse(index, "export-key-did-not-move");
             continue;
         }
         let Some((body_ordinal, _)) = rename.locator else {
-            bump(abstained, "no-locator");
+            result.refuse(index, "no-locator");
             continue;
         };
         let slot = slots
@@ -119,19 +154,21 @@ fn resolve_targets<'r>(
             .and_then(|s| s.get(body_ordinal))
             .copied();
         let (Some(slot), Some(indexes)) = (slot, indexes) else {
-            bump(
-                abstained,
-                if indexes.is_some() {
-                    "slot-out-of-range"
-                } else {
-                    "ledger-has-no-emit-indexes"
-                },
-            );
+            let reason = if indexes.is_some() {
+                "slot-out-of-range"
+            } else {
+                "ledger-has-no-emit-indexes"
+            };
+            result.refuse(index, reason);
             continue;
         };
         match indexes.get(slot).filter(|i| **i < body_len) {
-            Some(&stmt) => targets.push(Target { rename, stmt }),
-            None => bump(abstained, "bundle-index-out-of-range"),
+            Some(&stmt) => targets.push(Target {
+                index,
+                rename,
+                stmt,
+            }),
+            None => result.refuse(index, "bundle-index-out-of-range"),
         }
     }
     targets
@@ -197,8 +234,8 @@ fn occurrences_of(
     Some(subs)
 }
 
-/// Carry `renames` into the bundle text. On an `Err` the caller skips
-/// the carry. `layout` is the
+/// Carry `renames` into the bundle text. On an `Err` (the bundle does
+/// not parse) nothing was carried. `layout` is the
 /// run's bundle layout (the toolchain's P9 piece): it says where the
 /// bundle's top-level statements are.
 pub fn carry_renames_into_bundle(
@@ -217,11 +254,11 @@ pub fn carry_renames_into_bundle(
     let body = match wrapper_body(layout, ingest.program, ingest.semantic(), order_len) {
         Ok(body) => body,
         Err(reason) => {
-            set(&mut result.abstained, reason, renames.len());
+            result.refuse_all(renames, reason);
             return Ok(result);
         }
     };
-    let targets = resolve_targets(renames, ledger, body.len(), &mut result.abstained);
+    let targets = resolve_targets(renames, ledger, body.len(), &mut result);
     let mut state = RenameState::for_replay(ingest.semantic(), Anchor::Shipped);
     let decls = bundle_declarations(&state, &body);
     let lines = DiffLines::new(bundle);
@@ -240,7 +277,7 @@ pub fn carry_renames_into_bundle(
             .and_then(|list| list.get(ordinal))
             .map(|(_, s)| *s);
         let Some(binding) = scope.and_then(|s| state.get_binding(s, &r.from_name)) else {
-            bump(&mut result.abstained, "binding-not-found");
+            result.refuse(target.index, "binding-not-found");
             continue;
         };
         let scope = scope.expect("found above");
@@ -253,7 +290,7 @@ pub fn carry_renames_into_bundle(
             &text_lines,
             &shorthand_keys,
         ) else {
-            bump(&mut result.abstained, "occurrence-not-in-text");
+            result.refuse(target.index, "occurrence-not-in-text");
             continue;
         };
         let attempt = state.attempt_validated_rename(
@@ -269,7 +306,7 @@ pub fn carry_renames_into_bundle(
         );
         if !attempt.applied {
             let reason = attempt.reason.map_or("", |x| x.as_str());
-            bump(&mut result.abstained, &format!("rename-rejected:{reason}"));
+            result.refuse(target.index, &format!("rename-rejected:{reason}"));
             continue;
         }
         subs.extend(occurrences);
@@ -283,8 +320,8 @@ pub fn carry_renames_into_bundle(
     let code = apply_substitutions(&owned, &subs);
     let baseline = file_signature(bundle);
     if baseline.is_none() || file_signature(&code) != baseline {
-        set(&mut result.abstained, "rewrite-unsound", result.carried);
-        result.carried = 0;
+        result.abstained.clear();
+        result.refuse_all(renames, "rewrite-unsound");
         return Ok(result);
     }
     result.code = Some(code);

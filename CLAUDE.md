@@ -138,7 +138,7 @@ cargo dev eval score <label>            # cold scored run of the binary
 cargo dev eval neutrality <ref>         # byte-identity gate for should-change-nothing edits
 cargo dev diff label <from-tree> <to-tree> <from-input-dir> <to-input-dir> [out.json]   # one label per changed line
 cargo dev eval walk <from>..<to> --walk-dir D   # a real version walk; its report flags the hops to read
-cargo dev layout check <tree> [<previous-tree>]   # a tree's layout record held against the tree and its previous tree
+cargo dev layout check <tree> [<previous-tree>]   # a tree's layout record held against the tree and its previous tree; one name per binding in the files, the bundle and the record
 cargo dev library score <label> --index D --rule agreement|structural   # library naming P/R on a frozen corpus
 ```
 

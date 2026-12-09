@@ -87,7 +87,8 @@ pub fn class_of(reason: RejectionReason) -> ReaskClass {
         | RejectionReason::CaptureInSubtree
         | RejectionReason::LibraryPlaced
         | RejectionReason::PriorLeftover
-        | RejectionReason::PriorInitName => ReaskClass::Unrecoverable,
+        | RejectionReason::PriorInitName
+        | RejectionReason::NamedTextRefused => ReaskClass::Unrecoverable,
     }
 }
 

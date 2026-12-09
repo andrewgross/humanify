@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
+use humanify_ag_core::layout_record::agree::{Between, Disagreement, name_agreement};
 use humanify_ag_core::layout_record::ledger_view::ledger_of;
 use humanify_ag_core::layout_record::{
     FileEntry, FunctionId, LAYOUT_PATH, Layout, Match, Row, Unit, checksum,
@@ -263,6 +264,57 @@ fn text_files(tree: &Path) -> Result<Files, String> {
     Ok(files.iter().map(|(p, b)| (p.clone(), lines(b))).collect())
 }
 
+/// One name per binding: the split files, the named text and the
+/// record's `names` held against each other
+/// (`humanify_ag_core::layout_record::agree`).
+fn check_names(tree: &Path, layout: &Layout) -> Vec<Failure> {
+    // default: a file that cannot be read is absent, and the check lists it
+    #[allow(clippy::disallowed_methods)]
+    let text_of = |path: &str| std::fs::read_to_string(tree.join(path)).ok();
+    let agreement = name_agreement(layout, &text_of);
+    let place = |d: &Disagreement| match d.between {
+        Between::FileAndNamedText => format!(
+            "{} line {}: the file says `{}`, the named text `{}`",
+            d.file, d.line, d.in_file, d.other
+        ),
+        Between::RecordAndNamedText => {
+            format!("{} line {}: the record says `{}`", d.file, d.line, d.other)
+        }
+    };
+    let of = |between| {
+        let all = agreement.disagreements.iter();
+        all.filter(|d| d.between == between).collect::<Vec<_>>()
+    };
+    let mut out = Vec::new();
+    for (between, what) in [
+        (
+            Between::FileAndNamedText,
+            "statement(s) whose names differ between the split file and the named text",
+        ),
+        (
+            Between::RecordAndNamedText,
+            "statement(s) whose recorded names the named text does not declare",
+        ),
+    ] {
+        let found = of(between);
+        if let Some(first) = found.first() {
+            out.push(Failure {
+                count: found.len(),
+                what: what.to_string(),
+                first: place(first),
+            });
+        }
+    }
+    if let Some(first) = agreement.unread.first() {
+        out.push(Failure {
+            count: agreement.unread.len(),
+            what: "file(s) of the record that are missing or do not parse".to_string(),
+            first: first.clone(),
+        });
+    }
+    out
+}
+
 /// A tree's layout held against the tree and, when given, the previous
 /// tree. `Err`: the tree or a layout could not be read.
 pub fn check_tree(tree: &Path, previous: Option<&Path>) -> Result<Checked, String> {
@@ -271,7 +323,9 @@ pub fn check_tree(tree: &Path, previous: Option<&Path>) -> Result<Checked, Strin
     let previous = previous
         .as_ref()
         .map(|(text, layout)| (text.as_str(), layout));
-    Ok(check(&layout, &text_files(tree)?, previous))
+    let mut checked = check(&layout, &text_files(tree)?, previous);
+    checked.failures.extend(check_names(tree, &layout));
+    Ok(checked)
 }
 
 /// Do two trees' layout records hold the same split memory? Trees

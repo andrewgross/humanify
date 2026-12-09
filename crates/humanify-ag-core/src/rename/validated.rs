@@ -80,6 +80,9 @@ pub enum RejectionReason {
     /// wrapper's module says it is that module
     /// ([`crate::rename::prior_names::InitNameHold`]).
     PriorInitName,
+    /// The named text refused this very rename: the split file keeps
+    /// the binding's name ([`crate::finish::reconcile::Denied`]).
+    NamedTextRefused,
 }
 
 impl RejectionReason {
@@ -98,6 +101,7 @@ impl RejectionReason {
             RejectionReason::LibraryPlaced => "library-placed",
             RejectionReason::PriorLeftover => "prior-leftover",
             RejectionReason::PriorInitName => "prior-init-name",
+            RejectionReason::NamedTextRefused => "named-text-refused",
         }
     }
 }
@@ -896,6 +900,13 @@ impl RenameState {
         self.trail.prior_names.rule = rule;
     }
 
+    /// The renames `(from, to)` this state's carrying tiers are refused
+    /// because the named text did not take them
+    /// ([`crate::finish::reconcile::Denied`]).
+    pub fn refuse_renames(&mut self, denied: std::sync::Arc<BTreeSet<(String, String)>>) {
+        self.trail.prior_names.denied = denied;
+    }
+
     /// Which prior init names this state's lazy-init wrappers may carry
     /// ([`InitNameHold`]); the wrappers are found by where the text
     /// declares them. Every later pass state built from this one's trail
@@ -966,6 +977,13 @@ impl RenameState {
             return None;
         }
         let carry = &mut self.trail.prior_names;
+        let denied = |pairs: &BTreeSet<(String, String)>| {
+            let pair = (request.old_name.to_string(), request.new_name.to_string());
+            pairs.contains(&pair)
+        };
+        if !carry.denied.is_empty() && denied(&carry.denied) {
+            return Some(RejectionReason::NamedTextRefused);
+        }
         if carry.rule.refuses(request.new_name) {
             carry.refused.note(request.old_name, request.new_name);
             return Some(RejectionReason::PriorLeftover);
