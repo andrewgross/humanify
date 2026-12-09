@@ -24,6 +24,7 @@
 
 pub(crate) mod babel;
 mod call_needs;
+mod startup;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -47,6 +48,7 @@ use super::entry_order::{ENTRY_MARKER, pinned_entry_order};
 use super::import_alias::{ImportAliases, ImportScope, PriorImportAliases, build_import_aliases};
 use super::load_order::LoadOrderFacts;
 use super::paths::compute_relative_import_path;
+use super::startup_place::{PriorStartup, StartupCounts};
 
 use babel::{
     WriteKind, classify_write, delete_of, is_bare_callee, is_load_time_site, is_shorthand_value,
@@ -143,6 +145,10 @@ pub struct RunnableInput<'a, 's> {
     /// The prior tree's entry order (paths, [`super::entry_order`]):
     /// effect-free files keep their prior place in `index.js`.
     pub prior_entry: Option<&'s [String]>,
+    /// Where the prior tree's files hold their startup statements
+    /// ([`super::startup_place`]): a statement the input moved to
+    /// another startup function keeps its place.
+    pub prior_startup: Option<&'s PriorStartup>,
     /// `statementHash` / `statementAlignName` per bundle statement.
     pub bundle_hashes: &'s [String],
     pub bundle_names: &'s [Option<String>],
@@ -172,11 +178,55 @@ pub struct FileLines {
     /// run of lines the statement had in the bundle text that the file
     /// holds as one line (its start list, written to the load-order file).
     pub lifted: Vec<(usize, u32, u32)>,
+    /// The entries of `statements` that hold only some lines of their
+    /// statement: the pieces of a startup function written in pieces.
+    pub parts: Vec<PartLines>,
+}
+
+/// A piece of a startup function, as a file holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PartLines {
+    /// Which entry of the file's `statements` it is.
+    pub entry: usize,
+    /// The lines of the statement in the bundle text it holds: the
+    /// first (from 0) and how many.
+    pub first: u32,
+    pub count: u32,
+    /// The function it is written as; `None`: the startup function.
+    pub name: Option<String>,
+    /// Its place among the function's pieces, in the order they run.
+    pub nth: u32,
+    /// Its last statement is the call of the next piece.
+    pub calls_next: bool,
 }
 
 impl FileLines {
     pub fn total(&self) -> u32 {
         self.header_lines + self.statements.iter().map(|s| s.1).sum::<u32>()
+    }
+
+    /// Of a file that holds a startup function in pieces: per entry of
+    /// `statements`, which of the statements the file starts it is or
+    /// is a piece of (numbered in the order the file starts them), and
+    /// which piece. `None`: every entry is a whole statement.
+    pub fn pieces(&self) -> Option<Vec<(usize, u32)>> {
+        if self.parts.is_empty() {
+            return None;
+        }
+        let parts: HashMap<usize, &PartLines> = self.parts.iter().map(|p| (p.entry, p)).collect();
+        let later = |entry: usize| parts.get(&entry).is_some_and(|p| p.name.is_some());
+        let mut started: HashMap<usize, usize> = HashMap::new();
+        for (entry, (statement, _)) in self.statements.iter().enumerate() {
+            if !later(entry) {
+                let next = started.len();
+                started.insert(*statement, next);
+            }
+        }
+        let of_entry = |(entry, (statement, _)): (usize, &(usize, u32))| {
+            let piece = parts.get(&entry).map_or(0, |p| p.nth);
+            Some((*started.get(statement)?, piece))
+        };
+        self.statements.iter().enumerate().map(of_entry).collect()
     }
 }
 
@@ -201,6 +251,8 @@ pub struct RunnableTree {
     pub emit_hashes: Vec<String>,
     pub emit_names: Vec<Option<String>>,
     pub emit_indexes: Vec<usize>,
+    /// What the emit did with the startup statements.
+    pub startup: StartupCounts,
 }
 
 // ---------------------------------------------------------------------------
@@ -316,9 +368,9 @@ struct Plan<'a, 's> {
     lookup: HashMap<String, BindingId>,
 }
 
-/// The name and body of `var name = helper(() => { … })`: the shape of a
-/// lazily started module's init.
-fn init_body<'b, 'a>(statement: &'b Statement<'a>) -> Option<(&'b str, &'b [Statement<'a>])> {
+/// The name and the function of `var name = helper(function)`: the
+/// shape of a lazily started module's init.
+fn init_function<'b, 'a>(statement: &'b Statement<'a>) -> Option<(&'b str, &'b Expression<'a>)> {
     let Statement::VariableDeclaration(declaration) = statement else {
         return None;
     };
@@ -334,7 +386,14 @@ fn init_body<'b, 'a>(statement: &'b Statement<'a>) -> Option<(&'b str, &'b [Stat
     let [argument] = call.arguments.as_slice() else {
         return None;
     };
-    let body: &FunctionBody<'a> = match argument.as_expression()? {
+    let function = argument.as_expression()?;
+    matches!(call.callee, Expression::Identifier(_)).then_some((id.name.as_str(), function))
+}
+
+/// The name and body of `var name = helper(() => { … })`.
+fn init_body<'b, 'a>(statement: &'b Statement<'a>) -> Option<(&'b str, &'b [Statement<'a>])> {
+    let (name, function) = init_function(statement)?;
+    let body: &FunctionBody<'a> = match function {
         Expression::ArrowFunctionExpression(arrow) => match &arrow.body {
             oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => body,
             _ => return None,
@@ -342,7 +401,7 @@ fn init_body<'b, 'a>(statement: &'b Statement<'a>) -> Option<(&'b str, &'b [Stat
         Expression::FunctionExpression(function) => function.body.as_deref()?,
         _ => return None,
     };
-    matches!(call.callee, Expression::Identifier(_)).then_some((id.name.as_str(), &body.statements))
+    Some((name, &body.statements))
 }
 
 /// The load-order file's name in the metadata folder.
@@ -1546,8 +1605,10 @@ impl Plan<'_, '_> {
     fn assemble_file(
         &self,
         file: usize,
-        stmt_idxs: &[usize],
+        entries: &[startup::Entry],
     ) -> Result<(String, FileLines), EmitError> {
+        let stmt_idxs: Vec<usize> = entries.iter().map(|e| e.stmt).collect();
+        let stmt_idxs = stmt_idxs.as_slice();
         let path = self.input.files[file].as_str();
         let mut header: Vec<String> = self.directives.clone();
         if let Some(exps) = self.exports.get(&file) {
@@ -1580,9 +1641,9 @@ impl Plan<'_, '_> {
         for decl in lazy_reqs {
             header.push(lazy_require_line(self.ns(file, decl)?, &rel(decl)));
         }
-        let mut body: Vec<String> = Vec::with_capacity(stmt_idxs.len());
-        for &idx in stmt_idxs {
-            body.push(self.stmt_text(idx)?);
+        let mut body: Vec<String> = Vec::with_capacity(entries.len());
+        for entry in entries {
+            body.push(self.entry_text(entry)?);
         }
         if header.is_empty() {
             self.neutralize_leading_string(stmt_idxs, &mut body);
@@ -1598,10 +1659,12 @@ impl Plan<'_, '_> {
                 .zip(&body)
                 .map(|(idx, text)| (*idx, line_count(text)))
                 .collect(),
-            lifted: stmt_idxs
+            lifted: entries
                 .iter()
-                .filter_map(|idx| self.lifted_lines(*idx))
+                .filter(|e| e.starts())
+                .filter_map(|e| self.lifted_lines(e.stmt))
                 .collect(),
+            parts: self.part_lines(entries),
         };
         let sections: Vec<String> = [header, body]
             .into_iter()
@@ -2145,7 +2208,8 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
     plan.load_time_call_needs = plan.load_time_call_needs();
     plan.settle_load_order()?;
     plan.adopt_prior_entry_order();
-    let by_file = ordered_indexes_by_file(&plan);
+    let mut by_file = ordered_indexes_by_file(&plan);
+    let (entries, startup) = plan.entries_by_file(&mut by_file)?;
     let (emit_hashes, emit_names, emit_indexes) = record_emitted_layout(&plan, &by_file);
     let layout = || EmittedLayout {
         emit_hashes: emit_hashes.clone(),
@@ -2167,17 +2231,18 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
         taken.insert(plan.load_order.1.clone());
     }
     let entry = pick_free_file("index.js", &taken);
-    let idxs_of: HashMap<usize, &[usize]> =
-        by_file.iter().map(|(f, v)| (*f, v.as_slice())).collect();
+
     let mut files = Vec::with_capacity(input.files.len() + 2);
     let mut lines = Vec::with_capacity(input.files.len());
     for (f, path) in input.files.iter().enumerate() {
-        let idxs = idxs_of.get(&f).copied().unwrap_or(&[]);
+        let of_file = entries.get(&f).map_or(&[][..], Vec::as_slice);
         // -- the emitted layout is recorded (recordEmittedLayout ran) ------
-        let (content, file_lines) = plan.assemble_file(f, idxs).map_err(|reason| EmitDecline {
-            reason,
-            layout: Some(Box::new(layout())),
-        })?;
+        let (content, file_lines) =
+            plan.assemble_file(f, of_file)
+                .map_err(|reason| EmitDecline {
+                    reason,
+                    layout: Some(Box::new(layout())),
+                })?;
         files.push((path.clone(), content));
         lines.push(file_lines);
     }
@@ -2199,6 +2264,7 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
         emit_hashes,
         emit_names,
         emit_indexes,
+        startup,
     })
 }
 

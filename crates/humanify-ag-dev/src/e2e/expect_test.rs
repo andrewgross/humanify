@@ -106,6 +106,7 @@ fn expect() -> Expect {
         assets: None,
         stays: None,
         same_lines: None,
+        same_order: None,
         together_after: None,
         apart_after: None,
         placement: None,
@@ -380,5 +381,55 @@ fn together_failures_name_a_pair_in_two_files_and_a_marker_no_file_holds() {
     assert_eq!(
         together_failures(&[pair("GAUGE#", "METER#")], &f),
         vec!["split: no file holds \"METER#\""]
+    );
+}
+
+#[test]
+fn same_order_passes_markers_one_file_holds_in_the_listed_order_in_both_trees() {
+    let fresh = files(&[(
+        "src/a.js",
+        "x = \"A-MARK\";\ny = \"B-MARK\";\nz = \"C-MARK\";",
+    )]);
+    let next = files(&[(
+        "src/a.js",
+        "x = \"A-MARK\";\nnext();\nfunction part() {\ny = \"B-MARK\";\n}\nz = \"C-MARK\";",
+    )]);
+    let lists = [vec!["A-MARK".to_string(), "B-MARK".into(), "C-MARK".into()]];
+    assert!(order_failures(&lists, &fresh, &next).is_empty());
+}
+
+#[test]
+fn same_order_names_a_marker_that_stands_before_the_one_listed_before_it() {
+    let fresh = files(&[("src/a.js", "x = \"A-MARK\";\ny = \"B-MARK\";")]);
+    let moved = files(&[("src/a.js", "y = \"B-MARK\";\nx = \"A-MARK\";")]);
+    let lists = [vec!["A-MARK".to_string(), "B-MARK".into()]];
+    assert_eq!(
+        order_failures(&lists, &fresh, &moved),
+        vec![
+            "hop: \"B-MARK\" stands before \"A-MARK\" in src/a.js (after the release), expected after it"
+        ]
+    );
+}
+
+#[test]
+fn same_order_names_markers_in_two_files_and_a_marker_no_file_holds() {
+    let fresh = files(&[("src/a.js", "x = \"A-MARK\";\ny = \"B-MARK\";")]);
+    let apart = files(&[
+        ("src/a.js", "x = \"A-MARK\";"),
+        ("src/b.js", "y = \"B-MARK\";"),
+    ]);
+    let lists = [vec!["A-MARK".to_string(), "B-MARK".into()]];
+    assert_eq!(
+        order_failures(&lists, &fresh, &apart),
+        vec![
+            "hop: \"A-MARK\" is in src/a.js and \"B-MARK\" in src/b.js (after the release), expected one file"
+        ]
+    );
+    assert_eq!(
+        order_failures(&lists, &Files::new(), &fresh),
+        vec![
+            "hop: no file holds \"A-MARK\" (before the release)",
+            "hop: no file holds \"B-MARK\" (before the release)"
+        ]
     );
 }

@@ -16,6 +16,8 @@
 #
 #   bun-chunk-parts/  the `parts` app, built like bun-chunks: chunks that
 #               each hold several source modules as plain module code.
+#   bun-chunk-rechunk/  the `rechunk` app, built the same way: v1.1.0
+#               makes Bun move a module out of a chunk into a new one.
 #
 # both built with `bun build src/main.js --target=bun --format=cjs`
 # (unminified) — Bun's CommonJS output, the `// @bun @bun-cjs` wrapper.
@@ -87,6 +89,18 @@ for ver in 1.0.0 1.1.0; do
   "$decompile" "$src/app" -o "$out" >/dev/null
 done
 
+# bun-chunk-rechunk: the rechunk app, the same build.
+for ver in 1.0.0 1.1.0; do
+  src="$scratch/rechunk-v$ver"
+  node "$here/source/gen.mjs" rechunk "$ver" "$src"
+  (cd "$src" && "$bun_bin" build src/main.js --compile --splitting --format esm --minify \
+    --outfile="$src/app" >/dev/null)
+  out="$fixtures/bun-chunk-rechunk/build/v$ver/build"
+  rm -rf "$out"
+  mkdir -p "$(dirname "$out")"
+  "$decompile" "$src/app" -o "$out" >/dev/null
+done
+
 for app in plain mixed lazy library; do
   for ver in 1.0.0 1.1.0; do
     sha256sum "$fixtures/$(fixture_of "$app")/build/v$ver/build/index.js" | sed "s|$fixtures/||"
@@ -97,4 +111,7 @@ for ver in 1.0.0 1.1.0; do
 done
 for ver in 1.0.0 1.1.0; do
   (cd "$fixtures" && sha256sum bun-chunk-parts/build/v$ver/build/*.js)
+done
+for ver in 1.0.0 1.1.0; do
+  (cd "$fixtures" && sha256sum bun-chunk-rechunk/build/v$ver/build/*.js)
 done

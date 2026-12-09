@@ -17,6 +17,7 @@ use super::{RunnableInput, emit_runnable_cjs, wrapper_view};
 use crate::emit::align::AlignSwitches;
 use crate::emit::import_alias::PriorImportAliases;
 use crate::emit::load_order::bundle_load_order_facts;
+use crate::emit::startup_place::{PriorFile, PriorFunction, PriorStartup, statement_key};
 use crate::ingest::Ingest;
 use crate::modules::wrapper::find_wrapper_function;
 use crate::rename::validated::scopes::BabelScopes;
@@ -76,6 +77,7 @@ fn replay(v: &Value) -> Result<(), String> {
         emit_names: &[],
         prior_aliases: prior_aliases.as_ref(),
         prior_entry: None,
+        prior_startup: None,
         bundle_hashes: &bundle_hashes,
         bundle_names: &names,
         facts: &facts,
@@ -190,6 +192,23 @@ fn emit_tree_with_priors(
     prior: Option<&PriorImportAliases>,
     prior_entry: Option<&[String]>,
 ) -> super::RunnableTree {
+    emit_tree_after(code, order, prior, prior_entry, None)
+}
+
+/// A previous tree: where its files hold their startup statements, and
+/// the statements each file holds, in written order.
+type After<'a> = (&'a PriorStartup, &'a [(String, Vec<usize>)]);
+
+/// The tree written after a tree whose files hold their startup
+/// statements as `prior_startup` says and their statements in the order
+/// `written` (per file, statement indexes).
+fn emit_tree_after(
+    code: &str,
+    order: &[&str],
+    prior: Option<&PriorImportAliases>,
+    prior_entry: Option<&[String]>,
+    after: Option<After<'_>>,
+) -> super::RunnableTree {
     let allocator = Allocator::default();
     let ingest = Ingest::parse(&allocator, code, "fixture.js");
     assert!(ingest.errors.is_empty(), "{:?}", ingest.errors);
@@ -211,6 +230,13 @@ fn emit_tree_with_priors(
         }
     }
     let names = vec![None; order.len()];
+    let mut emit_hashes = input.hashes.clone();
+    for (path, written) in after.map_or(&[][..], |a| a.1) {
+        let slots = (0..order.len()).filter(|slot| &order[*slot] == path);
+        for (slot, statement) in slots.zip(written) {
+            emit_hashes[slot].clone_from(&input.hashes[*statement]);
+        }
+    }
     emit_runnable_cjs(&RunnableInput {
         layout: crate::toolchain::BundleLayout::SingleWrapperFunction,
         code,
@@ -219,10 +245,11 @@ fn emit_tree_with_priors(
         wrapper: &view,
         files: &files,
         order: &order,
-        emit_hashes: &input.hashes,
+        emit_hashes: &emit_hashes,
         emit_names: &[],
         prior_aliases: prior,
         prior_entry,
+        prior_startup: after.map(|a| a.0),
         bundle_hashes: &input.hashes,
         bundle_names: &names,
         facts: &facts,
@@ -737,4 +764,238 @@ fn a_file_records_the_lines_its_start_list_gave_up() {
         file(&tree.files, "c.js").lines().count()
     );
     assert_eq!(c.lifted, [(3, 1, 2)]);
+}
+
+/// Two lazy modules and a caller: `a` holds three statements, or two
+/// when `n` took the middle one.
+fn startup_modules(a: &str, n: &str) -> (String, Vec<&'static str>) {
+    let mut code = String::from("(function (exports, require, module) {\n");
+    code.push_str("  var once = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n");
+    code.push_str("  var first, second, third;\n");
+    code.push_str(&format!("  var initN = once(() => {{\n{n}  }});\n"));
+    code.push_str(&format!("  var initA = once(() => {{\n{a}  }});\n"));
+    code.push_str("  initA();\n");
+    code.push_str("  console.log(first, second, third);\n");
+    let mut order = vec!["h.js", "h.js", "m.js", "m.js", "z.js", "z.js"];
+    for i in 0..55 {
+        code.push_str(&format!("  var pad{i:02} = {i};\n"));
+        order.push("h.js");
+    }
+    code.push_str("});\n");
+    (code, order)
+}
+
+const FIRST: &str = "    first = [\n      \"one\"\n    ];\n";
+const SECOND: &str = "    second = `two\n  lines`;\n";
+const THIRD: &str = "    third = second + \"three\";\n";
+
+/// What `m.js` of a tree records about its startup statements.
+fn startup_record(text: &str, functions: &[(&str, &str)]) -> PriorStartup {
+    let mut file = PriorFile::default();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some((name, init)) = functions.iter().find(|(name, _)| line.contains(*name)) else {
+            continue;
+        };
+        if !(line.starts_with("var ") || line.starts_with("function ")) {
+            continue;
+        }
+        file.functions.push(PriorFunction {
+            name: name.to_string(),
+            init: init.to_string(),
+            head: name == init,
+        });
+        let at = file.functions.len() - 1;
+        let mut statement = String::new();
+        while let Some(inner) = lines.next_if(|l| !l.starts_with('}')) {
+            statement.push_str(inner);
+            statement.push('\n');
+            if inner.ends_with(';') && !inner.contains("Part") && !inner.contains("loadOrder") {
+                file.statements
+                    .push((at, statement_key(statement.trim_end())));
+            }
+            if inner.ends_with(';') {
+                statement.clear();
+            }
+        }
+    }
+    [("m.js".to_string(), file)].into_iter().collect()
+}
+
+fn write_and_run(files: &[(String, String)], tag: &str) -> (bool, String, String) {
+    let dir = std::env::temp_dir().join(format!("humanify-startup-{}-{tag}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    for (path, content) in files {
+        let p = dir.join(path);
+        std::fs::create_dir_all(p.parent().expect("parent")).unwrap();
+        std::fs::write(p, content).unwrap();
+    }
+    let out = std::process::Command::new("node")
+        .arg(dir.join("index.js"))
+        .output()
+        .expect("node is on PATH (the gate, cargo dev check, needs it)");
+    std::fs::remove_dir_all(&dir).ok();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// A release in which `a`'s startup function holds `first`, `second`
+/// and `third`, and the next one, in which `n` took `second` and `a`
+/// starts `n` first: the first tree, what it records about `m.js`, and
+/// the next release's code and files.
+fn second_moved(third: &str) -> (super::RunnableTree, PriorStartup, String, Vec<&'static str>) {
+    let whole = [FIRST, SECOND, third].concat();
+    let (code, order) = startup_modules(&whole, "");
+    let before = emit_tree(&code, &order);
+    let record = startup_record(
+        file(&before.files, "m.js"),
+        &[("initA", "initA"), ("initN", "initN")],
+    );
+    let moved = ["    initN();\n", FIRST, third].concat();
+    let (code, order) = startup_modules(&moved, SECOND);
+    (before, record, code, order)
+}
+
+/// The input moved `second` from `a`'s startup function to `n`'s, which
+/// `a` starts first. Its text stays where it stood: `a` is cut there
+/// and goes on in a part it calls last, so each function still runs its
+/// statements in the input's order.
+#[test]
+fn a_statement_moved_to_another_startup_function_keeps_its_place() {
+    let (before, record, code, order) = second_moved(THIRD);
+    let before_m = file(&before.files, "m.js").to_string();
+    let plain = emit_tree(&code, &order);
+    let n_at = file(&plain.files, "m.js")
+        .find("second = `two")
+        .expect("second");
+    let a_at = file(&plain.files, "m.js").find("first = [").expect("first");
+    assert!(
+        n_at < a_at,
+        "without a previous tree the text follows the input"
+    );
+    let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    let m = file(&tree.files, "m.js");
+    let want = "var initA = (0, h.once)(() => {\n  (0, loadOrder.beforeA)();\n  h.first = [\n    \"one\"\n  ];\n  initAPart2();\n});\nvar initN = (0, h.once)(() => {\n  h.second = `two\n  lines`;\n});\nfunction initAPart2() {\n  h.third = h.second + \"three\";\n}\n";
+    assert!(m.ends_with(want), "m.js:\n{m}");
+    let kept: Vec<&str> = before_m.lines().filter(|l| l.starts_with("  h.")).collect();
+    let now: Vec<&str> = m.lines().filter(|l| l.starts_with("  h.")).collect();
+    assert_eq!(kept, now, "every statement line is where it was");
+    let (ok, stdout, stderr) = write_and_run(&tree.files, "moved");
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "[ 'one' ] two\n  lines two\n  linesthree\n");
+    let (_, plain_out, _) = write_and_run(&plain.files, "plain");
+    assert_eq!(stdout, plain_out);
+}
+
+/// The next run reads the cut tree and writes the same file.
+#[test]
+fn a_cut_startup_function_is_written_the_same_on_the_next_run() {
+    let (before, record, code, order) = second_moved(THIRD);
+    let cut = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    let cut_m = file(&cut.files, "m.js");
+    let record = startup_record(
+        cut_m,
+        &[
+            ("initAPart2", "initA"),
+            ("initA", "initA"),
+            ("initN", "initN"),
+        ],
+    );
+    assert_eq!(record["m.js"].functions.len(), 3, "{record:?}");
+    let again = emit_tree_after(&code, &order, None, None, Some((&record, &cut.layout)));
+    assert_eq!(file(&again.files, "m.js"), cut_m);
+}
+
+/// The record of a cut file says which lines of the function each piece
+/// holds, and the lines add up to the file.
+#[test]
+fn a_cut_startup_function_records_the_lines_of_each_piece() {
+    let (before, record, code, order) = second_moved(THIRD);
+    let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    let m = tree.lines.iter().find(|l| l.path == "m.js").unwrap();
+    assert_eq!(
+        m.total() as usize,
+        file(&tree.files, "m.js").lines().count()
+    );
+    assert_eq!(m.statements, [(3, 7), (2, 4), (3, 3)]);
+    let parts: Vec<_> = m
+        .parts
+        .iter()
+        .map(|p| (p.entry, p.first, p.count, p.name.as_deref(), p.calls_next))
+        .collect();
+    assert_eq!(
+        parts,
+        [(0, 0, 5, None, true), (2, 5, 1, Some("initAPart2"), false)]
+    );
+    assert_eq!(m.lifted, [(3, 1, 1)]);
+    // `a` is the first statement the file starts and `n` the second;
+    // the last entry is the second piece of `a`.
+    assert_eq!(m.pieces(), Some(vec![(0, 0), (1, 0), (0, 1)]));
+    let whole = tree.lines.iter().find(|l| l.path == "h.js").unwrap();
+    assert_eq!(whole.pieces(), None);
+    assert_eq!(
+        tree.layout.iter().find(|l| l.0 == "m.js").unwrap().1,
+        [3, 2]
+    );
+    let counts = tree.startup;
+    assert_eq!(
+        (counts.files, counts.functions_in_pieces, counts.pieces),
+        (1, 1, 2)
+    );
+    assert_eq!(counts.files_held_by_load_order, 0);
+}
+
+/// A startup function is written whole when a plain function would
+/// change what its body means: it reads `this` or `arguments` (through
+/// an inner arrow too), returns from its own body, or declares a
+/// variable there that a later statement of the body may read.
+#[test]
+fn a_startup_function_a_plain_function_would_change_is_not_cut() {
+    let thirds = [
+        "    third = this;\n",
+        "    third = () => arguments;\n",
+        "    if (first) {\n      return;\n    }\n",
+        "    var local = first;\n",
+    ];
+    for third in thirds {
+        let (before, record, code, order) = second_moved(third);
+        let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+        let plain = emit_tree(&code, &order);
+        assert_eq!(
+            file(&tree.files, "m.js"),
+            file(&plain.files, "m.js"),
+            "{third}"
+        );
+    }
+    // The same statements with one a plain function leaves alone: cut.
+    let third = "    third = function () {\n      return this;\n    };\n";
+    let (before, record, code, order) = second_moved(third);
+    let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    assert!(file(&tree.files, "m.js").contains("function initAPart2() {"));
+}
+
+/// The file starts `n` itself while it loads, so `n`'s startup function
+/// has to stand before that line and cannot follow `a`'s first piece.
+/// The file is then written as without a previous tree.
+#[test]
+fn a_file_whose_load_needs_another_order_is_written_as_it_is() {
+    let whole = [FIRST, SECOND, THIRD].concat();
+    let (code, order) = startup_modules(&whole, "");
+    let before = emit_tree(&code, &order);
+    let record = startup_record(
+        file(&before.files, "m.js"),
+        &[("initA", "initA"), ("initN", "initN")],
+    );
+    let moved = [FIRST, THIRD].concat();
+    let (code, mut order) = startup_modules(&moved, SECOND);
+    let code = code.replace("  var initA = ", "  initN();\n  var initA = ");
+    order.insert(3, "m.js");
+    let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    let plain = emit_tree(&code, &order);
+    assert_eq!(file(&tree.files, "m.js"), file(&plain.files, "m.js"));
+    assert_eq!(tree.startup.files_held_by_load_order, 1);
+    assert_eq!(tree.startup.files, 0);
 }

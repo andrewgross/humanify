@@ -332,10 +332,19 @@ input bytes each output line came from. Labels fall into six groups:
   order with it in the input too (from 2.1.248 Bun reorders the statements
   of a chunk between versions, and the pipeline prints them in input order).
   Any other stretch it changed order with is code the input moved to
-  another chunk; one crossing with code that stayed in another chunk makes
-  the line `moved-in-file`. Code that itself changed chunk and is printed
-  in the same file at another position is `moved-in-file` too: the pipeline
-  chose that position. `input-regrouped`: the
+  another chunk, or code of another chunk that it had to pass on the way:
+  that code stands between it and a stretch of its own file it changed
+  order with (in the from tree) and is on the same side of that stretch in
+  both trees. Any other crossing with code that stayed in another chunk
+  makes the line `moved-in-file`. A stretch the diff keeps no line of (kept as
+  the line it is on the other side) is in no order the diff kept, so it is
+  not why another stretch is in the diff: a stretch that changed order
+  with a stretch the diff keeps a line of is judged by those stretches
+  alone (card version 6). Code that itself
+  changed chunk and is printed in the same file at another position is
+  `moved-in-file` too: the pipeline chose that position (since exp289 a
+  startup statement keeps its place when its chunk's startup function is
+  in the same file, `emit::startup_place`). `input-regrouped`: the
   line has the same text in another file, and the input has its statement
   in another module (the layout record's `modules` list says which module
   declares a statement's names; two modules of two versions are the same

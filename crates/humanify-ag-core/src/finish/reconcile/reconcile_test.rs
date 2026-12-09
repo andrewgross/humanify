@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use super::{PostSplitInput, post_split_reconcile};
+use super::{PostSplitInput, WrittenStatement, post_split_reconcile};
 use crate::finish::carry::carry_renames_into_bundle;
 use crate::place::ledger::SplitLedger;
 use crate::rename::eligibility::Eligibility;
@@ -119,6 +119,7 @@ fn reconcile_and_carry_match_the_ts() {
         eligible: &eligible,
         disabled: false,
         differ: &gnu_diff,
+        pieces: &HashMap::new(),
     });
     let changed: HashMap<String, String> = result.changed.iter().cloned().collect();
     assert_eq!(changed, files(&fx["changed"]));
@@ -187,6 +188,7 @@ fn the_kill_switch_does_nothing() {
         eligible: &eligible,
         disabled: true,
         differ: &gnu_diff,
+        pieces: &HashMap::new(),
     });
     assert_eq!(result.stats.considered, 0);
     assert!(result.changed.is_empty());
@@ -216,6 +218,7 @@ fn a_non_ascii_identifier_is_left_intact() {
         eligible: &eligible,
         disabled: false,
         differ: &gnu_diff,
+        pieces: &HashMap::new(),
     });
     assert_eq!(
         result.changed,
@@ -379,6 +382,7 @@ fn scramble_run(
         eligible: &eligible,
         disabled: false,
         differ: &gnu_diff,
+        pieces: &HashMap::new(),
     });
     (result, written(&ledger))
 }
@@ -496,6 +500,7 @@ fn a_rename_chain_carries_the_binding_the_tree_renamed() {
         eligible: &eligible,
         disabled: false,
         differ: &gnu_diff,
+        pieces: &HashMap::new(),
     });
     // The tree took the chain: the file now reads exactly as the prior.
     assert_eq!(
@@ -526,6 +531,78 @@ fn a_rename_chain_carries_the_binding_the_tree_renamed() {
     );
 }
 
+/// A startup function written in pieces is one statement of the bundle.
+/// A rename inside a later piece is located in that statement, its name
+/// counted over the pieces in the order they run: here the later piece
+/// stands first in the file and holds the second `value` of the bundle's
+/// statement.
+#[test]
+fn a_rename_in_a_piece_of_a_startup_function_is_carried_to_its_statement() {
+    let part = |name: &str| {
+        format!(
+            "function initAPart2() {{\n  {{\n    let {name} = p + 2;\n    h({name});\n  }}\n}}\n"
+        )
+    };
+    let head = |name: &str| {
+        format!(
+            "var initA = once(() => {{\n  {{\n    let value = p + 9;\n    k(value);\n  }}\n  {{\n    let {name} = p + 1;\n    g({name});\n  }}\n  initAPart2();\n}});\n"
+        )
+    };
+    let other = "var other = 2;\n";
+    let fresh = format!("{}{}{other}", part("value"), head("Rb"));
+    let prior = format!("{}{}{other}", part("total"), head("count"));
+    let mut ledger = ledger(
+        "{\"version\":1,\"files\":[\"a.js\"],\"nameToFiles\":{},\"order\":[\"a.js\",\"a.js\"],\"hashes\":[\"h0\",\"h1\"],\"emitHashes\":[\"h0\",\"h1\"],\"emitNames\":[\"initA\",\"other\"],\"hashVersion\":3,\"emitIndexes\":[0,1]}",
+    );
+    let read_fresh = |_: &str| Some(fresh.clone());
+    let read_prior = |_: &str| Some(prior.clone());
+    let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
+    let written = |statement, piece| WrittenStatement { statement, piece };
+    let pieces: HashMap<String, Vec<WrittenStatement>> = [(
+        "a.js".to_string(),
+        vec![written(0, 1), written(0, 0), written(1, 0)],
+    )]
+    .into_iter()
+    .collect();
+    let result = post_split_reconcile(PostSplitInput {
+        name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
+        ledger: &mut ledger,
+        read_fresh: &read_fresh,
+        read_prior: &read_prior,
+        eligible: &eligible,
+        disabled: false,
+        differ: &gnu_diff,
+        pieces: &pieces,
+    });
+    assert_eq!(result.changed, vec![("a.js".to_string(), prior.clone())]);
+    let mut located: Vec<_> = result
+        .renames
+        .iter()
+        .map(|r| (r.from_name.as_str(), r.locator))
+        .collect();
+    located.sort();
+    assert_eq!(located, vec![("Rb", Some((0, 0))), ("value", Some((0, 1)))]);
+    let body = |first: &str, second: &str| {
+        format!(
+            "  var initA = once(() => {{\n    {{\n      let value = p + 9;\n      k(value);\n    }}\n    {{\n      let {first} = p + 1;\n      g({first});\n    }}\n    {{\n      let {second} = p + 2;\n      h({second});\n    }}\n  }});\n  var other = 2;\n"
+        )
+    };
+    let bundle = format!("(function () {{\n{}}})();\n", body("Rb", "value"));
+    let carry = carry_renames_into_bundle(
+        &bundle,
+        &ledger,
+        &result.renames,
+        crate::toolchain::BundleLayout::SingleWrapperFunction,
+    )
+    .unwrap();
+    assert_eq!(carry.carried, 2);
+    assert_eq!(
+        carry.code.as_deref(),
+        Some(format!("(function () {{\n{}}})();\n", body("count", "total")).as_str())
+    );
+}
+
 /// Audit R3: a `diff` that fails (cannot start under EAGAIN/ENOMEM, exits
 /// 2, or runs past its deadline) used to be counted as a parse discard —
 /// a silent hole in the reconcile. It is counted on its own, its first
@@ -549,6 +626,7 @@ fn a_failed_diff_is_counted_apart_from_discards_and_warned() {
         eligible: &eligible,
         disabled: false,
         differ: &differ,
+        pieces: &HashMap::new(),
     });
     assert_eq!(result.stats.considered, 2);
     assert_eq!(result.stats.diff_failed, 2);
@@ -577,6 +655,7 @@ fn a_clean_reconcile_has_no_diff_warning() {
         eligible: &eligible,
         disabled: false,
         differ: &gnu_diff,
+        pieces: &HashMap::new(),
     });
     assert_eq!(result.stats.diff_failed, 0);
     assert_eq!(super::diff_failure_warning(&result), None);
@@ -608,6 +687,7 @@ fn a_rename_patches_the_ledger_names_of_its_own_statement_only() {
         eligible: &eligible,
         disabled: false,
         differ: &gnu_diff,
+        pieces: &HashMap::new(),
     });
     assert_eq!(result.changed, [("src/a.js".to_string(), prior.clone())]);
     assert_eq!(

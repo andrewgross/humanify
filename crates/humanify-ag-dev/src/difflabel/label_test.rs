@@ -455,6 +455,72 @@ fn truth_of(from: &str, to: &str) -> Truth {
     )
 }
 
+const FOUR_SWAPPED: &str = "function b(y){return y*2}function a(x){return x+1}function c(z){return z-3}function d(w){return w/4}";
+const DELTA: &str = "function delta(w) {\n  return w / 4;\n}\n";
+
+/// The input swapped `a` and `b` and the output followed. The pipeline
+/// also printed `d` first, which the input kept last. The diff charges
+/// every line of `a` and of `d`: `d` is then in no order the diff kept,
+/// so it is not why `a` is charged.
+#[test]
+fn a_unit_the_diff_charges_whole_does_not_make_a_reordered_unit_the_pipelines() {
+    let rows = |order: [u32; 4]| {
+        let [first, second, third, fourth] = order;
+        format!(r#"{{"src/m.js":[[1,0,{first}],[4,0,{second}],[7,0,{third}],[10,0,{fourth}]]}}"#)
+    };
+    let from = tree(
+        &[("src/m.js", &format!("{ALPHA_BETA_GAMMA}{DELTA}"))],
+        &rows([0, 25, 50, 75]),
+    );
+    let to = tree(
+        &[("src/m.js", &format!("{DELTA}{BETA_ALPHA_GAMMA}"))],
+        &rows([75, 0, 25, 50]),
+    );
+    let truth = truth_of(FOUR, FOUR_SWAPPED);
+    let plain = Labeller::new(&truth, &from, &to);
+    assert_eq!(plain.label(false, "src/m.js", 2), Label::MovedInFile);
+    let lines =
+        |to_side: bool, first: u32| (first..first + 3).map(move |l| (to_side, "src/m.js", l));
+    let charged = lines(false, 1)
+        .chain(lines(false, 10))
+        .chain(lines(true, 1))
+        .chain(lines(true, 7));
+    let labeller = Labeller::new(&truth, &from, &to).charging(charged);
+    assert_eq!(labeller.label(false, "src/m.js", 2), Label::InputReordered);
+    assert_eq!(labeller.label(true, "src/m.js", 8), Label::InputReordered);
+    assert_eq!(labeller.label(false, "src/m.js", 11), Label::MovedInFile);
+    assert_eq!(labeller.label(true, "src/m.js", 2), Label::MovedInFile);
+}
+
+/// As above, but the diff pairs the closing line of `d` in the from tree
+/// with another closing line of the to tree. No line of `d` is kept as
+/// the line it is on the other side, so `d` is still in no kept order.
+#[test]
+fn a_line_the_diff_pairs_with_another_line_keeps_no_order_of_its_unit() {
+    let rows = |order: [u32; 4]| {
+        let [first, second, third, fourth] = order;
+        format!(r#"{{"src/m.js":[[1,0,{first}],[4,0,{second}],[7,0,{third}],[10,0,{fourth}]]}}"#)
+    };
+    let from = tree(
+        &[("src/m.js", &format!("{ALPHA_BETA_GAMMA}{DELTA}"))],
+        &rows([0, 25, 50, 75]),
+    );
+    let to = tree(
+        &[("src/m.js", &format!("{DELTA}{BETA_ALPHA_GAMMA}"))],
+        &rows([75, 0, 25, 50]),
+    );
+    let truth = truth_of(FOUR, FOUR_SWAPPED);
+    let of = |to_side: bool, lines: &[u32]| -> Vec<(bool, &'static str, u32)> {
+        lines.iter().map(|l| (to_side, "src/m.js", *l)).collect()
+    };
+    // From: all of `a` and the first two lines of `d`. To: all of `d`
+    // and the first two lines of `a`.
+    let charged = [of(false, &[1, 2, 3, 10, 11]), of(true, &[1, 2, 3, 7, 8])].concat();
+    let labeller = Labeller::new(&truth, &from, &to).charging(charged.into_iter());
+    assert_eq!(labeller.label(false, "src/m.js", 2), Label::InputReordered);
+    assert_eq!(labeller.label(false, "src/m.js", 11), Label::MovedInFile);
+}
+
 #[test]
 fn a_unit_the_input_reordered_and_the_output_followed_is_input_reordered() {
     let rows = r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]]}"#;

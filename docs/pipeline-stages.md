@@ -203,6 +203,36 @@ file; a long run of new statements between two files becomes a file of its
 own, named by its first function; a short run joins the neighbour it reads
 more of. A cold run has no paired statements and is unchanged.
 
+Stage 12 writes a startup function in PIECES when the input moved some of
+its statements to another startup function of the same output file
+(`emit::startup_place`, written by `emit::cjs::startup`). The chunk linker
+gathers every load-time statement of an input chunk in one startup
+function; when Bun moves code to another chunk, the statements that run
+at load go to that chunk's startup function, and their text used to move
+with them (a new chunk's function stood at the head of the file). Each
+startup statement is now written where the previous tree's file has it:
+the function that held it is cut there, the other function's text takes
+the place, and the first function goes on in a part (`function
+initNamePart2() { … }`) that the piece before it calls as its last
+statement. Every startup function still runs its own statements in the
+input's order, one piece after the other, so the load is the input's by
+construction; a part is a function declaration, which is hoisted, and the
+startup functions themselves (`var init = helper(() => …)`) keep an order
+the load allows (`emit::load_order`), else the file is written as before.
+A statement is known by its text, else by the name it sets; a statement
+that changed order inside the function or part it stood in follows the
+input, and one the input moved past a cut keeps its place as a part of
+its own; a
+startup function that reads `this` or `arguments`, returns, or declares
+something in its body is never cut. A part keeps its name while its first
+kept statement stands in it. The previous places are read from the
+previous tree's layout record and files, where a later piece is a unit of
+kind `initPart` (its `of` is the position of the statement it is a piece
+of, so the one-name-per-binding check reads a function in pieces as the
+one statement it is) and the call of the next piece one of kind `nextPart`.
+Without a previous tree nothing is cut. `.humanify/placement-stats.json`
+counts it under `startupPlaces`.
+
 Four stages sit _after_ placement and are easy to forget when reasoning about
 output, because they run once the tree looks finished:
 
@@ -214,7 +244,10 @@ output, because they run once the tree looks finished:
 - **post-split reconcile** (`finish::reconcile`) — renames inside split
   files, after every prompt. Deterministic; this is why a draw-pinned A/B is
   licensed to measure it. A file's renames are a proposal until the bundle
-  has taken them.
+  has taken them. It tells the carry where a rename stands by the file's
+  statements; in a file that holds a startup function in pieces it reads
+  which statement each written entry is a piece of
+  (`emit::cjs::FileLines::pieces`).
 - **carry into bundle** (`finish::carry`) — writes those names into
   `.humanify/humanified.js`, which becomes the NEXT release's prior. Every
   rename is carried or refused: a parameter or a local, a top-level binding
