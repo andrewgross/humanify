@@ -183,14 +183,15 @@ fn prior_inits(prior: &PriorFile) -> Vec<usize> {
 struct Seen<'a> {
     /// Per statement: the previous statement it is.
     claims: &'a [Option<usize>],
-    /// Per statement: the previous startup function it stood in.
+    /// Per statement: the previous function it stood in (a startup
+    /// function or a later part of one).
     origins: Vec<Option<usize>>,
 }
 
 impl Seen<'_> {
     /// The statements whose previous place is kept: per previous
-    /// startup function, a longest run of statements in rising previous
-    /// order.
+    /// function (a startup function or one of its parts), a longest run
+    /// of statements in rising previous order.
     fn anchors(&self) -> Vec<bool> {
         let mut kept = vec![false; self.claims.len()];
         let mut classes: Vec<usize> = self.origins.iter().flatten().copied().collect();
@@ -311,7 +312,7 @@ impl<'a> Reading<'a> {
         let mut at = 0;
         for init in inits {
             let own = &claims[at..at + init.statements.len()];
-            let origin = |claim: &Option<usize>| claim.map(|c| prior_init[prior.statements[c].0]);
+            let origin = |claim: &Option<usize>| claim.map(|c| prior.statements[c].0);
             let seen = Seen {
                 claims: own,
                 origins: own.iter().map(origin).collect(),

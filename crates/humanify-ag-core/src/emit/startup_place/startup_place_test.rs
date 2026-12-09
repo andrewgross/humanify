@@ -145,6 +145,55 @@ fn a_cut_tree_is_written_the_same_again() {
     );
 }
 
+/// A part that stands before the text of the statements that run
+/// before it (its statements came from a function that is gone, and kept
+/// that function's place) is written there again on the next run.
+#[test]
+fn a_part_that_stands_out_of_running_order_stays_where_it_is() {
+    let before = prior(&[
+        ("initAPart2", "initA", &["p = 1;", "q = 2;"]),
+        ("initA", "initA", &["a = 1;"]),
+        ("initAPart3", "initA", &["b = 2;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[("initA", &["a = 1;", "p = 1;", "q = 2;", "b = 2;"])];
+    assert_eq!(
+        shown(now, &before),
+        [vec![
+            "initAPart2[1..3]>initAPart3".to_string(),
+            "initA[0..1]>initAPart2".to_string(),
+            "initAPart3[3..4]".to_string(),
+        ]]
+    );
+}
+
+/// A statement the input moved past a cut, to run among another part's
+/// statements, keeps its text's place: it becomes a part of its own.
+#[test]
+fn a_statement_the_input_moved_past_a_cut_keeps_its_place() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;", "big = 2;"]),
+        ("initN", "initN", &["n = 1;"]),
+        ("initAPart2", "initA", &["c = 3;", "d = 4;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initA", &["a = 1;", "c = 3;", "big = 2;", "d = 4;"]),
+        ("initN", &["n = 1;"]),
+    ];
+    let got = shown(now, &before);
+    assert_eq!(
+        got[0],
+        ["initA[0..1]>initAPart2", "initAPart3[2..3]>initAPart4"]
+    );
+    assert_eq!(
+        got[1],
+        [
+            "initN[0..1]",
+            "initAPart2[1..2]>initAPart3",
+            "initAPart4[3..4]"
+        ]
+    );
+}
+
 #[test]
 fn a_part_keeps_its_name_when_another_cut_comes_before_it() {
     let before = prior(&[

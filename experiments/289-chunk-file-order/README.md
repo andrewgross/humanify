@@ -9,7 +9,97 @@ from a swap the input made (label cards are `scorerVersion` 6). Measured
 with the stub model on the real previous trees of the stored walk
 (`/work/mini-286/init3`, 2.1.270 to 2.1.278). No real-model run was made.
 One rule was built on a guess and taken back (see "A rule that was taken
-back"). Branch `exp289-chunk-file-order`, cut from main at 6960d464a.
+back"). Branch `exp289-chunk-file-order`, cut from main at 6960d464a; main
+(exp290) was merged in at 62daa45a5. A real-model walk of 23cc72470 was
+then run by the coordinator; its result and what was changed after it are
+in the next section, which is newer than everything below it.
+
+## The first real-model walk, and what it changed
+
+`/work/mini-286/order` (23cc72470, 2.1.270 to 2.1.278, 9 of 9 trees boot)
+against `/work/mini-286/init3` (main 6960d464a), both labelled with the
+branch tip's labeller. Lines outside `.humanify`, eight hops:
+
+| | main's walk | the branch's walk |
+| --- | ---: | ---: |
+| all changed lines | 246,803 | 240,840 |
+| real | 191,197 | 190,945 |
+| kept | 13,047 | 13,096 |
+| input-moved | 25,853 | 26,668 |
+| noise | 14,421 | 7,862 |
+| `moved-in-file` | 6,829 | 547 |
+| wiring / unknown | 915 / 1,370 | 907 / 1,362 |
+
+Two walks are two model draws and there are no bands, so differences of
+a few hundred lines prove nothing. The fall of `moved-in-file` is in the
+files and of the size the stub runs showed.
+
+**Noise as first labelled ROSE, to 19,214 (`moved-in-file` 11,899).**
+Those cards were made with a harness built before the labeller's second
+rule (d2a5ed569, "a crossing that follows from a swap the input made").
+Without that rule every statement Bun reorders inside a chunk whose
+startup function is in pieces reads as moved by the pipeline, because it
+passes the other chunks' text that stands in the cuts. The test that
+fails is the old `moved_with_chunk_leavers`: one crossing with a kept
+stretch of another chunk that stayed in its chunk.
+
+| hop | `moved-in-file`, first labels | with the tip's labeller | what is left |
+| --- | ---: | ---: | --- |
+| 2.1.272 → 2.1.273 | 2,571 | 20 | 13 a new chunk's statements taken from two places, 4 reordered by the input, 3 not classified |
+| 2.1.273 → 2.1.274 | 6,493 | 144 | 8 changed chunk, 4 small top-level look-alikes, 2 reordered, 130 not classified |
+| 2.1.274 → 2.1.275 | 2,571 | 123 | 50 a new chunk's statements taken from two places, 5 look-alikes, 68 not classified |
+| 2.1.275 → 2.1.276 | 48 | 48 | 46 a part put back in running order (below), 2 a look-alike |
+
+So 2,551, 6,349 and 2,448 lines were the labeller's limit (class i of the
+coordinator's question), none was a diff displacement the script could
+show (class ii), and the real pipeline moves (class iii) were the 13 and
+50 lines above, the 46 lines of the calm hop, and the lines the next
+paragraph is about.
+
+**Two real pipeline moves the walk showed.**
+
+- *A part was put back in running order one hop late.* At 2.1.275 a small
+  chunk was merged back into the main chunk. Its six statements kept
+  their text's place, as a part of the main chunk's startup function that
+  stands out of running order. At 2.1.276, a hop with almost no upstream
+  change, the rule read them as statements of the main chunk that were
+  out of order and moved them 363 lines to where they run
+  (`saveSkillHelp = …` and five more, `Part9` → `Part7`, 24 lines on each
+  side).
+- *A statement moved past a cut.* On 2.1.274 → 2.1.275 the branch's walk
+  has 872 more lines than main's. The statement followed under "The
+  second hop" below is in the real trees too: `fetchUrlTool = …`, 568
+  lines, in `initFileSystemOpsPart4` at 2.1.274 and in `Part3` at
+  2.1.275, with 1,490 lines of other chunks' startup text between the
+  two parts.
+
+Both have one cause: the rule kept one rising run of statements per
+previous startup FUNCTION, so a part's statements were held to the
+function's running order. It now keeps one rising run per previous
+function or PART (`startup_place`, `Seen::anchors`). A part that stands
+out of running order stays where it is, a new chunk's statements taken
+from two parts keep both places, and a statement the input moves past a
+cut keeps its place and becomes a part of its own.
+
+Stub runs on the branch walk's own real trees, the merged binary
+(62daa45a5) → this rule:
+
+| hop | all changed lines | real | input-moved | noise | `moved-in-file` | pieces in the tree | boot, layout check |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2.1.273 → 2.1.274 | 54,937 → 50,557 | 31,868 → 31,974 | 15,995 → 11,529 | 3,098 → 3,099 | 1,266 → 1,281 | 47 → 89 | OK |
+| 2.1.274 → 2.1.275 | 56,939 → 53,462 | 43,041 → 41,771 | 6,651 → 4,689 | 2,343 → 2,339 | 1,211 → 1,207 | 60 → 115 | OK |
+| 2.1.275 → 2.1.276 (calm) | 1,904 → 1,852 | 1,607 → 1,602 | 0 → 0 | 289 → 242 | 48 → 2 | 60 → 62 | OK |
+
+(About 1,100 of the `moved-in-file` lines of the first two hops are the
+stub-only block described under "Totals".) The price is pieces: a hop on
+which Bun reorders a chunk about doubles them, at about three lines a
+cut (`linker-changed` 103 → 224 and 206 → 362). Whether a file with 115
+small parts reads worse than a diff that is 6% longer is a judgement the
+numbers do not make. A real-model walk with this rule was not run.
+
+A tree with pieces written before the merge commit has no `of` on its
+later pieces and fails the layout check's one-name-per-binding rule; the
+runs above read such trees as previous trees without trouble.
 
 ## Totals
 
@@ -291,10 +381,11 @@ A startup statement is written where the previous tree's file has it.
    sets the same name (`x = …`, `file.x = …`).
 2. **What keeps its place.** Per previous startup function the statements
    came from, a longest run of them in rising previous order keeps its
-   place. A statement that changed order inside its function follows the
-   kept statement of that function before it, so a reorder inside one
-   chunk is printed in the input's order as before. A new statement
-   follows the statement before it.
+   place. Since the real-model walk the run is per previous function or
+   part: a statement that changed order inside the part it stood in
+   follows the kept statement of that part before it, and one the input
+   moved past a cut keeps its place. A new statement follows the
+   statement before it.
 3. **Pieces.** The file's startup statements are then in one order.
    Every run of statements of one function that also run one after the
    other is a piece. The first piece is the startup function itself, cut
@@ -459,12 +550,10 @@ build of the emit, and their tests passed when written.
   order there too, at about three wrapper lines a cut; exp284 counted 192
   to 456 statements out of order a hop. Not built: the file would gain
   hundreds of small functions a hop.
-- **A move inside the chunk across a cut.** A statement Bun moves inside
-  its chunk past a cut also passes the other chunks' text that stands in
-  the cut, so the line diff may hold the statement instead of the few
-  statements it passed. This is the second hop's cost above: 628 lines
-  (1.2%) on a hop where Bun reordered 6,000 lines of the main chunk. How
-  it adds up over a walk was not measured.
+- **A move inside the chunk across a cut** cost 628 lines on the second
+  stub hop and 872 on the real walk's 2.1.274 → 2.1.275. The rule added
+  after the walk keeps such a statement in place and pays in pieces
+  instead (see the top section).
 - **A statement edited and renamed at once** is a new statement and
   follows the statement before it.
 - **A chunk that is gone.** Statements of a previous startup function
