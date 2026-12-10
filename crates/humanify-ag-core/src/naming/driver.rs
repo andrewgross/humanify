@@ -698,6 +698,22 @@ restored from the prior are missing from this output; re-run it"
     )
 }
 
+/// [`NamingOutcome::reconcile_skipped_warning`]: the line for a
+/// reconcile that did not run, else for one the corpus gate stopped.
+fn reconcile_warning(
+    error: Option<&crate::naming::reconcile::step::StepError>,
+    run: Option<&PassRun<ReconcileResult>>,
+) -> Option<String> {
+    let gated = run.is_some_and(|r| r.result.prior_too_dissimilar);
+    let gated_line = || {
+        "WARNING: the prior-diff reconcile restored nothing (fewer than half the prior \
+text's lines are in this text) — names it would have restored before the split are restored \
+per file or missing"
+            .to_string()
+    };
+    (error.map(reconcile_skipped_warning)).or_else(|| gated.then(gated_line))
+}
+
 /// The placed modules' spans in the DEFERRED SWEEP's text: the
 /// prior-diff reconcile's folds when it re-rendered, else the era's
 /// generated-text coordinates (the texts are the same, so the same
@@ -1054,10 +1070,11 @@ impl NamingOutcome {
     /// when no prior ran or the prior bound anything at all. Observation
     /// only — nothing decides on this.
     /// The loud line for a prior-diff reconcile that was due and did not
-    /// run (audit R3): the prior's names it would have restored are
-    /// missing, so the output differs from a run where it ran. Print-only.
+    /// run (audit R3), or that the corpus gate stopped: the prior's names
+    /// it would have restored are missing, so the output differs from a
+    /// run where it ran. Print-only.
     pub fn reconcile_skipped_warning(&self) -> Option<String> {
-        self.reconcile_error.as_ref().map(reconcile_skipped_warning)
+        reconcile_warning(self.reconcile_error.as_ref(), self.reconcile.as_ref())
     }
 
     pub fn broken_prior_warning(&self) -> Option<String> {
