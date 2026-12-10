@@ -37,7 +37,8 @@ use crate::trail::Anchor;
 use super::carry::carry_renames_into_bundle;
 use super::library_names::{may_keep, names_in_use, split_js_files};
 use super::reconcile::{
-    ExportKey, PostSplitRename, locate_declaration, patch_ledger, rewrite_renamed_text,
+    ExportKey, PostSplitRename, Written, WrittenStatement, locate_declaration, patch_ledger,
+    rewrite_renamed_text,
 };
 use super::relink::parse_or_err;
 use super::vendor_inherit::file_signature;
@@ -133,14 +134,14 @@ pub struct Restored {
 }
 
 /// The file's text with its previous aliases back; None when none moved.
-/// `make_way`: the file's ledger statement count when a binding may make
+/// `make_way_in`: the file's written statements when a binding may make
 /// way for an alias, None when none may (an alias that needs one stays).
-pub fn restore_aliases_in_file(
+fn restore_aliases_in_file(
     file: &str,
     text: &str,
     prior_text: &str,
     (eligible, profile): (&Eligibility, NameProfile),
-    make_way_in: Option<usize>,
+    make_way_in: Option<Written<'_>>,
 ) -> Option<Restored> {
     let mut before: HashMap<String, String> = HashMap::new();
     for (module, alias) in parse_require_aliases(file, prior_text) {
@@ -200,10 +201,11 @@ pub fn restore_aliases_in_file(
     if file_signature(&rewritten).is_none_or(|s| Some(s) != file_signature(text)) {
         return None;
     }
-    let statements = make_way_in.unwrap_or_default();
+    let locate =
+        |start: u32| locate_declaration(state.view(), ingest.program, &lines, start, make_way_in?);
     let located = |m: MadeWay| PostSplitRename {
         file: file.to_string(),
-        locator: locate_declaration(state.view(), ingest.program, &lines, m.start, statements),
+        locator: locate(m.start),
         from_name: m.from,
         to_name: m.to,
         kind: "alias-restore",
@@ -271,23 +273,52 @@ impl NamedSide {
     }
 }
 
-/// Restore the aliases of every split file that has a previous copy;
-/// returns how many files changed. A binding that made way for an alias
+/// What the alias pass did over a tree.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AliasesRestored {
+    /// Files that took a previous alias back.
+    pub files: usize,
+    /// Bindings that made way for one, renamed in the bundle too.
+    pub made_way: usize,
+    /// Files done again with nothing making way: the bundle refused a
+    /// binding's new name.
+    pub refused: usize,
+}
+
+impl AliasesRestored {
+    /// The run report's line.
+    pub fn message(&self) -> String {
+        format!(
+            "Import aliases: {} file(s) took a previous alias back; {} binding(s) made way; \
+             {} file(s) done again with none making way (the bundle refused)",
+            self.files, self.made_way, self.refused
+        )
+    }
+}
+
+/// Restore the aliases of every split file that has a previous copy.
+/// A binding that made way for an alias
 /// is renamed in the bundle and the ledger as well; a file whose
 /// binding the bundle refuses is done again with nothing making way.
+/// `pieces`: per file that holds a startup function in pieces, its
+/// written statements.
 pub fn restore_import_aliases(
     tree: &mut OutputTree,
     files: &[&str],
     prior: &PriorFiles,
     (never_rename, profile): (NeverRename, NameProfile),
     layout: crate::toolchain::BundleLayout,
-) -> Result<usize, FileError> {
+    pieces: &HashMap<String, Vec<WrittenStatement>>,
+) -> Result<AliasesRestored, FileError> {
     let eligible = Eligibility::new(never_rename);
     let files = split_js_files(files);
     let mut named = NamedSide::of(tree, layout);
-    let statements = |file: &str| {
+    let written = |file: &str| {
         let ledger = &named.as_ref()?.ledger;
-        Some(ledger.order.iter().filter(|f| *f == file).count())
+        Some(Written {
+            ledger_statements: ledger.order.iter().filter(|f| *f == file).count(),
+            pieces: pieces.get(file).map(Vec::as_slice),
+        })
     };
     let reading: &OutputTree = tree;
     let one = |file: &&str, make_way: bool| {
@@ -295,7 +326,7 @@ pub fn restore_import_aliases(
             return Ok(None);
         };
         let text = reading.read_lossy(&reading.root().join(file))?;
-        let make_way = statements(file).filter(|_| make_way);
+        let make_way = written(file).filter(|_| make_way);
         let rules = (&eligible, profile);
         Ok::<_, FileError>(restore_aliases_in_file(
             file,
@@ -310,6 +341,7 @@ pub fn restore_import_aliases(
         works.push(work?);
     }
     let mut carried = None;
+    let mut done = AliasesRestored::default();
     loop {
         let made = works.iter().flatten().flat_map(|w| w.made_way.clone());
         let renames: Vec<PostSplitRename> = made.collect();
@@ -321,13 +353,13 @@ pub fn restore_import_aliases(
             carried = code;
             break;
         }
+        done.refused += refused.len();
         for (file, work) in files.iter().zip(works.iter_mut()) {
             if refused.contains(*file) {
                 *work = one(file, false)?;
             }
         }
     }
-    let mut changed = 0;
     for (file, work) in files.iter().zip(works) {
         let Some(work) = work else {
             continue;
@@ -336,11 +368,12 @@ pub fn restore_import_aliases(
             patch_ledger(&mut side.ledger, file, &work.made_way);
         }
         tree.put_rel(file, work.text);
-        changed += 1;
+        done.files += 1;
+        done.made_way += work.made_way.len();
     }
     if let (Some(side), Some(code)) = (named, carried) {
         tree.put(side.bundle_path, code);
         tree.put(side.ledger_path, side.ledger.to_json());
     }
-    Ok(changed)
+    Ok(done)
 }

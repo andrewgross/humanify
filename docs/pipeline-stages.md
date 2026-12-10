@@ -261,7 +261,11 @@ output, because they run once the tree looks finished:
   names a file gives by itself are left out: a library import
   (`finish::library_names`) and what the `using` rewrite adds. The pass
   that puts a previous import alias back (`finish::alias_restore`) follows
-  the same rule for a binding that makes way for the alias.
+  the same rule for a binding that makes way for the alias, and finds that
+  binding's bundle statement the way the reconcile does, pieces of a
+  startup function included. Its report line counts the files that took
+  an alias back, the bindings that made way and the files the bundle
+  refused.
 - **finish** (over the in-memory output tree; the shell writes it once) — scaffold, the vendor factory relink (bun and esbuild trees alike: the relink reads the one manifest format both adapters write), ledgers, eval stats. The relink has two answers for a vendor body's out-of-body references (finding #51/#60): recognized Bun interop helpers are bound from `.humanify/__bun-runtime.js`, and app-scope READS recorded by the unpack's scope plan are bridged — a lazy `require(<owner file>).<accessor>` splice through the live getter the emit was forced to export. Writes and non-statement-level bindings keep the factory in the app; nothing else may leave a free name in a vendor file.
 
 After those, the run's REPORTS are written, in this order: `--diagnostics`

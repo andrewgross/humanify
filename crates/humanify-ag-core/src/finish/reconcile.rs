@@ -521,24 +521,22 @@ fn declaration_index(
     out
 }
 
-/// The (bodyOrdinal, nameOrdinal) of the binding declared at `start` in
-/// a split file's text, against the file's ledger statements (the LAST
-/// `ledger_statements` of the body); `None` for a declaration above
-/// them. The ordinal counts the same-named declarations of the
-/// statement before it, as the bundle carry finds it.
+/// The (statement, nameOrdinal) of the binding declared at `start` in
+/// a split file's text, against the file's ledger statements; `None`
+/// for a declaration above them. The ordinal counts the same-named
+/// declarations of the statement before it, as the bundle carry finds
+/// it.
 pub(super) fn locate_declaration(
     view: &BabelScopes,
     program: &Program<'_>,
     lines: &DiffLines<'_>,
     start: u32,
-    ledger_statements: usize,
+    written: Written<'_>,
 ) -> Option<(usize, usize)> {
-    let header = program.body.len().checked_sub(ledger_statements)?;
+    let header = program.body.len().checked_sub(written.count())?;
     let decls = declaration_index(view, program, lines);
     let me = decls.iter().find(|d| d.start == start)?;
-    let before = |d: &&Decl| d.stmt == me.stmt && d.name == me.name && d.start < start;
-    let ordinal = decls.iter().filter(before).count();
-    me.stmt.checked_sub(header).map(|body| (body, ordinal))
+    written.place(header, &decls, me)
 }
 
 /// One parse of a file for [`locate_renames`]: its declarations.
@@ -551,12 +549,12 @@ struct DeclSide<'s, 'a> {
 /// Which ledger statement each statement of a written file is, and
 /// which piece of it.
 #[derive(Clone, Copy)]
-struct Written<'w> {
+pub(super) struct Written<'w> {
     /// The file's ledger statements: the last ones of its body.
-    ledger_statements: usize,
+    pub(super) ledger_statements: usize,
     /// Of a file that holds a startup function in pieces: every written
     /// statement, the pieces included.
-    pieces: Option<&'w [WrittenStatement]>,
+    pub(super) pieces: Option<&'w [WrittenStatement]>,
 }
 
 impl Written<'_> {
@@ -575,6 +573,20 @@ impl Written<'_> {
                 piece: 0,
             }),
         }
+    }
+
+    /// The ledger statement that declares `me` and how many declarations
+    /// of its name the statement holds before it, its pieces read in the
+    /// order they run.
+    fn place(&self, header: usize, decls: &[Decl], me: &Decl) -> Option<(usize, usize)> {
+        let mine = self.at(header, me.stmt)?;
+        let earlier = |d: &&Decl| {
+            let theirs = self.at(header, d.stmt);
+            theirs.is_some_and(|t| t.statement == mine.statement)
+                && d.name == me.name
+                && theirs.map(|t| (t.piece, d.start)) < Some((mine.piece, me.start))
+        };
+        Some((mine.statement, decls.iter().filter(earlier).count()))
     }
 }
 
@@ -631,17 +643,7 @@ fn locate_renames(
         if me.name != rename.from_name || me.stmt != re_decls[rank].stmt {
             continue;
         }
-        let Some(mine) = written.at(header, me.stmt) else {
-            continue;
-        };
-        let earlier = |d: &&Decl| {
-            let theirs = written.at(header, d.stmt);
-            theirs.is_some_and(|t| t.statement == mine.statement)
-                && d.name == rename.from_name
-                && theirs.map(|t| (t.piece, d.start)) < Some((mine.piece, me.start))
-        };
-        let name_ordinal = fresh_decls.iter().filter(earlier).count();
-        rename.locator = Some((mine.statement, name_ordinal));
+        rename.locator = written.place(header, &fresh_decls, me);
     }
 }
 

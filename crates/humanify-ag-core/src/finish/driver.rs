@@ -456,16 +456,15 @@ pub fn finish_stage(
     )?;
     if let Some(prior) = input.prior {
         let _ph = crate::profiling::phase("split:finish:alias-restore");
-        let files = super::alias_restore::restore_import_aliases(
+        let restored = super::alias_restore::restore_import_aliases(
             tree,
             &input.split_files,
             &prior.files,
             (input.never_rename, input.name_profile),
             input.layout,
+            &input.pieces,
         )?;
-        report.messages.push(format!(
-            "Import aliases: {files} file(s) took a previous alias back"
-        ));
+        report.messages.push(restored.message());
     }
     Ok((relinked, reconciled))
 }
