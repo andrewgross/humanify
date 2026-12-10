@@ -49,6 +49,7 @@ use super::import_alias::{ImportAliases, ImportScope, PriorImportAliases, build_
 use super::load_order::LoadOrderFacts;
 use super::paths::compute_relative_import_path;
 use super::startup_place::{PriorStartup, StartupCounts};
+use startup::{Hosted, PartCall, StartupBody};
 
 use babel::{
     WriteKind, classify_write, delete_of, is_bare_callee, is_load_time_site, is_shorthand_value,
@@ -198,6 +199,8 @@ pub struct PartLines {
     pub nth: u32,
     /// Its last statement is the call of the next piece.
     pub calls_next: bool,
+    /// The function has pieces in more than one file.
+    pub apart: bool,
 }
 
 impl FileLines {
@@ -208,8 +211,9 @@ impl FileLines {
     /// Of a file that holds a startup function in pieces: per entry of
     /// `statements`, which of the statements the file starts it is or
     /// is a piece of (numbered in the order the file starts them), and
-    /// which piece. `None`: every entry is a whole statement.
-    pub fn pieces(&self) -> Option<Vec<(usize, u32)>> {
+    /// which piece; none for a piece of a function with pieces in more
+    /// than one file. `None`: every entry is a whole statement.
+    pub fn pieces(&self) -> Option<Vec<Option<(usize, u32)>>> {
         if self.parts.is_empty() {
             return None;
         }
@@ -223,10 +227,12 @@ impl FileLines {
             }
         }
         let of_entry = |(entry, (statement, _)): (usize, &(usize, u32))| {
-            let piece = parts.get(&entry).map_or(0, |p| p.nth);
+            let part = parts.get(&entry).filter(|p| !p.apart);
+            let whole = !parts.contains_key(&entry);
+            let piece = part.map(|p| p.nth).or(whole.then_some(0))?;
             Some((*started.get(statement)?, piece))
         };
-        self.statements.iter().enumerate().map(of_entry).collect()
+        Some(self.statements.iter().enumerate().map(of_entry).collect())
     }
 }
 
@@ -366,6 +372,15 @@ struct Plan<'a, 's> {
     ident_at: HashMap<(u32, u32), NodeId>,
     /// name → the binding `getBinding` resolves from the wrapper scope.
     lookup: HashMap<String, BindingId>,
+    /// statement index → the startup function it is, when the emit may
+    /// write it in pieces ([`startup`]).
+    bodies: BTreeMap<usize, StartupBody<'a>>,
+    /// statement index → the file of each of its startup statements,
+    /// for a startup function with a statement in another file.
+    hosted: BTreeMap<usize, Hosted>,
+    /// Every call from a piece of a startup function to the piece that
+    /// follows it in another file.
+    part_calls: Vec<PartCall>,
 }
 
 /// The name and the function of `var name = helper(function)`: the
@@ -443,8 +458,13 @@ impl Plan<'_, '_> {
         }
     }
 
+    /// The statement a position is in and the file its text is
+    /// written in: the statement's file, or for a startup statement
+    /// that stands in another file, that file.
     fn file_at(&self, pos: u32) -> Option<(usize, usize)> {
-        stmt_index_of(&self.ranges, pos).map(|i| (i, self.stmt_file[i]))
+        let stmt = stmt_index_of(&self.ranges, pos)?;
+        let hosted = self.hosted.get(&stmt).and_then(|h| h.file_at(pos));
+        Some((stmt, hosted.unwrap_or(self.stmt_file[stmt])))
     }
 
     /// The alias `reader` binds `decl` to.
@@ -578,13 +598,12 @@ impl Plan<'_, '_> {
 
     // -- bindings ------------------------------------------------------------------
 
-    /// `recordCrossSite`.
-    fn record_cross_site(&mut self, stmt: usize, name: &str, decl_file: usize, site: NodeId) {
+    /// `recordCrossSite`: `reader` is the file the site is written in.
+    fn record_cross_site(&mut self, reader: usize, name: &str, decl_file: usize, site: NodeId) {
         self.exports
             .entry(decl_file)
             .or_default()
             .insert(name.to_string());
-        let reader = self.stmt_file[stmt];
         self.requires.entry(reader).or_default().insert(decl_file);
         if is_load_time_site(self.nodes, site, self.input.wrapper.node) {
             self.load_time_edges.add(reader, decl_file);
@@ -637,7 +656,7 @@ impl Plan<'_, '_> {
             let target = format!("{}.{name}", self.ns(file, decl_file)?);
             let edit = self.edit_for_target(site.node, site.span, name, &target);
             self.add_edit(stmt, edit);
-            self.record_cross_site(stmt, name, decl_file, site.node);
+            self.record_cross_site(file, name, decl_file, site.node);
             crosses = true;
         }
         Ok(crosses)
@@ -687,7 +706,7 @@ impl Plan<'_, '_> {
                 self.add_edit(stmt, edit);
             }
         }
-        self.record_cross_site(stmt, name, decl_file, id);
+        self.record_cross_site(file, name, decl_file, id);
         Ok(true)
     }
 
@@ -1101,22 +1120,18 @@ fn lazy_require_line(ns: &str, rel: &str) -> String {
 /// every identifier in a binding or reference position, minus property
 /// positions and the cross-file reads the emit itself rewrites.
 fn identifier_names_by_file(
-    nodes: &AstNodes<'_>,
-    ranges: &[(u32, u32)],
-    stmt_file: &[usize],
+    plan: &Plan<'_, '_>,
     rewritten: &HashSet<NodeId>,
     local: &HashSet<u32>,
 ) -> HashMap<usize, HashSet<String>> {
+    let nodes = plan.nodes;
     let mut by_file: HashMap<usize, HashSet<String>> = HashMap::new();
-    for &f in stmt_file {
+    for &f in &plan.stmt_file {
         by_file.entry(f).or_default();
     }
     let mut add = |span: Span, name: &str| {
-        if let Some(i) = stmt_index_of(ranges, span.start) {
-            by_file
-                .get_mut(&stmt_file[i])
-                .expect("file")
-                .insert(name.to_string());
+        if let Some((_, file)) = plan.file_at(span.start) {
+            by_file.entry(file).or_default().insert(name.to_string());
         }
     };
     for node in nodes.iter() {
@@ -1627,7 +1642,11 @@ impl Plan<'_, '_> {
                 compute_relative_import_path(path, &bc.file_name)
             ));
         }
-        if stmt_idxs.iter().any(|i| self.start_lists[*i].is_some()) {
+        let starts = entries.iter().filter(|e| e.starts());
+        if starts
+            .into_iter()
+            .any(|e| self.start_lists[e.stmt].is_some())
+        {
             let (name, lists) = &self.load_order;
             let from = compute_relative_import_path(path, lists);
             header.push(format!("const {name} = require(\"{from}\");"));
@@ -1873,6 +1892,9 @@ fn new_plan<'a, 's>(input: &'s RunnableInput<'a, 's>) -> Result<Plan<'a, 's>, Em
         listed_sites: HashSet::new(),
         load_order: (String::new(), String::new()),
         ident_at,
+        bodies: BTreeMap::new(),
+        hosted: BTreeMap::new(),
+        part_calls: Vec::new(),
     })
 }
 
@@ -1922,6 +1944,10 @@ fn build_import_scope(plan: &Plan<'_, '_>) -> ImportScope {
             }
         }
     }
+    for call in &plan.part_calls {
+        imports.entry(call.from).or_default().insert(call.to);
+        reads.entry((call.from, call.to)).or_default().push(call.at);
+    }
     let (locals, local) = local_bindings(plan);
     ImportScope {
         always_taken: plan
@@ -1932,13 +1958,7 @@ fn build_import_scope(plan: &Plan<'_, '_>) -> ImportScope {
             .flatten()
             .cloned()
             .collect(),
-        names_by_file: identifier_names_by_file(
-            plan.nodes,
-            &plan.ranges,
-            &plan.stmt_file,
-            &rewritten,
-            &local,
-        ),
+        names_by_file: identifier_names_by_file(plan, &rewritten, &local),
         imports,
         locals,
         reads,
@@ -2177,21 +2197,65 @@ pub enum EmitError {
     BridgeNoFile { file: String, name: String },
 }
 
+/// The runnable tree. A startup statement the previous tree had in
+/// another file than its startup function is written there again
+/// ([`startup`]); when the tree cannot be written that way (its load
+/// would read a file before it ran), it is written with every startup
+/// statement in its function's file, and the statements are counted.
 pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, EmitDecline> {
+    match emit_tree(input, true) {
+        Err(Hosting::Refused) => match emit_tree(input, false) {
+            Err(Hosting::Refused) => Err(EmitError::Internal(
+                "runnable emit: a tree with no startup statement in another file was refused for one",
+            )
+            .into()),
+            Err(Hosting::Declined(decline)) => Err(decline),
+            Ok(tree) => Ok(tree),
+        },
+        Err(Hosting::Declined(decline)) => Err(decline),
+        Ok(tree) => Ok(tree),
+    }
+}
+
+/// Why one way of writing the tree failed.
+enum Hosting {
+    /// The tree is declined whichever file its startup statements are in.
+    Declined(EmitDecline),
+    /// It failed with startup statements in other files: write it without.
+    Refused,
+}
+
+impl<E: Into<EmitDecline>> From<E> for Hosting {
+    fn from(reason: E) -> Self {
+        Hosting::Declined(reason.into())
+    }
+}
+
+/// The runnable tree; `hosting`: a startup statement may stand in
+/// another file than its startup function.
+fn emit_tree(input: &RunnableInput<'_, '_>, hosting: bool) -> Result<RunnableTree, Hosting> {
     let mut plan = new_plan(input)?;
     // Runnable-form only: the shipped ledger keeps the original order.
     relocate_namespace_augmentations(&mut plan);
     plan.find_start_lists();
+    let held = plan.host_startup_statements(hosting);
+    let refuse = |plan: &Plan<'_, '_>, reason: EmitDecline| match plan.hosted.is_empty() {
+        true => Hosting::Declined(reason),
+        false => Hosting::Refused,
+    };
     let scope = build_import_scope(&plan);
-    plan.aliases = build_import_aliases(input.files, &scope, input.prior_aliases)?;
+    plan.aliases = build_import_aliases(input.files, &scope, input.prior_aliases)
+        .map_err(|e| refuse(&plan, e.into()))?;
     let bindings: Vec<(String, BindingId)> = plan.wrapper_scope_bindings().to_vec();
     for (name, bid) in &bindings {
         if input.scopes.binding(*bid).kind == BindingKind::Param {
             continue;
         }
-        plan.plan_binding(name, *bid)?;
+        plan.plan_binding(name, *bid)
+            .map_err(|e| refuse(&plan, e.into()))?;
     }
-    plan.plan_wrapper_context()?;
+    plan.plan_wrapper_context()
+        .map_err(|e| refuse(&plan, e.into()))?;
     // Vendor bridges: the owner files export their
     // captured bindings whether or not any app file references them.
     for (file, name) in input.forced_exports {
@@ -2204,12 +2268,17 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
         };
         plan.exports.entry(f).or_default().insert(name.clone());
     }
-    plan.assert_load_time_acyclic()?;
+    plan.assert_load_time_acyclic()
+        .map_err(|e| refuse(&plan, e.into()))?;
     plan.load_time_call_needs = plan.load_time_call_needs();
-    plan.settle_load_order()?;
+    plan.settle_load_order()
+        .map_err(|e| refuse(&plan, e.into()))?;
     plan.adopt_prior_entry_order();
     let mut by_file = ordered_indexes_by_file(&plan);
-    let (entries, startup) = plan.entries_by_file(&mut by_file)?;
+    let (entries, mut startup) = plan
+        .entries_by_file(&mut by_file)
+        .map_err(|e| refuse(&plan, e.into()))?;
+    startup.statements_held_by_load_order = held;
     let (emit_hashes, emit_names, emit_indexes) = record_emitted_layout(&plan, &by_file);
     let layout = || EmittedLayout {
         emit_hashes: emit_hashes.clone(),
@@ -2237,12 +2306,13 @@ pub fn emit_runnable_cjs(input: &RunnableInput<'_, '_>) -> Result<RunnableTree, 
     for (f, path) in input.files.iter().enumerate() {
         let of_file = entries.get(&f).map_or(&[][..], Vec::as_slice);
         // -- the emitted layout is recorded (recordEmittedLayout ran) ------
-        let (content, file_lines) =
-            plan.assemble_file(f, of_file)
-                .map_err(|reason| EmitDecline {
-                    reason,
-                    layout: Some(Box::new(layout())),
-                })?;
+        let (content, file_lines) = plan.assemble_file(f, of_file).map_err(|reason| {
+            let decline = EmitDecline {
+                reason,
+                layout: Some(Box::new(layout())),
+            };
+            refuse(&plan, decline)
+        })?;
         files.push((path.clone(), content));
         lines.push(file_lines);
     }

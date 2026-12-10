@@ -7,21 +7,40 @@
 //! hoisted, so a piece may stand anywhere in the file; only the
 //! startup functions themselves keep the order the load allows
 //! ([`order_respecting_load_order`]).
+//!
+//! A piece may stand in another file than its startup function. A
+//! statement `x = …` whose `x` another file declares is written in that
+//! file when the previous tree's file sets `x` in one startup statement
+//! ([`Plan::host_startup_statements`]): the input moved the statement
+//! to another startup function, and its text stays where it was. That
+//! A statement beside it that sets no name goes with it when that file's
+//! previous text holds the statement as the bundle has it. The
+//! file exports the piece, and the piece before it calls it through the
+//! file's require like any other name of another file. Which file a
+//! statement is written in is decided before any reference is
+//! rewritten, so a name is qualified for the file its text is in.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use oxc_ast::AstKind;
-use oxc_ast::ast::{ArrowFunctionBody, Expression, Statement};
+use oxc_ast::ast::{
+    ArrowFunctionBody, AssignmentOperator, AssignmentTarget, Expression, Statement,
+};
 use oxc_span::GetSpan;
 
 use crate::babel_view::parent;
 use crate::emit::load_order::order_respecting_load_order;
-use crate::emit::startup_place::{Piece, PriorFile, Startup, StartupCounts, place, statement_key};
+use crate::emit::startup_place::{
+    FilePlaces, PartNames, Piece, Placed, PriorFile, Startup, StartupCounts, read_places,
+    statement_key,
+};
 
-use super::{Edit, EmitError, PartLines, Plan, init_function, reindented};
+use super::{
+    BindingKind, Edit, EmitError, PartLines, Plan, init_function, reindented, stmt_index_of,
+};
 
 /// A startup function the emit may write in pieces.
-struct StartupBody<'a> {
+pub(super) struct StartupBody<'a> {
     stmt: usize,
     name: &'a str,
     /// Its statements after its start list.
@@ -32,16 +51,49 @@ struct StartupBody<'a> {
     close: u32,
 }
 
+/// The files the statements of one startup function are written in.
+pub(super) struct Hosted {
+    /// The function's statements after its start list.
+    spans: Vec<(u32, u32)>,
+    /// The file each is written in.
+    files: Vec<usize>,
+}
+
+impl Hosted {
+    /// The file of the statement `pos` is in; `None`: `pos` is in none.
+    pub(super) fn file_at(&self, pos: u32) -> Option<usize> {
+        let at = self.spans.partition_point(|span| span.1 <= pos);
+        let span = self.spans.get(at)?;
+        (span.0 <= pos).then(|| self.files[at])
+    }
+}
+
+/// A piece of a startup function calls the piece that follows it, which
+/// stands in another file.
+pub(super) struct PartCall {
+    /// The startup function's statement.
+    pub stmt: usize,
+    /// The file of the calling piece and of the called one.
+    pub from: usize,
+    pub to: usize,
+    /// A position in the calling piece's text.
+    pub at: u32,
+    /// The number of the called piece's first statement.
+    first: usize,
+}
+
 /// The piece of a startup function one entry of a file holds.
 pub(super) struct Cut {
     /// The function it is written as; `None`: the startup function.
     name: Option<String>,
-    /// The piece it calls last.
+    /// What it calls last: the next piece, as this file names it.
     next: Option<String>,
     /// The text of the statement it keeps.
     keep: (u32, u32),
     close: u32,
     nth: u32,
+    /// The function has pieces in more than one file.
+    apart: bool,
 }
 
 /// One statement of a file as written: whole, or a piece of it.
@@ -60,6 +112,27 @@ impl Entry {
         self.cut.as_ref().is_none_or(|c| c.name.is_none())
     }
 }
+
+/// A startup function as one file holds it.
+struct Held {
+    stmt: usize,
+    /// The file holds the function's own statement.
+    home: bool,
+    /// The numbers of the statements the file holds.
+    at: Vec<usize>,
+}
+
+/// One file's startup functions and where their statements go.
+struct FilePlan<'p> {
+    file: usize,
+    held: Vec<Held>,
+    places: FilePlaces<'p>,
+}
+
+const NO_PRIOR: &PriorFile = &PriorFile {
+    functions: Vec::new(),
+    statements: Vec::new(),
+};
 
 /// The arrow function a startup function runs, with its name, when the
 /// arrow takes no parameter and is not async.
@@ -88,7 +161,23 @@ fn declares(statement: &Statement<'_>) -> bool {
     )
 }
 
-impl<'a> Plan<'a, '_> {
+/// The name a statement sets and where the name stands, when the
+/// statement is `name = …`.
+fn plain_assignment<'b>(statement: &'b Statement<'_>) -> Option<(&'b str, oxc_span::Span)> {
+    let Statement::ExpressionStatement(statement) = statement else {
+        return None;
+    };
+    let Expression::AssignmentExpression(assignment) = &statement.expression else {
+        return None;
+    };
+    let AssignmentTarget::AssignmentTargetIdentifier(target) = &assignment.left else {
+        return None;
+    };
+    let plain = assignment.operator == AssignmentOperator::Assign;
+    plain.then_some((target.name.as_str(), target.span))
+}
+
+impl<'a, 's> Plan<'a, 's> {
     /// The arrows of the startup functions whose meaning a plain
     /// function would change: one that reads `this`, `arguments`,
     /// `super` or `new.target` of the code around it, or returns,
@@ -144,6 +233,17 @@ impl<'a> Plan<'a, '_> {
         None
     }
 
+    /// The statements of the startup function at `idx` after its start
+    /// list.
+    fn own_statements(&self, idx: usize) -> Option<&'a [Statement<'a>]> {
+        let (_, arrow) = startup_arrow(&self.statements[idx])?;
+        let ArrowFunctionBody::FunctionBody(body) = &arrow.body else {
+            return None;
+        };
+        let listed = self.start_lists[idx].as_ref().map_or(0, |l| l.calls.len());
+        body.statements.get(listed..)
+    }
+
     /// The startup function at `idx`, when it may be written in pieces:
     /// an arrow with no parameters whose body declares nothing and has
     /// a statement after its start list.
@@ -152,12 +252,8 @@ impl<'a> Plan<'a, '_> {
         let ArrowFunctionBody::FunctionBody(body) = &arrow.body else {
             return None;
         };
-        let listed = self.start_lists[idx].as_ref().map_or(0, |l| l.calls.len());
-        let own = body.statements.get(listed..)?;
-        let fits = self.redecls[idx].is_empty()
-            && body.directives.is_empty()
-            && !own.is_empty()
-            && !own.iter().any(declares);
+        let own = self.own_statements(idx)?;
+        let fits = body.directives.is_empty() && !own.is_empty() && !own.iter().any(declares);
         let lead = match self.start_lists[idx].as_ref() {
             Some(list) => list.end,
             None => body.span.start + 1,
@@ -172,13 +268,171 @@ impl<'a> Plan<'a, '_> {
         fits.then_some((startup, arrow.span.start))
     }
 
+    /// Every startup function the emit may write in pieces, by its
+    /// statement; none without a previous tree's startup statements.
+    fn startup_bodies(&self) -> BTreeMap<usize, StartupBody<'a>> {
+        let known = self.input.prior_startup.is_some() && !self.input.switches.emit_align_disabled;
+        if !known {
+            return BTreeMap::new();
+        }
+        let found: Vec<(StartupBody<'a>, u32)> = (0..self.statements.len())
+            .filter_map(|idx| self.startup_body(idx))
+            .collect();
+        let arrows: HashSet<u32> = found.iter().map(|f| f.1).collect();
+        let whole = match arrows.is_empty() {
+            true => HashSet::new(),
+            false => self.arrows_that_stay_whole(&arrows),
+        };
+        let cut = found.into_iter().filter(|f| !whole.contains(&f.1));
+        cut.map(|f| (f.0.stmt, f.0)).collect()
+    }
+
+    /// The file statement `statement` of a startup function in `home`
+    /// is written in when that is not `home`: the file that declares
+    /// the one name the statement sets, when the previous tree's file
+    /// sets that name in one startup statement. `sets`: per file, how
+    /// often its previous startup statements set each name.
+    fn host_of(
+        &self,
+        statement: &Statement<'_>,
+        home: usize,
+        sets: &mut HashMap<usize, HashMap<&'s str, usize>>,
+    ) -> Option<usize> {
+        let (name, target) = plain_assignment(statement)?;
+        let binding = self.input.scopes.binding(self.get_binding(name)?);
+        let written_here = binding.violation_targets.iter().flatten();
+        let own =
+            binding.kind != BindingKind::Param && written_here.into_iter().any(|s| *s == target);
+        let declared = stmt_index_of(&self.ranges, binding.id_span.start).filter(|_| own)?;
+        let file = Some(self.stmt_file[declared]).filter(|file| *file != home)?;
+        let prior = self.prior_startup(file)?;
+        let of_file = sets.entry(file).or_insert_with(|| prior.sets());
+        (of_file.get(name) == Some(&1)).then_some(file)
+    }
+
+    /// A statement beside one that is written in another file goes with
+    /// it when the previous tree's file holds its text, as the bundle
+    /// has it, in one startup statement: the file reads every name of
+    /// it under the name alone, as before. `texts`: per file, how often
+    /// its previous startup statements have each text.
+    fn host_neighbours(
+        &self,
+        stmt: usize,
+        hosts: &mut [Option<usize>],
+        texts: &mut HashMap<usize, HashMap<&'s str, usize>>,
+    ) {
+        let spans = &self.bodies[&stmt].spans;
+        let mut held = |file: usize, at: usize| {
+            let Some(prior) = self.prior_startup(file) else {
+                return false;
+            };
+            let (start, end) = spans[at];
+            let Ok(text) = reindented(&self.text, start, end, &[]) else {
+                return false;
+            };
+            let of_file = texts.entry(file).or_insert_with(|| prior.texts());
+            of_file.get(statement_key(&text).as_str()) == Some(&1)
+        };
+        for at in 1..hosts.len() {
+            if let (None, Some(file)) = (hosts[at], hosts[at - 1])
+                && held(file, at)
+            {
+                hosts[at] = Some(file);
+            }
+        }
+        for at in (0..hosts.len().saturating_sub(1)).rev() {
+            if let (None, Some(file)) = (hosts[at], hosts[at + 1])
+                && held(file, at)
+            {
+                hosts[at] = Some(file);
+            }
+        }
+    }
+
+    /// Decide which startup statements are written in another file than
+    /// their startup function, before any reference is rewritten.
+    /// Returns how many would be and are not, when `hosting` is off.
+    pub(super) fn host_startup_statements(&mut self, hosting: bool) -> u64 {
+        self.bodies = self.startup_bodies();
+        let (mut sets, mut texts) = (HashMap::new(), HashMap::new());
+        let mut hosted = BTreeMap::new();
+        let mut stmts: Vec<usize> = self.bodies.keys().copied().collect();
+        stmts.sort_unstable();
+        for stmt in stmts {
+            let name = self.bodies[&stmt].name;
+            let declared_here = self.get_binding(name).is_some_and(|b| {
+                let at = self.input.scopes.binding(b).id_span.start;
+                stmt_index_of(&self.ranges, at) == Some(stmt)
+            });
+            let Some(own) = self.own_statements(stmt).filter(|_| declared_here) else {
+                continue;
+            };
+            let home = self.stmt_file[stmt];
+            let mut hosts: Vec<Option<usize>> = own
+                .iter()
+                .map(|statement| self.host_of(statement, home, &mut sets))
+                .collect();
+            if hosts.iter().any(Option::is_some) {
+                self.host_neighbours(stmt, &mut hosts, &mut texts);
+                let files = hosts.into_iter().map(|host| host.unwrap_or(home)).collect();
+                let spans = self.bodies[&stmt].spans.clone();
+                hosted.insert(stmt, Hosted { spans, files });
+            }
+        }
+        let elsewhere = |(stmt, hosted): (&usize, &Hosted)| {
+            let home = self.stmt_file[*stmt];
+            hosted.files.iter().filter(|file| **file != home).count() as u64
+        };
+        if !hosting {
+            return hosted.iter().map(elsewhere).sum();
+        }
+        self.hosted = hosted;
+        self.part_calls = self.find_part_calls();
+        for call in &self.part_calls {
+            self.requires.entry(call.from).or_default().insert(call.to);
+        }
+        0
+    }
+
+    /// Every place a piece of a startup function is followed by a piece
+    /// in another file: where the file of the function's statements
+    /// changes, the function's own file first.
+    fn find_part_calls(&self) -> Vec<PartCall> {
+        let mut out = Vec::new();
+        for (&stmt, hosted) in &self.hosted {
+            let mut from = self.stmt_file[stmt];
+            let mut at = self.bodies[&stmt].lead;
+            for (first, (&to, span)) in hosted.files.iter().zip(&hosted.spans).enumerate() {
+                if to != from {
+                    out.push(PartCall {
+                        stmt,
+                        from,
+                        to,
+                        at,
+                        first,
+                    });
+                }
+                from = to;
+                at = span.1 - 1;
+            }
+        }
+        out
+    }
+
+    /// The file statement `at` of the startup function `stmt` is
+    /// written in.
+    fn statement_file(&self, stmt: usize, at: usize) -> usize {
+        let hosted = self.hosted.get(&stmt).and_then(|h| h.files.get(at));
+        hosted.copied().unwrap_or(self.stmt_file[stmt])
+    }
+
     /// The edits of a statement that lie in `[start, end]`.
     fn edits_within(&self, idx: usize, (start, end): (u32, u32)) -> Vec<Edit> {
         let inside = |e: &&Edit| e.start >= start && e.end <= end;
         self.edits[idx].iter().filter(inside).cloned().collect()
     }
 
-    /// Each statement of a startup function as the file would hold it,
+    /// Each statement of a startup function as its file holds it,
     /// without indentation.
     fn statement_keys(&self, body: &StartupBody<'_>) -> Result<Vec<String>, EmitError> {
         let mut out = Vec::with_capacity(body.spans.len());
@@ -189,96 +443,52 @@ impl<'a> Plan<'a, '_> {
         Ok(out)
     }
 
-    fn cut(&self, body: &StartupBody<'_>, piece: &Piece, nth: u32) -> Option<Cut> {
-        let whole = piece.from == 0 && piece.to == body.spans.len();
-        let start = match piece.from {
-            0 => self.ranges[body.stmt].0,
-            from => body.spans[from - 1].1.max(body.lead),
+    /// A piece as an entry of `file`; a function written whole in its
+    /// own file is the statement itself. `nth`: its place among the
+    /// function's pieces.
+    fn cut(
+        &self,
+        file: usize,
+        (stmt, home): (usize, bool),
+        piece: &Piece,
+        nth: u32,
+    ) -> Result<Entry, EmitError> {
+        let body = &self.bodies[&stmt];
+        let whole = home && piece.from == 0 && piece.to == body.spans.len();
+        if whole {
+            return Ok(Entry::whole(body.stmt));
+        }
+        let before = |at: usize| match at {
+            0 => body.lead,
+            at => body.spans[at - 1].1.max(body.lead),
         };
-        (!whole).then(|| Cut {
+        let start = match piece.name {
+            None => self.ranges[body.stmt].0,
+            Some(_) => before(piece.from),
+        };
+        let next = match &piece.next {
+            None => None,
+            Some(name) => Some(match self.statement_file(body.stmt, piece.to) {
+                other if other == file => name.clone(),
+                other => format!("(0, {}.{name})", self.ns(file, other)?),
+            }),
+        };
+        let cut = Cut {
             name: piece.name.clone(),
-            next: piece.next.clone(),
-            keep: (start, body.spans[piece.to - 1].1),
+            next,
+            keep: (start, before(piece.to)),
             close: body.close,
             nth,
+            apart: self.hosted.contains_key(&body.stmt),
+        };
+        Ok(Entry {
+            stmt: body.stmt,
+            cut: Some(cut),
         })
     }
 
-    /// One file's entries with its startup statements where the
-    /// previous tree's file (`prior`) had them; `None`: the file is
-    /// written as it is. `bodies`: its startup functions that may be
-    /// written in pieces, in the file's order.
-    fn startup_entries(
-        &self,
-        prior: &PriorFile,
-        idxs: &[usize],
-        bodies: &[StartupBody<'_>],
-    ) -> Result<Option<Vec<Entry>>, EmitError> {
-        let mut inits = Vec::with_capacity(bodies.len());
-        for body in bodies {
-            inits.push(Startup {
-                name: body.name,
-                statements: self.statement_keys(body)?,
-            });
-        }
-        let taken = |name: &str| self.input.code.contains(name);
-        let Some(placed) = place(&inits, prior, &taken) else {
-            return Ok(None);
-        };
-        let slot: HashMap<usize, usize> =
-            (bodies.iter().enumerate().map(|(k, b)| (b.stmt, k))).collect();
-        let mut order: Vec<&Piece> = placed.iter().flatten().collect();
-        order.sort_by_key(|p| (p.init, p.from));
-        let mut nth = vec![0u32; bodies.len()];
-        let mut numbers: HashMap<(usize, usize), u32> = HashMap::new();
-        for piece in order {
-            numbers.insert((piece.init, piece.from), nth[piece.init]);
-            nth[piece.init] += 1;
-        }
-        let mut entries = Vec::with_capacity(idxs.len());
-        for idx in idxs {
-            let Some(at) = slot.get(idx) else {
-                entries.push(Entry::whole(*idx));
-                continue;
-            };
-            for piece in &placed[*at] {
-                let body = &bodies[piece.init];
-                let cut = self.cut(body, piece, numbers[&(piece.init, piece.from)]);
-                entries.push(Entry {
-                    stmt: body.stmt,
-                    cut,
-                });
-            }
-        }
-        Ok(Some(entries))
-    }
-
-    /// Per file of `by_file`, its startup functions that may be written
-    /// in pieces, in the file's order: none for a file the previous tree
-    /// records no startup statement of.
-    fn startup_bodies(&self, by_file: &[(usize, Vec<usize>)]) -> Vec<Vec<StartupBody<'a>>> {
-        let mut found: Vec<Vec<(StartupBody<'a>, u32)>> = Vec::with_capacity(by_file.len());
-        for (file, idxs) in by_file {
-            let bodies = idxs.iter().filter_map(|i| self.startup_body(*i));
-            found.push(match self.prior_startup(*file) {
-                Some(_) => bodies.collect(),
-                None => Vec::new(),
-            });
-        }
-        let arrows: HashSet<u32> = found.iter().flatten().map(|f| f.1).collect();
-        let whole = match arrows.is_empty() {
-            true => HashSet::new(),
-            false => self.arrows_that_stay_whole(&arrows),
-        };
-        let cuttable = |of_file: Vec<(StartupBody<'a>, u32)>| {
-            let kept = of_file.into_iter().filter(|f| !whole.contains(&f.1));
-            kept.map(|f| f.0).collect()
-        };
-        found.into_iter().map(cuttable).collect()
-    }
-
     /// What the previous tree records of a file's startup statements.
-    fn prior_startup(&self, file: usize) -> Option<&PriorFile> {
+    fn prior_startup(&self, file: usize) -> Option<&'s PriorFile> {
         let path = self.input.files[file].as_str();
         let known = self
             .input
@@ -287,48 +497,252 @@ impl<'a> Plan<'a, '_> {
         known.and_then(|p| p.get(path))
     }
 
+    /// The startup functions `file` holds statements of: the ones it
+    /// starts (`idxs`, when the previous tree records startup statements
+    /// of the file or a statement of the function stands elsewhere),
+    /// then the ones other files start.
+    fn held_in(&self, file: usize, idxs: &[usize]) -> Vec<Held> {
+        let recorded = self.prior_startup(file).is_some();
+        let mut out = Vec::new();
+        for &stmt in idxs {
+            let Some(body) = self.bodies.get(&stmt) else {
+                continue;
+            };
+            let all = 0..body.spans.len();
+            let at: Vec<usize> = match self.hosted.get(&stmt) {
+                Some(hosted) => all.filter(|at| hosted.files[*at] == file).collect(),
+                None if recorded && self.redecls[stmt].is_empty() => all.collect(),
+                None => continue,
+            };
+            let home = true;
+            out.push(Held { stmt, home, at });
+        }
+        for (&stmt, hosted) in &self.hosted {
+            let all = 0..hosted.files.len();
+            let at: Vec<usize> = all.filter(|at| hosted.files[*at] == file).collect();
+            if self.stmt_file[stmt] != file && !at.is_empty() {
+                let home = false;
+                out.push(Held { stmt, home, at });
+            }
+        }
+        out
+    }
+
+    /// The startup functions of a file as the placing reads them.
+    fn startups<'k>(&self, held: &[Held], keys: &'k HashMap<usize, Vec<String>>) -> Vec<Startup<'k>>
+    where
+        'a: 'k,
+    {
+        let one = |held: &Held| {
+            let body = &self.bodies[&held.stmt];
+            let text = |at: &usize| (*at, keys[&held.stmt][*at].clone());
+            Startup {
+                name: body.name,
+                statements: held.at.iter().map(text).collect(),
+                count: body.spans.len(),
+                home: held.home,
+            }
+        };
+        held.iter().map(one).collect()
+    }
+
+    /// The statements a file starts, in the order `placed` writes them.
+    fn starts_in_order(&self, idxs: &[usize], held: &[Held], placed: &Placed) -> Vec<usize> {
+        let slot: HashMap<usize, usize> = (held.iter().enumerate())
+            .filter(|(_, h)| h.home)
+            .map(|(k, h)| (h.stmt, k))
+            .collect();
+        let mut out = Vec::with_capacity(idxs.len());
+        for idx in idxs {
+            match slot.get(idx) {
+                None => out.push(*idx),
+                Some(at) => {
+                    let head = |p: &&Piece| held[p.init].home && p.from == 0;
+                    out.extend(
+                        placed.at[*at]
+                            .iter()
+                            .filter(head)
+                            .map(|p| held[p.init].stmt),
+                    );
+                }
+            }
+        }
+        out
+    }
+
+    /// Where one file's startup statements go: where the previous
+    /// tree's file had them, or, when its startup functions would then
+    /// stand in an order its load does not allow, each function's
+    /// statements at the function's own place (`held_back`).
+    fn file_plan(
+        &self,
+        (file, idxs): (usize, &[usize]),
+        keys: &HashMap<usize, Vec<String>>,
+        held_back: &mut u64,
+    ) -> Option<FilePlan<'s>> {
+        let held = self.held_in(file, idxs);
+        if held.is_empty() {
+            return None;
+        }
+        let inits = self.startups(&held, keys);
+        let prior = self.prior_startup(file).unwrap_or(NO_PRIOR);
+        let mut places = read_places(&inits, prior);
+        if let Some(draft) = places.pieces(&inits, &PartNames::default()) {
+            let desired = self.starts_in_order(idxs, &held, &draft);
+            let mut slots = idxs.to_vec();
+            slots.sort_unstable();
+            if order_respecting_load_order(&slots, &desired, self.input.facts) != desired {
+                *held_back += 1;
+                places = read_places(&inits, NO_PRIOR);
+            }
+        }
+        Some(FilePlan { file, held, places })
+    }
+
     /// Every file's entries: its statements in `by_file`'s order, a
     /// startup function in pieces where the previous tree had its
-    /// statements. A file whose startup functions would then stand in an
-    /// order its load does not allow is written as it is. `by_file`
-    /// takes the order the startup functions are written in.
+    /// statements. `by_file` takes the order the startup functions are
+    /// written in.
     pub(super) fn entries_by_file(
-        &self,
+        &mut self,
         by_file: &mut [(usize, Vec<usize>)],
     ) -> Result<(HashMap<usize, Vec<Entry>>, StartupCounts), EmitError> {
-        let mut out = HashMap::new();
         let mut counts = StartupCounts::default();
-        let bodies = self.startup_bodies(by_file);
-        for ((file, idxs), bodies) in by_file.iter_mut().zip(&bodies) {
-            let found = match self.prior_startup(*file) {
-                Some(prior) => self.startup_entries(prior, idxs, bodies)?,
-                None => None,
-            };
-            let written = found.filter(|entries| {
-                let desired: Vec<usize> = starts_of(entries);
-                let mut slots = idxs.clone();
-                slots.sort_unstable();
-                let fits =
-                    order_respecting_load_order(&slots, &desired, self.input.facts) == desired;
-                counts.files_held_by_load_order += u64::from(!fits);
-                fits
-            });
-            if let Some(entries) = &written {
-                *idxs = starts_of(entries);
-                let later = entries.iter().filter(|e| !e.starts()).count() as u64;
-                let cut = entries
-                    .iter()
-                    .filter(|e| e.cut.as_ref().is_some_and(|c| c.nth == 0));
-                counts.files += 1;
-                counts.functions_in_pieces += cut.count() as u64;
-                counts.pieces += later;
+        if self
+            .hosted
+            .keys()
+            .any(|stmt| !self.redecls[*stmt].is_empty())
+        {
+            return Err(EmitError::Internal(
+                "runnable emit: a startup function with a statement in another file is declared twice (internal)",
+            ));
+        }
+        let mut keys: HashMap<usize, Vec<String>> = HashMap::new();
+        for (stmt, body) in &self.bodies {
+            keys.insert(*stmt, self.statement_keys(body)?);
+        }
+        let mut plans: Vec<FilePlan<'s>> = Vec::new();
+        for (file, idxs) in by_file.iter() {
+            let held_back = &mut counts.files_held_by_load_order;
+            plans.extend(self.file_plan((*file, idxs), &keys, held_back));
+        }
+        let aliases: HashSet<&str> = (self.aliases.values())
+            .flat_map(|by_module| by_module.values().map(String::as_str))
+            .collect();
+        let taken = |name: &str| self.input.code.contains(name) || aliases.contains(name);
+        let mut names = PartNames::after(self.input.prior_startup);
+        for plan in &plans {
+            plan.places
+                .name(&self.startups(&plan.held, &keys), &taken, &mut names);
+        }
+        let mut placed: BTreeMap<usize, (&FilePlan<'_>, Placed)> = BTreeMap::new();
+        for plan in &plans {
+            let inits = self.startups(&plan.held, &keys);
+            if let Some(pieces) = plan.places.pieces(&inits, &names) {
+                placed.insert(plan.file, (plan, pieces));
             }
-            let entries =
-                written.unwrap_or_else(|| idxs.iter().map(|i| Entry::whole(*i)).collect());
+        }
+        let nth = self.piece_numbers(&placed)?;
+        let mut out = HashMap::new();
+        let mut exported: Vec<(usize, String)> = Vec::new();
+        for (file, idxs) in by_file.iter_mut() {
+            let Some((plan, pieces)) = placed.get(file) else {
+                out.insert(*file, idxs.iter().map(|i| Entry::whole(*i)).collect());
+                continue;
+            };
+            let slot: HashMap<usize, usize> = (plan.held.iter().enumerate())
+                .filter(|(_, h)| h.home)
+                .map(|(k, h)| (h.stmt, k))
+                .collect();
+            let mut entries = Vec::with_capacity(idxs.len());
+            let write = |piece: &Piece, entries: &mut Vec<Entry>| {
+                let held = &plan.held[piece.init];
+                let number = nth[&(held.stmt, piece.from, piece.name.is_some())];
+                entries.push(self.cut(*file, (held.stmt, held.home), piece, number)?);
+                Ok::<(), EmitError>(())
+            };
+            for idx in idxs.iter() {
+                match slot.get(idx) {
+                    None => entries.push(Entry::whole(*idx)),
+                    Some(at) => {
+                        for piece in &pieces.at[*at] {
+                            write(piece, &mut entries)?;
+                        }
+                    }
+                }
+            }
+            for piece in &pieces.last {
+                write(piece, &mut entries)?;
+            }
+            *idxs = starts_of(&entries);
+            let later = entries.iter().filter(|e| !e.starts()).count() as u64;
+            let heads = entries
+                .iter()
+                .filter(|e| e.cut.as_ref().is_some_and(|c| c.nth == 0));
+            counts.files += 1;
+            counts.functions_in_pieces += heads.count() as u64;
+            counts.pieces += later;
+            let guests = plan.held.iter().filter(|h| !h.home);
+            counts.statements_kept_in_another_file +=
+                guests.map(|h| h.at.len() as u64).sum::<u64>();
+            let all = pieces.at.iter().flatten().chain(&pieces.last);
+            let apart = all.filter(|p| !plan.held[p.init].home);
+            counts.pieces_in_another_file += apart.count() as u64;
             out.insert(*file, entries);
         }
+        for call in &self.part_calls {
+            let name = names.of(self.bodies[&call.stmt].name, call.first).cloned();
+            let name = name.ok_or(EmitError::Internal(
+                "runnable emit: a piece another file calls has no name (internal)",
+            ))?;
+            exported.push((call.to, name));
+        }
+        for (file, name) in exported {
+            self.exports.entry(file).or_default().insert(name);
+        }
         counts.pieces += counts.functions_in_pieces;
+        counts.functions_with_pieces_elsewhere = self.hosted.len() as u64;
         Ok((out, counts))
+    }
+
+    /// The place of every piece among its function's pieces, in the
+    /// order they run, by (statement, first statement, later piece).
+    /// Held here: the pieces of a function, over all files, hold each of
+    /// its statements once, in order, and each calls the one after it.
+    fn piece_numbers(
+        &self,
+        placed: &BTreeMap<usize, (&FilePlan<'_>, Placed)>,
+    ) -> Result<HashMap<(usize, usize, bool), u32>, EmitError> {
+        let mut by_stmt: BTreeMap<usize, Vec<&Piece>> = BTreeMap::new();
+        for (plan, pieces) in placed.values() {
+            for piece in pieces.at.iter().flatten().chain(&pieces.last) {
+                let stmt = plan.held[piece.init].stmt;
+                by_stmt.entry(stmt).or_default().push(piece);
+            }
+        }
+        let broken = EmitError::Internal(
+            "runnable emit: the pieces of a startup function do not run its statements in order (internal)",
+        );
+        let mut out = HashMap::new();
+        for (stmt, mut pieces) in by_stmt {
+            pieces.sort_by_key(|p| (p.from, p.name.is_some()));
+            let count = self.bodies[&stmt].spans.len();
+            let mut at = 0;
+            for (nth, piece) in pieces.iter().enumerate() {
+                let first = nth == 0;
+                let follows = pieces.get(nth + 1).map(|next| next.name.as_ref());
+                let linked = match follows {
+                    Some(next) => next.is_some() && piece.next.as_ref() == next,
+                    None => piece.next.is_none() && piece.to == count,
+                };
+                if piece.from != at || piece.name.is_none() != first || !linked {
+                    return Err(broken);
+                }
+                at = piece.to;
+                out.insert((stmt, piece.from, piece.name.is_some()), nth as u32);
+            }
+        }
+        Ok(out)
     }
 
     /// An entry's text.
@@ -384,6 +798,7 @@ impl<'a> Plan<'a, '_> {
                 name: cut.name.clone(),
                 nth: cut.nth,
                 calls_next: cut.next.is_some(),
+                apart: cut.apart,
             });
         }
         out

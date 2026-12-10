@@ -1,4 +1,7 @@
-use super::{Piece, PriorFile, PriorFunction, Startup, place, read_prior_startup, statement_key};
+use super::{
+    PartNames, Piece, Placed, PriorFile, PriorFunction, Startup, place, read_places,
+    read_prior_startup, statement_key,
+};
 use crate::layout_record::Layout;
 
 /// A previous file: each function as `(name, init, statements)`.
@@ -20,15 +23,14 @@ fn prior(functions: &[(&str, &str, &[&str])]) -> PriorFile {
 
 fn inits<'a>(list: &[(&'a str, &[&str])]) -> Vec<Startup<'a>> {
     list.iter()
-        .map(|(name, statements)| Startup {
-            name,
-            statements: statements.iter().map(|s| s.to_string()).collect(),
+        .map(|(name, statements)| {
+            Startup::whole(name, statements.iter().map(|s| s.to_string()).collect())
         })
         .collect()
 }
 
 fn placed(now: &[(&str, &[&str])], before: &PriorFile) -> Option<Vec<Vec<Piece>>> {
-    place(&inits(now), before, &|_| false)
+    place(&inits(now), before, &|_| false).map(|placed| placed.at)
 }
 
 /// Each place's pieces as `name[from..to]`, a part under its own name.
@@ -249,7 +251,7 @@ fn a_part_name_the_program_uses_is_not_taken() {
     let before = prior(&[("initA", "initA", &["a = 1;", "b = 2;", "c = 3;"])]);
     let now = inits(&[("initN", &["b = 2;"]), ("initA", &["a = 1;", "c = 3;"])]);
     let pieces = place(&now, &before, &|name| name == "initAPart2").expect("cut");
-    assert_eq!(pieces[1][0].next.as_deref(), Some("initAPart3"));
+    assert_eq!(pieces.at[1][0].next.as_deref(), Some("initAPart3"));
 }
 
 #[test]
@@ -332,6 +334,226 @@ fn a_renamed_function_with_its_statements_keeps_its_place() {
     ]);
     let now: &[(&str, &[&str])] = &[("initNew", &["a = 1;", "b = 2;"]), ("initC", &["c = 3;"])];
     assert_eq!(placed(now, &before), None);
+}
+
+/// A function as one file holds it: `(name, home, count, statements)`,
+/// each statement with its number among the function's statements.
+type Held<'a> = (&'a str, bool, usize, &'a [(usize, &'a str)]);
+
+fn held<'a>(list: &[Held<'a>]) -> Vec<Startup<'a>> {
+    let one = |(name, home, count, statements): &Held<'a>| Startup {
+        name,
+        statements: statements.iter().map(|s| (s.0, s.1.to_string())).collect(),
+        count: *count,
+        home: *home,
+    };
+    list.iter().map(one).collect()
+}
+
+/// Several files placed and named one after the other: each file's
+/// pieces as `name[from..to]>next`, at each function's place and last.
+fn files(list: &[(&[Held<'_>], &PriorFile)]) -> Vec<(Vec<Vec<String>>, Vec<String>)> {
+    let now: Vec<Vec<Startup<'_>>> = list.iter().map(|(now, _)| held(now)).collect();
+    let places: Vec<_> = now
+        .iter()
+        .zip(list)
+        .map(|(now, (_, before))| read_places(now, before))
+        .collect();
+    let mut names = PartNames::default();
+    for (places, now) in places.iter().zip(&now) {
+        places.name(now, &|_| false, &mut names);
+    }
+    let mut out = Vec::new();
+    for (places, now) in places.iter().zip(&now) {
+        let show = |p: &Piece| {
+            let name = p
+                .name
+                .clone()
+                .unwrap_or_else(|| now[p.init].name.to_string());
+            let next = p.next.as_ref().map_or(String::new(), |n| format!(">{n}"));
+            format!("{name}[{}..{}]{next}", p.from, p.to)
+        };
+        let placed = places.pieces(now, &names).unwrap_or_else(Placed::default);
+        let at = placed.at.iter().map(|at| at.iter().map(show).collect());
+        out.push((at.collect(), placed.last.iter().map(show).collect()));
+    }
+    out
+}
+
+/// `b = 2;` now runs in `initB`, which another file starts. The file
+/// that had it keeps it: `initA` is cut around it, and the statement is
+/// a part of `initB` that the piece of `initB` before it calls and that
+/// calls the piece after it.
+#[test]
+fn a_statement_of_a_function_another_file_starts_keeps_its_place() {
+    let before_a = prior(&[("initA", "initA", &["a = 1;", "b = 2;", "c = 3;"])]);
+    let before_b = prior(&[("initB", "initB", &["p = 1;", "q = 2;"])]);
+    let in_a: &[Held<'_>] = &[
+        ("initA", true, 2, &[(0, "a = 1;"), (1, "c = 3;")]),
+        ("initB", false, 3, &[(1, "b = 2;")]),
+    ];
+    let in_b: &[Held<'_>] = &[("initB", true, 3, &[(0, "p = 1;"), (2, "q = 2;")])];
+    let got = files(&[(in_a, &before_a), (in_b, &before_b)]);
+    assert_eq!(
+        got[0].0,
+        [
+            vec![
+                "initA[0..1]>initAPart2".to_string(),
+                "initBPart2[1..2]>initBPart3".to_string(),
+                "initAPart2[1..2]".to_string(),
+            ],
+            vec![],
+        ]
+    );
+    assert_eq!(got[0].1, Vec::<String>::new());
+    assert_eq!(
+        got[1].0,
+        [vec![
+            "initB[0..1]>initBPart2".to_string(),
+            "initBPart3[2..3]".to_string(),
+        ]]
+    );
+}
+
+/// The next run reads both files with their parts and writes the same
+/// pieces under the same names.
+#[test]
+fn parts_in_another_file_keep_their_names_on_the_next_run() {
+    let before_a = prior(&[
+        ("initA", "initA", &["a = 1;"]),
+        ("initBPart2", "initB", &["b = 2;"]),
+        ("initAPart2", "initA", &["c = 3;"]),
+    ]);
+    let before_b = prior(&[
+        ("initB", "initB", &["p = 1;"]),
+        ("initBPart3", "initB", &["q = 2;"]),
+    ]);
+    let in_a: &[Held<'_>] = &[
+        ("initA", true, 2, &[(0, "a = 1;"), (1, "c = 3;")]),
+        ("initB", false, 4, &[(2, "b = 2;")]),
+    ];
+    let in_b: &[Held<'_>] = &[(
+        "initB",
+        true,
+        4,
+        &[(0, "p = 1;"), (1, "new();"), (3, "q = 2;")],
+    )];
+    let got = files(&[(in_a, &before_a), (in_b, &before_b)]);
+    assert_eq!(
+        got[0].0[0],
+        [
+            "initA[0..1]>initAPart2",
+            "initBPart2[2..3]>initBPart3",
+            "initAPart2[1..2]"
+        ]
+    );
+    assert_eq!(got[1].0[0], ["initB[0..2]>initBPart2", "initBPart3[3..4]"]);
+}
+
+/// The first statement of `initB` stands in another file: the startup
+/// function itself holds none and starts by calling that part.
+#[test]
+fn a_function_whose_first_statement_is_elsewhere_starts_with_the_call() {
+    let before_a = prior(&[("initA", "initA", &["b = 2;", "a = 1;"])]);
+    let in_a: &[Held<'_>] = &[
+        ("initA", true, 1, &[(0, "a = 1;")]),
+        ("initB", false, 2, &[(0, "b = 2;")]),
+    ];
+    let in_b: &[Held<'_>] = &[("initB", true, 2, &[(1, "q = 2;")])];
+    let none = PriorFile::default();
+    let got = files(&[(in_a, &before_a), (in_b, &none)]);
+    assert_eq!(got[0].0[0], ["initBPart2[0..1]>initBPart3", "initA[0..1]"]);
+    assert_eq!(got[1].0[0], ["initB[0..0]>initBPart2", "initBPart3[1..2]"]);
+}
+
+/// Statements of a function another file starts that follow no
+/// statement of this file's previous text are written last.
+#[test]
+fn a_part_with_no_place_in_the_file_is_written_last() {
+    let before_a = prior(&[("initGone", "initGone", &["b = 2;", "c = 3;"])]);
+    let in_a: &[Held<'_>] = &[("initB", false, 3, &[(0, "b = 2;"), (1, "c = 3;")])];
+    let in_b: &[Held<'_>] = &[("initB", true, 3, &[(2, "q = 2;")])];
+    let none = PriorFile::default();
+    let got = files(&[(in_a, &before_a), (in_b, &none)]);
+    assert_eq!(got[0].0, [Vec::<String>::new()]);
+    assert_eq!(got[0].1, ["initBPart2[0..2]>initBPart3"]);
+}
+
+/// No name stands for two pieces, whichever files hold them.
+#[test]
+fn a_new_part_takes_no_name_another_file_gave() {
+    let before_a = prior(&[("initA", "initA", &["a = 1;", "b = 2;", "c = 3;"])]);
+    let in_a: &[Held<'_>] = &[
+        ("initA", true, 2, &[(0, "a = 1;"), (1, "c = 3;")]),
+        ("initB", false, 3, &[(1, "b = 2;")]),
+    ];
+    let before_b = prior(&[
+        ("initB", "initB", &["p = 1;", "q = 2;"]),
+        ("initN", "initN", &["n = 0;"]),
+    ]);
+    let in_b: &[Held<'_>] = &[
+        ("initB", true, 3, &[(0, "p = 1;"), (2, "q = 2;")]),
+        ("initN", true, 2, &[(0, "n = 0;"), (1, "s = 4;")]),
+    ];
+    let got = files(&[(in_a, &before_a), (in_b, &before_b)]);
+    let mut names: Vec<&str> = Vec::new();
+    for file in &got {
+        for piece in file.0.iter().flatten().chain(&file.1) {
+            let name = piece.split('[').next().unwrap();
+            if name.contains("Part") {
+                names.push(name);
+            }
+        }
+    }
+    let mut once = names.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(names.len(), once.len(), "{names:?}");
+    assert_eq!(names.len(), 3, "{got:?}");
+}
+
+/// A part of a function another file starts is read with that
+/// function's name.
+#[test]
+fn a_part_of_a_function_another_file_starts_is_read_from_the_record() {
+    let layout = serde_json::json!({
+        "format": 1,
+        "inputs": ["a.js", "b.js"],
+        "priorLayout": null,
+        "namedText": ".humanify/humanified.js",
+        "files": {
+            ".humanify/humanified.js": {"units": []},
+            "src/a.js": {"units": [
+                {"at": [1, null], "linker": "initPart", "nth": 1, "of": 2, "line": 1,
+                 "names": ["initBPart2"],
+                 "body": [{"at": [1, 44], "line": 2},
+                          {"at": [1, null], "linker": "nextPart", "nth": 1, "line": 3}]},
+            ]},
+            "src/b.js": {"units": [
+                {"at": [1, null], "linker": "init", "line": 1, "n": 2, "hash": "h2",
+                 "names": ["initB"], "body": [
+                    {"at": [1, 40], "line": 2},
+                    {"at": [1, null], "linker": "nextPart", "nth": 0, "line": 3},
+                 ]},
+            ]},
+        },
+        "priorAmbiguous": [],
+    });
+    let layout = Layout::parse(&layout.to_string()).unwrap();
+    let a = "function initBPart2() {\n  z();\n  (0, b.initBPart3)();\n}\n";
+    let b = "var initB = w(() => {\n  y();\n  (0, a.initBPart2)();\n});\n";
+    let read = read_prior_startup(&layout, |path| match path {
+        "src/a.js" => Some(a.to_string()),
+        "src/b.js" => Some(b.to_string()),
+        _ => None,
+    });
+    let part = PriorFunction {
+        name: "initBPart2".to_string(),
+        init: "initB".to_string(),
+        head: false,
+    };
+    assert_eq!(read["src/a.js"].functions, [part]);
+    assert_eq!(read["src/a.js"].statements, [(0, "z();".to_string())]);
 }
 
 #[test]

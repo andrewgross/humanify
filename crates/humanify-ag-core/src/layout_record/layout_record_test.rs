@@ -656,6 +656,7 @@ fn a_startup_function_written_in_pieces_lists_each_piece() {
         name: name.map(str::to_string),
         nth,
         calls_next: name.is_none(),
+        apart: false,
     };
     let files = [FileLines {
         path: "src/b.js".into(),
