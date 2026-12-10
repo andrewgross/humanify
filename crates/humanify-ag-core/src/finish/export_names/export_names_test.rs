@@ -132,3 +132,41 @@ fn a_key_that_did_not_follow_its_binding_is_seen() {
         "initOld"
     ));
 }
+
+fn accessor(key: &str, binding: &str) -> String {
+    format!(
+        "Object.defineProperty(module.exports, \"{key}\", {{ get: () => {binding}, enumerable: true, configurable: true }});\n"
+    )
+}
+
+#[test]
+fn a_moved_key_stands_where_the_emit_sorts_it() {
+    // The emit sorted the block under the name the binding had then.
+    let block = |keys: &[(&str, &str)]| -> String {
+        let lines: Vec<String> = keys.iter().map(|(k, b)| accessor(k, b)).collect();
+        format!(
+            "\"use strict\";\n{}const d = require(\"./d.js\");\nvar zeta = 1;\n",
+            lines.concat()
+        )
+    };
+    let home = block(&[
+        ("Beta", "Beta"),
+        ("alpha", "alpha"),
+        ("mid", "zeta"),
+        ("omega", "omega"),
+    ]);
+    let files = tree(&[("src/a.js", home.as_str())]);
+    let followed = follow_export_renames(&[rename("src/a.js", "mid", "zeta", true)], &files);
+    assert_eq!(
+        followed.changed,
+        vec![(
+            "src/a.js".to_string(),
+            block(&[
+                ("Beta", "Beta"),
+                ("alpha", "alpha"),
+                ("omega", "omega"),
+                ("zeta", "zeta")
+            ])
+        )]
+    );
+}
