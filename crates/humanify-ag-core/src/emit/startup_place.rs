@@ -42,28 +42,39 @@ pub struct PriorFile {
 }
 
 impl PriorFile {
-    /// How many statements of the file have each text.
-    pub fn texts(&self) -> HashMap<&str, usize> {
-        let mut out: HashMap<&str, usize> = HashMap::new();
-        for (_, key) in &self.statements {
-            *out.entry(key.as_str()).or_insert(0) += 1;
+    /// Per text of a statement of the file: how many statements have
+    /// it, and the function the last of them stands in.
+    pub fn texts(&self) -> HashMap<&str, (usize, usize)> {
+        let mut out: HashMap<&str, (usize, usize)> = HashMap::new();
+        for (function, key) in &self.statements {
+            let seen = out.entry(key.as_str()).or_insert((0, *function));
+            *seen = (seen.0 + 1, *function);
         }
         out
     }
 
-    /// How many statements of the file set each name under the name
-    /// alone (`x = …`): the file declares it.
-    pub fn sets(&self) -> HashMap<&str, usize> {
-        let mut out: HashMap<&str, usize> = HashMap::new();
-        for (_, key) in &self.statements {
+    /// Per name a statement of the file sets under the name alone
+    /// (`x = …`: the file declares it): how many statements set it, and
+    /// the function the last of them stands in.
+    pub fn sets(&self) -> HashMap<&str, (usize, usize)> {
+        let mut out: HashMap<&str, (usize, usize)> = HashMap::new();
+        for (function, key) in &self.statements {
             let target = key.lines().next().and_then(|first| first.split_once(" = "));
             let bare =
                 target.filter(|(name, _)| !name.contains('.') && assigned_name(key).is_some());
             if let Some((name, _)) = bare {
-                *out.entry(name).or_insert(0) += 1;
+                let seen = out.entry(name).or_insert((0, *function));
+                *seen = (seen.0 + 1, *function);
             }
         }
         out
+    }
+
+    /// Function `function` of the file is a later part of the startup
+    /// function `init`.
+    pub fn is_part_of(&self, function: usize, init: &str) -> bool {
+        let part = self.functions.get(function);
+        part.is_some_and(|part| !part.head && part.init == init)
     }
 }
 

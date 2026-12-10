@@ -1032,6 +1032,11 @@ fn two_file_modules(a: &str, n: &str) -> (String, Vec<&'static str>) {
 }
 
 const OTHER: &str = "    other = \"n\";\n";
+/// A statement long enough to be kept in another file.
+const LONG: &str = "    second = [\n      \"two\",\n      \"lines\",\n      \"of\",\n      \"text\"\n    ].join(\" \");\n";
+/// [`LONG`] as a file holds it.
+const LONG_WRITTEN: &str =
+    "  second = [\n    \"two\",\n    \"lines\",\n    \"of\",\n    \"text\"\n  ].join(\" \");\n";
 
 /// The first release (`a` sets `first`, `second` and `third`; `n` sets
 /// `other`), what its tree records, and the next release, in which the
@@ -1039,7 +1044,7 @@ const OTHER: &str = "    other = \"n\";\n";
 fn second_moved_to_another_file(
     n_after: &str,
 ) -> (super::RunnableTree, PriorStartup, String, Vec<&'static str>) {
-    moved_to_another_file(SECOND, n_after)
+    moved_to_another_file(LONG, n_after)
 }
 
 /// [`second_moved_to_another_file`] with the statement that sets
@@ -1070,7 +1075,7 @@ fn moved_to_another_file(
 
 fn statement_lines(text: &str) -> Vec<&str> {
     let set = |l: &&str| {
-        ["  first", "  second", "  third", "  lines"]
+        ["  first", "  second", "  third", "    \"", "  ]"]
             .iter()
             .any(|s| l.starts_with(s))
     };
@@ -1084,19 +1089,21 @@ fn statement_lines(text: &str) -> Vec<&str> {
 /// its statements in the input's order.
 #[test]
 fn a_statement_moved_to_a_startup_function_of_another_file_keeps_its_file() {
-    let (before, record, code, order) = second_moved_to_another_file(&[OTHER, SECOND].concat());
+    let (before, record, code, order) = second_moved_to_another_file(&[OTHER, LONG].concat());
     let before_a = file(&before.files, "a.js").to_string();
     let plain = emit_tree(&code, &order);
     assert!(
-        file(&plain.files, "n.js").contains("a.second = `two"),
+        file(&plain.files, "n.js").contains("a.second = ["),
         "without a previous tree the statement is written in n.js:\n{}",
         file(&plain.files, "n.js")
     );
     let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
     let a = file(&tree.files, "a.js");
     let n = file(&tree.files, "n.js");
-    let want_a = "var first, second, third;\nvar initA = (0, h.once)(() => {\n  (0, loadOrder.beforeA)();\n  first = [\n    \"one\"\n  ];\n  initAPart2();\n});\nfunction initNPart2() {\n  second = `two\n  lines`;\n}\nfunction initAPart2() {\n  third = second + \"three\";\n}\n";
-    assert!(a.ends_with(want_a), "a.js:\n{a}");
+    let want_a = format!(
+        "var first, second, third;\nvar initA = (0, h.once)(() => {{\n  (0, loadOrder.beforeA)();\n  first = [\n    \"one\"\n  ];\n  initAPart2();\n}});\nfunction initNPart2() {{\n{LONG_WRITTEN}}}\nfunction initAPart2() {{\n  third = second + \"three\";\n}}\n"
+    );
+    assert!(a.ends_with(&want_a), "a.js:\n{a}");
     assert!(
         a.contains("Object.defineProperty(module.exports, \"initNPart2\", { get: () => initNPart2, enumerable: true, configurable: true });"),
         "a.js:\n{a}"
@@ -1106,7 +1113,10 @@ fn a_statement_moved_to_a_startup_function_of_another_file_keeps_its_file() {
     assert_eq!(statement_lines(&before_a), statement_lines(a));
     let (ok, stdout, stderr) = write_and_run(&tree.files, "other-file");
     assert!(ok, "{stderr}");
-    assert_eq!(stdout, "[ 'one' ] two\n  lines two\n  linesthree n\n");
+    assert_eq!(
+        stdout,
+        "[ 'one' ] two lines of text two lines of textthree n\n"
+    );
     let (_, plain_out, _) = write_and_run(&plain.files, "other-file-plain");
     assert_eq!(stdout, plain_out);
     let counts = tree.startup;
@@ -1123,14 +1133,14 @@ fn a_statement_moved_to_a_startup_function_of_another_file_keeps_its_file() {
 fn a_part_in_another_file_calls_the_part_that_follows_it() {
     let after = "    other = other + second;\n";
     let (before, record, code, order) =
-        second_moved_to_another_file(&[OTHER, SECOND, after].concat());
+        second_moved_to_another_file(&[OTHER, LONG, after].concat());
     let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
     let a = file(&tree.files, "a.js");
     let n = file(&tree.files, "n.js");
     assert!(
-        a.contains(
-            "function initNPart2() {\n  second = `two\n  lines`;\n  (0, n.initNPart3)();\n}\n"
-        ),
+        a.contains(&format!(
+            "function initNPart2() {{\n{LONG_WRITTEN}  (0, n.initNPart3)();\n}}\n"
+        )),
         "a.js:\n{a}"
     );
     assert!(
@@ -1146,7 +1156,7 @@ fn a_part_in_another_file_calls_the_part_that_follows_it() {
     assert_eq!(stdout, plain_out);
     assert_eq!(
         stdout,
-        "[ 'one' ] two\n  lines two\n  linesthree ntwo\n  lines\n"
+        "[ 'one' ] two lines of text two lines of textthree ntwo lines of text\n"
     );
 }
 
@@ -1175,7 +1185,7 @@ fn record_with_part(tree: &super::RunnableTree) -> PriorStartup {
 fn a_part_in_another_file_is_written_the_same_on_the_next_run() {
     let after = "    other = other + second;\n";
     let (before, record, code, order) =
-        second_moved_to_another_file(&[OTHER, SECOND, after].concat());
+        second_moved_to_another_file(&[OTHER, LONG, after].concat());
     let cut = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
     let record = record_with_part(&cut);
     assert_eq!(record["a.js"].functions.len(), 3, "{record:?}");
@@ -1188,10 +1198,10 @@ fn a_part_in_another_file_is_written_the_same_on_the_next_run() {
 /// `a.js` goes and the statement line stays where it is.
 #[test]
 fn a_statement_that_comes_back_to_its_file_stays_in_place() {
-    let (before, record, code, order) = second_moved_to_another_file(&[OTHER, SECOND].concat());
+    let (before, record, code, order) = second_moved_to_another_file(&[OTHER, LONG].concat());
     let cut = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
     let record = record_with_part(&cut);
-    let whole = ["    initN();\n", FIRST, SECOND, THIRD].concat();
+    let whole = ["    initN();\n", FIRST, LONG, THIRD].concat();
     let (code, order) = two_file_modules(&whole, OTHER);
     let back = emit_tree_after(&code, &order, None, None, Some((&record, &cut.layout)));
     assert_eq!(
@@ -1202,7 +1212,10 @@ fn a_statement_that_comes_back_to_its_file_stays_in_place() {
     assert!(!file(&back.files, "n.js").contains("Part"));
     let (ok, stdout, stderr) = write_and_run(&back.files, "back");
     assert!(ok, "{stderr}");
-    assert_eq!(stdout, "[ 'one' ] two\n  lines two\n  linesthree n\n");
+    assert_eq!(
+        stdout,
+        "[ 'one' ] two lines of text two lines of textthree n\n"
+    );
 }
 
 /// The files record each piece: the part in `a.js` is an entry of
@@ -1212,7 +1225,7 @@ fn a_statement_that_comes_back_to_its_file_stays_in_place() {
 fn a_part_in_another_file_is_recorded_with_its_lines() {
     let after = "    other = other + second;\n";
     let (before, record, code, order) =
-        second_moved_to_another_file(&[OTHER, SECOND, after].concat());
+        second_moved_to_another_file(&[OTHER, LONG, after].concat());
     let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
     for path in ["a.js", "n.js"] {
         let lines = tree.lines.iter().find(|l| l.path == path).unwrap();
@@ -1243,7 +1256,7 @@ fn a_part_in_another_file_is_recorded_with_its_lines() {
         parts,
         [
             (1, 0, 5, None, 0, true),
-            (2, 2, 2, Some("initNPart2"), 1, true),
+            (2, 2, 6, Some("initNPart2"), 1, true),
             (3, 5, 1, Some("initAPart2"), 1, false),
         ]
     );
@@ -1266,7 +1279,7 @@ fn a_part_in_another_file_is_recorded_with_its_lines() {
         parts,
         [
             (1, 0, 2, None, 0, true),
-            (2, 4, 1, Some("initNPart3"), 2, false)
+            (2, 8, 1, Some("initNPart3"), 2, false)
         ]
     );
     // `a` is whole in a.js; the entries of `n` name no place for a
@@ -1283,9 +1296,9 @@ fn a_part_in_another_file_is_recorded_with_its_lines() {
 #[test]
 fn a_startup_function_that_is_not_cut_keeps_its_statements() {
     let (before, record, code, order) =
-        second_moved_to_another_file(&[OTHER, SECOND, "    other = this;\n"].concat());
+        second_moved_to_another_file(&[OTHER, LONG, "    other = this;\n"].concat());
     let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
-    assert!(file(&tree.files, "n.js").contains("a.second = `two"));
+    assert!(file(&tree.files, "n.js").contains("a.second = ["));
     assert_eq!(tree.startup.statements_kept_in_another_file, 0);
 }
 
@@ -1296,7 +1309,8 @@ fn a_startup_function_that_is_not_cut_keeps_its_statements() {
 /// and the statement counted.
 #[test]
 fn a_part_the_load_does_not_allow_is_not_made() {
-    let second = "    second = [once].length;\n";
+    let second =
+        "    second = [\n      once,\n      once,\n      once,\n      once\n    ].length;\n";
     let (before, record, code, order) = moved_to_another_file(second, &[OTHER, second].concat());
     let code = code.replace(
         "  var initA = ",
@@ -1308,7 +1322,7 @@ fn a_part_the_load_does_not_allow_is_not_made() {
     let plain = emit_tree(&code, &order);
     let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
     assert_eq!(file(&tree.files, "n.js"), file(&plain.files, "n.js"));
-    assert!(file(&tree.files, "n.js").contains("a.second = [h.once].length;"));
+    assert!(file(&tree.files, "n.js").contains("a.second = [\n    h.once,"));
     assert_eq!(tree.startup.statements_kept_in_another_file, 0);
     assert_eq!(tree.startup.statements_held_by_load_order, 1);
     let (ok, stdout, stderr) = write_and_run(&tree.files, "held");
@@ -1323,12 +1337,14 @@ fn a_part_the_load_does_not_allow_is_not_made() {
 #[test]
 fn a_statement_that_sets_no_name_stays_with_the_statement_beside_it() {
     let extra = "    console.log(second.length);\n";
-    let moved = [SECOND, extra].concat();
+    let moved = [LONG, extra].concat();
     let (before, record, code, order) = moved_to_another_file(&moved, &[OTHER, &moved].concat());
     let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
     let a = file(&tree.files, "a.js");
     assert!(
-        a.contains("function initNPart2() {\n  second = `two\n  lines`;\n  console.log(second.length);\n}\n"),
+        a.contains(&format!(
+            "function initNPart2() {{\n{LONG_WRITTEN}  console.log(second.length);\n}}\n"
+        )),
         "a.js:\n{a}"
     );
     assert_eq!(tree.startup.statements_kept_in_another_file, 2);
@@ -1344,7 +1360,7 @@ fn a_statement_that_sets_no_name_stays_with_the_statement_beside_it() {
 #[test]
 fn a_statement_whose_text_the_previous_file_does_not_hold_stays() {
     let extra = "    console.log(second.length, other);\n";
-    let moved = [SECOND, extra].concat();
+    let moved = [LONG, extra].concat();
     let (before, record, code, order) = moved_to_another_file(&moved, &[OTHER, &moved].concat());
     let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
     assert!(
@@ -1352,5 +1368,75 @@ fn a_statement_whose_text_the_previous_file_does_not_hold_stays() {
         "n.js:\n{}",
         file(&tree.files, "n.js")
     );
+    assert_eq!(tree.startup.statements_kept_in_another_file, 1);
+}
+
+/// The statement is kept only on the previous tree's word: when the
+/// previous `a.js` does not set `second` in a startup statement, or
+/// sets it in two, nothing says where the statement stood, and it is
+/// written in its startup function's file.
+#[test]
+fn a_statement_the_previous_file_does_not_hold_once_goes_with_its_function() {
+    let (before, record, code, order) = second_moved_to_another_file(&[OTHER, LONG].concat());
+    let sets_second = |s: &(usize, String)| s.1.starts_with("second = ");
+    let mut without = record.clone();
+    without
+        .get_mut("a.js")
+        .unwrap()
+        .statements
+        .retain(|s| !sets_second(s));
+    let mut twice = record.clone();
+    let again = record["a.js"]
+        .statements
+        .iter()
+        .find(|s| sets_second(s))
+        .unwrap()
+        .clone();
+    twice.get_mut("a.js").unwrap().statements.push(again);
+    for record in [without, twice] {
+        let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+        assert!(file(&tree.files, "n.js").contains("a.second = ["));
+        assert_eq!(tree.startup.statements_kept_in_another_file, 0);
+        assert_eq!(tree.startup.statements_held_by_load_order, 0);
+    }
+}
+
+/// A part costs lines of its own: the function around it, its export,
+/// the call, and the cut of each function it stands in. A run of
+/// statements shorter than that is written with its startup function.
+#[test]
+fn a_short_statement_goes_with_its_function() {
+    let (before, record, code, order) = moved_to_another_file(SECOND, &[OTHER, SECOND].concat());
+    let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    assert!(
+        file(&tree.files, "n.js").contains("a.second = `two"),
+        "n.js:\n{}",
+        file(&tree.files, "n.js")
+    );
+    assert_eq!(tree.startup.statements_kept_in_another_file, 0);
+    assert_eq!(tree.startup.statements_held_by_load_order, 0);
+}
+
+/// A short part the previous tree already has is not taken back: the
+/// lines it costs are paid.
+#[test]
+fn a_short_part_the_previous_tree_has_stays() {
+    let (before, mut record, code, order) =
+        moved_to_another_file(SECOND, &[OTHER, SECOND].concat());
+    let in_a = record.get_mut("a.js").unwrap();
+    let second = in_a
+        .statements
+        .iter()
+        .position(|s| s.1.starts_with("second = "));
+    in_a.functions.push(PriorFunction {
+        name: "initNPart2".to_string(),
+        init: "initN".to_string(),
+        head: false,
+    });
+    in_a.statements[second.unwrap()].0 = in_a.functions.len() - 1;
+    let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    let a = file(&tree.files, "a.js");
+    let want = "function initNPart2() {\n  second = `two\n  lines`;\n}\n";
+    assert!(a.contains(want), "a.js:\n{a}");
     assert_eq!(tree.startup.statements_kept_in_another_file, 1);
 }

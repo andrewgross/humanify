@@ -129,6 +129,27 @@ struct FilePlan<'p> {
     places: FilePlaces<'p>,
 }
 
+/// The fewest lines a run of statements has to be kept in another file
+/// than its startup function. A part costs about ten lines of its own
+/// (the function around it, its export, the call of it, and the cut of
+/// the function on each side), and a kept statement saves its lines
+/// twice, once in each file.
+pub const HOSTED_MIN_LINES: u32 = 5;
+
+/// Per file: what its previous startup statements say of a name or of a
+/// text ([`PriorFile::sets`], [`PriorFile::texts`]).
+type PriorIndex<'s> = HashMap<usize, HashMap<&'s str, (usize, usize)>>;
+
+/// Where a startup statement is written when that is not its
+/// function's file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Host {
+    file: usize,
+    /// The previous tree has it there in a part of this startup
+    /// function.
+    was_part: bool,
+}
+
 const NO_PRIOR: &PriorFile = &PriorFile {
     functions: Vec::new(),
     statements: Vec::new(),
@@ -287,65 +308,85 @@ impl<'a, 's> Plan<'a, 's> {
         cut.map(|f| (f.0.stmt, f.0)).collect()
     }
 
-    /// The file statement `statement` of a startup function in `home`
-    /// is written in when that is not `home`: the file that declares
-    /// the one name the statement sets, when the previous tree's file
-    /// sets that name in one startup statement. `sets`: per file, how
-    /// often its previous startup statements set each name.
+    /// Where statement `statement` of the startup function `stmt` is
+    /// written when that is not the function's file: the file that
+    /// declares the one name the statement sets, when the previous
+    /// tree's file sets that name in one startup statement. `sets`: per
+    /// file, what its previous startup statements set.
     fn host_of(
         &self,
         statement: &Statement<'_>,
-        home: usize,
-        sets: &mut HashMap<usize, HashMap<&'s str, usize>>,
-    ) -> Option<usize> {
+        stmt: usize,
+        sets: &mut PriorIndex<'s>,
+    ) -> Option<Host> {
         let (name, target) = plain_assignment(statement)?;
         let binding = self.input.scopes.binding(self.get_binding(name)?);
-        let written_here = binding.violation_targets.iter().flatten();
-        let own =
-            binding.kind != BindingKind::Param && written_here.into_iter().any(|s| *s == target);
+        let mut written_here = binding.violation_targets.iter().flatten();
+        let own = binding.kind != BindingKind::Param && written_here.any(|s| *s == target);
         let declared = stmt_index_of(&self.ranges, binding.id_span.start).filter(|_| own)?;
+        let home = self.stmt_file[stmt];
         let file = Some(self.stmt_file[declared]).filter(|file| *file != home)?;
         let prior = self.prior_startup(file)?;
         let of_file = sets.entry(file).or_insert_with(|| prior.sets());
-        (of_file.get(name) == Some(&1)).then_some(file)
+        let (_, function) = of_file.get(name).filter(|seen| seen.0 == 1)?;
+        let was_part = prior.is_part_of(*function, self.bodies[&stmt].name);
+        Some(Host { file, was_part })
     }
 
     /// A statement beside one that is written in another file goes with
     /// it when the previous tree's file holds its text, as the bundle
     /// has it, in one startup statement: the file reads every name of
-    /// it under the name alone, as before. `texts`: per file, how often
-    /// its previous startup statements have each text.
-    fn host_neighbours(
-        &self,
-        stmt: usize,
-        hosts: &mut [Option<usize>],
-        texts: &mut HashMap<usize, HashMap<&'s str, usize>>,
-    ) {
-        let spans = &self.bodies[&stmt].spans;
+    /// it under the name alone, as before. `texts`: per file, the texts
+    /// of its previous startup statements.
+    fn host_neighbours(&self, stmt: usize, hosts: &mut [Option<Host>], texts: &mut PriorIndex<'s>) {
+        let body = &self.bodies[&stmt];
         let mut held = |file: usize, at: usize| {
-            let Some(prior) = self.prior_startup(file) else {
-                return false;
-            };
-            let (start, end) = spans[at];
+            let prior = self.prior_startup(file)?;
+            let (start, end) = body.spans[at];
             let Ok(text) = reindented(&self.text, start, end, &[]) else {
-                return false;
+                return None;
             };
             let of_file = texts.entry(file).or_insert_with(|| prior.texts());
-            of_file.get(statement_key(&text).as_str()) == Some(&1)
+            let seen = of_file.get(statement_key(&text).as_str());
+            let (_, function) = seen.filter(|seen| seen.0 == 1)?;
+            let was_part = prior.is_part_of(*function, body.name);
+            Some(Host { file, was_part })
         };
         for at in 1..hosts.len() {
-            if let (None, Some(file)) = (hosts[at], hosts[at - 1])
-                && held(file, at)
-            {
-                hosts[at] = Some(file);
+            if let (None, Some(beside)) = (hosts[at], hosts[at - 1]) {
+                hosts[at] = held(beside.file, at);
             }
         }
         for at in (0..hosts.len().saturating_sub(1)).rev() {
-            if let (None, Some(file)) = (hosts[at], hosts[at + 1])
-                && held(file, at)
-            {
-                hosts[at] = Some(file);
+            if let (None, Some(beside)) = (hosts[at], hosts[at + 1]) {
+                hosts[at] = held(beside.file, at);
             }
+        }
+    }
+
+    /// A run of statements written in one other file that has fewer
+    /// than [`HOSTED_MIN_LINES`] lines goes with its startup function,
+    /// unless the previous tree already has one of them there as a part
+    /// of this function: a part that stands is not taken back.
+    fn drop_short_runs(&self, stmt: usize, hosts: &mut [Option<Host>]) {
+        let spans = &self.bodies[&stmt].spans;
+        let lines =
+            |at: usize| self.slice(spans[at].0, spans[at].1).matches('\n').count() as u32 + 1;
+        let mut from = 0;
+        while from < hosts.len() {
+            let file = hosts[from].map(|host| host.file);
+            let same = |host: &Option<Host>| host.map(|host| host.file) == file;
+            let to = from + hosts[from..].iter().take_while(|host| same(host)).count();
+            let run = from..to;
+            let stands = hosts[run.clone()]
+                .iter()
+                .flatten()
+                .any(|host| host.was_part);
+            let short = run.clone().map(lines).sum::<u32>() < HOSTED_MIN_LINES;
+            if file.is_some() && short && !stands {
+                hosts[run].fill(None);
+            }
+            from = to;
         }
     }
 
@@ -356,9 +397,8 @@ impl<'a, 's> Plan<'a, 's> {
         self.bodies = self.startup_bodies();
         let (mut sets, mut texts) = (HashMap::new(), HashMap::new());
         let mut hosted = BTreeMap::new();
-        let mut stmts: Vec<usize> = self.bodies.keys().copied().collect();
-        stmts.sort_unstable();
-        for stmt in stmts {
+        let mut elsewhere = 0;
+        for &stmt in self.bodies.keys() {
             let name = self.bodies[&stmt].name;
             let declared_here = self.get_binding(name).is_some_and(|b| {
                 let at = self.input.scopes.binding(b).id_span.start;
@@ -367,24 +407,25 @@ impl<'a, 's> Plan<'a, 's> {
             let Some(own) = self.own_statements(stmt).filter(|_| declared_here) else {
                 continue;
             };
-            let home = self.stmt_file[stmt];
-            let mut hosts: Vec<Option<usize>> = own
+            let mut hosts: Vec<Option<Host>> = own
                 .iter()
-                .map(|statement| self.host_of(statement, home, &mut sets))
+                .map(|statement| self.host_of(statement, stmt, &mut sets))
                 .collect();
             if hosts.iter().any(Option::is_some) {
                 self.host_neighbours(stmt, &mut hosts, &mut texts);
-                let files = hosts.into_iter().map(|host| host.unwrap_or(home)).collect();
+                self.drop_short_runs(stmt, &mut hosts);
+            }
+            if hosts.iter().any(Option::is_some) {
+                let home = self.stmt_file[stmt];
+                elsewhere += hosts.iter().flatten().count() as u64;
+                let files = hosts.into_iter().map(|host| host.map_or(home, |h| h.file));
                 let spans = self.bodies[&stmt].spans.clone();
+                let files = files.collect();
                 hosted.insert(stmt, Hosted { spans, files });
             }
         }
-        let elsewhere = |(stmt, hosted): (&usize, &Hosted)| {
-            let home = self.stmt_file[*stmt];
-            hosted.files.iter().filter(|file| **file != home).count() as u64
-        };
         if !hosting {
-            return hosted.iter().map(elsewhere).sum();
+            return elsewhere;
         }
         self.hosted = hosted;
         self.part_calls = self.find_part_calls();

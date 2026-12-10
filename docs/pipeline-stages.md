@@ -241,7 +241,10 @@ statements used to go to the other file, each written as
 file that declares `name` when the previous tree's file sets `name` in one
 startup statement, and a statement beside it that sets no name goes with
 it when the previous file holds its text as the bundle has it
-(`emit::cjs::startup`, `Plan::host_startup_statements`). The file is
+(`emit::cjs::startup`, `Plan::host_startup_statements`). A run of
+such statements under five lines goes with its function, because a part
+costs about ten lines of its own (`HOSTED_MIN_LINES`); a part the
+previous tree already has stays. The file is
 chosen before any reference is rewritten, so every name in the statement
 is written as that file reads it, which is how the previous tree had it.
 The statements are a part of the startup function there

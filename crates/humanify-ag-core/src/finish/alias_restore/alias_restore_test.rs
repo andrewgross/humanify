@@ -84,6 +84,34 @@ fn a_binding_that_made_way_is_located_past_a_startup_function_written_in_pieces(
     assert_eq!(restored.made_way[0].locator, Some((1, 0)));
 }
 
+/// A file may hold a piece of a startup function another file starts.
+/// A binding of one of the file's own statements is located as before;
+/// one inside that piece has no place, because the file does not hold
+/// the pieces that run before it.
+#[test]
+fn a_binding_inside_a_piece_of_another_files_function_has_no_place() {
+    let own = "function size(pluginCache) {\n  return (0, srcPluginCache.read)(pluginCache);\n}\n";
+    let part = |body: &str| format!("function initOtherPart2() {{\n{body}}}\n");
+    let pieces = [
+        WrittenStatement::of(0, 0),
+        WrittenStatement::of(1, 0),
+        WrittenStatement::APART,
+    ];
+    let written = Written {
+        ledger_statements: 2,
+        pieces: Some(&pieces),
+    };
+    let text = file("srcPluginCache", &[own, &part("")].concat());
+    let restored = run_written(&text, &file("pluginCache", ""), Some(written)).expect("restored");
+    assert_eq!(restored.made_way[0].locator, Some((1, 0)));
+    let inside = "  shared = pluginCache => (0, srcPluginCache.read)(pluginCache);\n";
+    let plain = "function size(key) {\n  return key;\n}\n";
+    let text = file("srcPluginCache", &[plain, &part(inside)].concat());
+    let restored = run_written(&text, &file("pluginCache", ""), Some(written)).expect("restored");
+    assert_eq!(restored.made_way.len(), 1);
+    assert_eq!(restored.made_way[0].locator, None);
+}
+
 #[test]
 fn a_new_top_level_binding_of_that_name_makes_way_for_the_alias() {
     let top = |name: &str| {
