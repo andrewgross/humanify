@@ -114,6 +114,15 @@ with an empty setup body), keep their init names by what they start
 (`carry_barrels_by_loads`) and by where they stand: a stretch of unnamed
 modules between the same two known modules as in the prior, of the same
 length and the same statements (`init_identity::by_place`).
+Before all of these, a module's EXPORT TABLE says which module it is
+(`init_identity::export_tables`): the keys of `register(ns, { name: () =>
+binding, … })` are the names the source exported, so a table of this
+bundle and a table of the prior text that are each other's strictly best
+match by shared keys (the content pairing's floor and tie rule) are one
+module's. The namespace takes the prior namespace's name, and when the
+statement after the table is the module's init on both sides, the wrapper
+takes the name of the prior wrapper there; the content pairing does not
+rename such a wrapper.
 
 Stage 9 also names class-PRIVATE members (exp224,
 `naming::private_members`), read from the rename state's class scopes:

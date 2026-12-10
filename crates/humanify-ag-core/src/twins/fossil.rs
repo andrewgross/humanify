@@ -675,6 +675,28 @@ pub(crate) fn export_registration_target(stmt: &Value) -> Option<&str> {
     ident_name(call.get("arguments")?.as_array()?.first())
 }
 
+/// An export registration's namespace identifier and the keys of its
+/// table, sorted; `None` for any other statement or a table with a key
+/// that is not a plain name or string.
+pub(crate) fn export_registration(stmt: &Value) -> Option<(&Value, Vec<String>)> {
+    if !is_export_registration(stmt) {
+        return None;
+    }
+    let call = stmt.get("expression").map(unparen_json)?;
+    let [target, getters] = call.get("arguments")?.as_array()?.as_slice() else {
+        return None;
+    };
+    let key_of = |property: &Value| -> Option<String> {
+        let key = property.get("key")?;
+        let name = ident_name(Some(key)).or_else(|| key.get("value")?.as_str())?;
+        Some(name.to_string())
+    };
+    let properties = getters.get("properties")?.as_array()?;
+    let mut keys: Vec<String> = properties.iter().map(key_of).collect::<Option<_>>()?;
+    keys.sort();
+    Some((target, keys))
+}
+
 /// Can a lazily loaded module's top level hold this statement?
 fn is_lazy_module_shaped(stmt: &Value) -> bool {
     match node_type(stmt) {

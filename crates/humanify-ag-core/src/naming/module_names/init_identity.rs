@@ -61,6 +61,7 @@ use crate::twins::init_pair::{InitClaim, InitEvidence, init_evidence};
 
 pub mod by_callers;
 pub mod by_place;
+pub mod export_tables;
 #[cfg(test)]
 mod init_identity_test;
 
@@ -120,6 +121,9 @@ pub struct InitIdentityReport {
     /// `(wrapper, prior init name)` per unnamed wrapper named after the
     /// prior module its matched callers started.
     pub by_callers: Vec<(String, String)>,
+    /// `(name before, prior name)` per namespace or wrapper named after
+    /// the prior module that had its module's export table.
+    pub by_exports: Vec<(String, String)>,
 }
 
 /// The prior ledger's modules for this step. Empty for a ledger of
@@ -386,6 +390,8 @@ pub struct InitNameCensus {
     /// The functions that start it started the prior module, and the two
     /// modules share half their statements.
     pub same_callers: usize,
+    /// Its module's export table has the keys the prior module's had.
+    pub same_exports: usize,
     /// Nothing but the name: `(the wrapper as the input wrote it, the
     /// prior init name, the tier that applied it)`.
     pub name_only: Vec<(String, String, String)>,
@@ -399,6 +405,7 @@ impl InitNameCensus {
             + self.same_loads
             + self.same_place
             + self.same_callers
+            + self.same_exports
     }
 
     fn count(&mut self, evidence: InitEvidence) {
@@ -409,6 +416,7 @@ impl InitNameCensus {
             InitEvidence::SameLoads => &mut self.same_loads,
             InitEvidence::SamePlace => &mut self.same_place,
             InitEvidence::SameCallers => &mut self.same_callers,
+            InitEvidence::SameExports => &mut self.same_exports,
         } += 1;
     }
 }
@@ -473,7 +481,7 @@ pub fn census_of_names(
 }
 
 /// Each top-level binding of the text to its row in the graph.
-fn wrapper_rows(graph: &UnifiedGraph, state: &RenameState) -> HashMap<BindingId, usize> {
+pub(super) fn wrapper_rows(graph: &UnifiedGraph, state: &RenameState) -> HashMap<BindingId, usize> {
     (graph.module_bindings.iter().enumerate())
         .filter_map(|(row, b)| Some((state.view().binding_of_symbol(b.symbol)?, row)))
         .collect()
@@ -520,10 +528,10 @@ fn carry_claims(
 }
 
 /// One wrapper to rename: its binding, graph row and the prior's name.
-struct Correction {
-    binding: BindingId,
-    row: usize,
-    target: String,
+pub(super) struct Correction {
+    pub(super) binding: BindingId,
+    pub(super) row: usize,
+    pub(super) target: String,
 }
 
 /// Name every recorded module's wrapper after the prior module it is by
@@ -563,7 +571,11 @@ pub fn carry_init_names(
         // files it there.
         let worn = state.name_of(binding);
         let carry = &state.trail().prior_names;
-        if carry.inits.evidence(f, worn) == Some(InitEvidence::UniqueHash) {
+        // So does an init named by its module's export table: the table
+        // tells two modules of one shape apart where half the statements
+        // cannot.
+        let settled = [InitEvidence::UniqueHash, InitEvidence::SameExports];
+        if (carry.inits.evidence(f, worn)).is_some_and(|e| settled.contains(&e)) {
             continue;
         }
         // Two functions matched exactly that start the wrapper under
@@ -586,7 +598,7 @@ pub fn carry_init_names(
 
 /// Drop every correction whose target another binding holds, unless that
 /// holder is itself corrected away.
-fn refuse_taken_targets(
+pub(super) fn refuse_taken_targets(
     state: &RenameState,
     corrections: &mut Vec<Correction>,
     report: &mut InitIdentityReport,
@@ -618,7 +630,7 @@ fn refuse_taken_targets(
 /// Apply the corrections: each one whose target is free, repeatedly; a
 /// cycle (every remaining target held by another remaining wrapper) is
 /// broken by moving one wrapper to its own minified name first.
-fn apply_corrections(
+pub(super) fn apply_corrections(
     graph: &UnifiedGraph,
     state: &mut RenameState,
     binding_state: &mut [Lifecycle],

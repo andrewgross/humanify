@@ -778,6 +778,7 @@ impl InitNamesReport {
                 "moduleStartsSameModules": c.same_loads,
                 "moduleInSamePlace": c.same_place,
                 "moduleHasSameCallers": c.same_callers,
+                "moduleHasSameExports": c.same_exports,
                 "nameOnly": c.name_only.len(),
             })
         };
@@ -928,6 +929,9 @@ pub fn plan_init_names(
 pub struct PlanPrior<'a> {
     pub modules: &'a PriorModuleCarry,
     pub init_names: Option<&'a InitNamePlan>,
+    /// The prior text's export tables
+    /// ([`init_identity::export_tables::prior_tables`]).
+    pub tables: &'a [init_identity::export_tables::PriorTable],
 }
 
 /// Plan the step and mark the modules it names, so no wave asks their
@@ -950,6 +954,7 @@ pub fn plan_module_naming(
     let PlanPrior {
         modules: prior,
         init_names,
+        tables,
     } = prior;
     let prior_inits = prior.inits.as_slice();
     let body = source.body;
@@ -988,14 +993,6 @@ pub fn plan_module_naming(
         })
         .collect();
     plan.after_transfer = init_identity::census(state, &plan.wrappers);
-    plan.identity = init_identity::carry_init_names(
-        graph,
-        state,
-        binding_state,
-        &extract.modules,
-        &plan.wrappers,
-        prior_inits,
-    );
     let own = init_identity::OwnStatements {
         modules: &extract.modules,
         wrappers: &plan.wrappers,
@@ -1005,6 +1002,27 @@ pub fn plan_module_naming(
         prior: prior_inits,
         declared: &prior.declared,
     };
+    // The export tables first: they tell modules of one shape apart, and
+    // the content pairing leaves what they named alone.
+    let mut by_tables = init_identity::InitIdentityReport::default();
+    init_identity::export_tables::carry_by_export_tables(
+        graph,
+        state,
+        binding_state,
+        &own,
+        tables,
+        &mut by_tables,
+    );
+    plan.identity = init_identity::carry_init_names(
+        graph,
+        state,
+        binding_state,
+        &extract.modules,
+        &plan.wrappers,
+        prior_inits,
+    );
+    plan.identity.by_exports = by_tables.by_exports;
+    plan.identity.refused.extend(by_tables.refused);
     init_identity::by_callers::carry_by_callers(
         graph,
         state,

@@ -2273,3 +2273,132 @@ fn a_run_on_the_bridge_reaches_the_layout_by_its_raw_statements() {
     assert_eq!(out.library_layout.runs.len(), 1);
     assert_eq!(out.library_layout.runs[0].statements, vec![1, 2, 3, 4, 5]);
 }
+
+/// A modal module and two modules that are each a namespace, its export
+/// table and a setup body that starts the modal module. `first` and
+/// `second` are the tables' own texts, in bundle order.
+fn two_tables(first: &str, second: &str) -> String {
+    format!(
+        "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
+function ex(target, all) {{\n  for (var key in all) target[key] = all[key];\n}}\n\
+function a1(x) {{\n  return x + \"modal-open\";\n}}\n\
+var v1;\n\
+var Ga = W(() => {{\n  v1 = a1(1);\n}});\n\
+var n1 = {{}};\nex(n1, {{\n{first}\n}});\nvar Gx = W(() => {{\n  Ga();\n}});\n\
+var n2 = {{}};\nex(n2, {{\n{second}\n}});\nvar Gy = W(() => {{\n  Ga();\n}});\n"
+    )
+}
+
+const SHOW_TABLE: &str = "  showModal: () => a1,\n  modalState: () => v1";
+const HIDE_TABLE: &str = "  hideModal: () => a1,\n  modalDepth: () => v1";
+
+fn table_purpose(entry: &str) -> Option<&'static str> {
+    let table = [("showModal", "modal-show"), ("hideModal", "modal-hide")];
+    let named = table.iter().find(|(key, _)| entry.contains(key));
+    named
+        .map(|(_, name)| *name)
+        .or_else(|| setup_purpose(entry))
+}
+
+/// The namespace and the wrapper of the module whose table has `key`.
+fn table_owner(code: &str, key: &str) -> (String, String) {
+    let at = code.find(&format!("  {key}: () =>")).expect("the key");
+    let head = code[..at].rfind(", {\n").expect("a table's first line");
+    let open = code[..head].rfind('(').expect("the registrar's call");
+    (
+        code[open + 1..head].to_string(),
+        wrapper_after(&code[at..], "});\n"),
+    )
+}
+
+#[test]
+fn a_module_keeps_its_namespace_and_init_names_by_its_export_table() {
+    let prior = run(
+        &two_tables(SHOW_TABLE, HIDE_TABLE),
+        None,
+        &ModuleProvider::new(table_purpose),
+    )
+    .code
+    .expect("shipped");
+    let (show, hide) = (
+        table_owner(&prior, "showModal"),
+        table_owner(&prior, "hideModal"),
+    );
+    assert_eq!(show.1, "initModalShow", "{prior}");
+    assert_eq!(hide.1, "initModalHide", "{prior}");
+    // Both tables gained an entry and the two modules changed places:
+    // each shares two statements of three with both prior modules, starts
+    // the same module and stands where the other stood.
+    let fresh = two_tables(
+        &format!("{HIDE_TABLE},\n  hideAll: () => Ga"),
+        &format!("{SHOW_TABLE},\n  showAll: () => Ga"),
+    );
+    let out = run_with_prior_modules(
+        &fresh,
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(table_owner(&code, "showModal"), show, "{report:?}\n{code}");
+    assert_eq!(table_owner(&code, "hideModal"), hide, "{report:?}\n{code}");
+    assert_eq!(report.identity.by_exports.len(), 4, "{report:?}");
+    assert_eq!(report.asked + report.barrels, 0, "{report:?}");
+}
+
+#[test]
+fn two_modules_with_one_export_table_keep_what_the_other_rules_gave() {
+    let prior = run(
+        &two_tables(SHOW_TABLE, SHOW_TABLE),
+        None,
+        &ModuleProvider::new(numbered_barrels),
+    )
+    .code
+    .expect("shipped");
+    let out = run_with_prior_modules(
+        &two_tables(SHOW_TABLE, SHOW_TABLE),
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    assert!(report.identity.by_exports.is_empty(), "{report:?}");
+}
+
+/// [`two_tables`] with a statement of no module before the first of the
+/// two table modules: the recorded module counts it to whichever stands
+/// there.
+fn two_tables_after_a_loose_statement(first: &str, second: &str) -> String {
+    let loose = "var k1 = \"loose-constant\";\nvar k2 = [k1, \"loose-list\"];\nvar n1 = {};";
+    two_tables(first, second).replacen("var n1 = {};", loose, 1)
+}
+
+#[test]
+fn a_wrapper_follows_its_table_past_statements_recorded_with_another_module() {
+    let prior = run(
+        &two_tables_after_a_loose_statement(SHOW_TABLE, HIDE_TABLE),
+        None,
+        &ModuleProvider::new(table_purpose),
+    )
+    .code
+    .expect("shipped");
+    let (show, hide) = (
+        table_owner(&prior, "showModal"),
+        table_owner(&prior, "hideModal"),
+    );
+    assert_ne!(show.1, hide.1, "{prior}");
+    // The two table modules changed places; the loose statements did
+    // not, so the hide module is now recorded with them and shares more
+    // statements with the prior show module than with its prior self.
+    let out = run_with_prior_modules(
+        &two_tables_after_a_loose_statement(HIDE_TABLE, SHOW_TABLE),
+        &prior,
+        &ModuleProvider::new(|_| Some("other-name")),
+        &prior_inits_of(&prior),
+    );
+    let report = out.module_names.clone();
+    let code = out.code.expect("shipped");
+    assert_eq!(table_owner(&code, "showModal"), show, "{report:?}\n{code}");
+    assert_eq!(table_owner(&code, "hideModal"), hide, "{report:?}\n{code}");
+}
