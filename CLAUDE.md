@@ -351,7 +351,13 @@ input bytes each output line came from. Labels fall into six groups:
   module when each holds most of the other's unchanged statements). A
   statement with no declared name, or whose names several modules declare,
   has no known module: it is `input-regrouped` when the input has it in
-  another chunk, and stays `moved-file` when it does not. Code changed chunk
+  another chunk, and stays `moved-file` when it does not. A line of such
+  a statement whose text differs from the other side's only in how it
+  writes a read of another file is `input-regrouped` too (card version
+  7): a name is plain in the file that declares it and goes through the
+  file's import name anywhere else (`beta(z)` and `(0, m.beta)(z)`), so
+  the statement's change of file is the whole difference. The same line
+  of a statement the pipeline moved stays `reshaped`. Code changed chunk
   when its two input files are not each other's partner and at least one
   of them has a partner (two input files are partners when each holds most
   of the other's unchanged units). Also a require or export
