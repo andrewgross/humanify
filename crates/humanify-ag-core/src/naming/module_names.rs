@@ -353,6 +353,11 @@ pub struct LibraryLayout {
     /// the reconcile, the sweep) reads these. Not the moved statements
     /// any more: see `moved_spans`.
     pub spans: Vec<(u32, u32)>,
+    /// The declaration spans of the bindings that wear a name the index
+    /// restored in their statement and that are not held, because the
+    /// name has a minifier token's shape (`i`, `x1`): the library's own
+    /// names by the index's word, still asked of the model.
+    pub restored_token_spans: Vec<(u32, u32)>,
     /// The same spans in the GENERATED text's coordinates (the render's
     /// substitutions folded in; written by the naming era after it
     /// renders). The passes that re-parse the generated text — the

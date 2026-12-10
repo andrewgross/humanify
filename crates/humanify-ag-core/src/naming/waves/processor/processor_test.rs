@@ -1020,7 +1020,9 @@ fn an_echoed_minified_name_is_refused_and_reasked() {
 
 /// The echo's budget: a model that keeps echoing runs `--rename-retries`
 /// out, and the binding stays unrenamed and EXHAUSTED — a sweep target,
-/// not a decided keep.
+/// not a decided keep. A letter's echo is a keep for the waves; the
+/// sweep asks about it once more because it is still the minifier's
+/// name. Still echoed there, both get their fallback names.
 #[test]
 fn a_stubborn_echo_exhausts_and_stays_a_sweep_target() {
     let mut config = plain_config();
@@ -1049,7 +1051,7 @@ fn a_stubborn_echo_exhausts_and_stays_a_sweep_target() {
     )
     .expect("the stage runs");
     let code = out.code.as_deref().expect("shipped");
-    assert!(code.contains("function QzNamed(yl, i)"), "{code}");
+    assert!(code.contains("function QzNamed(arg1, arg2)"), "{code}");
     assert_eq!(barrier_reasks(&out).len(), 2, "the default budget");
     let sweep = out.pre_sweep.as_ref().expect("the in-era sweep ran");
     let swept: Vec<&String> = sweep
@@ -1062,8 +1064,8 @@ fn a_stubborn_echo_exhausts_and_stays_a_sweep_target() {
         "the exhausted echo is a sweep target: {swept:?}"
     );
     assert!(
-        !swept.iter().any(|n| *n == "i"),
-        "a letter's echo is a decided keep: {swept:?}"
+        swept.iter().any(|n| *n == "i"),
+        "a letter's echo still wears the minifier's name: {swept:?}"
     );
     assert!(
         sweep.exhausted_names.iter().any(|n| n == "yl"),

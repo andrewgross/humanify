@@ -21,8 +21,12 @@
 //!    normal form has a letter or digit in it (`_` vs `$` alone is never a
 //!    match), and the key is not itself a name the program uses (the
 //!    caller's `is_other_name` — the model may be naming a binding it was
-//!    not asked about). Each such match is reported ([`KeyedAnswer::tolerant`])
-//!    so the site records it on the trail.
+//!    not asked about). Letter case is set aside in one case only: the
+//!    ask named ONE identifier and the answer holds ONE key (`LXO` for
+//!    the asked `LXo`); with more of either, `a` and `A` are two
+//!    bindings and a key in another case is stray. Each such match is
+//!    reported ([`KeyedAnswer::tolerant`]) so the site records it on the
+//!    trail.
 //! 3. Every other key is STRAY ([`KeyedAnswer::stray`]): it belongs to no
 //!    asked identifier. A site that re-asks a missing identifier discloses
 //!    the stray keys (`RenameFailures::stray_keys`) — the model is told
@@ -99,13 +103,21 @@ pub fn key_answer(
                 return None;
             }
             let norm = normalize(k)?;
-            let mut hits = open
-                .iter()
-                .filter(|a| normalize(a).as_deref() == Some(norm.as_str()));
-            match (hits.next(), hits.next()) {
-                (Some(a), None) => Some(*a),
-                _ => None,
-            }
+            let one = |same: &dyn Fn(&str) -> bool| {
+                let mut hits = (open.iter()).filter(|a| normalize(a).is_some_and(|n| same(&n)));
+                match (hits.next(), hits.next()) {
+                    (Some(a), None) => Some(*a),
+                    _ => None,
+                }
+            };
+            one(&|asked| asked == norm).or_else(|| {
+                // One identifier asked, one key answered: the pair cannot
+                // be about another binding.
+                let single = asked.len() == 1 && entries.len() == 1;
+                single
+                    .then(|| one(&|asked| asked.eq_ignore_ascii_case(&norm)))
+                    .flatten()
+            })
         })
         .collect();
     let claims = |id: &String| candidate.iter().flatten().filter(|c| **c == id).count();

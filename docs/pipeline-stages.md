@@ -131,6 +131,17 @@ member groups (its declaration, assignments and uses, one class's members
 per request), and one the model does not name gets its kind and ordinal
 (`#field2`).
 
+Stage 9 leaves no binding under the minifier's name. After the waves, the
+coverage sweep asks about every binding that still wears the short name it
+had in the input, whatever the ask ledger says of it: the model declined
+it, a carry from the previous tree settled it under the same name, or the
+previous name was refused as a leftover (`passes::leftovers::worn_input_name`,
+per binding; a later text knows each binding by its symbol's place). What
+the sweep still leaves gets a fallback name made from its declaration
+(`passes::fallback`: `arg2`, `timeout`, `readFileResult`, `record_3fa2` at
+the top level). Left alone: a name a direct `eval` or a `with` can see, and
+a name the library index restored.
+
 Stage 3 keeps a CommonJS app's OWN modules in the app (exp172,
 `modules::app_factories`): Bun and esbuild wrap every CommonJS module, app
 or library, and the unpack used to vendor every one. Before any name is

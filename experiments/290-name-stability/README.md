@@ -1,10 +1,11 @@
 # exp290 — a binding keeps one name: the leftover list, and the file against the bundle
 
-STATUS: BUILT, GATED (`cargo dev check`, all 14 stages, on the tree of
-each code commit but one: 197377e63 was gated together with the test
-commit after it) and run on four real Claude Code hops with the stub
-model, plus a second hop on its own tree. No real-model run. Not merged.
-Branch `exp290-name-stability`, cut from main at 6960d464a.
+STATUS: MERGED to main at f70a2bb5e. BUILT, GATED (`cargo dev check`, all
+14 stages, on the tree of each code commit but one: 197377e63 was gated
+together with the test commit after it), run on four real Claude Code hops
+with the stub model plus a second hop on its own tree, and then walked
+with the real model over 2.1.270 to 2.1.278 (section "The real-model
+walk"). Branch `exp290-name-stability`, cut from main at 6960d464a.
 
 An unchanged statement lost its name in two ways.
 
@@ -152,6 +153,42 @@ A second hop, each binary on its own stub tree of 2.1.271:
   stub leaves hundreds of bindings unnamed, and the next version draws
   other names for them.
 - All five trees the branch wrote boot and answer a prompt.
+
+## The real-model walk
+
+After the merge the coordinator walked main's code (binary 9365e8019)
+with the real model over 2.1.270 to 2.1.278, eight hops
+(`/work/mini-286/names`), against the last walk of the code before this
+branch (`/work/mini-286/init3`, binary 8020bc8f9). Lines outside
+`.humanify`, all eight hops added up:
+
+| | before (`init3`) | this branch (`names`) |
+| --- | --- | --- |
+| all changed lines | 246,803 | 243,890 |
+| noise | 17,496 | 15,116 |
+| `renamed` | 2,789 | 872 |
+| `renamed`, first warm hop (270 → 271) | 1,608 | 81 |
+| noise, the two calm hops | 218 and 73 | 24 and 29 |
+| trees that boot and answer a prompt | 9 of 9 | 9 of 9 |
+| identifiers left under a short input name, three of the trees | 577 / 864 / 776 | 578 / 577 / 584 |
+
+- `renamed` falls to a third over the walk and to a twentieth on the
+  first warm hop, which is the hop the leftover list damaged.
+- The calm hops' noise falls from 218 and 73 lines to 24 and 29.
+- The count of names left under a short input name no longer jumps after
+  the cold tree (577 → 864 before, 578 → 577 now): the first warm run no
+  longer takes real short names off their bindings.
+- That count stays near 580 on every tree. exp291 read the cold tree's
+  578 one by one: 573 are names the library index restored (`cmd`,
+  `buf`, `rel` in `vendor/@anthropic-ai/sdk`), which the count took for
+  leftovers, 2 are frozen by a direct `eval`, and 3 are real leftovers
+  (`experiments/291-no-leftovers/README.md`).
+
+There are no bands for these labels: the two walks are one run each, and
+how far a walk's totals move between two runs of one binary was not
+measured. The first-hop and calm-hop differences are far larger than
+anything a redraw has shown; the 2,913 lines of difference in "all changed
+lines" are not.
 
 ## What was wrong
 
@@ -455,11 +492,10 @@ against the commit before it, where it fails as described.
 
 ## What this does not show
 
-- **No real-model run.** Every number of the totals is a stub run. The
-  stub names an asked identifier `<input name>Renamed`, so line counts
-  say "fewer" or "the same", not what a model's names would cost. What a
-  model does with the bindings that are no longer refused was not run;
-  they are carried, so it is not asked about them.
+- **The totals table is stub runs.** The stub names an asked identifier
+  `<input name>Renamed`, so its line counts say "fewer" or "the same",
+  not what a model's names would cost. The real-model walk above was run
+  after the merge, once.
 - **The first hop was run on a copy of the walk's 2.1.270 tree with its
   leftover list rewritten**, because the reader takes the list as the
   tree wrote it and the walk's trees were written by the old writer. The

@@ -152,7 +152,7 @@ pub fn collect_sweep_targets(
     collect_eligible_bindings(semantic, state, eligible)
         .entries
         .into_iter()
-        .filter(|e| is_sweep_candidate(state, taint, decided, e))
+        .filter(|e| is_sweep_candidate(state, taint, eligible, decided, e))
         .chain(private_groups::member_targets(state))
         .collect()
 }
@@ -162,13 +162,21 @@ pub fn collect_sweep_targets(
 /// renamed (applied or carried), decided (an ask settled it), convention
 /// carve-outs, eval/with-frozen soundness. Always ask: never-asked and
 /// retry-exhausted-still-unrenamed bindings, whatever their names look
-/// like.
+/// like — and, whatever the ledger says, a binding that still wears the
+/// short name the minifier gave it
+/// (`leftovers::worn_input_name`, per binding in both sweeps: the
+/// model declined it, a same-name carry settled it, or a namesake's
+/// record stood in for it in the name join).
 fn is_sweep_candidate(
     state: &RenameState,
     taint: &EvalWithTaint,
+    eligible: &Eligibility,
     decided: Option<&DecidedNames>,
     e: &MintedBinding,
 ) -> bool {
+    if is_unnamed(state, taint, eligible, e.binding) {
+        return true;
+    }
     if is_convention_carveout(&e.name) || state.is_eval_taint_frozen(e.binding, taint) {
         return false;
     }
@@ -188,6 +196,18 @@ fn is_sweep_candidate(
         }
     }
     true
+}
+
+/// Whether the binding still wears the short name the minifier gave it
+/// with nothing saying it may (`leftovers::worn_input_name`).
+fn is_unnamed(
+    state: &RenameState,
+    taint: &EvalWithTaint,
+    eligible: &Eligibility,
+    binding: BindingId,
+) -> bool {
+    use super::leftovers::{WornInputName, worn_input_name};
+    worn_input_name(state, taint, eligible, binding) == Some(WornInputName::Unnamed)
 }
 
 /// The group key node's span: the binding's own function/class, else its
@@ -602,6 +622,17 @@ pub struct SweepResult {
     pub not_shown: usize,
     /// The first refused names (examples for the stats).
     pub not_shown_examples: Vec<String>,
+    /// Targets that still wore the short name the minifier gave them
+    /// (`leftovers::worn_input_name`), whatever the ledger said of them.
+    pub unnamed_targets: usize,
+}
+
+impl SweepResult {
+    /// Whether every request of the sweep was answered: no call failed
+    /// and no cache replay missed.
+    pub fn is_answered(&self) -> bool {
+        self.errors + self.misses == 0
+    }
 }
 
 /// One pending disclosed re-ask: the target, the LAST suggestion the
@@ -921,6 +952,9 @@ pub fn sweep_minted_names<P: NameProvider>(
     stems: &MinifiedStems,
 ) -> SweepResult {
     let targets = collect_sweep_targets(semantic, state, eligible, taint, decided);
+    let unnamed_targets = (targets.iter())
+        .filter(|t| is_unnamed(state, taint, eligible, t.binding))
+        .count();
     // With nothing to ask the meter still classifies the state: an empty
     // target set IS the finding (everything has a record).
     let result = if targets.is_empty() {
@@ -933,6 +967,7 @@ pub fn sweep_minted_names<P: NameProvider>(
     SweepResult {
         provenance: Some(classify_bindings(semantic, state, eligible, taint, decided)),
         exhausted_names: state.exhausted_names(),
+        unnamed_targets,
         ..result
     }
 }
@@ -1325,6 +1360,22 @@ pub struct DeferredSweepOutcome {
     pub private_numbered: usize,
     /// Of those, the numbers the validated rename refused.
     pub private_refused: usize,
+    /// The fallback names given to what the sweep left unnamed.
+    pub fallback: super::fallback::FallbackNames,
+}
+
+/// What the deferred sweep is told of the text the run started from.
+#[derive(Clone, Debug)]
+pub struct SweepOrigin {
+    /// Each symbol's name in the run's input, in symbol order (a rename
+    /// moves no symbol). None: unknown, and no binding is then held to
+    /// wear its input name.
+    pub input_names: Option<Vec<String>>,
+    /// The bindings that wear a name the library index restored, each
+    /// by the place of its symbol.
+    pub library_named: std::collections::BTreeSet<u32>,
+    /// The bundle layout: where the top level is.
+    pub layout: crate::toolchain::BundleLayout,
 }
 
 /// The deferred sweep's input does not parse: the parser's first
@@ -1355,6 +1406,7 @@ pub fn run_deferred_sweep<P: NameProvider>(
     decided: &DecidedNames,
     stems: &MinifiedStems,
     library_spans: &[(u32, u32)],
+    origin: SweepOrigin,
 ) -> Result<DeferredSweepOutcome, (SweepParseError, Box<StrategyTrail>)> {
     let allocator = Allocator::default();
     let ingest = Ingest::parse_unambiguous(&allocator, code);
@@ -1370,6 +1422,10 @@ pub fn run_deferred_sweep<P: NameProvider>(
     // bindings): neither asked (the candidate filter reads the hold)
     // nor renamable here.
     state.hold_library_spans(library_spans);
+    if let Some(names) = origin.input_names {
+        state.set_input_names(names);
+    }
+    state.name_library_symbols(&origin.library_named);
     let sweep = sweep_minted_names(
         semantic,
         &mut state,
@@ -1386,8 +1442,17 @@ pub fn run_deferred_sweep<P: NameProvider>(
     );
     let (private_numbered, private_refused) =
         crate::naming::private_members::number_unnamed_private_members(semantic, &mut state);
+    let fallback = super::fallback::name_unnamed_bindings(
+        semantic,
+        &mut state,
+        eligible,
+        &taint,
+        origin.layout,
+        sweep.is_answered(),
+    );
     drop(ph);
-    let code = (sweep.named + private_numbered > 0).then(|| render_program(semantic, &state));
+    let code = (sweep.named + private_numbered + fallback.named > 0)
+        .then(|| render_program(semantic, &state));
     let ledger = (ledger && code.is_some()).then(|| {
         let rendered = program_edits(semantic, &state, &[]);
         crate::rename::validated::ledger::build_rename_ledger(
@@ -1403,6 +1468,7 @@ pub fn run_deferred_sweep<P: NameProvider>(
         ledger,
         private_numbered,
         private_refused,
+        fallback,
     })
 }
 

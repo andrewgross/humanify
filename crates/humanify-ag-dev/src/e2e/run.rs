@@ -559,7 +559,22 @@ impl Stage {
         let label = fp.label();
         let input = self.input_of(&fp.name, &fp.pair.v2)?;
         let (a, b) = (root.join("prior-a"), root.join("prior-b"));
-        self.twice(&input, Some(prior_ref), (&a, &b), split, (&label, "prior"))?;
+        // Both launches write the one stats file: the leftover gate reads
+        // the next release's run too.
+        let mut settings = split.to_vec();
+        if fp.bundle {
+            settings.push(setting(
+                "diagnostics.stats_json",
+                JsValue::str(format!("{}.stats.json", root.join("next").display())),
+            ));
+        }
+        self.twice(
+            &input,
+            Some(prior_ref),
+            (&a, &b),
+            &settings,
+            (&label, "prior"),
+        )?;
         assert_identical_trees(&a, &b, &label)
     }
 
@@ -778,9 +793,16 @@ impl Stage {
         let golden = std::fs::read_to_string(&file)
             .unwrap_or_else(|_| format!("<no golden at {}>", file.display()));
         if recorded != golden {
+            // The live run's launches, for a deliberate re-record.
+            let live = std::env::temp_dir().join("humanify-e2e-launches.recorded.txt");
+            let saved = match std::fs::write(&live, &recorded) {
+                Ok(()) => format!("this run's launches are in {}", live.display()),
+                Err(e) => format!("this run's launches could not be saved: {e}"),
+            };
             return fail(format!(
                 "the e2e launches changed — {} is the launch protocol the runner must reproduce; \
-                 a deliberate change is re-recorded from a live run and says why each line changed\n{}",
+                 a deliberate change is re-recorded from a live run and says why each line changed \
+                 ({saved})\n{}",
                 file.display(),
                 first_difference(&recorded, &golden)
             ));
@@ -861,10 +883,13 @@ fn expectations_missed(
     // default: an unread stats file is the expectation's own failure
     #[allow(clippy::disallowed_methods)]
     let stats = std::fs::read_to_string(format!("{}.stats.json", fresh.display())).ok();
-    missed.extend(leftover_failures(
-        e.and_then(|e| e.not_renamed_leftovers),
-        stats.as_deref(),
-    ));
+    if fp.bundle {
+        missed.extend(leftover_failures("fresh", stats.as_deref()));
+        // default: an unread stats file is the expectation's own failure
+        #[allow(clippy::disallowed_methods)]
+        let next = std::fs::read_to_string(root.join("next.stats.json")).ok();
+        missed.extend(leftover_failures("next", next.as_deref()));
+    }
     missed.extend(placement_failures(
         &e.and_then(|e| e.placement.clone()).unwrap_or_default(),
         &app,

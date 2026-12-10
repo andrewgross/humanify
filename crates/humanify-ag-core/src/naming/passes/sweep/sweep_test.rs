@@ -129,3 +129,62 @@ fn visible_names_list_the_inner_scope_first_and_a_shadowed_name_once() {
     assert!(visible.contains("g"));
     assert!(!visible.contains("one"));
 }
+
+/// The targets' names, in walk order.
+fn target_names(targets: &[super::MintedBinding]) -> Vec<&str> {
+    targets.iter().map(|t| t.name.as_str()).collect()
+}
+
+#[test]
+fn a_binding_asked_once_and_left_under_its_minified_name_is_asked_again() {
+    // The model declined `Kq1` and kept `counter`: only the first still
+    // wears a minified name.
+    let text = "function f() {\n  var Kq1 = one(), counter = two();\n  return Kq1 + counter;\n}";
+    let allocator = Allocator::default();
+    let ingest = Ingest::parse_unambiguous(&allocator, text);
+    let semantic = ingest.semantic();
+    let taint = collect_eval_with_taint(semantic);
+    let eligible = Eligibility::new(NeverRename::UNIVERSAL);
+    let mut state = RenameState::new(semantic, Anchor::Fresh, NameProfile::Bun);
+    for name in ["Kq1", "counter"] {
+        let at = (state.view().bindings.iter())
+            .position(|b| b.name == name)
+            .expect(name);
+        state.mark_asked(crate::rename::validated::scopes::BindingId(at as u32));
+    }
+    let targets = collect_sweep_targets(semantic, &state, &eligible, &taint, None);
+    assert_eq!(target_names(&targets), ["f", "Kq1"]);
+}
+
+#[test]
+fn the_deferred_sweep_asks_about_a_minified_binding_whose_namesake_was_carried() {
+    // The first `Zk9` was carried from the previous tree (its input name
+    // was `Ab1`); the second still wears the name the minifier gave it.
+    let text = "function read(Zk9) {\n  return Zk9;\n}\nfunction write(Zk9) {\n  return Zk9;\n}";
+    let allocator = Allocator::default();
+    let ingest = Ingest::parse_unambiguous(&allocator, text);
+    let semantic = ingest.semantic();
+    let taint = collect_eval_with_taint(semantic);
+    let eligible = Eligibility::new(NeverRename::UNIVERSAL);
+    let mut state = RenameState::new(semantic, Anchor::Reconciled, NameProfile::Bun);
+    state.set_input_names(
+        ["f", "Ab1", "g", "Zk9"]
+            .iter()
+            .map(|n| n.to_string())
+            .collect(),
+    );
+    let decided = super::DecidedNames {
+        renamed_to: ["read", "write", "Zk9"]
+            .iter()
+            .map(|n| n.to_string())
+            .collect(),
+        ..Default::default()
+    };
+    let targets = collect_sweep_targets(semantic, &state, &eligible, &taint, Some(&decided));
+    assert_eq!(targets.len(), 1, "{:?}", target_names(&targets));
+    let asked = state.view().binding(targets[0].binding);
+    assert_eq!(
+        &text[asked.id_span.start as usize..],
+        "Zk9) {\n  return Zk9;\n}"
+    );
+}
