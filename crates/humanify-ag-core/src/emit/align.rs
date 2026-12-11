@@ -92,16 +92,48 @@ pub(super) fn unmoved(ranks: &[Option<i64>]) -> Vec<bool> {
     kept
 }
 
+/// Per position with no claim: the prior rank of the claim before it,
+/// when the claim after it holds the next claimed rank (or the same one).
+/// The previous file has those two next to each other, so the one place
+/// between them is the statement's, whether or not the bundle moved them.
+fn between_neighbours(ranks: &[Option<i64>]) -> Vec<Option<i64>> {
+    let mut claimed: Vec<i64> = ranks.iter().flatten().copied().collect();
+    claimed.sort_unstable();
+    claimed.dedup();
+    let next_claimed = |rank: i64| claimed.get(claimed.partition_point(|&r| r <= rank));
+    let mut after: Vec<Option<i64>> = vec![None; ranks.len()];
+    let mut later = None;
+    for (pos, rank) in ranks.iter().enumerate().rev() {
+        after[pos] = later;
+        later = rank.or(later);
+    }
+    let mut earlier = None;
+    ranks
+        .iter()
+        .zip(after)
+        .map(|(rank, after)| {
+            if rank.is_some() {
+                earlier = *rank;
+                return None;
+            }
+            let (before, after) = (earlier?, after?);
+            (before == after || next_claimed(before) == Some(&after)).then_some(before)
+        })
+        .collect()
+}
+
 /// Order `list` by each index's claimed prior rank; an index with no
-/// claim keeps its place after the nearest earlier claim that is an
-/// anchor (`anchors` of the claims; `prevRank + 0.5`, doubled here to
-/// stay in integers). Stable.
+/// claim stands between its two neighbours when they agree on the place
+/// ([`between_neighbours`]), else it keeps its place after the nearest
+/// earlier claim that is an anchor (`anchors` of the claims;
+/// `prevRank + 0.5`, doubled here to stay in integers). Stable.
 fn order_by_ranks(
     list: &[usize],
     ranks: &[Option<i64>],
     anchors: impl Fn(&[Option<i64>]) -> Vec<bool>,
 ) -> Vec<usize> {
     let anchors = anchors(ranks);
+    let between = between_neighbours(ranks);
     let mut prev_rank: i64 = -1;
     let mut keyed: Vec<(i64, usize, usize)> = list
         .iter()
@@ -113,7 +145,7 @@ fn order_by_ranks(
                 }
                 (2 * r, pos, idx)
             }
-            None => (2 * prev_rank + 1, pos, idx),
+            None => (2 * between[pos].unwrap_or(prev_rank) + 1, pos, idx),
         })
         .collect();
     keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -261,8 +293,10 @@ pub fn align_file_statements(
     let by_hash = hash_claims(slots, keys, prior_seq, &claimed);
     claimed.extend(by_hash);
     let by_name = name_claims(slots, keys, prior_seq, &claimed);
-    // A statement with no claim stays with the claims the bundle did not
-    // move: one that moved goes back to its prior place alone.
+    // A statement with no claim stands between its two bundle neighbours
+    // when the previous file has them next to each other; else it stays
+    // with the claims the bundle did not move, and one that moved goes
+    // back to its prior place alone.
     let ranks: Vec<Option<i64>> = slots
         .iter()
         .map(|s| claimed.get(s).or_else(|| by_name.get(s)).copied())
