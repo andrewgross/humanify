@@ -391,6 +391,30 @@ gives the bindings the same first name every run and the emit sorts by
 it. The branch sorts them, once. With a real model the first name is a
 new draw each run.
 
+### The real-model walk
+
+Eight hops, 2.1.270 to 2.1.278, real model, each binary on its own
+trees, both sides labelled by this branch's labeller, lines outside
+`.humanify`. Main here is the tree before the cross-file startup rule.
+
+| | main | this branch |
+| --- | ---: | ---: |
+| all changed lines | 226,533 | 225,199 |
+| real | 189,498 | 189,427 |
+| kept | 12,559 | 12,827 |
+| input-moved | 17,611 | 17,520 |
+| noise | 4,618 | 3,176 |
+| unknown | 1,338 | 1,348 |
+| of noise: `linker-moved` | 1,515 | 269 |
+| of noise: `linker-renamed` | 475 | 344 |
+| of noise: `renamed` | 851 | 919 |
+| of noise: `reshaped` | 400 | 430 |
+
+The two calm hops read 16 → 0 and 27 → 17 noise lines. All nine trees
+boot. The stub's 416-line statement on 2.1.276 → 2.1.277 did not occur:
+`moved-in-file` there is 156 and 153. `renamed` rose on the first hop
+(85 → 197), which was not traced.
+
 ## Tests
 
 - `naming/module_names/module_names_test.rs`:
