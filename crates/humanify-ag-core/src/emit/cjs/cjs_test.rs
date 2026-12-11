@@ -1355,6 +1355,67 @@ fn a_statement_that_sets_no_name_stays_with_the_statement_beside_it() {
     assert_eq!(stdout, plain_out);
 }
 
+/// The next release of [`moved_to_another_file`] when the binding
+/// `third` also took a new name, `fourth`, and its statement changed:
+/// `n` runs `n_after`, and `a` what is left.
+fn third_renamed(n_after: &str, a_after: &str) -> (String, Vec<&'static str>) {
+    let (code, order) = two_file_modules(&["    initN();\n", FIRST, a_after].concat(), n_after);
+    let code = code
+        .replace("var first, second, third;", "var first, second, fourth;")
+        .replace("second, third, other);", "second, fourth, other);");
+    (code, order)
+}
+
+const FOURTH: &str = "    fourth = second + \"four\";\n";
+
+/// A moved statement that sets a name its file declares and no startup
+/// statement of the previous tree sets (the binding took a new name
+/// because its statement changed) goes with the kept statement beside
+/// it: the file that declares the name is where its text stood.
+#[test]
+fn a_statement_that_sets_a_new_name_of_the_file_stays_with_the_statement_beside_it() {
+    let (before, record, _, _) = second_moved_to_another_file(&[OTHER, LONG].concat());
+    let (code, order) = third_renamed(&[OTHER, LONG, FOURTH].concat(), "");
+    let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    let a = file(&tree.files, "a.js");
+    assert!(
+        a.contains(&format!(
+            "function initNPart2() {{\n{LONG_WRITTEN}  fourth = second + \"four\";\n}}\n"
+        )),
+        "a.js:\n{a}"
+    );
+    assert_eq!(tree.startup.statements_kept_in_another_file, 2);
+    let (ok, stdout, stderr) = write_and_run(&tree.files, "new-name");
+    assert!(ok, "{stderr}");
+    let plain = emit_tree(&code, &order);
+    let (_, plain_out, _) = write_and_run(&plain.files, "new-name-plain");
+    assert_eq!(stdout, plain_out);
+}
+
+/// Such a statement is kept only beside a kept one, and only when the
+/// name is new: a name some startup statement of the previous tree set,
+/// in any file, had its text there.
+#[test]
+fn a_statement_that_sets_a_new_name_goes_with_its_function_without_more() {
+    let (before, record, _, _) = second_moved_to_another_file(&[OTHER, LONG].concat());
+    // Not beside a kept statement: `second` stayed in `a`.
+    let (code, order) = third_renamed(&[OTHER, FOURTH].concat(), LONG);
+    let tree = emit_tree_after(&code, &order, None, None, Some((&record, &before.layout)));
+    let n = file(&tree.files, "n.js");
+    assert!(n.contains("a.fourth = a.second + \"four\";"), "n.js:\n{n}");
+    assert_eq!(tree.startup.statements_kept_in_another_file, 0);
+    // The previous tree set the name through the file's require.
+    let (code, order) = third_renamed(&[OTHER, LONG, FOURTH].concat(), "");
+    let mut through = record.clone();
+    let in_n = through.get_mut("n.js").unwrap();
+    in_n.statements
+        .push((0, "a.fourth = a.second + \"four\";".to_string()));
+    let tree = emit_tree_after(&code, &order, None, None, Some((&through, &before.layout)));
+    let n = file(&tree.files, "n.js");
+    assert!(n.contains("a.fourth = a.second + \"four\";"), "n.js:\n{n}");
+    assert_eq!(tree.startup.statements_kept_in_another_file, 1);
+}
+
 /// One that reads a name of another file does not: the previous tree's
 /// file holds it under another text, and nothing says it is the same.
 #[test]

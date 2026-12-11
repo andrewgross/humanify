@@ -12,9 +12,11 @@
 //! statement `x = …` whose `x` another file declares is written in that
 //! file when the previous tree's file sets `x` in one startup statement
 //! ([`Plan::host_startup_statements`]): the input moved the statement
-//! to another startup function, and its text stays where it was. That
+//! to another startup function, and its text stays where it was.
 //! A statement beside it that sets no name goes with it when that file's
-//! previous text holds the statement as the bundle has it. The
+//! previous text holds the statement as the bundle has it, and so does
+//! one that sets a name the file declares and no startup statement of
+//! the previous tree sets (its binding took a new name). The
 //! file exports the piece, and the piece before it calls it through the
 //! file's require like any other name of another file. Which file a
 //! statement is written in is decided before any reference is
@@ -148,6 +150,18 @@ struct Host {
     /// The previous tree has it there in a part of this startup
     /// function.
     was_part: bool,
+}
+
+/// What the previous tree's startup statements say, read once.
+#[derive(Default)]
+struct PriorWords<'s> {
+    /// Per file, the names its statements set under the name alone.
+    sets: PriorIndex<'s>,
+    /// Per file, the texts of its statements.
+    texts: PriorIndex<'s>,
+    /// Every name a statement of any file sets, under the name alone
+    /// or through a file.
+    set_anywhere: HashSet<&'s str>,
 }
 
 const NO_PRIOR: &PriorFile = &PriorFile {
@@ -308,45 +322,74 @@ impl<'a, 's> Plan<'a, 's> {
         cut.map(|f| (f.0.stmt, f.0)).collect()
     }
 
-    /// Where statement `statement` of the startup function `stmt` is
-    /// written when that is not the function's file: the file that
-    /// declares the one name the statement sets, when the previous
-    /// tree's file sets that name in one startup statement. `sets`: per
-    /// file, what its previous startup statements set.
-    fn host_of(
-        &self,
-        statement: &Statement<'_>,
-        stmt: usize,
-        sets: &mut PriorIndex<'s>,
-    ) -> Option<Host> {
+    /// The name a statement `name = …` sets and the file that declares
+    /// the name.
+    fn name_set<'b>(&self, statement: &'b Statement<'_>) -> Option<(&'b str, usize)> {
         let (name, target) = plain_assignment(statement)?;
         let binding = self.input.scopes.binding(self.get_binding(name)?);
         let mut written_here = binding.violation_targets.iter().flatten();
         let own = binding.kind != BindingKind::Param && written_here.any(|s| *s == target);
         let declared = stmt_index_of(&self.ranges, binding.id_span.start).filter(|_| own)?;
+        Some((name, self.stmt_file[declared]))
+    }
+
+    /// Where statement `statement` of the startup function `stmt` is
+    /// written when that is not the function's file: the file that
+    /// declares the one name the statement sets, when the previous
+    /// tree's file sets that name in one startup statement.
+    fn host_of(
+        &self,
+        statement: &Statement<'_>,
+        stmt: usize,
+        words: &mut PriorWords<'s>,
+    ) -> Option<Host> {
+        let (name, file) = self.name_set(statement)?;
         let home = self.stmt_file[stmt];
-        let file = Some(self.stmt_file[declared]).filter(|file| *file != home)?;
-        let prior = self.prior_startup(file)?;
-        let of_file = sets.entry(file).or_insert_with(|| prior.sets());
+        let prior = self.prior_startup(file).filter(|_| file != home)?;
+        let of_file = words.sets.entry(file).or_insert_with(|| prior.sets());
         let (_, function) = of_file.get(name).filter(|seen| seen.0 == 1)?;
         let was_part = prior.is_part_of(*function, self.bodies[&stmt].name);
         Some(Host { file, was_part })
     }
 
+    /// `statement` sets a name that `file` declares and that no startup
+    /// statement of the previous tree sets, in any file: its binding
+    /// took a new name, so the previous tree has its text nowhere under
+    /// this name, and the file that declares the name is where a
+    /// statement beside it stood.
+    fn sets_new_name_of(
+        &self,
+        statement: &Statement<'_>,
+        file: usize,
+        words: &PriorWords<'s>,
+    ) -> bool {
+        let set = self.name_set(statement);
+        set.is_some_and(|(name, declared)| declared == file && !words.set_anywhere.contains(name))
+    }
+
     /// A statement beside one that is written in another file goes with
     /// it when the previous tree's file holds its text, as the bundle
     /// has it, in one startup statement: the file reads every name of
-    /// it under the name alone, as before. `texts`: per file, the texts
-    /// of its previous startup statements.
-    fn host_neighbours(&self, stmt: usize, hosts: &mut [Option<Host>], texts: &mut PriorIndex<'s>) {
+    /// it under the name alone, as before. So does one that sets a new
+    /// name of that file ([`Plan::sets_new_name_of`]).
+    fn host_neighbours(
+        &self,
+        (stmt, own): (usize, &[Statement<'_>]),
+        hosts: &mut [Option<Host>],
+        words: &mut PriorWords<'s>,
+    ) {
         let body = &self.bodies[&stmt];
         let mut held = |file: usize, at: usize| {
             let prior = self.prior_startup(file)?;
+            if self.sets_new_name_of(&own[at], file, words) {
+                let was_part = false;
+                return Some(Host { file, was_part });
+            }
             let (start, end) = body.spans[at];
             let Ok(text) = reindented(&self.text, start, end, &[]) else {
                 return None;
             };
-            let of_file = texts.entry(file).or_insert_with(|| prior.texts());
+            let of_file = words.texts.entry(file).or_insert_with(|| prior.texts());
             let seen = of_file.get(statement_key(&text).as_str());
             let (_, function) = seen.filter(|seen| seen.0 == 1)?;
             let was_part = prior.is_part_of(*function, body.name);
@@ -395,7 +438,15 @@ impl<'a, 's> Plan<'a, 's> {
     /// Returns how many would be and are not, when `hosting` is off.
     pub(super) fn host_startup_statements(&mut self, hosting: bool) -> u64 {
         self.bodies = self.startup_bodies();
-        let (mut sets, mut texts) = (HashMap::new(), HashMap::new());
+        let files = self
+            .input
+            .prior_startup
+            .into_iter()
+            .flat_map(|p| p.values());
+        let mut words = PriorWords {
+            set_anywhere: files.flat_map(PriorFile::names_set).collect(),
+            ..PriorWords::default()
+        };
         let mut hosted = BTreeMap::new();
         let mut elsewhere = 0;
         for &stmt in self.bodies.keys() {
@@ -409,10 +460,10 @@ impl<'a, 's> Plan<'a, 's> {
             };
             let mut hosts: Vec<Option<Host>> = own
                 .iter()
-                .map(|statement| self.host_of(statement, stmt, &mut sets))
+                .map(|statement| self.host_of(statement, stmt, &mut words))
                 .collect();
             if hosts.iter().any(Option::is_some) {
-                self.host_neighbours(stmt, &mut hosts, &mut texts);
+                self.host_neighbours((stmt, own), &mut hosts, &mut words);
                 self.drop_short_runs(stmt, &mut hosts);
             }
             if hosts.iter().any(Option::is_some) {
