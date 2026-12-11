@@ -1402,6 +1402,12 @@ pub(crate) fn prior_hash_files<'p>(
 /// the prior, all in the same prior file). A name is the prior's when the
 /// naming stage carried it — an edited function keeps its prior name, and
 /// of two statements with one shape, only the carried one has it.
+///
+/// A bare declaration (`var a, b;`) has the shape of every other one of
+/// its length, so its names alone say where it was: the file that all
+/// its names the prior declared name, when they name one. A name the
+/// prior did not declare says nothing. That holds when a binding of it took a new name, and
+/// when upstream added a name to it or took one away.
 struct CarriedEvidence<'a, 'p> {
     hashes: &'a [String],
     prior_files: &'a HashMap<&'p str, Option<&'p str>>,
@@ -1415,6 +1421,10 @@ struct CarriedEvidence<'a, 'p> {
     /// The files the prior's modules were filed in. A vendor file that is
     /// none of them held a neighbour run's statements only.
     module_files: HashSet<&'p str>,
+    /// Per statement: it is a bare declaration.
+    bare: Vec<bool>,
+    /// The hashes of this bundle's bare declarations.
+    bare_hashes: HashSet<&'a str>,
 }
 
 /// Name → the hash of the one prior statement that declares it, read from
@@ -1461,7 +1471,14 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         for n in names.iter().flatten() {
             *fresh_name_count.entry(n.clone()).or_default() += 1;
         }
+        let bare: Vec<bool> = body.iter().map(is_bare_declaration).collect();
+        let bare_hashes = (hashes.iter().zip(&bare))
+            .filter(|(_, bare)| **bare)
+            .map(|(h, _)| h.as_str())
+            .collect();
         CarriedEvidence {
+            bare,
+            bare_hashes,
             hashes,
             prior_files,
             fresh_hash_count,
@@ -1489,7 +1506,10 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
     /// evidence only when the prior statement that declared it is not
     /// still in this bundle as ANOTHER statement: before the per-file
     /// reconcile, a new statement can wear a name the prior gave code
-    /// this bundle still holds under a new name.
+    /// this bundle still holds under a new name. For a bare declaration
+    /// the prior's bare declarations are no such statement (their shape
+    /// is every declaration's), and a name the prior does not know is
+    /// passed over.
     fn by_name(&self, s: usize) -> Option<&'p str> {
         let prior_names = self.prior_names?;
         let mut file: Option<&'p str> = None;
@@ -1497,8 +1517,14 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             if self.fresh_name_count[n] != 1 {
                 return None;
             }
-            let prior_hash = self.prior_name_hash.get(n.as_str()).copied().flatten()?;
-            if prior_hash != self.hashes[s] && self.fresh_hash_count.contains_key(prior_hash) {
+            let known = self.prior_name_hash.get(n.as_str());
+            if self.bare[s] && known.is_none() && !prior_names.contains_key(n) {
+                continue;
+            }
+            let prior_hash = known.copied().flatten()?;
+            let any_declaration = self.bare[s] && self.bare_hashes.contains(prior_hash);
+            let elsewhere = self.fresh_hash_count.contains_key(prior_hash) && !any_declaration;
+            if prior_hash != self.hashes[s] && elsewhere {
                 return None;
             }
             let [f] = prior_names.get(n)?.as_slice() else {

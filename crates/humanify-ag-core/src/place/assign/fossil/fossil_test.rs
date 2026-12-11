@@ -2234,6 +2234,140 @@ fn a_prior_name_whose_statement_lives_on_elsewhere_does_not_make_new_code_old() 
     assert_eq!(out.assignment[2], CONFIG, "{:?}", out.assignment);
 }
 
+/// Two declarations of the config file, so that a declaration of two or
+/// three names has a shape the prior and the bundle both hold elsewhere.
+const CONFIG_VARS: [&str; 2] = ["var cfgA, cfgB, cfgC;", "var cfgD, cfgE;"];
+
+/// [`spread`] with the config declarations and `declaration`.
+fn spread_declaring(declaration: &str) -> Body {
+    spread(&[(6, declaration), (2, CONFIG_VARS[0]), (2, CONFIG_VARS[1])])
+}
+
+/// The prior of [`spread_declaring`]: the config declarations in the
+/// config file, and each of `declarations` in the file given with it.
+fn declaration_prior(declarations: &[(&str, &str)]) -> StableSplitLedger {
+    let config = CONFIG_VARS.iter().map(|d| (*d, CONFIG));
+    let all: Vec<(&str, &str)> = declarations.iter().copied().chain(config).collect();
+    let extra: Vec<(usize, &str)> = all.iter().map(|d| (5, d.0)).collect();
+    let b = spread(&extra);
+    let cold = assign(&b, None);
+    let mut prior = written_ledger(&b, &cold, &[(cold.fossil_modules[0].file.as_str(), CHUNK)]);
+    let mut files: Vec<(usize, &str)> = vec![(1, CONFIG), (2, CONFIG), (3, RENDER), (4, RENDER)];
+    for (declaration, file) in all {
+        let code = declaration.trim_end_matches(';');
+        let first = code
+            .trim_start_matches("var ")
+            .split(',')
+            .next()
+            .expect("a name");
+        let at = b.values.iter().position(|v| {
+            crate::twins::fossil::declared_names(v)
+                .first()
+                .map(String::as_str)
+                == Some(first)
+        });
+        files.push((at.expect("declared"), file));
+    }
+    for (s, file) in files {
+        prior.order[s] = file.to_string();
+        for n in crate::twins::fossil::declared_names(&b.values[s]) {
+            prior.name_to_files.insert(n, vec![file.to_string()]);
+        }
+    }
+    prior
+}
+
+const BOX_VARS: &str = "var boxWidth, boxStyle, boxTool;";
+
+#[test]
+fn a_declaration_with_one_name_changed_stays_in_its_prior_file() {
+    // The third binding took a new name; two names are the prior's.
+    let b = spread_declaring("var boxWidth, boxStyle, boxPanel;");
+    let out = assign(&b, Some(&declaration_prior(&[(BOX_VARS, RENDER)])));
+    assert_eq!(
+        file_of(&b, &out, "boxPanel"),
+        RENDER,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(file_of(&b, &out, "chunkState"), CHUNK);
+    assert_eq!(file_of(&b, &out, "cfgA"), CONFIG);
+}
+
+#[test]
+fn a_declaration_that_gains_a_name_stays_in_its_prior_file() {
+    let b = spread_declaring("var boxWidth, boxStyle, boxTool, boxPanel;");
+    let out = assign(&b, Some(&declaration_prior(&[(BOX_VARS, RENDER)])));
+    assert_eq!(
+        file_of(&b, &out, "boxPanel"),
+        RENDER,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn a_declaration_that_loses_a_name_stays_in_its_prior_file() {
+    let b = spread_declaring("var boxWidth, boxStyle;");
+    let out = assign(&b, Some(&declaration_prior(&[(BOX_VARS, RENDER)])));
+    assert_eq!(
+        file_of(&b, &out, "boxStyle"),
+        RENDER,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn a_declaration_with_one_prior_name_of_two_stays_in_its_prior_file() {
+    let b = spread_declaring("var boxWidth, boxPanel;");
+    let prior = declaration_prior(&[("var boxWidth, boxTool;", RENDER)]);
+    let out = assign(&b, Some(&prior));
+    assert_eq!(
+        file_of(&b, &out, "boxPanel"),
+        RENDER,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn a_declaration_whose_prior_names_came_from_two_files_stays_with_its_module() {
+    let b = spread_declaring("var boxWidth, cfgF, boxPanel;");
+    let prior = declaration_prior(&[("var boxWidth, boxStyle;", RENDER), ("var cfgF;", CONFIG)]);
+    let out = assign(&b, Some(&prior));
+    assert_eq!(file_of(&b, &out, "boxPanel"), CHUNK, "{:?}", out.assignment);
+}
+
+#[test]
+fn a_declaration_wearing_the_name_of_code_that_is_still_here_stays_with_its_module() {
+    // `drawBox` is the prior's name of a function this bundle still holds
+    // under another name.
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".json\"; }",
+        "function parseConfig(text) { return text.split(\"=\"); }",
+        "function boxOfWidth(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return boxOfWidth(2) + readConfig(\"a\"); }",
+        "var drawBox, boxPanel;",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(file_of(&b, &out, "boxPanel"), CHUNK, "{:?}", out.assignment);
+}
+
+#[test]
+fn a_declaration_kept_by_some_of_its_names_holds_on_the_next_hop() {
+    let b = spread_declaring("var boxWidth, boxStyle, boxPanel;");
+    let second = assign(&b, Some(&declaration_prior(&[(BOX_VARS, RENDER)])));
+    assert_eq!(file_of(&b, &second, "boxPanel"), RENDER);
+    let third = assign(&b, Some(&written_ledger(&b, &second, &[])));
+    assert_eq!(third.assignment, second.assignment);
+}
+
 #[test]
 fn a_run_that_declares_only_minified_names_is_no_file_of_its_own() {
     let long = long_function("Qx7$1");

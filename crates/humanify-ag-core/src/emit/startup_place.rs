@@ -70,6 +70,12 @@ impl PriorFile {
         out
     }
 
+    /// Every name a statement of the file sets, under the name alone or
+    /// through a file (`x = …`, `file.x = …`).
+    pub fn names_set(&self) -> impl Iterator<Item = &str> {
+        self.statements.iter().filter_map(|s| assigned_name(&s.1))
+    }
+
     /// Function `function` of the file is a later part of the startup
     /// function `init`.
     pub fn is_part_of(&self, function: usize, init: &str) -> bool {
