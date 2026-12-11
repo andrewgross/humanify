@@ -75,8 +75,9 @@ impl Names {
     }
 }
 
-/// The name a chunk declared, read back from a linked name: [`Names::fresh`]'s
-/// `$k` suffix taken off. A name with no such suffix is itself.
+/// The name a chunk declared, read back from a linked name: the `$k`
+/// suffix a name renamed apart was given is taken off. A name with no
+/// such suffix is itself.
 pub fn declared_name(linked: &str) -> &str {
     let stem = linked.trim_end_matches(|c: char| c.is_ascii_digit());
     match stem.strip_suffix('$') {

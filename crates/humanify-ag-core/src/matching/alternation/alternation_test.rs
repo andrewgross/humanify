@@ -441,6 +441,8 @@ struct TwoSides<'a> {
     fresh: SideView<'a>,
     outcome: &'a AlternationOutcome,
     setup_present: bool,
+    /// The readers' pairs under the final function matches.
+    identity: Option<super::IdentityPairs>,
 }
 
 /// Both sides parsed and alternated, in the pipeline's order: the
@@ -529,6 +531,9 @@ fn with_two_sides(prior_code: &str, fresh_code: &str, run: impl FnOnce(&TwoSides
         },
         outcome: &outcome,
         setup_present,
+        identity: setup
+            .as_ref()
+            .map(|s| s.identity_pairs(&outcome.function_result.matches)),
     });
 }
 
@@ -781,5 +786,160 @@ fn binding_rounds_stop_at_first_non_growth() {
         assert_eq!(binding.matches.len(), 2, "alpha→q1, beta→q2");
         assert_fn_match(sides, "() => alpha", "() => q1");
         assert_fn_match(sides, "() => beta", "() => q2");
+    });
+}
+
+/// The binding match for the prior binding `prior_name`, as the fresh
+/// binding's name.
+fn binding_match_of<'a>(sides: &'a TwoSides<'_>, prior_name: &str) -> Option<&'a str> {
+    let result = sides.outcome.binding_result.as_ref()?;
+    let prior = binding_named(sides.prior.graph, prior_name);
+    let fresh_id = result.matches.get(prior.session_id.as_str())?;
+    fresh_name_of(sides, fresh_id)
+}
+
+fn fresh_name_of<'a>(sides: &'a TwoSides<'_>, fresh_id: &str) -> Option<&'a str> {
+    sides
+        .fresh
+        .graph
+        .module_bindings
+        .iter()
+        .find(|b| b.session_id == fresh_id)
+        .map(|b| b.name.as_str())
+}
+
+/// What the readers alone say of the prior binding `prior_name`
+/// ([`super::IdentityPairs`] under the final function matches).
+fn reader_identity_of<'a>(sides: &'a TwoSides<'_>, prior_name: &str) -> Option<&'a str> {
+    let prior = binding_named(sides.prior.graph, prior_name);
+    let fresh_id = sides.identity.as_ref()?.partner(&prior.session_id)?;
+    fresh_name_of(sides, fresh_id)
+}
+
+/// Imports of one module, alike but for who reads them and where they
+/// stand. `sep()` gives every `path` import the same neighbours.
+const IMPORTS_PRIOR: &str = r#"
+  sep();
+  var pathGone = require("path");
+  sep();
+  var pathA = require("path");
+  sep();
+  var pathB = require("path");
+  var osA = require("os");
+  function goneReader(x) { return pathGone.parse(x).root + "gone"; }
+  function joinA(x) { return pathA.join(x, "a", "one"); }
+  function baseA(x) { return [pathA.basename(x), "a", 2]; }
+  function editedA(x) { return pathA.dirname(x) + "edited"; }
+  function joinB(x) { return pathB.resolve(x, "b") + osA.EOL; }
+  console.log(goneReader, joinA, baseA, editedA, joinB);
+"#;
+
+/// One import is removed with its reader, a reader of the next is
+/// edited, and a new import with a new reader stands where the next one
+/// stood. By place the edited reader's import would be the new one.
+#[test]
+fn an_import_is_the_one_its_exactly_paired_readers_read() {
+    let fresh = r#"
+  sep();
+  var q1 = require("path");
+  sep();
+  var q9 = require("path");
+  sep();
+  var q2 = require("path");
+  var o1 = require("os");
+  function f1(x) { return q1.join(x, "a", "one"); }
+  function f2(x) { return [q1.basename(x), "a", 2]; }
+  function f3(x) { if (!x) return ""; return q1.dirname(x) + "edited!"; }
+  function f4(x) { return q2.resolve(x, "b") + o1.EOL; }
+  function f9(x) { return q9.relative(x, "new").length > 3; }
+  console.log(f1, f2, f3, f4, f9);
+"#;
+    with_two_sides(IMPORTS_PRIOR, fresh, |sides| {
+        assert_eq!(binding_match_of(sides, "pathA"), Some("q1"));
+        assert_eq!(reader_identity_of(sides, "pathA"), Some("q1"));
+        assert_eq!(reader_identity_of(sides, "pathGone"), None);
+        assert_eq!(binding_match_of(sides, "pathB"), Some("q2"));
+        // By place the removed import would take `q1`: it is owed to
+        // `pathA`, so the removed import is given nothing.
+        assert_eq!(binding_match_of(sides, "pathGone"), None);
+        let stats = &sides
+            .outcome
+            .binding_result
+            .as_ref()
+            .unwrap()
+            .resolution_stats;
+        assert_eq!(stats.owed_elsewhere, 1);
+        assert_eq!(stats.injectivity_demoted, 0);
+    });
+}
+
+/// The exactly paired readers of one import now read two: they
+/// disagree, so the readers name neither.
+#[test]
+fn readers_that_split_over_two_imports_name_neither() {
+    let fresh = r#"
+  sep();
+  var q1 = require("path");
+  sep();
+  var q9 = require("path");
+  sep();
+  var q2 = require("path");
+  var o1 = require("os");
+  function f0(x) { return q9.parse(x).root + "gone"; }
+  function f1(x) { return q1.join(x, "a", "one"); }
+  function f2(x) { return [q9.basename(x), "a", 2]; }
+  function f3(x) { if (!x) return ""; return q1.dirname(x) + "edited!"; }
+  function f4(x) { return q2.resolve(x, "b") + o1.EOL; }
+  console.log(f0, f1, f2, f3, f4);
+"#;
+    with_two_sides(IMPORTS_PRIOR, fresh, |sides| {
+        assert_eq!(reader_identity_of(sides, "pathA"), None);
+        assert_eq!(reader_identity_of(sides, "pathGone"), None);
+        assert_eq!(reader_identity_of(sides, "pathB"), Some("q2"));
+    });
+}
+
+/// An import whose exactly paired readers used to read two imports is
+/// neither's by its readers.
+#[test]
+fn an_import_read_by_the_readers_of_two_is_neither() {
+    let fresh = r#"
+  sep();
+  var q1 = require("path");
+  sep();
+  var q2 = require("path");
+  var o1 = require("os");
+  function f0(x) { return q1.parse(x).root + "gone"; }
+  function f1(x) { return q1.join(x, "a", "one"); }
+  function f2(x) { return [q1.basename(x), "a", 2]; }
+  function f3(x) { if (!x) return ""; return q1.dirname(x) + "edited!"; }
+  function f4(x) { return q2.resolve(x, "b") + o1.EOL; }
+  console.log(f0, f1, f2, f3, f4);
+"#;
+    with_two_sides(IMPORTS_PRIOR, fresh, |sides| {
+        assert_eq!(reader_identity_of(sides, "pathA"), None);
+        assert_eq!(reader_identity_of(sides, "pathGone"), None);
+        assert_eq!(reader_identity_of(sides, "pathB"), Some("q2"));
+    });
+}
+
+/// An import none of whose readers is exactly paired is nobody's by its
+/// readers, whatever reads the candidates.
+#[test]
+fn an_import_with_no_paired_reader_has_no_reader_identity() {
+    let fresh = r#"
+  sep();
+  var q1 = require("path");
+  sep();
+  var q2 = require("path");
+  var o1 = require("os");
+  function f1(x) { return q1.join(x, "a", "one", "more") || x; }
+  function f4(x) { return q2.resolve(x, "b") + o1.EOL; }
+  console.log(f1, f4);
+"#;
+    with_two_sides(IMPORTS_PRIOR, fresh, |sides| {
+        assert_eq!(reader_identity_of(sides, "pathA"), None);
+        assert_eq!(reader_identity_of(sides, "pathGone"), None);
+        assert_eq!(reader_identity_of(sides, "pathB"), Some("q2"));
     });
 }

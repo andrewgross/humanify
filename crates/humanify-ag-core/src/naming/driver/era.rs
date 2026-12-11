@@ -357,6 +357,9 @@ struct WaveStart {
     transferred_pairs: Vec<Option<Vec<(String, String)>>>,
     close: Vec<Option<CloseContext>>,
     suggested: Vec<Option<String>>,
+    /// The names of the previous tree's module bindings: a numbered
+    /// import name among them is that tree's binding's.
+    previous_bindings: std::collections::BTreeSet<String>,
     private: Vec<PrivateRenameSet>,
     private_spellings: Vec<crate::naming::private_members::PriorSpelling>,
     single_epoch: bool,
@@ -483,6 +486,13 @@ pub fn prior_era<P: NameProvider>(
         transferred_pairs: outcome.fn_transferred_pairs,
         close,
         suggested: outcome.binding_suggested,
+        previous_bindings: stage
+            .prior
+            .graph
+            .module_bindings
+            .iter()
+            .map(|b| b.name.clone())
+            .collect(),
         private: outcome.private_renames,
         private_spellings: outcome.private_spellings,
         single_epoch: false,
@@ -620,6 +630,7 @@ pub fn fresh_era<P: NameProvider>(
         transferred_pairs: vec![None; n_fns],
         close: vec![None; n_fns],
         suggested: vec![None; n_bindings],
+        previous_bindings: Default::default(),
         private: Vec::new(),
         private_spellings: Vec::new(),
         single_epoch: true,
@@ -778,6 +789,7 @@ fn run_era<P: NameProvider>(
         &mut start.rename,
         &mut start.binding_state,
         &start.suggested,
+        &start.previous_bindings,
     );
     // The private members that need no model, before any prompt shows
     // them: carried spellings, previous names, the class's own words.
