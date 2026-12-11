@@ -234,3 +234,25 @@ fn host_globals_bun_and_deno_are_never_rename_targets() {
         );
     }
 }
+
+/// The chunk linker's `$k` suffix is not part of the name the input
+/// declares: a short dunder stays an app binding under it, and a helper
+/// stays a helper.
+#[test]
+fn a_linker_suffix_does_not_make_a_reserved_helper() {
+    use crate::rename::eligibility::NeverRename;
+    use crate::rename::floor::is_short_renamer_name;
+    for name in ["__e$1", "__t$1", "__n$2", "__r$12"] {
+        assert!(is_eligible(name, NeverRename::UNIVERSAL), "{name}");
+        assert!(is_short_renamer_name(BUN, name), "{name}");
+    }
+    for name in ["__esm$1", "__export$2", "__commonJS", "__e$x"] {
+        assert!(!is_eligible(name, NeverRename::UNIVERSAL), "{name}");
+    }
+    for name in ["dn$43", "NAn$1"] {
+        assert!(is_short_renamer_name(BUN, name), "{name}");
+    }
+    for name in ["error$1", "tokens$2", "get$1"] {
+        assert!(!is_short_renamer_name(BUN, name), "{name}");
+    }
+}

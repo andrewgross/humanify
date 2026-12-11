@@ -254,3 +254,13 @@ fn a_name_some_binding_was_given_is_no_leftover_for_the_next_run() {
     assert_eq!(names.leftover, ["Kq1", "doc"]);
     assert!(names.kept.is_empty());
 }
+
+#[test]
+fn a_short_input_name_under_the_linkers_suffix_is_counted() {
+    let fresh = "var __e$1 = 100;\nfunction f(a) {\n  return a + __e$1;\n}\n";
+    let shipped = "var __e$1 = 100;\nfunction add(value) {\n  return value + __e$1;\n}\n";
+    let got = count(fresh, shipped);
+    assert_eq!(got.not_renamed, 1);
+    assert_eq!(got.never_rename_list, 0);
+    assert_eq!(got.examples, ["__e$1"]);
+}

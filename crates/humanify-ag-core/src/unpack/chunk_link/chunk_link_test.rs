@@ -131,6 +131,31 @@ fn colliding_top_level_names_are_renamed_apart() {
 }
 
 #[test]
+fn a_renamed_apart_name_reads_back_as_the_name_the_chunk_declared() {
+    use super::declared_name;
+    let entry = layout(&[
+        (
+            "index.js",
+            &format!(
+                "{HEAD}import{{p as b}}from\"/$bunfs/root/chunk-p.js\";var __e=\"entry\";console.log(__e,b());\n"
+            ),
+        ),
+        (
+            "chunk-p.js",
+            &format!("{HEAD}var __e=\"P\";function n(){{return __e}}export{{n as p}};\n"),
+        ),
+    ]);
+    let (text, _) = linked(&entry);
+    assert!(text.contains("__e$1"), "{text}");
+    assert_eq!(declared_name("__e$1"), "__e");
+    assert_eq!(declared_name("__e$12"), "__e");
+    assert_eq!(declared_name("__e"), "__e");
+    assert_eq!(declared_name("a$b"), "a$b");
+    assert_eq!(declared_name("$1"), "$1");
+    assert_eq!(declared_name("a$"), "a$");
+}
+
+#[test]
 fn a_re_export_chain_resolves_to_the_defining_binding() {
     let entry = layout(&[
         (

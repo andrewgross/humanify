@@ -75,6 +75,16 @@ impl Names {
     }
 }
 
+/// The name a chunk declared, read back from a linked name: [`Names::fresh`]'s
+/// `$k` suffix taken off. A name with no such suffix is itself.
+pub fn declared_name(linked: &str) -> &str {
+    let stem = linked.trim_end_matches(|c: char| c.is_ascii_digit());
+    match stem.strip_suffix('$') {
+        Some(base) if stem.len() < linked.len() && !base.is_empty() => base,
+        _ => linked,
+    }
+}
+
 /// Which chunks reference each binding through an import.
 fn importers(chunks: &[Chunk]) -> Result<BTreeMap<Target, BTreeSet<usize>>, LinkError> {
     let mut out: BTreeMap<Target, BTreeSet<usize>> = BTreeMap::new();
