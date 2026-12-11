@@ -158,3 +158,58 @@ fn a_startup_function_in_pieces_is_compared_as_the_one_statement_it_is() {
     assert_eq!((d.between, d.line), (Between::FileAndNamedText, 1));
     assert_eq!((d.in_file.as_str(), d.other.as_str()), ("deux", "two"));
 }
+
+/// A piece of a startup function may stand in another file than the
+/// function. Its names are still names of the one statement, read in
+/// the order the pieces run.
+#[test]
+fn a_piece_in_another_file_is_part_of_its_statement() {
+    let bundle = "(function () {\n  var initA = once(() => {\n    first = one => one;\n    second = two => two;\n    third = three => three;\n  });\n  var limit = 200;\n})();\n";
+    let a = "var initA = once(() => {\n  first = one => one;\n  (0, b.initAPart2)();\n});\nvar limit = 200;\nfunction initAPart3() {\n  third = three => three;\n}\n";
+    let b = |second: &str| {
+        format!(
+            "function initAPart2() {{\n  second = {second} => {second};\n  (0, a.initAPart3)();\n}}\n"
+        )
+    };
+    let part = |nth: u32, line: u32, name: &str| Unit {
+        at: Some((0, None)),
+        linker: Some("initPart".to_string()),
+        nth: Some(nth),
+        of: Some(0),
+        line,
+        names: vec![name.to_string()],
+        ..Unit::default()
+    };
+    let wrapper = Unit {
+        line: 1,
+        body: vec![unit(2, None, &[]), unit(7, None, &[])],
+        ..Unit::default()
+    };
+    let mut layout = layout(vec![
+        unit(1, Some(0), &["initA"]),
+        unit(5, Some(1), &["limit"]),
+        part(2, 6, "initAPart3"),
+    ]);
+    layout.files.get_mut(NAMED).unwrap().units = vec![wrapper];
+    let in_b = FileEntry {
+        units: vec![part(1, 1, "initAPart2")],
+    };
+    layout.files.insert("src/b.js".to_string(), in_b);
+    let agreement = |b: &str| {
+        name_agreement(&layout, &|path| match path {
+            NAMED => Some(bundle.to_string()),
+            "src/a.js" => Some(a.to_string()),
+            "src/b.js" => Some(b.to_string()),
+            _ => None,
+        })
+    };
+    let same = agreement(&b("two"));
+    assert_eq!(same.statements, 2);
+    assert!(same.disagreements.is_empty(), "{:?}", same.disagreements);
+    assert!(same.unread.is_empty(), "{:?}", same.unread);
+    let other = agreement(&b("deux"));
+    assert_eq!(other.disagreements.len(), 1, "{:?}", other.disagreements);
+    let d = &other.disagreements[0];
+    assert_eq!((d.between, d.line), (Between::FileAndNamedText, 1));
+    assert_eq!((d.in_file.as_str(), d.other.as_str()), ("deux", "two"));
+}

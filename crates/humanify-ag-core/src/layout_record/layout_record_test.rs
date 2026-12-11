@@ -656,6 +656,7 @@ fn a_startup_function_written_in_pieces_lists_each_piece() {
         name: name.map(str::to_string),
         nth,
         calls_next: name.is_none(),
+        apart: false,
     };
     let files = [FileLines {
         path: "src/b.js".into(),
@@ -694,6 +695,89 @@ fn a_startup_function_written_in_pieces_lists_each_piece() {
             {"at": [1, null], "linker": "initPart", "nth": 1, "of": 1, "line": 11,
              "names": ["ibPart2"],
              "body": [{"at": [1, 44], "line": 12}, {"at": [1, 48], "line": 13}]},
+        ])
+    );
+}
+
+/// `b.js`'s startup function with its middle statement in `src/a.js`:
+/// that file lists the piece under the function's statement (`of`),
+/// with the statement it holds and the call of the piece after it, and
+/// `src/b.js` lists the function's start and its last piece.
+#[test]
+fn a_piece_in_another_file_is_listed_in_the_file_that_holds_it() {
+    let (code, map) = linked_statements();
+    let f = formatted(&code);
+    let second = f.text.find("var ib").unwrap() as u32;
+    let spans = [(0, second - 1), (second, f.text.len() as u32)];
+    let part = |entry, first, count, name: Option<&str>, nth, calls_next| PartLines {
+        entry,
+        first,
+        count,
+        name: name.map(str::to_string),
+        nth,
+        calls_next,
+        apart: true,
+    };
+    let files = [
+        FileLines {
+            path: "src/a.js".into(),
+            header_lines: 2,
+            statements: vec![(0, 3), (1, 4)],
+            lifted: Vec::new(),
+            parts: vec![part(1, 3, 1, Some("ibPart2"), 1, true)],
+        },
+        FileLines {
+            path: "src/b.js".into(),
+            header_lines: 2,
+            statements: vec![(1, 5), (1, 3)],
+            lifted: vec![(1, 1, 1)],
+            parts: vec![
+                part(0, 0, 3, None, 0, true),
+                part(1, 4, 1, Some("ibPart3"), 2, false),
+            ],
+        },
+    ];
+    let run = Run {
+        input: Input {
+            link: Some(&map),
+            name: "a.js",
+            unpack: None,
+        },
+        named_text: ".humanify/humanified.js",
+        split: Some(Split {
+            spans: &spans,
+            files: &files,
+            line_count: &|path| if path == "src/a.js" { 9 } else { 10 },
+            ledger: None,
+        }),
+        ..one_file(&f, None)
+    };
+    let got = value(&layout_of(&run).unwrap());
+    assert_eq!(
+        got["files"]["src/a.js"]["units"],
+        json!([
+            {"at": [0, null], "linker": "init", "line": 3,
+             "body": [{"at": [0, 7], "line": 4}]},
+            {"at": [1, null], "linker": "initPart", "nth": 1, "of": 1, "line": 6,
+             "names": ["ibPart2"],
+             "body": [
+                {"at": [1, 44], "line": 7},
+                {"at": [1, null], "linker": "nextPart", "nth": 1, "line": 8},
+             ]},
+        ])
+    );
+    assert_eq!(
+        got["files"]["src/b.js"]["units"],
+        json!([
+            {"at": [1, null], "linker": "init", "line": 3,
+             "body": [
+                {"at": [1, null], "linker": "startList", "line": 4},
+                {"at": [1, 40], "line": 5},
+                {"at": [1, null], "linker": "nextPart", "nth": 0, "line": 6},
+             ]},
+            {"at": [1, null], "linker": "initPart", "nth": 2, "of": 1, "line": 8,
+             "names": ["ibPart3"],
+             "body": [{"at": [1, 48], "line": 9}]},
         ])
     );
 }

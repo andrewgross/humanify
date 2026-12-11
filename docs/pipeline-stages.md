@@ -233,6 +233,40 @@ one statement it is) and the call of the next piece one of kind `nextPart`.
 Without a previous tree nothing is cut. `.humanify/placement-stats.json`
 counts it under `startupPlaces`.
 
+A piece may also stand in ANOTHER FILE than its startup function. When
+Bun moves a module to a chunk whose startup function is in another output
+file, the module's declarations stay in their file, and its load-time
+statements used to go to the other file, each written as
+`otherFile.name = …`. A startup statement `name = …` is now written in the
+file that declares `name` when the previous tree's file sets `name` in one
+startup statement, and a statement beside it that sets no name goes with
+it when the previous file holds its text as the bundle has it
+(`emit::cjs::startup`, `Plan::host_startup_statements`). A run of
+such statements under five lines goes with its function, because a part
+costs about ten lines of its own (`HOSTED_MIN_LINES`); a part the
+previous tree already has stays. The file is
+chosen before any reference is rewritten, so every name in the statement
+is written as that file reads it, which is how the previous tree had it.
+The statements are a part of the startup function there
+(`function initNamePart2() { … }`), which the file exports; the piece
+before it calls it through the file's require, `(0, file.initNamePart2)()`,
+and it calls the piece after it the same way. The pieces of a function
+over all files hold each of its statements once and run them in the
+input's order; the emit checks that before it writes. A call of a piece in
+another file is a read of that file like any other: the load simulation
+(`Plan::load_order_hazard`) counts the calling file's require of it. When
+the tree cannot be written this way (the simulation finds a file read
+before it ran and has nothing left to load on first use, or any other
+decline), it is written again with every startup statement in its
+function's file and the statements are counted
+(`startupPlaces.statementsHeldByLoadOrder`). A part's name stands for one
+piece in the whole tree. The layout record lists such a part in the file
+that holds it, with the `of` of the function's statement; the
+one-name-per-binding check reads the pieces of a statement from every
+file. A rename inside a piece of a function with pieces in more than one
+file has no place in the named text that one file can count, so it is
+refused and the name stays.
+
 Four stages sit _after_ placement and are easy to forget when reasoning about
 output, because they run once the tree looks finished:
 
