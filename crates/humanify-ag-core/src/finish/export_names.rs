@@ -22,9 +22,38 @@ fn accessor_prefix(key: &str) -> String {
     format!("Object.defineProperty(module.exports, \"{key}\", {{")
 }
 
+/// The key an accessor line exports.
+fn accessor_key(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("Object.defineProperty(module.exports, \"")?;
+    rest.split('"').next()
+}
+
+/// `text` with its accessor lines in the emit's order, by key
+/// (`emit::cjs`), each in a place an accessor line had. A key that took
+/// a binding's name stands where the next run's emit writes it, so the
+/// line is in one place in both trees.
+fn accessors_in_key_order(text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let keyed = |line: &&str| accessor_key(line).is_some();
+    let mut accessors: Vec<&str> = lines.iter().copied().filter(keyed).collect();
+    accessors.sort_by(|a, b| {
+        cmp_utf16(
+            accessor_key(a).unwrap_or_default(),
+            accessor_key(b).unwrap_or_default(),
+        )
+    });
+    let mut sorted = accessors.into_iter();
+    let mut place = |line: &'_ &str| -> String {
+        let next = if keyed(line) { sorted.next() } else { None };
+        next.unwrap_or(line).to_string()
+    };
+    lines.iter().map(&mut place).collect()
+}
+
 /// `text` with the accessor line of each key in `keys` moved to its new
-/// key; a key is left out of the result when the file does not export
-/// it for the renamed binding, or already exports the new key.
+/// key and to that key's place; a key is left out of the result when
+/// the file does not export it for the renamed binding, or already
+/// exports the new key.
 fn rekeyed<'r>(text: &str, keys: &[(&'r str, &'r str)]) -> (String, HashMap<&'r str, &'r str>) {
     let mut moved = HashMap::new();
     let mut out = String::with_capacity(text.len());
@@ -42,6 +71,9 @@ fn rekeyed<'r>(text: &str, keys: &[(&'r str, &'r str)]) -> (String, HashMap<&'r 
             }
             None => out.push_str(line),
         }
+    }
+    if !moved.is_empty() {
+        out = accessors_in_key_order(&out);
     }
     (out, moved)
 }

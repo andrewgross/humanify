@@ -366,6 +366,9 @@ struct WaveStart {
     /// What the init rule read before the transfer
     /// (`naming::module_names::plan_init_names`).
     init_names: Option<crate::naming::module_names::InitNamePlan>,
+    /// The prior text's export tables
+    /// (`naming::module_names::init_identity::export_tables`).
+    prior_tables: Vec<crate::naming::module_names::init_identity::export_tables::PriorTable>,
 }
 
 /// Why a naming era could not be built.
@@ -383,6 +386,27 @@ pub enum EraError {
     /// A close-matched prior function has no recorded span.
     #[error("close prior {prior_id} has no span")]
     CloseNoSpan { prior_id: String },
+}
+
+/// The prior text's export tables, for a run whose init rule read prior
+/// modules.
+fn prior_tables_of(
+    stage: &MatchStage<'_, '_>,
+    opts: &EraOptions<'_>,
+    planned: bool,
+) -> Vec<crate::naming::module_names::init_identity::export_tables::PriorTable> {
+    let prior = &stage.prior;
+    let source = planned.then(|| {
+        module_source_of(
+            prior.json,
+            prior.wrapper.map(|w| w.body_span),
+            prior.ingest.semantic().source_text(),
+            opts.module_wrappers,
+        )
+    });
+    source.flatten().map_or_else(Vec::new, |s| {
+        crate::naming::module_names::init_identity::export_tables::prior_tables(s.body)
+    })
 }
 
 /// The era over a prior-version match stage.
@@ -467,6 +491,7 @@ pub fn prior_era<P: NameProvider>(
             stage.fresh.json,
             stage.fresh.wrapper.map(|w| w.body_span),
         ),
+        prior_tables: prior_tables_of(stage, opts, init_names.is_some()),
         init_names,
     };
     let ph = crate::profiling::phase("era:naming-graph");
@@ -600,6 +625,7 @@ pub fn fresh_era<P: NameProvider>(
         single_epoch: true,
         lazy_init_helpers,
         init_names: None,
+        prior_tables: Vec::new(),
     };
     let capture = opts.capture.then(|| capture_graph(graph, &start.rename));
     let naming = Naming::build(semantic, graph);
@@ -776,6 +802,7 @@ fn run_era<P: NameProvider>(
             crate::naming::module_names::PlanPrior {
                 modules: opts.prior_modules,
                 init_names: start.init_names.as_ref(),
+                tables: &start.prior_tables,
             },
         ),
         _ => crate::naming::module_names::ModulePlan::default(),

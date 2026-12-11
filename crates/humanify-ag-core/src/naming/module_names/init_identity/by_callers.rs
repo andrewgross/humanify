@@ -99,7 +99,7 @@ pub fn carry_by_callers(
                 .map(move |(name, evidence)| (m, name, evidence))
         })
         .filter(|(m, name, evidence)| match evidence {
-            InitEvidence::UniqueHash => true,
+            InitEvidence::UniqueHash | InitEvidence::SameExports => true,
             InitEvidence::SameModule => !callers_vouch_for_another(carry.init_votes.get(m), name),
             _ => false,
         })

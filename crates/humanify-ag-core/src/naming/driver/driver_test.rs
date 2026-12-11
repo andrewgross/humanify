@@ -1395,3 +1395,32 @@ fn a_reconcile_that_could_not_run_keeps_its_error_for_a_warning() {
     );
     assert!(warning.contains("does not parse"), "{warning}");
 }
+
+#[test]
+fn a_reconcile_the_corpus_gate_stopped_says_so() {
+    let eligible = crate::rename::eligibility::Eligibility::new(
+        crate::rename::eligibility::NeverRename::UNIVERSAL,
+    );
+    let lines = |make: fn(usize) -> String| (1..=9).map(make).collect::<String>();
+    let (_trail, done) = super::reconcile_pass(
+        &lines(|i| format!("let z{i} = \"{i}\";\n")),
+        &lines(|i| format!("var a{i} = {i};\n")),
+        crate::naming::reconcile::step::StepRules {
+            eligible: &eligible,
+            profile: crate::rename::name_profile::NameProfile::Bun,
+            differ: &gnu_diff,
+        },
+        crate::trail::StrategyTrail::enabled(),
+        None,
+        &[],
+    );
+    let Ok((run, _, _)) = done else {
+        panic!("the pass ran");
+    };
+    assert!(run.result.prior_too_dissimilar);
+    let warning = super::reconcile_warning(None, Some(&run)).expect("a warning");
+    assert!(
+        warning.starts_with("WARNING: the prior-diff reconcile restored nothing"),
+        "{warning}"
+    );
+}

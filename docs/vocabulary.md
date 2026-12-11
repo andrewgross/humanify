@@ -177,9 +177,17 @@ the whole delta is the feature.
 
 ### corpus gate
 
-The text-diff reconcile pass refuses to run when too few prior lines
-survive unchanged (a bundle-wide reorder breaks line alignment) — why
-reconcile-based fixes cannot reach shuffle pairs like 85→86.
+The text-diff reconcile pass refuses to run when fewer than half the
+prior's lines are in the new text. A line the diff charges on both sides
+with the same text moved and counts as kept
+(`naming::reconcile::hunks::changed_prior_lines`): the bundler reorders
+whole chunks between releases, the plain diff of two such texts charges
+every moved line, and how many it charges changes with a few renamed
+lines elsewhere (20% and 23% of the prior's lines for two texts of
+2.1.277 that differ in a few hundred lines, 0.6% of them not moved
+text). A reorder still breaks line alignment, so the pass pairs few
+lines there — why reconcile-based fixes cannot reach shuffle pairs like
+85→86. A bundle pass the gate stops prints a WARNING.
 
 ## Instrumentation
 
