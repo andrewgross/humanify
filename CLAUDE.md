@@ -344,7 +344,10 @@ input bytes each output line came from. Labels fall into six groups:
   changed chunk and is printed in the same file at another position is
   `moved-in-file` too: the pipeline chose that position (since exp289 a
   startup statement keeps its place when its chunk's startup function is
-  in the same file, `emit::startup_place`). `input-regrouped`: the
+  in the same file, `emit::startup_place`; since exp294 it keeps its file
+  when that function is in another file and the previous tree's file sets
+  the same name, as a part of the function that file exports,
+  `emit::cjs::startup`). `input-regrouped`: the
   line has the same text in another file, and the input has its statement
   in another module (the layout record's `modules` list says which module
   declares a statement's names; two modules of two versions are the same

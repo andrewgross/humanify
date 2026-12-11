@@ -567,11 +567,8 @@ impl Written<'_> {
     fn at(&self, header: usize, stmt: usize) -> Option<WrittenStatement> {
         let after = stmt.checked_sub(header)?;
         match self.pieces {
-            Some(pieces) => pieces.get(after).copied(),
-            None => Some(WrittenStatement {
-                statement: after,
-                piece: 0,
-            }),
+            Some(pieces) => pieces.get(after).copied().filter(|w| !w.apart),
+            None => Some(WrittenStatement::of(after, 0)),
         }
     }
 
@@ -876,7 +873,10 @@ pub fn written_statements(
             continue;
         };
         let written = pieces.into_iter();
-        let written = written.map(|(statement, piece)| WrittenStatement { statement, piece });
+        let written = written.map(|of| match of {
+            Some((statement, piece)) => WrittenStatement::of(statement, piece),
+            None => WrittenStatement::APART,
+        });
         out.insert(lines.path.clone(), written.collect());
     }
     out
@@ -891,6 +891,28 @@ pub struct WrittenStatement {
     pub statement: usize,
     /// Which piece of that statement it is, in the order they run.
     pub piece: u32,
+    /// A piece of a function with pieces in other files: the file alone
+    /// does not say where its names stand in the named text, so a
+    /// rename in it has no place there.
+    pub apart: bool,
+}
+
+impl WrittenStatement {
+    /// A piece of a function with pieces in other files.
+    pub const APART: WrittenStatement = WrittenStatement {
+        statement: usize::MAX,
+        piece: 0,
+        apart: true,
+    };
+
+    /// Piece `piece` of the file's ledger statement `statement`.
+    pub fn of(statement: usize, piece: u32) -> WrittenStatement {
+        WrittenStatement {
+            statement,
+            piece,
+            apart: false,
+        }
+    }
 }
 
 /// What the per-file half reads: the ledger's files and how many

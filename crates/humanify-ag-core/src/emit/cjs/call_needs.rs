@@ -26,6 +26,8 @@ use oxc_span::Span;
 struct BodyUse {
     /// The statement that declares the binding.
     decl: usize,
+    /// The file the use is written in.
+    reader: usize,
     /// The binding holds a value its file's body assigns (anything but a
     /// hoisted function).
     value: bool,
@@ -69,7 +71,7 @@ impl FileSet {
 
 impl Plan<'_, '_> {
     fn record_use(&self, facts: &mut CallFacts, decl: usize, value: bool, id: NodeId, span: Span) {
-        let Some(stmt) = stmt_index_of(&self.ranges, span.start) else {
+        let Some((stmt, reader)) = self.file_at(span.start) else {
             return;
         };
         let called = is_called(self.nodes, id, span);
@@ -77,6 +79,7 @@ impl Plan<'_, '_> {
             Some(0) if called => facts.load_calls[stmt].push(decl),
             Some(1) => facts.body_uses[stmt].push(BodyUse {
                 decl,
+                reader,
                 value,
                 called,
             }),
@@ -113,19 +116,22 @@ impl Plan<'_, '_> {
     }
 
     /// What calling statement `stmt`'s binding needs from its own body:
-    /// its file past its header for any read of another file, and the
+    /// the file a use is written in past its header for any read of
+    /// another file (a call of a piece in another file is one), and the
     /// declaring file's body run for any value.
     fn own_needs(&self, uses: &[BodyUse], stmt: usize) -> FileSet {
         let mut own = FileSet::new(self.input.files.len());
-        let file = self.stmt_file[stmt];
         for used in uses {
             let decl_file = self.stmt_file[used.decl];
-            if decl_file != file {
-                own.insert(file);
+            if decl_file != used.reader {
+                own.insert(used.reader);
             }
             if used.value {
                 own.insert(decl_file);
             }
+        }
+        for call in self.part_calls.iter().filter(|c| c.stmt == stmt) {
+            own.insert(call.from);
         }
         own
     }

@@ -174,50 +174,58 @@ fn first_difference(file: &[Declared], named: &[Declared]) -> Option<(String, St
         .map(|i| (name(file, i).to_string(), name(named, i).to_string()))
 }
 
-/// A statement's names in its file: `first`, and when the file holds it
-/// in pieces (a startup function, `emit::startup_place`) the names of
-/// its later pieces in the order they run. A later piece's own name is
-/// the emit's, not a name of the statement.
-fn with_later_pieces(
-    units: &[Unit],
-    own: &[Declared],
-    n: u32,
-    first: &[Declared],
-) -> Vec<Declared> {
-    let mut out = first.to_vec();
-    let later =
-        |(_, u): &(usize, &Unit)| u.linker.as_deref() == Some(STARTUP_PART) && u.of == Some(n);
-    let mut pieces: Vec<(usize, &Unit)> = units.iter().enumerate().filter(later).collect();
-    pieces.sort_by_key(|(_, piece)| piece.nth);
-    for (at, piece) in pieces {
+/// What the later pieces of the startup functions declare, by the
+/// statement each is a piece of and its place among the pieces
+/// (`emit::startup_place`). A piece may stand in another file than its
+/// function.
+type LaterPieces = BTreeMap<(u32, u32), Vec<Declared>>;
+
+/// The later pieces one file holds. A piece's own name is the emit's,
+/// not a name of the statement.
+fn later_pieces(units: &[Unit], own: &[Declared]) -> Vec<((u32, u32), Vec<Declared>)> {
+    let mut out = Vec::new();
+    for (at, piece) in units.iter().enumerate() {
+        let (Some(of), Some(nth)) = (piece.of, piece.nth) else {
+            continue;
+        };
+        if piece.linker.as_deref() != Some(STARTUP_PART) {
+            continue;
+        }
         let end = units.get(at + 1).map_or(u32::MAX, |next| next.line);
         let names = names_in(own, piece.line, end).iter();
         let inner = names.filter(|d| !(d.line == piece.line && piece.names.contains(&d.name)));
-        out.extend(inner.cloned());
+        out.push(((of, nth), inner.cloned().collect()));
+    }
+    out
+}
+
+/// A statement's names: `first`, and when it is a startup function
+/// written in pieces the names of its later pieces in the order they
+/// run.
+fn with_later_pieces(pieces: &LaterPieces, n: u32, first: &[Declared]) -> Vec<Declared> {
+    let mut out = first.to_vec();
+    for (_, names) in pieces.range((n, 0)..=(n, u32::MAX)) {
+        out.extend(names.iter().cloned());
     }
     out
 }
 
 /// One split file's statements held against the named text and the
-/// record.
+/// record. `own`: what the file declares.
 fn file_disagreements(
-    path: &str,
-    units: &[Unit],
-    text: &str,
+    (path, units): (&str, &[Unit]),
+    own: &[Declared],
     named: &[Declared],
     statements: &[u32],
-    out: &mut Agreement,
-) {
-    let Some(own) = parse(text, None).map(|parsed| parsed.declared) else {
-        out.unread.push(path.to_string());
-        return;
-    };
+    pieces: &LaterPieces,
+) -> Agreement {
+    let mut out = Agreement::default();
     for (i, unit) in units.iter().enumerate() {
         let Some(n) = unit.n else {
             continue;
         };
         let end = units.get(i + 1).map_or(u32::MAX, |next| next.line);
-        let in_pieces = with_later_pieces(units, &own, n, names_in(&own, unit.line, end));
+        let in_pieces = with_later_pieces(pieces, n, names_in(own, unit.line, end));
         let in_file = in_pieces.as_slice();
         let n = n as usize;
         let named_end = statements.get(n + 1).copied().unwrap_or(u32::MAX);
@@ -243,6 +251,7 @@ fn file_disagreements(
             differs(Between::RecordAndNamedText, String::new(), stale.clone());
         }
     }
+    out
 }
 
 /// Hold every placed statement's names in the split files against the
@@ -257,7 +266,8 @@ pub fn name_agreement(
         .files
         .iter()
         .filter(|(path, entry)| {
-            **path != layout.named_text && entry.units.iter().any(|u| u.n.is_some())
+            let placed = |u: &Unit| u.n.is_some() || u.linker.as_deref() == Some(STARTUP_PART);
+            **path != layout.named_text && entry.units.iter().any(placed)
         })
         .map(|(path, entry)| (path.as_str(), entry.units.as_slice()))
         .collect();
@@ -274,13 +284,21 @@ pub fn name_agreement(
         return out;
     };
     let files: Vec<(&str, &[Unit])> = split.into_iter().collect();
-    let parts = crate::par::map_ordered(&files, |(path, units)| {
-        let mut part = Agreement::default();
-        match text_of(path) {
-            Some(text) => file_disagreements(path, units, &text, &named, &statements, &mut part),
-            None => part.unread.push((*path).to_string()),
-        }
-        part
+    let declared = crate::par::map_ordered(&files, |(path, _)| {
+        let parsed = text_of(path).and_then(|text| parse(&text, None));
+        parsed.map(|parsed| parsed.declared)
+    });
+    let mut pieces = LaterPieces::new();
+    for ((_, units), own) in files.iter().zip(&declared) {
+        pieces.extend(own.iter().flat_map(|own| later_pieces(units, own)));
+    }
+    let at: Vec<usize> = (0..files.len()).collect();
+    let parts = crate::par::map_ordered(&at, |&at| match &declared[at] {
+        Some(own) => file_disagreements(files[at], own, &named, &statements, &pieces),
+        None => Agreement {
+            unread: vec![files[at].0.to_string()],
+            ..Agreement::default()
+        },
     });
     for part in parts {
         out.statements += part.statements;

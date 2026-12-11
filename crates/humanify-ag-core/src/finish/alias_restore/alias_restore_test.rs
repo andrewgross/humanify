@@ -74,7 +74,7 @@ fn a_binding_that_made_way_is_located_past_a_startup_function_written_in_pieces(
     let rest = "function size(pluginCache) {\n  return (0, srcPluginCache.read)(pluginCache);\n}\n\
         var init = () => {\n  initPart2();\n};\nfunction initPart2() {}\n";
     let text = file("srcPluginCache", rest);
-    let piece = |statement, piece| WrittenStatement { statement, piece };
+    let piece = |statement, piece| WrittenStatement::of(statement, piece);
     let pieces = [piece(0, 0), piece(1, 0), piece(2, 0), piece(2, 1)];
     let written = Written {
         ledger_statements: 3,
@@ -82,6 +82,34 @@ fn a_binding_that_made_way_is_located_past_a_startup_function_written_in_pieces(
     };
     let restored = run_written(&text, &file("pluginCache", ""), Some(written)).expect("restored");
     assert_eq!(restored.made_way[0].locator, Some((1, 0)));
+}
+
+/// A file may hold a piece of a startup function another file starts.
+/// A binding of one of the file's own statements is located as before;
+/// one inside that piece has no place, because the file does not hold
+/// the pieces that run before it.
+#[test]
+fn a_binding_inside_a_piece_of_another_files_function_has_no_place() {
+    let own = "function size(pluginCache) {\n  return (0, srcPluginCache.read)(pluginCache);\n}\n";
+    let part = |body: &str| format!("function initOtherPart2() {{\n{body}}}\n");
+    let pieces = [
+        WrittenStatement::of(0, 0),
+        WrittenStatement::of(1, 0),
+        WrittenStatement::APART,
+    ];
+    let written = Written {
+        ledger_statements: 2,
+        pieces: Some(&pieces),
+    };
+    let text = file("srcPluginCache", &[own, &part("")].concat());
+    let restored = run_written(&text, &file("pluginCache", ""), Some(written)).expect("restored");
+    assert_eq!(restored.made_way[0].locator, Some((1, 0)));
+    let inside = "  shared = pluginCache => (0, srcPluginCache.read)(pluginCache);\n";
+    let plain = "function size(key) {\n  return key;\n}\n";
+    let text = file("srcPluginCache", &[plain, &part(inside)].concat());
+    let restored = run_written(&text, &file("pluginCache", ""), Some(written)).expect("restored");
+    assert_eq!(restored.made_way.len(), 1);
+    assert_eq!(restored.made_way[0].locator, None);
 }
 
 #[test]
@@ -254,7 +282,7 @@ fn a_local_makes_way_in_a_file_that_holds_a_startup_function_in_pieces() {
         names: &["init"],
         ..Extra::default()
     };
-    let piece = |statement, piece| WrittenStatement { statement, piece };
+    let piece = |statement, piece| WrittenStatement::of(statement, piece);
     let written = vec![piece(0, 0), piece(1, 0), piece(2, 0), piece(2, 1)];
     let pieces: Pieces = [("src/a.js".to_string(), written)].into_iter().collect();
     let root = tree_with_a_shadowing_local("pieces", &startup);

@@ -531,6 +531,52 @@ fn a_rename_chain_carries_the_binding_the_tree_renamed() {
     );
 }
 
+/// A piece of a startup function with pieces in other files: the file
+/// does not hold the pieces that run before it, so it cannot count
+/// where a name stands in the bundle's statement. A rename in such a
+/// piece names no place, and the driver then leaves the name alone.
+#[test]
+fn a_rename_in_a_piece_of_a_function_with_pieces_elsewhere_names_no_place() {
+    let part = |name: &str| {
+        format!(
+            "function initNPart2() {{\n  {{\n    let {name} = p + 2;\n    h({name});\n  }}\n}}\n"
+        )
+    };
+    let other = |name: &str| format!("var other = ({name}) => {name} + 1;\n");
+    let fresh = format!("{}{}", part("Rb"), other("Qc"));
+    let prior = format!("{}{}", part("total"), other("count"));
+    let mut ledger = ledger(
+        "{\"version\":1,\"files\":[\"a.js\"],\"nameToFiles\":{},\"order\":[\"a.js\"],\"hashes\":[\"h0\"],\"emitHashes\":[\"h0\"],\"emitNames\":[\"other\"],\"hashVersion\":3,\"emitIndexes\":[0]}",
+    );
+    let read_fresh = |_: &str| Some(fresh.clone());
+    let read_prior = |_: &str| Some(prior.clone());
+    let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
+    let pieces: HashMap<String, Vec<WrittenStatement>> = [(
+        "a.js".to_string(),
+        vec![WrittenStatement::APART, WrittenStatement::of(0, 0)],
+    )]
+    .into_iter()
+    .collect();
+    let result = post_split_reconcile(PostSplitInput {
+        name_profile: crate::rename::name_profile::NameProfile::Bun,
+        prior_names: &crate::rename::prior_names::PriorNameRule::NoPrior,
+        ledger: &mut ledger,
+        read_fresh: &read_fresh,
+        read_prior: &read_prior,
+        eligible: &eligible,
+        disabled: false,
+        differ: &gnu_diff,
+        pieces: &pieces,
+    });
+    let mut located: Vec<_> = result
+        .renames
+        .iter()
+        .map(|r| (r.from_name.as_str(), r.locator))
+        .collect();
+    located.sort();
+    assert_eq!(located, vec![("Qc", Some((0, 0))), ("Rb", None)]);
+}
+
 /// A startup function written in pieces is one statement of the bundle.
 /// A rename inside a later piece is located in that statement, its name
 /// counted over the pieces in the order they run: here the later piece
@@ -557,7 +603,7 @@ fn a_rename_in_a_piece_of_a_startup_function_is_carried_to_its_statement() {
     let read_fresh = |_: &str| Some(fresh.clone());
     let read_prior = |_: &str| Some(prior.clone());
     let eligible = Eligibility::new(crate::rename::eligibility::NeverRename::UNIVERSAL);
-    let written = |statement, piece| WrittenStatement { statement, piece };
+    let written = |statement, piece| WrittenStatement::of(statement, piece);
     let pieces: HashMap<String, Vec<WrittenStatement>> = [(
         "a.js".to_string(),
         vec![written(0, 1), written(0, 0), written(1, 0)],
