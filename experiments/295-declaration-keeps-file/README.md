@@ -54,6 +54,33 @@ branch's (95abb479d,
 The stub's numbers on main are above the real walk's (3,193 against 665
 on 2.1.276 → 2.1.277) for a reason that is part of the cause; see below.
 
+### The real-model walk
+
+Eight hops, 2.1.270 to 2.1.278, real model, each binary on its own
+trees, one labeller, lines outside `.humanify`. Main here holds the
+cross-file startup rule and the export-table pairing.
+
+| | main | this branch |
+| --- | ---: | ---: |
+| all changed lines | 213,572 | 213,635 |
+| real | 188,125 | 189,022 |
+| kept | 12,632 | 12,764 |
+| input-moved | 6,795 | 6,655 |
+| noise | 3,810 | 2,998 |
+| unknown | 1,338 | 1,327 |
+| of noise: `moved-file` | 882 | 153 |
+| of noise: `moved-in-file` | 448 | 529 |
+
+`moved-file` reads 649 → 1 on 2.1.276 → 2.1.277 (the hop is 1,214 lines
+shorter) and 127 → 45 on 2.1.274 → 2.1.275. The two calm hops read 2 → 4
+and 17 → 17 noise lines. All nine trees boot.
+
+The total did not fall: 2.1.273 → 2.1.274 and 2.1.274 → 2.1.275 are
+about 630 and 660 lines longer, nearly all of it labelled real. Four
+other walks of those two hops spread over about 1,000 lines each with
+no change to this code, so that difference is inside what two runs of
+one binary give. It was not traced further.
+
 ## What was wrong
 
 The brief said: upstream edits a declaration `var a, b, c;`, it is new to
