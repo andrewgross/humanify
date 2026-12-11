@@ -124,7 +124,7 @@ matches (more names asked fresh), not wrong code.
 | ---------------------------------------------------------- | --------------------------------------- | ----------- | ---------- | ------------------------ |
 | Vote minimum 2 agreeing votes (`MIN_MODULE_BINDING_VOTES`) | `rename/votes.rs:53`                    | none        | code shape | Unmeasured.              |
 | Proximity windowing from 100 bindings, radius 100 lines    | `rename/votes/proximity.rs:58`, `:60`   | none        | code shape | Unmeasured.              |
-| Reconcile corpus gate: ≥8 prior lines, 0.5 similarity      | `naming/reconcile/hunks.rs:465`, `:466` | none        | code shape | Unmeasured.              |
+| Reconcile corpus gate: ≥8 prior lines, 0.5 similarity      | `naming/reconcile/hunks.rs:461`, `:462` | none        | code shape | Unmeasured.              |
 
 ## Bundle shape gates (bundler, with app risk)
 

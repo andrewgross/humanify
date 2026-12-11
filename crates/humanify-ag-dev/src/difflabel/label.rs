@@ -312,7 +312,7 @@ impl Label {
             Label::InputRegrouped => (
                 "input-regrouped",
                 "input-moved",
-                "unchanged input, same text, now in another file: the input has its statement in another module, or in another chunk when its module is not known",
+                "unchanged input, same text, now in another file: the input has its statement in another module, or in another chunk when its module is not known; a name the line reads from another file may be written through that file's import name on one side",
             ),
             Label::Displaced => (
                 "displaced",
@@ -373,6 +373,9 @@ pub struct Labeller<'a> {
     /// Per side (from, to), per output file: the lines the diff holds,
     /// rising.
     charged: [BTreeMap<&'a str, Vec<u32>>; 2],
+    /// Per side (from, to), per output file: the names it requires other
+    /// files under.
+    import_names: RefCell<BTreeMap<(bool, &'a str), BTreeSet<&'a str>>>,
 }
 
 /// The line with every identifier-like word replaced by `$`.
@@ -550,6 +553,46 @@ fn wiring_lines<'a>(tree: &'a Tree, path: &'a str, kind: Label) -> Vec<Place<'a>
         .collect()
 }
 
+/// The name a require line gives the file it loads.
+fn require_name(text: &str) -> Option<&str> {
+    let (declared, _) = text.split_once(" = require(")?;
+    declared.trim_start().split(' ').nth(1)
+}
+
+/// A line with every read through one of `import_names` written as a
+/// plain name: `(0, file.name)(x)` and `file.name` both as `name`.
+pub(super) fn unqualified(text: &str, import_names: &BTreeSet<&str>) -> String {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(is_word) {
+        let word_end = rest[start..]
+            .find(|c| !is_word(c))
+            .map_or(rest.len(), |e| start + e);
+        let (word, after) = (&rest[start..word_end], &rest[word_end..]);
+        let member = after.strip_prefix('.').filter(|a| a.starts_with(is_word));
+        out.push_str(&rest[..start]);
+        let qualifier = !out.ends_with('.') && import_names.contains(word);
+        match member.filter(|_| qualifier) {
+            Some(member) => {
+                let name_end = member.find(|c| !is_word(c)).unwrap_or(member.len());
+                let called = out.ends_with("(0, ") && member[name_end..].starts_with(')');
+                if called {
+                    out.truncate(out.len() - "(0, ".len());
+                }
+                out.push_str(&member[..name_end]);
+                rest = &member[name_end + usize::from(called)..];
+            }
+            None => {
+                out.push_str(word);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// What a require line loads.
 fn require_target(text: &str) -> String {
     text.split_once("require(")
@@ -647,6 +690,7 @@ impl<'a> Labeller<'a> {
             wiring: RefCell::new(BTreeMap::new()),
             runs: RefCell::new(BTreeMap::new()),
             charged: [BTreeMap::new(), BTreeMap::new()],
+            import_names: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -846,9 +890,49 @@ impl<'a> Labeller<'a> {
         }
     }
 
+    /// A file's lines with every read through one of the file's import
+    /// names written as a plain name.
+    fn unqualified(&self, to_side: bool, at: &UnitLine<'a>) -> String {
+        let mut names = self.import_names.borrow_mut();
+        let of_file = names.entry((to_side, at.path)).or_insert_with(|| {
+            let tree = self.tree(to_side);
+            let lines = wiring_lines(tree, at.path, Label::RequireEdge);
+            let name = |(path, line): Place<'a>| require_name(tree.line(path, line)?);
+            lines.into_iter().filter_map(name).collect()
+        });
+        unqualified(self.text(to_side, at), of_file)
+    }
+
+    /// Whether a line differs from its unit's line in another file of
+    /// the other tree only in how it writes its reads of other files:
+    /// the statement changed file, and what is a plain name in the file
+    /// that declares it is read through an import name anywhere else.
+    fn requalified_in_another_file(&self, to_side: bool, pair: u32, at: UnitLine<'a>) -> bool {
+        let side = usize::from(to_side);
+        let (Some(mine), Some(theirs)) = (
+            self.unit_lines[side].get(&pair),
+            self.unit_lines[1 - side].get(&pair),
+        ) else {
+            return false;
+        };
+        let plain = self.unqualified(to_side, &at);
+        let same = |other: &UnitLine<'a>| {
+            other.path != at.path && self.unqualified(!to_side, other) == plain
+        };
+        match mine.binary_search(&at) {
+            Ok(i) if mine.len() == theirs.len() => same(&theirs[i]),
+            _ => theirs.iter().any(same),
+        }
+    }
+
     fn unchanged(&self, to_side: bool, pair: u32, at: UnitLine<'a>, input: &str) -> Label {
         match self.unchanged_by_text(to_side, pair, at, input) {
             Label::MovedFile if self.regrouped(pair) => Label::InputRegrouped,
+            Label::Reshaped
+                if self.regrouped(pair) && self.requalified_in_another_file(to_side, pair, at) =>
+            {
+                Label::InputRegrouped
+            }
             Label::MovedInFile => self.moved_in_file(to_side, at),
             label => label,
         }

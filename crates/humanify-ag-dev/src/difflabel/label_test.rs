@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Label, Labeller};
 use crate::difflabel::{InputFile, Tree, Truth};
@@ -702,4 +702,112 @@ fn a_statement_with_no_known_module_that_the_input_kept_in_its_chunk_moved_file(
     let labeller = Labeller::new(&truth, &from, &to);
     assert_eq!(labeller.label(true, "src/n.js", 8), Label::MovedFile);
     assert_eq!(labeller.label(false, "src/m.js", 8), Label::MovedFile);
+}
+
+const GAMMA_READS_BETA: &str = "function gamma(z) {\n  return beta(z) - 3;\n}\n";
+const READER: &str = "function c(z){return b(z)-3}";
+
+/// Two trees whose `gamma` reads `beta` of `src/m.js`. Both print it in
+/// `src/m.js` first and in `src/n.js` then, where `as_printed` is its
+/// text; `to_chunk_b` says whether the to input has its code in the
+/// second chunk, with `b` imported.
+fn reader_in_another_file(to_chunk_b: bool, as_printed: &str) -> (Truth, Tree, Tree) {
+    let inputs = ["chunk-a.js", "chunk-b.js"];
+    let tree_of = |m: &str, n: &str, rows: &str| {
+        let files = BTreeMap::from([
+            ("src/m.js".to_string(), m.as_bytes().to_vec()),
+            ("src/n.js".to_string(), n.as_bytes().to_vec()),
+        ]);
+        Tree::from_parts(
+            files,
+            Some(&crate::difflabel::layout_of_rows(&inputs, rows)),
+        )
+        .unwrap()
+    };
+    let from = tree_of(
+        &format!("{ALPHA_BETA}{GAMMA_READS_BETA}"),
+        DELTA_EPSILON,
+        r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]],"src/n.js":[[1,1,0],[4,1,25]]}"#,
+    );
+    let import = "import{b}from\"./chunk-a.js\";";
+    let (to_a, to_b, row) = if to_chunk_b {
+        let b = format!("{import}{CHUNK_B}{READER}");
+        let at = import.len() + CHUNK_B.len();
+        (format!("{CHUNK_A}export{{b}};"), b, format!("[8,1,{at}]"))
+    } else {
+        (
+            format!("{CHUNK_A}{READER}"),
+            CHUNK_B.to_string(),
+            "[8,0,50]".to_string(),
+        )
+    };
+    let shift = if to_chunk_b { import.len() } else { 0 };
+    let to = tree_of(
+        ALPHA_BETA,
+        &format!("const m = require(\"./m.js\");\n{DELTA_EPSILON}{as_printed}"),
+        &format!(
+            r#"{{"src/m.js":[[1,0,0],[4,0,25]],"src/n.js":[[1],[2,1,{}],[5,1,{}],{row}]}}"#,
+            shift,
+            shift + 25
+        ),
+    );
+    let truth = Truth::compare(
+        vec![
+            InputFile::parse("chunk-a.js", &format!("{CHUNK_A}{READER}")),
+            InputFile::parse("chunk-b.js", CHUNK_B),
+        ],
+        vec![
+            InputFile::parse("chunk-a.js", &to_a),
+            InputFile::parse("chunk-b.js", &to_b),
+        ],
+    );
+    (truth, from, to)
+}
+
+const GAMMA_THROUGH_M: &str = "function gamma(z) {\n  return (0, m.beta)(z) - 3;\n}\n";
+
+#[test]
+fn a_regrouped_statement_that_reads_its_old_file_through_an_import_name_is_input_regrouped() {
+    let (truth, from, to) = reader_in_another_file(true, GAMMA_THROUGH_M);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 8), Label::InputRegrouped);
+    assert_eq!(labeller.label(true, "src/n.js", 9), Label::InputRegrouped);
+    assert_eq!(labeller.label(false, "src/m.js", 8), Label::InputRegrouped);
+}
+
+#[test]
+fn a_statement_the_pipeline_moved_stays_reshaped_where_it_reads_through_an_import_name() {
+    let (truth, from, to) = reader_in_another_file(false, GAMMA_THROUGH_M);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 8), Label::MovedFile);
+    assert_eq!(labeller.label(true, "src/n.js", 9), Label::Reshaped);
+    assert_eq!(labeller.label(false, "src/m.js", 8), Label::Reshaped);
+}
+
+#[test]
+fn a_regrouped_line_with_another_name_or_other_code_stays_what_it_was() {
+    let renamed = "function gamma(z) {\n  return (0, m.other)(z) - 3;\n}\n";
+    let (truth, from, to) = reader_in_another_file(true, renamed);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 9), Label::Reshaped);
+    // A member of something that is no import name of the file.
+    let member = "function gamma(z) {\n  return (0, q.beta)(z) - 3;\n}\n";
+    let (truth, from, to) = reader_in_another_file(true, member);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/n.js", 9), Label::Reshaped);
+}
+
+#[test]
+fn a_read_through_an_import_name_is_written_as_the_plain_name() {
+    let names = BTreeSet::from(["m", "util"]);
+    let plain = |text: &str| super::unqualified(text, &names);
+    assert_eq!(
+        plain("  return (0, m.beta)(z) - 3;"),
+        "  return beta(z) - 3;"
+    );
+    assert_eq!(plain("  m.count = util.MAX * 2;"), "  count = MAX * 2;");
+    assert_eq!(plain("  x = new m.Thing(m);"), "  x = new Thing(m);");
+    // A member of something else, and a property that has an import's name.
+    assert_eq!(plain("  q.m.beta(a.util.x);"), "  q.m.beta(a.util.x);");
+    assert_eq!(plain("  (0, other.beta)(m);"), "  (0, other.beta)(m);");
 }

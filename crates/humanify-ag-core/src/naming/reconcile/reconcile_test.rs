@@ -38,7 +38,7 @@ fn hunk_headers_follow_the_ts_grammar() {
 #[test]
 fn corpus_gate_needs_eight_lines_and_half_unchanged() {
     let hunks =
-        parse_normal_diff("1,5c1,5\n< a\n< b\n< c\n< d\n< e\n---\n> a\n> b\n> c\n> d\n> e\n");
+        parse_normal_diff("1,5c1,5\n< a\n< b\n< c\n< d\n< e\n---\n> v\n> w\n> x\n> y\n> z\n");
     assert!(
         !prior_too_dissimilar(&hunks, Some(7)),
         "under 8 lines: never judged"
@@ -49,6 +49,24 @@ fn corpus_gate_needs_eight_lines_and_half_unchanged() {
         "5/10 unchanged = 0.5"
     );
     assert!(!prior_too_dissimilar(&hunks, None));
+}
+
+#[test]
+fn text_the_diff_moved_is_not_dissimilar_text() {
+    // Six of ten prior lines stand elsewhere in the new text: the diff
+    // charges them on both sides, and they are the same lines.
+    let moved = "1,6d0\n< a\n< b\n< c\n< d\n< e\n< f\n10a5,10\n> a\n> b\n> c\n> d\n> e\n> f\n";
+    assert!(!prior_too_dissimilar(&parse_normal_diff(moved), Some(10)));
+    // A line counts once: one copy on the new side takes one prior line.
+    let repeated = "1,6c1\n< a\n< a\n< a\n< a\n< a\n< a\n---\n> a\n";
+    assert!(
+        prior_too_dissimilar(&parse_normal_diff(repeated), Some(9)),
+        "4/9 unchanged"
+    );
+    assert!(!prior_too_dissimilar(
+        &parse_normal_diff(repeated),
+        Some(10)
+    ));
 }
 
 /// Found by the gate (2.1.85→86 generated.js): the statement twins'

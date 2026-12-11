@@ -433,14 +433,37 @@ fn emit_shape_votes(
     }
 }
 
-/// `priorTooDissimilar` (the corpus gate).
+/// The prior lines of `hunks` that the new text does not have in
+/// another hunk's place: a line the diff charges on both sides with the
+/// same text moved, it did not change. Each new line takes one prior
+/// line.
+fn changed_prior_lines(hunks: &[DiffHunk]) -> usize {
+    let mut added: HashMap<&str, usize> = HashMap::new();
+    for line in hunks.iter().flat_map(|h| &h.new_lines) {
+        *added.entry(line.as_str()).or_default() += 1;
+    }
+    let removed = hunks.iter().flat_map(|h| &h.prior_lines);
+    let changed = removed.filter(|line| match added.get_mut(line.as_str()) {
+        Some(left) if *left > 0 => {
+            *left -= 1;
+            false
+        }
+        _ => true,
+    });
+    changed.count()
+}
+
+/// `priorTooDissimilar` (the corpus gate): fewer than half the prior's
+/// lines are in the new text. Text that stands at another place is the
+/// same text: the bundler reorders whole chunks between releases, and
+/// the line diff of two such texts charges every moved line.
 pub fn prior_too_dissimilar(hunks: &[DiffHunk], prior_line_count: Option<usize>) -> bool {
     const MIN_CORPUS_LINES: usize = 8;
     const MIN_CORPUS_SIMILARITY: f64 = 0.5;
     let Some(count) = prior_line_count.filter(|&c| c >= MIN_CORPUS_LINES) else {
         return false;
     };
-    let changed: usize = hunks.iter().map(|h| h.prior_lines.len()).sum();
+    let changed = changed_prior_lines(hunks);
     // JS number arithmetic: `unchanged` may go negative.
     let unchanged = count as f64 - changed as f64;
     unchanged / (count as f64) < MIN_CORPUS_SIMILARITY

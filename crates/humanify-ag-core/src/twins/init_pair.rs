@@ -59,6 +59,11 @@ pub enum InitEvidence {
     /// say which prior module is meant, so the half is asked of that one
     /// module, as the split asks it.
     SameCallers,
+    /// The module's export table has the keys the prior module's table
+    /// had. Read by the naming stage only
+    /// (`naming::module_names::export_tables`): the keys are the names
+    /// the source exported, which no minifier writes anew.
+    SameExports,
 }
 
 impl InitEvidence {
