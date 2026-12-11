@@ -289,12 +289,20 @@ pub struct ResolutionStats {
     pub injectivity_demoted: u64,
     pub singleton_rejected: u64,
     pub singleton_unguarded: u64,
+    /// Matches refused because the fresh piece is owed to another prior
+    /// piece. Written only when it counted something.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub owed_elsewhere: u64,
     pub still_ambiguous: u64,
     pub unmatched: u64,
     pub propagation_resolved: u64,
     pub propagation_by_rung: PropagationByRung,
     pub crossed_container_revoked: u64,
     pub enclosing_stmt_abstain: EnclosingStmtAbstain,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// The `vendorNaming` block.
