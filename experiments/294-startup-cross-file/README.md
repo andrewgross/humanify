@@ -127,6 +127,32 @@ branch's they had stayed in `src/file-system-exit-github.js` and move
 now, 143 lines a side. Over the two hops the branch's diff is 9,483
 lines shorter.
 
+### The real-model walk
+
+Eight hops, 2.1.270 to 2.1.278, real model, each binary on its own
+trees, lines outside `.humanify`:
+
+| | main | this branch |
+| --- | ---: | ---: |
+| all changed lines | 226,533 | 216,003 |
+| real | 189,505 | 188,797 |
+| kept | 12,559 | 12,612 |
+| input-moved | 16,039 | 6,689 |
+| noise | 6,181 | 5,695 |
+| unknown | 1,338 | 1,332 |
+| of noise: `reshaped` | 1,580 | 576 |
+| of noise: `moved-file` | 175 | 1,027 |
+
+Almost all of the gain is on 2.1.273 → 2.1.274 (45,678 → 35,990). The two
+calm hops read 1,604 and 1,604, 2,266 and 2,268. All nine trees boot on
+both sides, with the same five names left under the minifier's spelling
+(two frozen by `eval`, three unbound). The last tree has 223 startup
+parts against 163.
+
+The cost is `moved-file`: 665 lines on 2.1.276 → 2.1.277 and 243 on
+2.1.274 → 2.1.275 are kept statements that follow a declaration placed
+again in another file. That is the case the second stub hop showed.
+
 ### A cold run
 
 2.1.274 with no previous tree, stub model, both binaries (38 minutes
