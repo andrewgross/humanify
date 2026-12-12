@@ -56,6 +56,28 @@ had, so every edited statement in a block the bundler moved has no
 previous place; with the real model most of them keep their name and
 their place. The real walk is still to be run.
 
+### The real-model walk
+
+Eight hops, 2.1.270 to 2.1.278, real model, each binary on its own
+trees, lines outside `.humanify`. Main was walked twice with one
+binary, which is the only measure there is of how far two runs differ.
+
+| | main, run 1 | main, run 2 | this branch |
+| --- | ---: | ---: | ---: |
+| all changed lines | 213,635 | 212,873 | 212,394 |
+| real | 189,022 | 188,271 | 187,879 |
+| kept | 12,764 | 12,592 | 12,645 |
+| input-moved | 6,655 | 6,724 | 6,841 |
+| noise | 2,998 | 3,088 | 2,818 |
+| unknown | 1,327 | 1,336 | 1,340 |
+| of noise: `moved-in-file` | 529 | 512 | 281 |
+
+`moved-in-file` reads 162 → 33 on 2.1.273 → 2.1.274, 117 → 78 on
+2.1.274 → 2.1.275 and 154 → 82 on 2.1.276 → 2.1.277. The total is
+inside what the two runs of main give, so the walk does not show the
+diff as shorter. The two calm hops read 4 and 4, 17 and 21 noise
+lines. All nine trees boot.
+
 ## What was wrong
 
 The brief said: an edited statement has no slot, because the slot key is
