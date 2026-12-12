@@ -75,6 +75,27 @@ so the stub's numbers for this area are close to the real walk's
 (`moved-in-file` on 2.1.276 → 2.1.277: 66 with the stub,
 74 on the real walk of main). The real walk is still to be run.
 
+### The real-model walk
+
+Eight hops, 2.1.270 to 2.1.278, real model, each binary on its own
+trees, lines outside `.humanify`.
+
+| | main | this branch |
+| --- | ---: | ---: |
+| all changed lines | 210,964 | 211,144 |
+| real | 187,319 | 187,565 |
+| kept | 12,476 | 12,566 |
+| input-moved | 6,701 | 6,645 |
+| noise | 2,318 | 2,207 |
+| unknown | 1,311 | 1,316 |
+| of noise: `moved-in-file` | 287 | 207 |
+
+`moved-in-file` reads 74 → 18 on 2.1.276 → 2.1.277 and 45 → 25 on
+2.1.273 → 2.1.274. Two walks of one binary differed by 17 lines on
+that label, by about 90 on noise and by about 760 on the total, so the
+label's fall is measured and the totals are not. The two calm hops read
+0 and 1 noise lines on both sides. All nine trees boot.
+
 ## What the changed lines inside start-up functions are
 
 Counted on the real-model walk of main's code (`/work/mini-286/m2`,
