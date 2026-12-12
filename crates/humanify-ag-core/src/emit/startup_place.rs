@@ -355,6 +355,12 @@ struct Seen<'a> {
     lines: Vec<u32>,
     /// Per statement: it runs right after the statement before it.
     follows: Vec<bool>,
+    /// The previous statements that stand where they stood: the ones
+    /// in order in the function that holds them now, in any function
+    /// of the file.
+    stays: &'a HashSet<usize>,
+    /// Per previous statement: the previous function it stood in.
+    stood: &'a [(usize, String)],
 }
 
 impl Seen<'_> {
@@ -408,11 +414,25 @@ impl Seen<'_> {
         self.follows[at] && together && self.origins[at] == self.origins[at - 1]
     }
 
+    /// The statement that stood right before `first` or right after
+    /// `last` in their previous function stands where it stood.
+    fn beside_a_kept_statement(&self, first: usize, last: usize) -> bool {
+        let function = self.stood[first].0;
+        let stays = |at: Option<usize>| {
+            let there = at.filter(|at| self.stood.get(*at).is_some_and(|s| s.0 == function));
+            there.is_some_and(|at| self.stays.contains(&at))
+        };
+        stays(first.checked_sub(1)) || stays(Some(last + 1))
+    }
+
     /// A run of statements the input moved here from another startup
     /// function, in another order than the rest of them, keeps its
-    /// previous place too when it has [`PART_MIN_LINES`] lines: it is
-    /// written there as a piece of its own. A shorter run follows the
-    /// order its function runs in.
+    /// previous place too when it has [`PART_MIN_LINES`] lines and a
+    /// statement beside it still stands there
+    /// ([`Seen::beside_a_kept_statement`]): it is written there as a
+    /// piece of its own. A shorter run follows the order its function
+    /// runs in, and so does one whose neighbours both left, which has
+    /// no place to keep.
     fn keep_moved_runs(&self, kept: &mut [bool]) {
         let loose = |at: usize, kept: &[bool]| self.moved[at] && !kept[at];
         let mut from = 0;
@@ -423,7 +443,9 @@ impl Seen<'_> {
                     to += 1;
                 }
                 let lines: u32 = self.lines[from..to].iter().sum();
-                if lines >= PART_MIN_LINES {
+                let ends = self.claims[from].zip(self.claims[to - 1]);
+                let beside = ends.is_some_and(|(a, b)| self.beside_a_kept_statement(a, b));
+                if lines >= PART_MIN_LINES && beside {
                     kept[from..to].fill(true);
                 }
             }
@@ -551,8 +573,15 @@ impl<'a> Reading<'a> {
             kept_out_of_order: 0,
         };
         reading.same = reading.same_function(inits);
+        let none = HashSet::new();
+        let mut stays: HashSet<usize> = HashSet::new();
         for init in 0..inits.len() {
-            let seen = reading.seen(inits, init);
+            let seen = reading.seen(inits, init, &none);
+            let claims = seen.claims.iter().zip(seen.in_order());
+            stays.extend(claims.filter_map(|(claim, kept)| claim.filter(|_| kept)));
+        }
+        for init in 0..inits.len() {
+            let seen = reading.seen(inits, init, &stays);
             let (positions, apart) = (seen.positions(), seen.kept_out_of_order());
             reading.kept_out_of_order += positions.as_ref().map_or(0, |_| apart);
             reading.positions.push(positions);
@@ -561,7 +590,13 @@ impl<'a> Reading<'a> {
     }
 
     /// The statements of function `init` against the previous tree.
-    fn seen(&self, inits: &[Startup<'_>], init: usize) -> Seen<'_> {
+    /// `stays`: the previous statements that stand where they stood.
+    fn seen<'r>(
+        &'r self,
+        inits: &[Startup<'_>],
+        init: usize,
+        stays: &'r HashSet<usize>,
+    ) -> Seen<'r> {
         let startup = &inits[init];
         let start = self.starts[init];
         let claims = &self.claims[start..start + startup.statements.len()];
@@ -581,6 +616,8 @@ impl<'a> Reading<'a> {
                 .map(|s| s.1.lines().count() as u32)
                 .collect(),
             follows: (0..claims.len()).map(|at| startup.follows(at)).collect(),
+            stays,
+            stood: &self.prior.statements,
         }
     }
 

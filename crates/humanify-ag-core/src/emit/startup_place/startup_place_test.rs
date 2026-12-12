@@ -458,6 +458,30 @@ fn a_long_statement_moved_in_another_order_keeps_its_place() {
     assert_eq!(places.kept_out_of_order(), 1);
 }
 
+/// A long one whose two previous neighbours both left their place has
+/// no place to keep: it follows the order its function runs in.
+#[test]
+fn a_long_moved_statement_with_no_neighbour_left_follows_its_function() {
+    let before = prior(&[(
+        "initA",
+        "initA",
+        &[
+            "a = 1;", "s = 1;", "t = 2;", "m = 5;", LONG, "n = 6;", "b = 2;", "c = 3;", "d = 4;",
+        ],
+    )]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &[LONG, "s = 1;", "t = 2;"]),
+        (
+            "initA",
+            &["b = 2;", "c = 3;", "d = 4;", "n = 6;", "m = 5;", "a = 1;"],
+        ),
+    ];
+    let places = read_places(&inits(now), &before);
+    assert_eq!(places.kept_out_of_order(), 0);
+    let pieces = shown(now, &before);
+    assert!(pieces[1].contains(&"initN[0..3]".to_string()), "{pieces:?}");
+}
+
 /// A short one follows the order its function runs in: a piece of its
 /// own would cost more lines than it keeps.
 #[test]

@@ -235,7 +235,9 @@ its own; statements the input moved to ANOTHER startup function in
 another order than they stood keep their place too, as a piece of their
 own, when the run of them has five lines or more (`PART_MIN_LINES`; a
 shorter run follows the order its function runs in, because the piece
-would cost more lines than it keeps); a
+would cost more lines than it keeps) and the statement that stood right
+before it or right after it still stands there (when both left, there
+is no place to keep); a
 startup function that reads `this` or `arguments`, returns, or declares
 something in its body is never cut. A part keeps its name while its first
 kept statement stands in it; a part name that is left free that way goes
