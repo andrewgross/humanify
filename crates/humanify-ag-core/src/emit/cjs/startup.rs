@@ -33,8 +33,8 @@ use oxc_span::GetSpan;
 use crate::babel_view::parent;
 use crate::emit::load_order::order_respecting_load_order;
 use crate::emit::startup_place::{
-    FilePlaces, PartNames, Piece, Placed, PriorFile, Startup, StartupCounts, read_places,
-    statement_key,
+    FilePlaces, PART_MIN_LINES, PartNames, Piece, Placed, PriorFile, Startup, StartupCounts,
+    read_places, statement_key,
 };
 
 use super::{
@@ -130,13 +130,6 @@ struct FilePlan<'p> {
     held: Vec<Held>,
     places: FilePlaces<'p>,
 }
-
-/// The fewest lines a run of statements has to be kept in another file
-/// than its startup function. A part costs about ten lines of its own
-/// (the function around it, its export, the call of it, and the cut of
-/// the function on each side), and a kept statement saves its lines
-/// twice, once in each file.
-pub const HOSTED_MIN_LINES: u32 = 5;
 
 /// Per file: what its previous startup statements say of a name or of a
 /// text ([`PriorFile::sets`], [`PriorFile::texts`]).
@@ -408,7 +401,7 @@ impl<'a, 's> Plan<'a, 's> {
     }
 
     /// A run of statements written in one other file that has fewer
-    /// than [`HOSTED_MIN_LINES`] lines goes with its startup function,
+    /// than [`PART_MIN_LINES`] lines goes with its startup function,
     /// unless the previous tree already has one of them there as a part
     /// of this function: a part that stands is not taken back.
     fn drop_short_runs(&self, stmt: usize, hosts: &mut [Option<Host>]) {
@@ -425,7 +418,7 @@ impl<'a, 's> Plan<'a, 's> {
                 .iter()
                 .flatten()
                 .any(|host| host.was_part);
-            let short = run.clone().map(lines).sum::<u32>() < HOSTED_MIN_LINES;
+            let short = run.clone().map(lines).sum::<u32>() < PART_MIN_LINES;
             if file.is_some() && short && !stands {
                 hosts[run].fill(None);
             }
@@ -772,6 +765,7 @@ impl<'a, 's> Plan<'a, 's> {
                 .iter()
                 .filter(|e| e.cut.as_ref().is_some_and(|c| c.nth == 0));
             counts.files += 1;
+            counts.statements_kept_out_of_order += plan.places.kept_out_of_order();
             counts.functions_in_pieces += heads.count() as u64;
             counts.pieces += later;
             let guests = plan.held.iter().filter(|h| !h.home);
