@@ -222,6 +222,51 @@ fn a_part_keeps_its_name_when_another_cut_comes_before_it() {
     assert_eq!(got[2], ["initN[0..1]", "initAPart2[1..2]"]);
 }
 
+/// A piece that starts with a statement of the function itself and
+/// goes on with the statements of a previous part takes that part's
+/// name when no other piece has it.
+#[test]
+fn a_part_name_left_free_goes_to_the_piece_that_holds_its_statements() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;", "x = 9;", "h = 7;"]),
+        ("initN", "initN", &["n = 1;"]),
+        ("initAPart2", "initA", &["c = 3;", "d = 4;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initM", &["x = 9;"]),
+        ("initA", &["a = 1;", "h = 7;", "c = 3;", "d = 4;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        ["initA[0..1]>initAPart2", "initM[0..1]", "initAPart2[1..4]"]
+    );
+}
+
+/// The piece whose first kept statement stood in a part has that
+/// part's name before a piece that holds a later statement of it.
+#[test]
+fn a_part_name_stays_with_the_piece_its_first_kept_statement_leads() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;", "x = 9;", "h = 7;"]),
+        ("initN", "initN", &["n = 1;"]),
+        ("initAPart2", "initA", &["c = 3;", "y = 8;", "d = 4;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initM", &["x = 9;", "y = 8;"]),
+        ("initA", &["a = 1;", "h = 7;", "c = 3;", "d = 4;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        [
+            "initA[0..1]>initAPart3",
+            "initM[0..1]>initMPart2",
+            "initAPart3[1..3]>initAPart2",
+            "initMPart2[1..2]",
+            "initAPart2[3..4]",
+        ]
+    );
+}
+
 #[test]
 fn a_new_part_takes_a_number_no_previous_part_had() {
     let before = prior(&[
@@ -334,6 +379,186 @@ fn a_renamed_function_with_its_statements_keeps_its_place() {
     ]);
     let now: &[(&str, &[&str])] = &[("initNew", &["a = 1;", "b = 2;"]), ("initC", &["c = 3;"])];
     assert_eq!(placed(now, &before), None);
+}
+
+/// The input split a function in two and the name went to the half
+/// with fewer statements: that half stands at the previous place (the
+/// order of the file's statements is by name), so both halves are
+/// written there.
+#[test]
+fn a_split_function_stays_at_the_place_of_the_half_that_kept_the_name() {
+    let before = prior(&[(
+        "initA",
+        "initA",
+        &["a = 1;", "b = 2;", "c = 3;", "d = 4;", "e = 5;"],
+    )]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &["a = 1;", "b = 2;", "c = 3;"]),
+        ("initA", &["d = 4;", "e = 5;"]),
+    ];
+    assert_eq!(
+        shown(now, &before),
+        [
+            vec![],
+            vec!["initN[0..3]".to_string(), "initA[0..2]".to_string()]
+        ]
+    );
+}
+
+/// Two functions each keep their name, and one took most of the other's
+/// statements: each previous function's place is still the place of the
+/// function that has its name.
+#[test]
+fn a_function_that_kept_its_name_is_the_previous_function_of_that_name() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;", "b = 2;", "c = 3;"]),
+        ("initB", "initB", &["p = 1;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initA", &["a = 1;"]),
+        ("initB", &["p = 1;", "b = 2;", "c = 3;"]),
+    ];
+    assert_eq!(
+        shown(now, &before),
+        [
+            vec!["initA[0..1]".to_string(), "initBPart2[1..3]".to_string()],
+            vec!["initB[0..1]>initBPart2".to_string()],
+        ]
+    );
+}
+
+/// A statement of five lines.
+const LONG: &str = "p = {\none: 1,\ntwo: 2,\nthree: 3\n};";
+
+/// Statements the input moved to another function, where one now runs
+/// before the others though its text stood after them: with five lines
+/// it keeps its place as a piece of its own.
+#[test]
+fn a_long_statement_moved_in_another_order_keeps_its_place() {
+    let before = prior(&[(
+        "initA",
+        "initA",
+        &["a = 1;", "s = 1;", "t = 2;", "b = 2;", LONG, "c = 3;"],
+    )]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &[LONG, "s = 1;", "t = 2;"]),
+        ("initA", &["a = 1;", "b = 2;", "c = 3;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        [
+            "initA[0..1]>initAPart2",
+            "initNPart2[1..3]",
+            "initAPart2[1..2]>initAPart3",
+            "initN[0..1]>initNPart2",
+            "initAPart3[2..3]",
+        ]
+    );
+    let places = read_places(&inits(now), &before);
+    assert_eq!(places.kept_out_of_order(), 1);
+}
+
+/// A long one whose two previous neighbours both left their place has
+/// no place to keep: it follows the order its function runs in.
+#[test]
+fn a_long_moved_statement_with_no_neighbour_left_follows_its_function() {
+    let before = prior(&[(
+        "initA",
+        "initA",
+        &[
+            "a = 1;", "s = 1;", "t = 2;", "m = 5;", LONG, "n = 6;", "b = 2;", "c = 3;", "d = 4;",
+        ],
+    )]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &[LONG, "s = 1;", "t = 2;"]),
+        (
+            "initA",
+            &["b = 2;", "c = 3;", "d = 4;", "n = 6;", "m = 5;", "a = 1;"],
+        ),
+    ];
+    let places = read_places(&inits(now), &before);
+    assert_eq!(places.kept_out_of_order(), 0);
+    let pieces = shown(now, &before);
+    assert!(pieces[1].contains(&"initN[0..3]".to_string()), "{pieces:?}");
+}
+
+/// A short one follows the order its function runs in: a piece of its
+/// own would cost more lines than it keeps.
+#[test]
+fn a_short_statement_moved_in_another_order_follows_its_function() {
+    let before = prior(&[(
+        "initA",
+        "initA",
+        &["a = 1;", "s = 1;", "t = 2;", "b = 2;", "p = 0;", "c = 3;"],
+    )]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &["p = 0;", "s = 1;", "t = 2;"]),
+        ("initA", &["a = 1;", "b = 2;", "c = 3;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        ["initA[0..1]>initAPart2", "initN[0..3]", "initAPart2[1..3]"]
+    );
+}
+
+/// Short statements that stood together and still run together are
+/// one run: with five lines between them they keep their place.
+#[test]
+fn short_statements_moved_together_count_as_one_run() {
+    let five: &[&str] = &["p1 = 0;", "p2 = 0;", "p3 = 0;", "p4 = 0;", "p5 = 0;"];
+    let mut stood = vec![
+        "a = 1;", "s = 1;", "t = 2;", "u = 3;", "v = 4;", "w = 5;", "x = 6;", "b = 2;",
+    ];
+    stood.extend(five);
+    let before = prior(&[("initA", "initA", &stood)]);
+    let mut moved = five.to_vec();
+    moved.extend(["s = 1;", "t = 2;", "u = 3;", "v = 4;", "w = 5;", "x = 6;"]);
+    let now: &[(&str, &[&str])] = &[("initN", &moved), ("initA", &["a = 1;", "b = 2;"])];
+    assert_eq!(
+        shown(now, &before)[1],
+        [
+            "initA[0..1]>initAPart2",
+            "initNPart2[5..11]",
+            "initAPart2[1..2]",
+            "initN[0..5]>initNPart2",
+        ]
+    );
+}
+
+/// A long statement that changed order inside its own function still
+/// follows the input: the function is not cut for it.
+#[test]
+fn a_long_statement_that_changed_order_in_its_own_function_follows_the_input() {
+    let before = prior(&[("initA", "initA", &["a = 1;", "b = 2;", "c = 3;", LONG])]);
+    let now: &[(&str, &[&str])] = &[("initA", &[LONG, "a = 1;", "b = 2;", "c = 3;"])];
+    assert_eq!(placed(now, &before), None);
+}
+
+/// The tree a long moved statement was cut into is written the same
+/// again.
+#[test]
+fn a_statement_kept_out_of_running_order_stays_on_the_next_run() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;"]),
+        ("initNPart2", "initN", &["s = 1;", "t = 2;"]),
+        ("initAPart2", "initA", &["b = 2;"]),
+        ("initN", "initN", &[LONG]),
+        ("initAPart3", "initA", &["c = 3;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initA", &["a = 1;", "b = 2;", "c = 3;"]),
+        ("initN", &[LONG, "s = 1;", "t = 2;"]),
+    ];
+    let got = shown(now, &before);
+    assert_eq!(
+        got[0],
+        [
+            "initA[0..1]>initAPart2",
+            "initNPart2[1..3]",
+            "initAPart2[1..2]>initAPart3"
+        ]
+    );
+    assert_eq!(got[1], ["initN[0..1]>initNPart2", "initAPart3[2..3]"]);
 }
 
 /// A function as one file holds it: `(name, home, count, statements)`,

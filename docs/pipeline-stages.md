@@ -231,10 +231,19 @@ the load allows (`emit::load_order`), else the file is written as before.
 A statement is known by its text, else by the name it sets; a statement
 that changed order inside the function or part it stood in follows the
 input, and one the input moved past a cut keeps its place as a part of
-its own; a
+its own; statements the input moved to ANOTHER startup function in
+another order than they stood keep their place too, as a piece of their
+own, when the run of them has five lines or more (`PART_MIN_LINES`; a
+shorter run follows the order its function runs in, because the piece
+would cost more lines than it keeps) and the statement that stood right
+before it or right after it still stands there (when both left, there
+is no place to keep); a
 startup function that reads `this` or `arguments`, returns, or declares
 something in its body is never cut. A part keeps its name while its first
-kept statement stands in it. The previous places are read from the
+kept statement stands in it; a part name that is left free that way goes
+to the piece that holds another statement of that part, so a piece that
+a statement of the function itself now leads is not given a new number.
+The previous places are read from the
 previous tree's layout record and files, where a later piece is a unit of
 kind `initPart` (its `of` is the position of the statement it is a piece
 of, so the one-name-per-binding check reads a function in pieces as the
@@ -252,7 +261,7 @@ startup statement, and a statement beside it that sets no name goes with
 it when the previous file holds its text as the bundle has it
 (`emit::cjs::startup`, `Plan::host_startup_statements`). A run of
 such statements under five lines goes with its function, because a part
-costs about ten lines of its own (`HOSTED_MIN_LINES`); a part the
+costs about ten lines of its own (`PART_MIN_LINES`); a part the
 previous tree already has stays. The file is
 chosen before any reference is rewritten, so every name in the statement
 is written as that file reads it, which is how the previous tree had it.
