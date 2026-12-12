@@ -340,9 +340,28 @@ input bytes each output line came from. Labels fall into six groups:
   the line it is on the other side) is in no order the diff kept, so it is
   not why another stretch is in the diff: a stretch that changed order
   with a stretch the diff keeps a line of is judged by those stretches
-  alone (card version 6). Code that itself
+  alone (card version 6). The place of a line is judged through the
+  lines both trees have of its unit: every line when the trees print the
+  unit on the same number of lines, else every line of an output file
+  that has the same number of the unit's lines on both sides, else the
+  unit's first lines and last lines in that file for as long as their
+  text is the same (card version 8; a statement that is the last one of
+  a startup function on one side carries the function's closing line
+  there). A line that pairs with none stays `moved-in-file`.
+  `input-passed` (card version 8): the line has the same text in the
+  same file on both sides and did not move. Every stretch its stretch
+  changed order with is of another input file, is one the input moved
+  (it would be `input-reordered`), and had to pass this one on the way
+  past a stretch of its own file that the input changed its order with:
+  this stretch stands between the two in the from tree and is on the
+  same side of that stretch in both trees, so the crossing follows from
+  the input's swap. The line diff charged these lines instead of the
+  code the input moved past them, which is why they are in this group.
+  A stretch that also changed order with a stretch the input did not
+  move, with one of its own input file, or with one that did not have
+  to pass it stays `moved-in-file`. Code that itself
   changed chunk and is printed in the same file at another position is
-  `moved-in-file` too: the pipeline chose that position (since exp289 a
+  `moved-in-file` too, unless it is `input-passed`: the pipeline chose that position (since exp289 a
   startup statement keeps its place when its chunk's startup function is
   in the same file, `emit::startup_place`; since exp294 it keeps its file
   when that function is in another file and the previous tree's file sets

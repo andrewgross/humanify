@@ -146,7 +146,8 @@ fn by_users(own: Label, users: &[Label]) -> Label {
 
 /// Relabel each require and export line by the changed lines that use
 /// it. A user that is not in the diff says nothing, and neither does a
-/// displaced one: it used the same things where it stood before.
+/// displaced one or one the input moved code past: it used the same
+/// things where it stood before.
 pub fn refine(from: &Tree, to: &Tree, lines: &mut [ChangedLine<'_>]) {
     let uses = [Uses::of(from), Uses::of(to)];
     let label_at: BTreeMap<(bool, &str, u32), Label> = lines
@@ -169,7 +170,7 @@ pub fn refine(from: &Tree, to: &Tree, lines: &mut [ChangedLine<'_>]) {
         let labels: Vec<Label> = users
             .iter()
             .filter_map(|(path, n)| label_at.get(&(line.to_side, *path, *n)).copied())
-            .filter(|label| *label != Label::Displaced)
+            .filter(|label| !matches!(label, Label::Displaced | Label::InputPassed))
             .collect();
         relabelled.push((index, by_users(line.label, &labels)));
     }

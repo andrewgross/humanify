@@ -88,6 +88,10 @@ fn a_user_that_is_not_in_the_diff_says_nothing() {
         wiring_labels(Some(Label::Displaced), None),
         (Label::RequireEdge, Label::Export)
     );
+    assert_eq!(
+        wiring_labels(Some(Label::InputPassed), None),
+        (Label::RequireEdge, Label::Export)
+    );
 }
 
 #[test]
