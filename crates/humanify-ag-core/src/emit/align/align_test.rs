@@ -51,6 +51,59 @@ fn a_novel_statement_does_not_follow_a_statement_that_moved() {
     );
 }
 
+/// The bundle moved `p` and `q` together and has new statements between
+/// them: the previous file has `p` and `q` next to each other, so the new
+/// statements stand between them wherever the pair is written.
+#[test]
+fn novel_statements_between_two_moved_neighbours_go_with_them() {
+    let keys = strings(&["p", "new1", "new2", "q", "a", "b", "c"]);
+    let prior = strings(&["a", "b", "c", "p", "q"]);
+    assert_eq!(
+        align_file_statements(&[0, 1, 2, 3, 4, 5, 6], &keys, Some(&prior), &pure(7)),
+        vec![4, 5, 6, 0, 1, 2, 3]
+    );
+}
+
+/// A function split in two inside a block the bundle moved: the outer
+/// half keeps the name (and through it the place), the inner half is a
+/// new statement right after it and stays beside it.
+#[test]
+fn the_new_half_of_a_split_function_stays_beside_the_half_that_kept_the_name() {
+    let key = |h: &str, n: &str| alignment_key(h, Some(n));
+    let prior = vec![
+        key("ha", "alpha"),
+        key("hb", "beta"),
+        key("hc", "gamma"),
+        key("old", "sync,options"),
+        key("hd", "delta"),
+    ];
+    let keys = vec![
+        key("outer", "sync,options"),
+        key("inner", "syncInner,options"),
+        key("hd", "delta"),
+        key("ha", "alpha"),
+        key("hb", "beta"),
+        key("hc", "gamma"),
+    ];
+    assert_eq!(
+        align_file_statements(&[0, 1, 2, 3, 4, 5], &keys, Some(&prior), &pure(6)),
+        vec![3, 4, 5, 0, 1, 2]
+    );
+}
+
+/// A new statement between two moved statements the previous file has
+/// apart (another kept statement stands between them there) has no one
+/// place between them: it stays with the statements that did not move.
+#[test]
+fn a_novel_statement_between_moved_statements_that_stood_apart_stays() {
+    let keys = strings(&["a", "p", "new", "q", "b", "c", "d"]);
+    let prior = strings(&["p", "a", "b", "q", "c", "d"]);
+    assert_eq!(
+        align_file_statements(&[0, 1, 2, 3, 4, 5, 6], &keys, Some(&prior), &pure(7)),
+        vec![1, 0, 2, 4, 3, 5, 6]
+    );
+}
+
 #[test]
 fn a_fingerprint_found_once_on_each_side_keeps_its_place_under_a_new_name() {
     let key = |hash: &str, name: &str| alignment_key(hash, Some(name));
