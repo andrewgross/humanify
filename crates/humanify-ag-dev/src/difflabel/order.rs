@@ -15,6 +15,11 @@ pub enum Placed {
     /// the input moved to another chunk, and with stretches of another
     /// chunk that stand between it and one of its own file's.
     InputMoved,
+    /// It stands in the same order with every stretch the input did not
+    /// move: each stretch it changed order with is of another input file,
+    /// was moved by the input, and had to pass it on the way past a
+    /// stretch of that file ([`passed_on_the_way`]).
+    Passed,
     /// The output changed its order with a stretch and the input did not.
     PipelineMoved,
 }
@@ -286,6 +291,38 @@ fn moved_with_other_chunks(
         || others_passed_on_the_way(seat, group, seats, witnesses)
 }
 
+/// Whether a seat the output changed the order of stood where it was:
+/// every seat it changed order with is of another input file, was moved
+/// by the input, and had to pass it on the way past a seat of that file
+/// that the input changed its order with too ([`passed_on_the_way`]).
+/// Its order with that seat is the same in both trees, so the crossing
+/// follows from the input's swap alone.
+fn stood_while_passed(seat: &Seat, seats: &[Seat], placed: &[Placed], groups: &Groups<'_>) -> bool {
+    let crossers = || {
+        let crossed = |(_, other): &(usize, &Seat)| swapped(|s| s.line, seat, other);
+        seats.iter().enumerate().filter(crossed)
+    };
+    let moved_by_input = |(index, other): (usize, &Seat)| {
+        other.input != seat.input && placed[index] == Placed::InputMoved
+    };
+    if !crossers().all(moved_by_input) {
+        return false;
+    }
+    let had_to_pass = |(_, other): (usize, &Seat)| {
+        let swapped_by_input = |own: &&&Seat| swapped(|s| s.start, other, own);
+        let own: Vec<&Seat> = groups[&other.input]
+            .iter()
+            .filter(swapped_by_input)
+            .copied()
+            .collect();
+        passed_on_the_way(other, seat, &own_crossed(other, &own, Witnesses::All))
+    };
+    crossers().all(had_to_pass)
+}
+
+/// The seats of each input file pair.
+type Groups<'s> = BTreeMap<(u32, u32), Vec<&'s Seat>>;
+
 /// What happened to each seat's place.
 pub fn placed(seats: &[Seat]) -> Vec<Placed> {
     let mut by_line: Vec<usize> = (0..seats.len()).collect();
@@ -294,7 +331,7 @@ pub fn placed(seats: &[Seat]) -> Vec<Placed> {
     let kept: Vec<bool> = by_line.iter().map(|i| !seats[*i].charged).collect();
     let moved = crossings(&to_lines);
     let past_kept = crossings_with(&to_lines, &kept);
-    let mut groups: BTreeMap<(u32, u32), Vec<&Seat>> = BTreeMap::new();
+    let mut groups: Groups<'_> = BTreeMap::new();
     for seat in seats {
         groups.entry(seat.input).or_default().push(seat);
     }
@@ -321,6 +358,14 @@ pub fn placed(seats: &[Seat]) -> Vec<Placed> {
     let placed = humanify_ag_core::par::map_ordered(&moved_seats, of_seat);
     for ((index, _), placed) in moved_seats.iter().zip(placed) {
         out[*index] = placed;
+    }
+    let by_pipeline: Vec<usize> = (0..seats.len())
+        .filter(|index| out[*index] == Placed::PipelineMoved)
+        .collect();
+    let stood = |index: &usize| stood_while_passed(&seats[*index], seats, &out, &groups);
+    let stood = humanify_ag_core::par::map_ordered(&by_pipeline, stood);
+    for (index, _) in by_pipeline.iter().zip(stood).filter(|(_, stood)| *stood) {
+        out[*index] = Placed::Passed;
     }
     out
 }

@@ -218,7 +218,64 @@ fn a_crossing_with_another_chunk_that_follows_from_a_swap_the_input_made_is_the_
     // is still before the seat the input moved the first one past.
     let placed = of(&swapped_pair_around((10, 5)));
     assert_eq!(placed[..2], [Placed::InputMoved; 2]);
+}
+
+#[test]
+fn a_stretch_that_code_the_input_moved_had_to_pass_stood_where_it_was() {
+    // The third seat is before the second in both trees; the first went
+    // past the second, as in the input, and so past the third.
+    assert_eq!(of(&swapped_pair_around((10, 5)))[2], Placed::Passed);
+    let mut left = swapped_pair_around((10, 5));
+    left[2].input = (1, 2);
+    left[2].left_chunk = true;
+    assert_eq!(of(&left)[2], Placed::Passed);
+}
+
+#[test]
+fn a_stretch_the_output_put_on_the_other_side_of_the_swap_is_the_pipelines_doing() {
+    // The third seat left its chunk, so the two that the input swapped
+    // are the input's doing whatever it crossed. It stood after both and
+    // stands before both: neither had to pass it.
+    let mut all = swapped_pair_around((25, 5));
+    all[2].input = (1, 2);
+    all[2].left_chunk = true;
+    let placed = of(&all);
+    assert_eq!(placed[..2], [Placed::InputMoved; 2]);
     assert_eq!(placed[2], Placed::PipelineMoved);
+}
+
+#[test]
+fn a_stretch_that_changed_sides_of_the_stretch_it_stood_before_is_the_pipelines_doing() {
+    // The third seat stood between the two and is now after both.
+    let mut all = swapped_pair_around((10, 15));
+    all[2].input = (1, 2);
+    all[2].left_chunk = true;
+    let placed = of(&all);
+    assert_eq!(placed[1], Placed::InputMoved);
+    assert_eq!(placed[2], Placed::PipelineMoved);
+}
+
+#[test]
+fn a_stretch_that_also_changed_order_with_code_the_input_kept_in_order_is_the_pipelines_doing() {
+    // A fourth seat of the first chunk kept its place and its input
+    // order; the third seat went from before it to after it.
+    let mut all = swapped_pair_around((10, 45));
+    all.extend(seats(&[(40, 40, 95, 95)]));
+    all[2].input = (1, 2);
+    all[2].left_chunk = true;
+    let placed = of(&all);
+    assert_eq!(placed[..2], [Placed::InputMoved; 2]);
+    assert_eq!(placed[2], Placed::PipelineMoved);
+}
+
+#[test]
+fn a_stretch_that_changed_order_with_code_of_its_own_input_file_is_not_passed() {
+    // The third seat is of the same chunk as the two, and the input
+    // kept it after the first.
+    let mut all = swapped_pair_around((10, 5));
+    all[2].input = (0, 0);
+    all[2].start = (20, 70);
+    assert_eq!(of(&all)[2], Placed::PipelineMoved);
 }
 
 #[test]
