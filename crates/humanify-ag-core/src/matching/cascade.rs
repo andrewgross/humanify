@@ -354,11 +354,18 @@ impl<'a, 'g> Side<'a, 'g> {
     }
 
     /// The function's enclosing-statement
-    /// hash or the binding's neighbor-context hash, from the precomputed
-    /// contexts.
+    /// hash or the place of the binding's declaration, from the
+    /// precomputed contexts.
     fn context_hash(&self, session_id: &str) -> Option<&str> {
         let i = self.index.entry_of_session(session_id)?;
         self.ctx.context_hash(self.index.entries[i].node)
+    }
+
+    /// The place of a function that is its own statement
+    /// (`StatementContexts::function_place`).
+    fn function_place(&self, session_id: &str) -> Option<&str> {
+        let i = self.index.entry_of_session(session_id)?;
+        self.ctx.function_place(self.index.entries[i].node)
     }
 
     /// Undefined on a binding side or when
@@ -732,6 +739,10 @@ fn record_parent_agreement(
 /// members are semantically interchangeable, so pair by source ordinal (the
 /// bucket-level frame, not candidate-level, so every old member computes the
 /// SAME bijection). Unequal counts stay ambiguous.
+///
+/// A binding's context is its place (`statement_context::place_keys`), which
+/// one binding of a side at most has: a binding is claimed 1:1 or not at
+/// all, and its order among the bundle's like declarations decides nothing.
 fn try_enclosing_statement_resolve(
     old_id: &str,
     candidates: &[String],
@@ -1445,15 +1456,24 @@ pub fn match_functions(
 // ---------------------------------------------------------------------------
 
 /// Final tie-break for buckets no
-/// evidence can crack — equal unmatched counts, every member carrying
-/// identical distinguishing features → pair by source order. Runs AFTER
-/// binding alternation and propagation so no genuine evidence is pre-empted.
+/// evidence can crack. Runs AFTER binding alternation and propagation so
+/// no genuine evidence is pre-empted. Two rules:
+///
+/// 1. A function that is its own statement and has a place
+///    (`statement_context::place_keys`) is the candidate that stands in the
+///    same place ([`pair_by_place`]).
+/// 2. A bucket none of whose members has a place: equal unmatched counts,
+///    every member carrying identical distinguishing features → pair by
+///    source order. A bucket with a placed member is not paired by its
+///    order in the bundle: one function gone from one run of look-alikes
+///    and one new in another would shift every function between them.
 pub fn resolve_ambiguous_by_ordinal(
     match_result: &mut MatchResult,
     old_side: &Side<'_, '_>,
     new_side: &Side<'_, '_>,
 ) -> usize {
-    let matched_new: HashSet<String> = match_result.matches.values().cloned().collect();
+    let mut matched_new: HashSet<String> = match_result.matches.values().cloned().collect();
+    let by_place = pair_by_place(match_result, &mut matched_new, old_side, new_side);
 
     // The hashes of the still-ambiguous priors (a Set — order-free). Sort
     // the keys anyway so no map order reaches the pass.
@@ -1469,7 +1489,7 @@ pub fn resolve_ambiguous_by_ordinal(
         }
     }
 
-    let mut resolved = 0;
+    let mut resolved = by_place;
     for hash in hashes {
         resolved += ordinal_pair_bucket(&hash, match_result, &matched_new, old_side, new_side);
     }
@@ -1478,6 +1498,52 @@ pub fn resolve_ambiguous_by_ordinal(
         .sort_by(|a, b| ts_cmp(&a.prior, &b.prior));
     match_result.resolution_stats.ordinal_resolved += resolved;
     match_result.resolution_stats.still_ambiguous = match_result.ambiguous.len();
+    resolved
+}
+
+/// Rule 1 of [`resolve_ambiguous_by_ordinal`]: every still-ambiguous
+/// prior function with a place takes the candidate of its pool that
+/// stands in that place, when no other prior has taken it. A contested
+/// (demoted) prior is left alone, as in rule 2.
+fn pair_by_place(
+    match_result: &mut MatchResult,
+    matched_new: &mut HashSet<String>,
+    old_side: &Side<'_, '_>,
+    new_side: &Side<'_, '_>,
+) -> usize {
+    let mut old_ids: Vec<String> = match_result
+        .ambiguous
+        .iter()
+        .map(|(k, _)| k.clone())
+        .collect();
+    old_ids.sort_by(|a, b| ts_cmp(a, b));
+    let mut resolved = 0;
+    for old_id in old_ids {
+        if match_result.demoted_priors.contains(&old_id) {
+            continue;
+        }
+        let Some(place) = old_side.function_place(&old_id) else {
+            continue;
+        };
+        let partner = match_result.ambiguous.get(&old_id).and_then(|pool| {
+            let mut there = pool
+                .iter()
+                .filter(|id| new_side.function_place(id) == Some(place));
+            there.next().filter(|_| there.next().is_none()).cloned()
+        });
+        let Some(new_id) = partner.filter(|id| !matched_new.contains(id)) else {
+            continue;
+        };
+        match_result.matches.insert(old_id.clone(), new_id.clone());
+        match_result.ambiguous.remove(&old_id);
+        matched_new.insert(new_id.clone());
+        match_result.pair_resolutions.push(PairResolution {
+            prior: old_id,
+            fresh: new_id,
+            tier: "ordinal".to_string(),
+        });
+        resolved += 1;
+    }
     resolved
 }
 
@@ -1493,6 +1559,16 @@ fn ordinal_pair_bucket(
     let old_bucket = bucket_session_ids(old_side.index, hash);
     let new_bucket = bucket_session_ids(new_side.index, hash);
     if old_bucket.is_empty() || old_bucket.len() != new_bucket.len() {
+        return 0;
+    }
+    // A member with a place is paired by its place or not at all.
+    if old_bucket
+        .iter()
+        .any(|id| old_side.function_place(id).is_some())
+        || new_bucket
+            .iter()
+            .any(|id| new_side.function_place(id).is_some())
+    {
         return 0;
     }
     // Every member must still be undecided on both sides — a partially
