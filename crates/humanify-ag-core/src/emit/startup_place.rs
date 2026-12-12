@@ -21,6 +21,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use super::align::unmoved;
 use crate::layout_record::{Layout, NEXT_PART, START_LIST, STARTUP, STARTUP_PART, Unit};
 
+/// The fewest lines a run of statements has to be written apart from
+/// the statements it runs with (in another file than its startup
+/// function, or at its previous place against the order its function
+/// runs in). A part costs about ten lines of its own (the function
+/// around it, the call of it, the cut of the function on each side and,
+/// in another file, its export), and a kept statement saves its lines
+/// twice, once on each side of the diff.
+pub const PART_MIN_LINES: u32 = 5;
+
 /// A function of the previous tree's file that holds startup statements.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PriorFunction {
@@ -221,6 +230,10 @@ pub struct StartupCounts {
     /// Statements that would have been kept in another file and were
     /// not, because the tree's load did not allow it.
     pub statements_held_by_load_order: u64,
+    /// Statements the input moved to another startup function, in
+    /// another order than they stood, that keep their previous place
+    /// as a piece of their own.
+    pub statements_kept_out_of_order: u64,
 }
 
 impl StartupCounts {
@@ -335,13 +348,19 @@ struct Seen<'a> {
     /// Per statement: the previous function it stood in (a startup
     /// function or a later part of one).
     origins: Vec<Option<usize>>,
+    /// Per statement: the input moved it here from another startup
+    /// function.
+    moved: Vec<bool>,
+    /// Per statement: how many lines it has.
+    lines: Vec<u32>,
+    /// Per statement: it runs right after the statement before it.
+    follows: Vec<bool>,
 }
 
 impl Seen<'_> {
-    /// The statements whose previous place is kept: per previous
-    /// function (a startup function or one of its parts), a longest run
-    /// of statements in rising previous order.
-    fn anchors(&self) -> Vec<bool> {
+    /// Per previous function (a startup function or one of its parts),
+    /// a longest run of statements in rising previous order.
+    fn in_order(&self) -> Vec<bool> {
         let mut kept = vec![false; self.claims.len()];
         let mut classes: Vec<usize> = self.origins.iter().flatten().copied().collect();
         classes.sort_unstable();
@@ -358,6 +377,58 @@ impl Seen<'_> {
             }
         }
         kept
+    }
+
+    /// The statements whose previous place is kept: the ones in order
+    /// ([`Seen::in_order`]) and the long runs the input moved here
+    /// ([`Seen::keep_moved_runs`]).
+    fn anchors(&self) -> Vec<bool> {
+        let mut kept = self.in_order();
+        self.keep_moved_runs(&mut kept);
+        kept
+    }
+
+    /// How many statements keep their place only as a moved run
+    /// ([`Seen::keep_moved_runs`]).
+    fn kept_out_of_order(&self) -> u64 {
+        let in_order = self.in_order();
+        let kept = self.anchors();
+        let apart = kept
+            .iter()
+            .zip(&in_order)
+            .filter(|(now, was)| **now && !**was);
+        apart.count() as u64
+    }
+
+    /// Statement `at` goes on the run of the statement before it: both
+    /// came from one previous function, where they stood one after the
+    /// other, and run one after the other.
+    fn goes_on(&self, at: usize) -> bool {
+        let together = self.claims[at - 1].map(|claim| claim + 1) == self.claims[at];
+        self.follows[at] && together && self.origins[at] == self.origins[at - 1]
+    }
+
+    /// A run of statements the input moved here from another startup
+    /// function, in another order than the rest of them, keeps its
+    /// previous place too when it has [`PART_MIN_LINES`] lines: it is
+    /// written there as a piece of its own. A shorter run follows the
+    /// order its function runs in.
+    fn keep_moved_runs(&self, kept: &mut [bool]) {
+        let loose = |at: usize, kept: &[bool]| self.moved[at] && !kept[at];
+        let mut from = 0;
+        while from < kept.len() {
+            let mut to = from + 1;
+            if loose(from, kept) {
+                while to < kept.len() && loose(to, kept) && self.goes_on(to) {
+                    to += 1;
+                }
+                let lines: u32 = self.lines[from..to].iter().sum();
+                if lines >= PART_MIN_LINES {
+                    kept[from..to].fill(true);
+                }
+            }
+            from = to;
+        }
     }
 
     /// Per statement, the anchor of its own previous function that
@@ -452,7 +523,12 @@ struct Reading<'a> {
     /// `claims`.
     starts: Vec<usize>,
     claims: Vec<Option<usize>>,
+    /// Per previous startup function, the function this file starts
+    /// that is it ([`Reading::same_function`]).
+    same: HashMap<usize, usize>,
     positions: Vec<Option<Vec<i64>>>,
+    /// Statements that keep their place as a moved run.
+    kept_out_of_order: u64,
 }
 
 impl<'a> Reading<'a> {
@@ -460,25 +536,51 @@ impl<'a> Reading<'a> {
         let claims = claims(inits, prior);
         let prior_init = prior_inits(prior);
         let mut starts = Vec::with_capacity(inits.len());
-        let mut positions = Vec::with_capacity(inits.len());
         let mut at = 0;
         for init in inits {
-            let own = &claims[at..at + init.statements.len()];
-            let origin = |claim: &Option<usize>| claim.map(|c| prior.statements[c].0);
-            let seen = Seen {
-                claims: own,
-                origins: own.iter().map(origin).collect(),
-            };
-            positions.push(seen.positions());
             starts.push(at);
             at += init.statements.len();
         }
-        Reading {
+        let mut reading = Reading {
             prior,
             prior_init,
             starts,
             claims,
-            positions,
+            same: HashMap::new(),
+            positions: Vec::new(),
+            kept_out_of_order: 0,
+        };
+        reading.same = reading.same_function(inits);
+        for init in 0..inits.len() {
+            let seen = reading.seen(inits, init);
+            let (positions, apart) = (seen.positions(), seen.kept_out_of_order());
+            reading.kept_out_of_order += positions.as_ref().map_or(0, |_| apart);
+            reading.positions.push(positions);
+        }
+        reading
+    }
+
+    /// The statements of function `init` against the previous tree.
+    fn seen(&self, inits: &[Startup<'_>], init: usize) -> Seen<'_> {
+        let startup = &inits[init];
+        let start = self.starts[init];
+        let claims = &self.claims[start..start + startup.statements.len()];
+        let origin = |claim: &Option<usize>| claim.map(|c| self.prior.statements[c].0);
+        let origins: Vec<Option<usize>> = claims.iter().map(origin).collect();
+        // A statement of the function this one was, or of a part of it,
+        // was not moved.
+        let own = |function: usize| {
+            let was = self.same.get(&self.prior_init[function]);
+            was == Some(&init) || self.prior.functions[function].init == startup.name
+        };
+        Seen {
+            claims,
+            moved: origins.iter().map(|o| o.is_some_and(|f| !own(f))).collect(),
+            origins,
+            lines: (startup.statements.iter())
+                .map(|s| s.1.lines().count() as u32)
+                .collect(),
+            follows: (0..claims.len()).map(|at| startup.follows(at)).collect(),
         }
     }
 
@@ -535,7 +637,7 @@ impl<'a> Reading<'a> {
     /// the first place stand at their own function's place, or last
     /// when another file starts it.
     fn places(&self, inits: &[Startup<'_>], runs: &[Run]) -> (Vec<Vec<usize>>, Vec<usize>) {
-        let same = self.same_function(inits);
+        let same = &self.same;
         let mut seen: HashSet<usize> = HashSet::new();
         let mut at: Vec<Vec<usize>> = vec![Vec::new(); self.starts.len()];
         let mut waiting: Vec<usize> = Vec::new();
@@ -601,6 +703,12 @@ pub fn read_places<'a>(inits: &[Startup<'_>], prior: &'a PriorFile) -> FilePlace
 }
 
 impl FilePlaces<'_> {
+    /// How many statements keep their previous place against the order
+    /// their function runs in ([`StartupCounts::statements_kept_out_of_order`]).
+    pub fn kept_out_of_order(&self) -> u64 {
+        self.reading.kept_out_of_order
+    }
+
     /// The run starts its startup function in the function's own file.
     fn is_head(&self, inits: &[Startup<'_>], run: &Run) -> bool {
         let startup = &inits[run.init];

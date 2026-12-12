@@ -382,6 +382,116 @@ fn a_function_that_kept_its_name_is_the_previous_function_of_that_name() {
     );
 }
 
+/// A statement of five lines.
+const LONG: &str = "p = {\none: 1,\ntwo: 2,\nthree: 3\n};";
+
+/// Statements the input moved to another function, where one now runs
+/// before the others though its text stood after them: with five lines
+/// it keeps its place as a piece of its own.
+#[test]
+fn a_long_statement_moved_in_another_order_keeps_its_place() {
+    let before = prior(&[(
+        "initA",
+        "initA",
+        &["a = 1;", "s = 1;", "t = 2;", "b = 2;", LONG, "c = 3;"],
+    )]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &[LONG, "s = 1;", "t = 2;"]),
+        ("initA", &["a = 1;", "b = 2;", "c = 3;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        [
+            "initA[0..1]>initAPart2",
+            "initNPart2[1..3]",
+            "initAPart2[1..2]>initAPart3",
+            "initN[0..1]>initNPart2",
+            "initAPart3[2..3]",
+        ]
+    );
+    let places = read_places(&inits(now), &before);
+    assert_eq!(places.kept_out_of_order(), 1);
+}
+
+/// A short one follows the order its function runs in: a piece of its
+/// own would cost more lines than it keeps.
+#[test]
+fn a_short_statement_moved_in_another_order_follows_its_function() {
+    let before = prior(&[(
+        "initA",
+        "initA",
+        &["a = 1;", "s = 1;", "t = 2;", "b = 2;", "p = 0;", "c = 3;"],
+    )]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &["p = 0;", "s = 1;", "t = 2;"]),
+        ("initA", &["a = 1;", "b = 2;", "c = 3;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        ["initA[0..1]>initAPart2", "initN[0..3]", "initAPart2[1..3]"]
+    );
+}
+
+/// Short statements that stood together and still run together are
+/// one run: with five lines between them they keep their place.
+#[test]
+fn short_statements_moved_together_count_as_one_run() {
+    let five: &[&str] = &["p1 = 0;", "p2 = 0;", "p3 = 0;", "p4 = 0;", "p5 = 0;"];
+    let mut stood = vec![
+        "a = 1;", "s = 1;", "t = 2;", "u = 3;", "v = 4;", "w = 5;", "x = 6;", "b = 2;",
+    ];
+    stood.extend(five);
+    let before = prior(&[("initA", "initA", &stood)]);
+    let mut moved = five.to_vec();
+    moved.extend(["s = 1;", "t = 2;", "u = 3;", "v = 4;", "w = 5;", "x = 6;"]);
+    let now: &[(&str, &[&str])] = &[("initN", &moved), ("initA", &["a = 1;", "b = 2;"])];
+    assert_eq!(
+        shown(now, &before)[1],
+        [
+            "initA[0..1]>initAPart2",
+            "initNPart2[5..11]",
+            "initAPart2[1..2]",
+            "initN[0..5]>initNPart2",
+        ]
+    );
+}
+
+/// A long statement that changed order inside its own function still
+/// follows the input: the function is not cut for it.
+#[test]
+fn a_long_statement_that_changed_order_in_its_own_function_follows_the_input() {
+    let before = prior(&[("initA", "initA", &["a = 1;", "b = 2;", "c = 3;", LONG])]);
+    let now: &[(&str, &[&str])] = &[("initA", &[LONG, "a = 1;", "b = 2;", "c = 3;"])];
+    assert_eq!(placed(now, &before), None);
+}
+
+/// The tree a long moved statement was cut into is written the same
+/// again.
+#[test]
+fn a_statement_kept_out_of_running_order_stays_on_the_next_run() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;"]),
+        ("initNPart2", "initN", &["s = 1;", "t = 2;"]),
+        ("initAPart2", "initA", &["b = 2;"]),
+        ("initN", "initN", &[LONG]),
+        ("initAPart3", "initA", &["c = 3;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initA", &["a = 1;", "b = 2;", "c = 3;"]),
+        ("initN", &[LONG, "s = 1;", "t = 2;"]),
+    ];
+    let got = shown(now, &before);
+    assert_eq!(
+        got[0],
+        [
+            "initA[0..1]>initAPart2",
+            "initNPart2[1..3]",
+            "initAPart2[1..2]>initAPart3"
+        ]
+    );
+    assert_eq!(got[1], ["initN[0..1]>initNPart2", "initAPart3[2..3]"]);
+}
+
 /// A function as one file holds it: `(name, home, count, statements)`,
 /// each statement with its number among the function's statements.
 type Held<'a> = (&'a str, bool, usize, &'a [(usize, &'a str)]);
