@@ -491,9 +491,12 @@ impl<'a> Reading<'a> {
     }
 
     /// Per previous startup function, the function this file starts
-    /// that is it: each holds more of the other's statements than any
-    /// other does, the function of the same name first when two hold as
-    /// many.
+    /// that is it: the one that has its name and holds a statement of
+    /// it, because the file's statements are ordered by name
+    /// ([`super::align`]) and that function stands at the previous
+    /// place. A previous function whose name no function has is the
+    /// function that holds more of its statements than any other does,
+    /// when it holds more of that function's than any other does.
     fn same_function(&self, inits: &[Startup<'_>]) -> HashMap<usize, usize> {
         let mut named: HashMap<usize, &str> = HashMap::new();
         for (function, init) in self.prior.functions.iter().zip(&self.prior_init) {
@@ -515,7 +518,7 @@ impl<'a> Reading<'a> {
         let mut ranked: Vec<((usize, usize), usize)> = votes.into_iter().collect();
         let renamed =
             |(init, before): &(usize, usize)| named.get(before) != Some(&inits[*init].name);
-        ranked.sort_by_key(|(pair, count)| (std::cmp::Reverse(*count), renamed(pair), *pair));
+        ranked.sort_by_key(|(pair, count)| (renamed(pair), std::cmp::Reverse(*count), *pair));
         let (mut of_fresh, mut of_before) = (HashMap::new(), HashMap::new());
         for ((init, before), _) in ranked {
             of_fresh.entry(init).or_insert(before);

@@ -336,6 +336,52 @@ fn a_renamed_function_with_its_statements_keeps_its_place() {
     assert_eq!(placed(now, &before), None);
 }
 
+/// The input split a function in two and the name went to the half
+/// with fewer statements: that half stands at the previous place (the
+/// order of the file's statements is by name), so both halves are
+/// written there.
+#[test]
+fn a_split_function_stays_at_the_place_of_the_half_that_kept_the_name() {
+    let before = prior(&[(
+        "initA",
+        "initA",
+        &["a = 1;", "b = 2;", "c = 3;", "d = 4;", "e = 5;"],
+    )]);
+    let now: &[(&str, &[&str])] = &[
+        ("initN", &["a = 1;", "b = 2;", "c = 3;"]),
+        ("initA", &["d = 4;", "e = 5;"]),
+    ];
+    assert_eq!(
+        shown(now, &before),
+        [
+            vec![],
+            vec!["initN[0..3]".to_string(), "initA[0..2]".to_string()]
+        ]
+    );
+}
+
+/// Two functions each keep their name, and one took most of the other's
+/// statements: each previous function's place is still the place of the
+/// function that has its name.
+#[test]
+fn a_function_that_kept_its_name_is_the_previous_function_of_that_name() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;", "b = 2;", "c = 3;"]),
+        ("initB", "initB", &["p = 1;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initA", &["a = 1;"]),
+        ("initB", &["p = 1;", "b = 2;", "c = 3;"]),
+    ];
+    assert_eq!(
+        shown(now, &before),
+        [
+            vec!["initA[0..1]".to_string(), "initBPart2[1..3]".to_string()],
+            vec!["initB[0..1]>initBPart2".to_string()],
+        ]
+    );
+}
+
 /// A function as one file holds it: `(name, home, count, statements)`,
 /// each statement with its number among the function's statements.
 type Held<'a> = (&'a str, bool, usize, &'a [(usize, &'a str)]);
