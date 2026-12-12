@@ -1462,11 +1462,13 @@ pub fn match_functions(
 /// 1. A function that is its own statement and has a place
 ///    (`statement_context::place_keys`) is the candidate that stands in the
 ///    same place ([`pair_by_place`]).
-/// 2. A bucket none of whose members has a place: equal unmatched counts,
-///    every member carrying identical distinguishing features → pair by
-///    source order. A bucket with a placed member is not paired by its
-///    order in the bundle: one function gone from one run of look-alikes
-///    and one new in another would shift every function between them.
+/// 2. A bucket none of whose members is matched, by rule 1 or before:
+///    equal unmatched counts, every member carrying identical
+///    distinguishing features → pair by source order. So a bucket with a
+///    run that stands unchanged is not paired by its order in the bundle
+///    (one function gone from one run of look-alikes and one new in
+///    another would shift every function between them); a bucket no
+///    place speaks for still is.
 pub fn resolve_ambiguous_by_ordinal(
     match_result: &mut MatchResult,
     old_side: &Side<'_, '_>,
@@ -1559,16 +1561,6 @@ fn ordinal_pair_bucket(
     let old_bucket = bucket_session_ids(old_side.index, hash);
     let new_bucket = bucket_session_ids(new_side.index, hash);
     if old_bucket.is_empty() || old_bucket.len() != new_bucket.len() {
-        return 0;
-    }
-    // A member with a place is paired by its place or not at all.
-    if old_bucket
-        .iter()
-        .any(|id| old_side.function_place(id).is_some())
-        || new_bucket
-            .iter()
-            .any(|id| new_side.function_place(id).is_some())
-    {
         return 0;
     }
     // Every member must still be undecided on both sides — a partially

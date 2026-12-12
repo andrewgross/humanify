@@ -1603,3 +1603,35 @@ fn an_empty_function_between_the_same_two_neighbours_pairs_in_place() {
         assert_eq!(fresh_of("threeB"), Some(new.id_of("c2")));
     });
 }
+
+/// Two functions of one shape beside an edited function: no place speaks
+/// for either, and the bundle holds as many of them as before. The last
+/// tier pairs them by their order, as it did before places were read.
+#[test]
+fn a_bucket_no_place_speaks_for_is_still_paired_by_its_order() {
+    let prior = r#"
+  function start() { return "one"; }
+  function lessOne(value) { return value - 1; }
+  function lessOneAgain(num) { return num - 1; }
+  function end() { return 4 + 4; }
+"#;
+    let fresh = r#"
+  function s1() { return "one"; }
+  function a1(e) { return e - 1; }
+  function a2(e) { return e - 1; }
+  function s2() { return 4 + 4 + 4; }
+"#;
+    with_sides(prior, fresh, |old, new| {
+        let result = matched_after_tail_tiers(old, new);
+        let fresh_of = |name: &str| result.matches.get(&old.id_of(name)).cloned();
+        assert_eq!(fresh_of("lessOne"), Some(new.id_of("a1")));
+        assert_eq!(fresh_of("lessOneAgain"), Some(new.id_of("a2")));
+        let tier_of = |name: &str| {
+            let id = old.id_of(name);
+            (result.pair_resolutions.iter())
+                .find(|row| row.prior == id)
+                .map(|row| row.tier.clone())
+        };
+        assert_eq!(tier_of("lessOne").as_deref(), Some("ordinal"));
+    });
+}
