@@ -64,6 +64,32 @@ files).
 - Layout check: every rule holds on all five branch trees. Boot
   (`cargo dev boot-gate`): OK on all five.
 
+### The real-model walk
+
+Eight hops, 2.1.270 to 2.1.278, real model, each binary on its own
+trees, lines outside `.humanify`. Main was walked twice with one
+binary; main here is the tree before a statement with no previous place
+was written between its neighbours.
+
+| | main, run 1 | main, run 2 | this branch |
+| --- | ---: | ---: | ---: |
+| all changed lines | 213,635 | 212,873 | 212,121 |
+| real | 189,022 | 188,271 | 188,292 |
+| kept | 12,764 | 12,592 | 12,626 |
+| input-moved | 6,655 | 6,724 | 6,620 |
+| noise | 2,998 | 3,088 | 2,443 |
+| unknown | 1,327 | 1,336 | 1,321 |
+| of noise: `renamed` | 812 | 824 | 429 |
+| of noise: `reshaped` | 363 | 386 | 252 |
+| of noise: `linker-renamed` | 334 | 335 | 317 |
+| of noise: `moved-in-file` | 529 | 512 | 528 |
+
+The stub's 416-line statement on 2.1.276 → 2.1.277 did not lose its
+place: `moved-in-file` there is 154 and 150. The last tree of main's
+walk holds 14 names of the `__e$1` kind in three files; this branch's
+holds none. The two calm hops read 4 → 0 and 17 → 18 noise lines. All
+nine trees boot. The total is inside what the two runs of main give.
+
 ## What was wrong
 
 ### A. The linker's suffix made a helper out of an app binding
