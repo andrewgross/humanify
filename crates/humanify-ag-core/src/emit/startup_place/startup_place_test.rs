@@ -222,6 +222,51 @@ fn a_part_keeps_its_name_when_another_cut_comes_before_it() {
     assert_eq!(got[2], ["initN[0..1]", "initAPart2[1..2]"]);
 }
 
+/// A piece that starts with a statement of the function itself and
+/// goes on with the statements of a previous part takes that part's
+/// name when no other piece has it.
+#[test]
+fn a_part_name_left_free_goes_to_the_piece_that_holds_its_statements() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;", "x = 9;", "h = 7;"]),
+        ("initN", "initN", &["n = 1;"]),
+        ("initAPart2", "initA", &["c = 3;", "d = 4;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initM", &["x = 9;"]),
+        ("initA", &["a = 1;", "h = 7;", "c = 3;", "d = 4;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        ["initA[0..1]>initAPart2", "initM[0..1]", "initAPart2[1..4]"]
+    );
+}
+
+/// The piece whose first kept statement stood in a part has that
+/// part's name before a piece that holds a later statement of it.
+#[test]
+fn a_part_name_stays_with_the_piece_its_first_kept_statement_leads() {
+    let before = prior(&[
+        ("initA", "initA", &["a = 1;", "x = 9;", "h = 7;"]),
+        ("initN", "initN", &["n = 1;"]),
+        ("initAPart2", "initA", &["c = 3;", "y = 8;", "d = 4;"]),
+    ]);
+    let now: &[(&str, &[&str])] = &[
+        ("initM", &["x = 9;", "y = 8;"]),
+        ("initA", &["a = 1;", "h = 7;", "c = 3;", "d = 4;"]),
+    ];
+    assert_eq!(
+        shown(now, &before)[1],
+        [
+            "initA[0..1]>initAPart3",
+            "initM[0..1]>initMPart2",
+            "initAPart3[1..3]>initAPart2",
+            "initMPart2[1..2]",
+            "initAPart2[3..4]",
+        ]
+    );
+}
+
 #[test]
 fn a_new_part_takes_a_number_no_previous_part_had() {
     let before = prior(&[

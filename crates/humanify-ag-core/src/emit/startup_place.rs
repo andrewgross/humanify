@@ -592,6 +592,16 @@ impl<'a> Reading<'a> {
         Some(self.prior.statements[claim].0)
     }
 
+    /// The previous functions the statements of a run stood in, in the
+    /// order the run holds them.
+    fn all_stood_in<'r>(&'r self, run: &Run) -> impl Iterator<Item = usize> + 'r {
+        let start = self.starts[run.init];
+        let claims = self.claims[start + run.from..start + run.to].iter();
+        claims
+            .flatten()
+            .map(|claim| self.prior.statements[*claim].0)
+    }
+
     /// Per previous startup function, the function this file starts
     /// that is it: the one that has its name and holds a statement of
     /// it, because the file's statements are ordered by name
@@ -731,8 +741,9 @@ impl FilePlaces<'_> {
 
     /// Name every run that is not the start of its function in the
     /// function's own file: the previous part its first kept statement
-    /// stood in, else the first free number. `taken`: a name the
-    /// program uses.
+    /// stood in; else a previous part one of its statements stood in,
+    /// when no run has that name; else the first free number. `taken`:
+    /// a name the program uses.
     pub fn name(&self, inits: &[Startup<'_>], taken: &dyn Fn(&str) -> bool, names: &mut PartNames) {
         if self.unchanged(inits) {
             return;
@@ -744,14 +755,21 @@ impl FilePlaces<'_> {
             )
         };
         let later = |run: &&Run| !self.is_head(inits, run);
-        for run in self.runs.iter().filter(later) {
-            let part = self.reading.stood_in(run);
-            let part = part.map(|f| &self.reading.prior.functions[f]);
-            let own = part.filter(|p| !p.head && p.init == inits[run.init].name);
-            if let Some(part) =
-                own.filter(|p| !taken(&p.name) && names.given.insert(p.name.clone()))
-            {
+        let keep = |run: &Run, stood: &mut dyn Iterator<Item = usize>, names: &mut PartNames| {
+            let mut parts = stood.map(|f| &self.reading.prior.functions[f]);
+            let own = |p: &&PriorFunction| !p.head && p.init == inits[run.init].name;
+            let free = |p: &&PriorFunction| !taken(&p.name) && !names.given.contains(&p.name);
+            if let Some(part) = parts.find(|p| own(p) && free(p)) {
+                names.given.insert(part.name.clone());
                 names.starts.insert(key(run), part.name.clone());
+            }
+        };
+        for run in self.runs.iter().filter(later) {
+            keep(run, &mut self.reading.stood_in(run).into_iter(), names);
+        }
+        for run in self.runs.iter().filter(later) {
+            if !names.starts.contains_key(&key(run)) {
+                keep(run, &mut self.reading.all_stood_in(run), names);
             }
         }
         let mut order: Vec<&Run> = self.runs.iter().filter(later).collect();

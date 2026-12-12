@@ -238,7 +238,10 @@ shorter run follows the order its function runs in, because the piece
 would cost more lines than it keeps); a
 startup function that reads `this` or `arguments`, returns, or declares
 something in its body is never cut. A part keeps its name while its first
-kept statement stands in it. The previous places are read from the
+kept statement stands in it; a part name that is left free that way goes
+to the piece that holds another statement of that part, so a piece that
+a statement of the function itself now leads is not given a new number.
+The previous places are read from the
 previous tree's layout record and files, where a later piece is a unit of
 kind `initPart` (its `of` is the position of the statement it is a piece
 of, so the one-name-per-binding check reads a function in pieces as the
