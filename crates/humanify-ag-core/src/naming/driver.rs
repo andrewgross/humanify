@@ -844,6 +844,7 @@ fn resolution_stats(
         injectivity_demoted: n(s.injectivity_demoted),
         singleton_rejected: n(s.singleton_rejected),
         singleton_unguarded: n(s.singleton_unguarded),
+        owed_elsewhere: n(s.owed_elsewhere),
         still_ambiguous: n(s.still_ambiguous),
         unmatched: n(s.unmatched),
         propagation_resolved: n(s.propagation_resolved),

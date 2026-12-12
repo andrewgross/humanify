@@ -147,31 +147,151 @@ pub struct BindingMatchSetup<'g> {
     pub new_by_id: BTreeMap<String, &'g ModuleBindingNode>,
     prior_join: HashMap<(u32, u32), String>,
     new_join: HashMap<(u32, u32), String>,
+    /// Fresh function session id → the fresh matchable bindings it reads.
+    new_read_by: HashMap<String, Vec<String>>,
+}
+
+/// What the readers say of the prior bindings under one set of matches
+/// ([`BindingMatchSetup::identity_pairs`]).
+#[derive(Debug, Default)]
+pub struct IdentityPairs {
+    by_prior: BTreeMap<String, String>,
+    by_fresh: BTreeMap<String, String>,
+}
+
+impl IdentityPairs {
+    /// The fresh binding that is the prior binding `prior_id`.
+    pub fn partner(&self, prior_id: &str) -> Option<&str> {
+        self.by_prior.get(prior_id).map(String::as_str)
+    }
+
+    /// The prior binding the fresh binding `fresh_id` is owed to: the one
+    /// prior binding whose partner it is. A fresh binding two prior
+    /// bindings claim is owed to neither.
+    pub fn owner(&self, fresh_id: &str) -> Option<&str> {
+        self.by_fresh.get(fresh_id).map(String::as_str)
+    }
 }
 
 impl BindingMatchSetup<'_> {
-    /// The same-hash bucket
-    /// disambiguator — a prior and a new binding correspond when the
-    /// prior's referenced (or referencing) neighbors map exactly onto the
-    /// candidate's under `neighbor_matches` — matched functions plus
-    /// bindings matched in earlier rounds. Callee neighbors first, caller
-    /// functions second (`??` order).
-    pub fn make_identity_resolver(
-        &self,
-        neighbor_matches: HashMap<String, String>,
-    ) -> impl Fn(&str, &[String]) -> Option<String> + '_ {
-        move |old_id: &str, candidates: &[String]| -> Option<String> {
-            let prior = self.prior_by_id.get(old_id)?;
-            let resolve = |prior_spans: &[Span], cand_spans: fn(&ModuleBindingNode) -> &[Span]| {
-                let prior_ids = neighbor_ids(prior_spans, &self.prior_join);
-                let expected_key = map_neighbor_ids(&prior_ids, &neighbor_matches)?;
-                find_unique_by_key(&expected_key, candidates, &self.new_by_id, |cand| {
-                    neighbor_ids(cand_spans(cand), &self.new_join)
-                })
-            };
-            resolve(&prior.internal_callees, |b| &b.internal_callees)
-                .or_else(|| resolve(&prior.callers, |b| &b.callers))
+    /// The same-hash bucket disambiguator, for every prior binding at
+    /// once. A prior and a fresh binding of one bucket correspond when:
+    ///
+    /// 1. the prior's referenced neighbors all map, under
+    ///    `neighbor_matches` (matched functions plus bindings matched in
+    ///    earlier rounds), exactly onto one candidate's — callee neighbors
+    ///    first, referencing functions second; or, failing that,
+    /// 2. its matched readers agree: every reader of the prior that has a
+    ///    match reads one and the same candidate, and every matched reader
+    ///    of that candidate read the prior. An edited or new reader has no
+    ///    match and says nothing; a prior with no matched reader has no
+    ///    partner by this rule.
+    pub fn identity_pairs(&self, neighbor_matches: &HashMap<String, String>) -> IdentityPairs {
+        use crate::matching::store::ReferenceStore;
+        // Matches are one to one; were two priors to share a fresh piece,
+        // the smaller id is read, whatever the map's order.
+        let mut by_prior_id: Vec<(&str, &str)> = neighbor_matches
+            .iter()
+            .map(|(prior, fresh)| (prior.as_str(), fresh.as_str()))
+            .collect();
+        by_prior_id.sort_unstable();
+        let mut prior_of: HashMap<&str, &str> = HashMap::with_capacity(by_prior_id.len());
+        for (prior, fresh) in by_prior_id {
+            prior_of.entry(fresh).or_insert(prior);
         }
+        let mut pairs = IdentityPairs::default();
+        let mut claims: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut buckets: HashMap<&str, Vec<String>> = HashMap::new();
+        for entry in &self.prior_index.entries {
+            let old_id = entry.session_id.as_str();
+            let Some(prior) = self.prior_by_id.get(old_id) else {
+                continue;
+            };
+            let hash = entry.fingerprint.structural_hash();
+            let candidates = buckets.entry(hash).or_insert_with(|| {
+                self.new_index
+                    .candidates(hash)
+                    .iter()
+                    .map(|&i| self.new_index.entries[i].session_id.clone())
+                    .collect()
+            });
+            let found = self
+                .exact_neighbors(prior, candidates, neighbor_matches)
+                .or_else(|| self.agreed_readers(prior, neighbor_matches, &prior_of));
+            if let Some(fresh_id) = found {
+                pairs.by_prior.insert(old_id.to_string(), fresh_id);
+            }
+        }
+        for (prior_id, fresh_id) in &pairs.by_prior {
+            claims.entry(fresh_id).or_default().push(prior_id);
+        }
+        pairs.by_fresh = claims
+            .into_iter()
+            .filter(|(_, priors)| priors.len() == 1)
+            .map(|(fresh_id, priors)| (fresh_id.to_string(), priors[0].to_string()))
+            .collect();
+        pairs
+    }
+
+    /// Rule 1 of [`Self::identity_pairs`].
+    fn exact_neighbors(
+        &self,
+        prior: &ModuleBindingNode,
+        candidates: &[String],
+        neighbor_matches: &HashMap<String, String>,
+    ) -> Option<String> {
+        let resolve = |prior_spans: &[Span], cand_spans: fn(&ModuleBindingNode) -> &[Span]| {
+            let prior_ids = neighbor_ids(prior_spans, &self.prior_join);
+            let expected_key = map_neighbor_ids(&prior_ids, neighbor_matches)?;
+            find_unique_by_key(&expected_key, candidates, &self.new_by_id, |cand| {
+                neighbor_ids(cand_spans(cand), &self.new_join)
+            })
+        };
+        resolve(&prior.internal_callees, |b| &b.internal_callees)
+            .or_else(|| resolve(&prior.callers, |b| &b.callers))
+    }
+
+    /// Rule 2 of [`Self::identity_pairs`]. `prior_of` is `neighbor_matches`
+    /// read from the fresh side.
+    fn agreed_readers(
+        &self,
+        prior: &ModuleBindingNode,
+        neighbor_matches: &HashMap<String, String>,
+        prior_of: &HashMap<&str, &str>,
+    ) -> Option<String> {
+        let prior_readers: BTreeSet<String> = neighbor_ids(&prior.callers, &self.prior_join)
+            .into_iter()
+            .collect();
+        let mapped: Vec<&String> = prior_readers
+            .iter()
+            .filter_map(|r| neighbor_matches.get(r))
+            .collect();
+        let reads = |reader: &String, binding: &String| {
+            self.new_read_by
+                .get(reader)
+                .is_some_and(|read| read.contains(binding))
+        };
+        let same_bucket = |id: &&String| {
+            self.new_by_id
+                .get(*id)
+                .is_some_and(|b| b.fingerprint_hash == prior.fingerprint_hash)
+        };
+        let mut fits = self
+            .new_read_by
+            .get(*mapped.first()?)?
+            .iter()
+            .filter(same_bucket)
+            .filter(|c| mapped.iter().all(|m| reads(m, c)));
+        let fresh_id = fits.next()?;
+        if fits.next().is_some() {
+            return None;
+        }
+        let fresh = self.new_by_id.get(fresh_id)?;
+        let agreed = neighbor_ids(&fresh.callers, &self.new_join)
+            .iter()
+            .filter_map(|reader| prior_of.get(reader.as_str()))
+            .all(|prior_reader| prior_readers.contains(*prior_reader));
+        agreed.then(|| fresh_id.clone())
     }
 }
 
@@ -225,13 +345,25 @@ pub fn prepare_binding_matching<'g>(
     let by_id = |rows: &[&'g ModuleBindingNode]| -> BTreeMap<String, &'g ModuleBindingNode> {
         rows.iter().map(|b| (b.session_id.clone(), *b)).collect()
     };
+    let new_join = session_join(new_graph);
+    let mut new_read_by: HashMap<String, Vec<String>> = HashMap::new();
+    for b in &new_matchable {
+        let readers: BTreeSet<String> = neighbor_ids(&b.callers, &new_join).into_iter().collect();
+        for reader in readers {
+            new_read_by
+                .entry(reader)
+                .or_default()
+                .push(b.session_id.clone());
+        }
+    }
     Some(BindingMatchSetup {
         prior_index,
         new_index,
         prior_by_id: by_id(&prior_matchable),
         new_by_id: by_id(&new_matchable),
         prior_join: session_join(prior_graph),
-        new_join: session_join(new_graph),
+        new_join,
+        new_read_by,
     })
 }
 
@@ -261,31 +393,27 @@ pub fn run_binding_match_rounds(
     // The evidence union is rebuilt per round from the function matches
     // plus THAT round's binding matches — not accumulated across rounds,
     // so a hypothetical match loss cannot leak stale evidence.
-    let resolver = setup.make_identity_resolver(fn_matches.clone());
-    let mut result = match_functions(
-        prior_index,
-        new_index,
-        prior_ctx,
-        new_ctx,
-        MatchOptions {
-            resolve_ambiguous_candidate: Some(&resolver),
-            ..MatchOptions::default()
-        },
-    );
-    for _round in 1..MAX_IDENTITY_ROUNDS {
-        let mut neighbor_matches = fn_matches.clone();
-        neighbor_matches.extend(result.matches.iter().map(|(k, v)| (k.clone(), v.clone())));
-        let resolver = setup.make_identity_resolver(neighbor_matches);
-        let next = match_functions(
+    let round = |neighbor_matches: &HashMap<String, String>| {
+        let pairs = setup.identity_pairs(neighbor_matches);
+        let partner = |old_id: &str, _: &[String]| pairs.partner(old_id).map(str::to_string);
+        let owner = |fresh_id: &str| pairs.owner(fresh_id).map(str::to_string);
+        match_functions(
             prior_index,
             new_index,
             prior_ctx,
             new_ctx,
             MatchOptions {
-                resolve_ambiguous_candidate: Some(&resolver),
+                resolve_ambiguous_candidate: Some(&partner),
+                identity_owner: Some(&owner),
                 ..MatchOptions::default()
             },
-        );
+        )
+    };
+    let mut result = round(fn_matches);
+    for _round in 1..MAX_IDENTITY_ROUNDS {
+        let mut neighbor_matches = fn_matches.clone();
+        neighbor_matches.extend(result.matches.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let next = round(&neighbor_matches);
         let grew = next.matches.len() > result.matches.len();
         result = next;
         if !grew {

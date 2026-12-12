@@ -185,7 +185,10 @@ pub(crate) fn is_renamer_token(name: &str) -> bool {
 /// besides the shape says the name is the minifier's: a class
 /// expression's inner name beside a descriptive owner (the class-id
 /// floor), a binding that still wears its input name (the leftover count).
+/// The chunk linker's `$k` suffix is not part of the name: `__e$1` is
+/// judged as `__e`.
 pub fn is_short_renamer_name(profile: NameProfile, name: &str) -> bool {
+    let name = crate::unpack::chunk_link::declared_name(name);
     profile != NameProfile::NotMinified
         && (1..=3).contains(&js_len(name))
         && is_renamer_alphabet(name)

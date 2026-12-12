@@ -64,6 +64,7 @@ mod names;
 
 pub use embedded::{EMBEDDED_DIR, EmbeddedFile};
 pub use error::{DecodeError, LinkError};
+pub use names::declared_name;
 
 use std::path::Path;
 

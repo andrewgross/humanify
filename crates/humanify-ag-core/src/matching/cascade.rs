@@ -172,6 +172,10 @@ fn span_buckets<S: serde::Serializer>(counts: &[usize], s: S) -> Result<S::Ok, S
     s.collect_map(STMT_SPAN_BUCKETS.iter().zip(counts))
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 /// The whole matching pass's counters.
 /// Not used to steer the pipeline; held whole by the frozen spec
 /// (`test/parity/wp21-cascade-synthetic.json`) and reported in the run's stats.
@@ -193,6 +197,11 @@ pub struct ResolutionStats {
     pub injectivity_demoted: usize,
     pub singleton_rejected: usize,
     pub singleton_unguarded: usize,
+    /// Matches refused because the fresh piece is owed to another prior
+    /// piece ([`MatchOptions::identity_owner`]). Written only when it
+    /// counted something: a pass with no identity evidence has no such key.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub owed_elsewhere: usize,
     pub still_ambiguous: usize,
     pub unmatched: usize,
     pub propagation_resolved: usize,
@@ -211,6 +220,10 @@ pub struct ResolutionStats {
 /// form as a very complex type.
 pub type AmbiguityResolver<'o> = &'o dyn Fn(&str, &[String]) -> Option<String>;
 
+/// The caller's answer to "which prior piece is this fresh piece owed
+/// to?": the one its identity evidence pairs it with.
+pub type IdentityOwner<'o> = &'o dyn Fn(&str) -> Option<String>;
+
 /// How one matching pass runs. The DEFAULT is the full cascade with no
 /// resolver and propagation off.
 #[derive(Default)]
@@ -222,6 +235,10 @@ pub struct MatchOptions<'o> {
     /// given an ambiguous old-side id and its candidates, return the single
     /// matching candidate (or None).
     pub resolve_ambiguous_candidate: Option<AmbiguityResolver<'o>>,
+    /// The identity evidence read from the fresh side. A fresh piece owed
+    /// to one prior piece is matched to no other: neither a singleton
+    /// bucket nor a rung below the identity rung gives it away.
+    pub identity_owner: Option<IdentityOwner<'o>>,
     /// Matched-binding reference evidence for propagation (see
     /// `propagation::ExternalRefEvidence`). Only consulted when
     /// `enable_propagation` is set.
@@ -840,6 +857,13 @@ struct RungCtx<'c, 's, 'a, 'g> {
     resolver: Option<AmbiguityResolver<'s>>,
 }
 
+/// Is `fresh_id` owed to a prior piece other than `old_id`?
+fn owed_elsewhere(owner: Option<IdentityOwner<'_>>, old_id: &str, fresh_id: &str) -> bool {
+    owner
+        .and_then(|owner| owner(fresh_id))
+        .is_some_and(|prior| prior != old_id)
+}
+
 type Rung = fn(&mut RungCtx<'_, '_, '_, '_>, &[String]) -> Step;
 
 /// A filter rung's verdict: none left parks, one matches, more narrows.
@@ -971,6 +995,7 @@ fn resolve_match(
     ambiguous: &mut AmbiguousMatches,
     stats: &mut ResolutionStats,
     resolver: Option<AmbiguityResolver<'_>>,
+    owner: Option<IdentityOwner<'_>>,
 ) -> Resolution {
     let mut ctx = RungCtx {
         old_id,
@@ -986,6 +1011,12 @@ fn resolve_match(
     let mut pool: std::borrow::Cow<'_, [String]> = std::borrow::Cow::Borrowed(candidates);
     for (_, rung) in RESOLVE_RUNGS {
         match rung(&mut ctx, &pool) {
+            Step::Match(id, _) if owed_elsewhere(owner, old_id, &id) => {
+                ctx.matches.remove(old_id);
+                ctx.stats.owed_elsewhere += 1;
+                ambiguous.insert(old_id.to_string(), pool.into_owned());
+                return Resolution::Ambiguous;
+            }
             Step::Match(id, resolution) => {
                 ctx.matches.insert(old_id.to_string(), id);
                 return resolution;
@@ -1065,6 +1096,7 @@ struct MatchingState<'s, 'a, 'g> {
     old: Side<'a, 'g>,
     new: Side<'a, 'g>,
     resolver: Option<AmbiguityResolver<'s>>,
+    owner: Option<IdentityOwner<'s>>,
     matches: MatchMap,
     /// ORDERED (see module doc):
     /// the propagation pass resolves entries in map order, so the insertion
@@ -1096,6 +1128,13 @@ fn run_matching_pass(state: &mut MatchingState<'_, '_, '_>) {
         if candidates.is_empty() {
             state.unmatched.push(old_id);
             state.stats.unmatched += 1;
+            continue;
+        }
+
+        if candidates.len() == 1 && owed_elsewhere(state.owner, &old_id, &candidates[0]) {
+            state.unmatched.push(old_id);
+            state.stats.unmatched += 1;
+            state.stats.owed_elsewhere += 1;
             continue;
         }
 
@@ -1140,6 +1179,7 @@ fn run_matching_pass(state: &mut MatchingState<'_, '_, '_>) {
             &mut state.ambiguous,
             &mut state.stats,
             state.resolver,
+            state.owner,
         );
         if let Some(matched) = resolution.matched() {
             state.resolutions.insert(old_id, matched);
@@ -1266,6 +1306,7 @@ pub fn match_functions(
         old: Side::new(old_index, old_ctx),
         new: Side::new(new_index, new_ctx),
         resolver: options.resolve_ambiguous_candidate,
+        owner: options.identity_owner,
         matches: MatchMap::new(),
         ambiguous: AmbiguousMatches::new(),
         unmatched: Vec::new(),

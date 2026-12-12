@@ -35,6 +35,13 @@ type Pairs = Vec<(String, String)>;
 
 /// Run the pass over `text`; the names it produced and declined.
 fn run(text: &str) -> (Pairs, Pairs) {
+    run_after(text, &[])
+}
+
+/// [`run`] with the names the previous tree's scope held.
+fn run_after(text: &str, previous: &[&str]) -> (Pairs, Pairs) {
+    let previous: std::collections::BTreeSet<String> =
+        previous.iter().map(|n| n.to_string()).collect();
     let allocator = Allocator::default();
     let ingest = crate::prior::parse_side(&allocator, text, "input.js").expect("parses");
     let json = crate::ingest::program_estree_json(ingest.program);
@@ -59,6 +66,7 @@ fn run(text: &str) -> (Pairs, Pairs) {
         &mut state,
         &mut lifecycle,
         &vec![None; n],
+        &previous,
     );
     (out.named, out.declined)
 }
@@ -83,6 +91,24 @@ fn the_numbering_skips_a_name_already_held() {
         vec![
             ("a".to_string(), "pathModule2".to_string()),
             ("b".to_string(), "pathModule3".to_string()),
+        ]
+    );
+}
+
+/// A number the previous tree used belongs to that tree's binding: an
+/// import that carried no name takes a number past all of them.
+#[test]
+fn the_numbering_skips_a_number_the_previous_tree_used() {
+    let (named, _) = run_after(
+        "var a = require(\"path\");\nvar b = require(\"os\");\nvar c = require(\"path\");\nconsole.log(a, b, c);\n",
+        &["pathModule", "pathModule2", "pathModule7", "fsModule"],
+    );
+    assert_eq!(
+        named,
+        vec![
+            ("a".to_string(), "pathModule3".to_string()),
+            ("b".to_string(), "osModule".to_string()),
+            ("c".to_string(), "pathModule4".to_string()),
         ]
     );
 }

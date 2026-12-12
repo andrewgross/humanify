@@ -1083,6 +1083,38 @@ fn ordinal_pairing_refuses_a_bucket_holding_a_demoted_prior() {
     });
 }
 
+/// A fresh piece owed to one prior piece is not given to another, even
+/// as the only candidate of its bucket: the owner keeps it and the other
+/// prior is left unmatched, where both would have been demoted.
+#[test]
+fn a_fresh_piece_owed_to_one_prior_is_not_given_to_another() {
+    let prior = "\n      function wrapA(a) { let s = a + 111; while (s > 9) { s -= 3; } return s; }\n      function wrapB(b) { let s = b + 111; while (s > 9) { s -= 3; } return s; }\n    ";
+    let fresh =
+        "\n      function wrapA(a) { let s = a + 111; while (s > 9) { s -= 3; } return s; }\n    ";
+    with_sides(prior, fresh, |old, new| {
+        let old_a = old.id_of("wrapA");
+        let old_b = old.id_of("wrapB");
+        let new_a = new.id_of("wrapA");
+        let unguided = old.match_fn(new, MatchOptions::default());
+        assert!(unguided.matches.is_empty(), "both claim it and both demote");
+        let owner = {
+            let (old_b, new_a) = (old_b.clone(), new_a.clone());
+            move |fresh_id: &str| (fresh_id == new_a).then(|| old_b.clone())
+        };
+        let result = old.match_fn(
+            new,
+            MatchOptions {
+                identity_owner: Some(&owner),
+                ..MatchOptions::default()
+            },
+        );
+        assert_eq!(result.matches.get(&old_b), Some(&new_a));
+        assert!(!result.matches.contains_key(&old_a));
+        assert_eq!(result.resolution_stats.owed_elsewhere, 1);
+        assert_eq!(result.resolution_stats.injectivity_demoted, 0);
+    });
+}
+
 /// Two pools cannot claim the same fresh candidate (injectivity):
 /// two certified pools CAN overlap (evidence keys omit twoHop and
 /// call-graph evidence; propagation narrows ambiguous pools in place), so

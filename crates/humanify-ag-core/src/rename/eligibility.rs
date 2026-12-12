@@ -173,9 +173,11 @@ pub fn create_skip_set(lists: NeverRename) -> HashSet<&'static str> {
 /// like `Q`/`b`, never `__`-prefixed). Provenance, not shape.
 /// The rule is `/^__[a-z][A-Za-z0-9$]{2,}/` — UNANCHORED at the end: only the
 /// two characters after the lowercase letter are constrained, so `__abc_d`
-/// is reserved (held by test/parity/wp31-names.json).
+/// is reserved (held by test/parity/wp31-names.json). The name judged is the
+/// one the input declares: the chunk linker's `$k` suffix is taken off
+/// first, so `__e$1` is the short `__e` and `__esm$1` is still a helper.
 fn is_word_like_dunder(name: &str) -> bool {
-    let b = name.as_bytes();
+    let b = crate::unpack::chunk_link::declared_name(name).as_bytes();
     let word = |c: &u8| c.is_ascii_alphanumeric() || *c == b'$';
     b.len() >= 5
         && b[0] == b'_'

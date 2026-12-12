@@ -16,7 +16,9 @@
 //! assignment) is named from the specifier — `path` → `pathModule`,
 //! `fs/promises` → `fsPromisesModule`, `node:` dropped — numbered
 //! `pathModule2`, `pathModule3`, … in source order of the require call,
-//! skipping names already held. It is applied before the first wave
+//! skipping names already held and names the previous tree's bindings
+//! had (an import whose name was not carried would otherwise take the
+//! number of one that was removed, or of one still to be named). It is applied before the first wave
 //! (after the prior-version transfer), recorded on the trail under
 //! [`Tier::LibraryImport`], and the binding is settled so no wave asks
 //! for it. Nothing rewrites a model answer.
@@ -34,6 +36,8 @@
 //!   (cross-version stability; the numbering skips it), and a pending one
 //!   whose prior-version suggestion is of the same family (`pathModule7`)
 //!   is offered that name first.
+
+use std::collections::BTreeSet;
 
 use oxc_ast::AstKind;
 use oxc_ast::ast::{Argument, AssignmentOperator, AssignmentTarget, Expression};
@@ -157,13 +161,16 @@ struct Import {
 }
 
 /// Name every module binding of `graph` whose only write is a library
-/// `require`. `suggested` is the per-row prior-version suggestion.
+/// `require`. `suggested` is the per-row prior-version suggestion;
+/// `previous` holds the names of the previous tree's module bindings, and
+/// the numbering passes over them: such a name is carried or not given.
 pub fn name_library_imports(
     semantic: &Semantic<'_>,
     graph: &UnifiedGraph,
     state: &mut RenameState,
     binding_state: &mut [Lifecycle],
     suggested: &[Option<String>],
+    previous: &BTreeSet<String>,
 ) -> PlumbingNames {
     let mut imports: Vec<Import> = graph
         .module_bindings
@@ -217,6 +224,9 @@ pub fn name_library_imports(
             } else {
                 format!("{}{n}", import.base)
             };
+            if previous.contains(&name) {
+                continue;
+            }
             match attempt(state, import.binding, &name) {
                 None => {
                     landed = Some(name);
