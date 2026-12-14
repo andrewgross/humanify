@@ -92,7 +92,9 @@ fn a_unit_printed_on_another_number_of_lines_is_compared_as_a_set() {
     let labeller = Labeller::new(&truth, &from, &to);
     assert_eq!(labeller.label(true, "src/m.js", 1), Label::Renamed);
     assert_eq!(labeller.label(true, "src/m.js", 2), Label::Reshaped);
-    assert_eq!(labeller.label(true, "src/m.js", 4), Label::MovedInFile);
+    // The closing line is the unit's last line in both trees, and the
+    // unit changed order with no other unchanged code.
+    assert_eq!(labeller.label(true, "src/m.js", 4), Label::Displaced);
 }
 
 #[test]
@@ -531,6 +533,78 @@ fn a_unit_the_input_reordered_and_the_output_followed_is_input_reordered() {
     assert_eq!(labeller.label(true, "src/m.js", 2), Label::InputReordered);
     assert_eq!(labeller.label(false, "src/m.js", 5), Label::InputReordered);
     assert_eq!(labeller.label(true, "src/m.js", 5), Label::InputReordered);
+}
+
+const BETA_LONG_ALPHA_GAMMA: &str = "function beta(y) {\n  return y * 2;\n}\nfunction alpha(x) {\n  // one more line\n  return x + 1;\n}\nfunction gamma(z) {\n  return z - 3;\n}\n";
+
+/// The to tree prints `alpha` on four lines, not three.
+#[test]
+fn a_reordered_unit_printed_on_another_number_of_lines_is_judged_by_the_lines_both_trees_have() {
+    let from = tree(
+        &[("src/m.js", ALPHA_BETA_GAMMA)],
+        r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]]}"#,
+    );
+    let to = tree(
+        &[("src/m.js", BETA_LONG_ALPHA_GAMMA)],
+        r#"{"src/m.js":[[1,0,0],[4,0,25],[8,0,50]]}"#,
+    );
+    let truth = truth_of(THREE, THREE_SWAPPED);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(false, "src/m.js", 1), Label::InputReordered);
+    assert_eq!(labeller.label(true, "src/m.js", 4), Label::InputReordered);
+    assert_eq!(labeller.label(true, "src/m.js", 6), Label::InputReordered);
+    assert_eq!(labeller.label(true, "src/m.js", 7), Label::InputReordered);
+    assert_eq!(labeller.label(true, "src/m.js", 5), Label::Reshaped);
+}
+
+/// As above, but the input kept its order: the output put `alpha` after
+/// `beta`.
+#[test]
+fn a_unit_the_output_reordered_stays_moved_in_file_on_another_number_of_lines() {
+    let from = tree(
+        &[("src/m.js", ALPHA_BETA_GAMMA)],
+        r#"{"src/m.js":[[1,0,0],[4,0,25],[7,0,50]]}"#,
+    );
+    let to = tree(
+        &[("src/m.js", BETA_LONG_ALPHA_GAMMA)],
+        r#"{"src/m.js":[[1,0,25],[4,0,0],[8,0,50]]}"#,
+    );
+    let truth = truth_of(THREE, THREE);
+    let labeller = Labeller::new(&truth, &from, &to);
+    for line in [4, 6, 7] {
+        assert_eq!(labeller.label(true, "src/m.js", line), Label::MovedInFile);
+    }
+    for line in [1, 2, 3] {
+        assert_eq!(labeller.label(false, "src/m.js", line), Label::MovedInFile);
+    }
+    // `beta` has the same lines in both trees and changed order with
+    // `alpha`, which the lines both trees have of it now show.
+    assert_eq!(labeller.label(true, "src/m.js", 2), Label::MovedInFile);
+}
+
+/// The lines both trees have of a unit are its first lines and its last
+/// lines: a line between two lines that differ pairs with none.
+#[test]
+fn a_line_between_two_lines_that_differ_pairs_with_no_line() {
+    let from = tree(
+        &[(
+            "src/m.js",
+            "function alpha(x) {\n  a;\n  same;\n  b;\n}\nfunction beta(y) {\n}\n",
+        )],
+        r#"{"src/m.js":[[1,0,0],[6,0,25]]}"#,
+    );
+    let to = tree(
+        &[(
+            "src/m.js",
+            "function beta(y) {\n}\nfunction alpha(x) {\n  c;\n  same;\n  d;\n  e;\n}\n",
+        )],
+        r#"{"src/m.js":[[1,0,0],[3,0,25]]}"#,
+    );
+    let truth = truth_of(THREE, THREE_SWAPPED);
+    let labeller = Labeller::new(&truth, &from, &to);
+    assert_eq!(labeller.label(true, "src/m.js", 3), Label::InputReordered);
+    assert_eq!(labeller.label(true, "src/m.js", 5), Label::MovedInFile);
+    assert_eq!(labeller.label(true, "src/m.js", 8), Label::InputReordered);
 }
 
 #[test]

@@ -57,10 +57,11 @@ pub enum Label {
     ExportForInputMove,
     Displaced,
     InputRegrouped,
+    InputPassed,
 }
 
 impl Label {
-    pub const ALL: [Label; 43] = [
+    pub const ALL: [Label; 44] = [
         Label::InputChanged,
         Label::InputReindented,
         Label::KeptRenamed,
@@ -104,6 +105,7 @@ impl Label {
         Label::ExportForInputMove,
         Label::Displaced,
         Label::InputRegrouped,
+        Label::InputPassed,
     ];
 
     /// `(name, group, what it means)`.
@@ -314,6 +316,11 @@ impl Label {
                 "input-moved",
                 "unchanged input, same text, now in another file: the input has its statement in another module, or in another chunk when its module is not known; a name the line reads from another file may be written through that file's import name on one side",
             ),
+            Label::InputPassed => (
+                "input-passed",
+                "input-moved",
+                "unchanged input, same text, same file, in the same order with all code the input did not reorder: every stretch it changed order with is code of another chunk that the input moved past it, and the line diff charged these lines instead",
+            ),
             Label::Displaced => (
                 "displaced",
                 "kept",
@@ -480,20 +487,64 @@ fn unit_lines<'a>(tree: &'a Tree, side: &Side) -> UnitLines<'a> {
     out
 }
 
-/// Per output file, the lines both trees have in it of a unit they
-/// print on the same number of lines.
-fn links<'a>(lines: &[UnitLines<'a>; 2]) -> BTreeMap<&'a str, Vec<Link>> {
+/// A unit's lines in each output file, in the unit's order.
+fn by_path<'a>(lines: &[UnitLine<'a>]) -> BTreeMap<&'a str, Vec<UnitLine<'a>>> {
+    let mut out: BTreeMap<&str, Vec<UnitLine<'a>>> = BTreeMap::new();
+    for line in lines {
+        out.entry(line.path).or_default().push(*line);
+    }
+    out
+}
+
+/// The lines of one output file that both trees have of a unit they
+/// print on different numbers of lines: every line when the file has
+/// the same number on both sides, else the unit's first lines and its
+/// last lines there for as long as their text is the same.
+fn same_lines<'a>(
+    from: &[UnitLine<'a>],
+    to: &[UnitLine<'a>],
+    same_text: &dyn Fn(&UnitLine<'a>, &UnitLine<'a>) -> bool,
+) -> Vec<(UnitLine<'a>, UnitLine<'a>)> {
+    if from.len() == to.len() {
+        return from.iter().copied().zip(to.iter().copied()).collect();
+    }
+    let same = |(a, b): &(&UnitLine<'a>, &UnitLine<'a>)| same_text(a, b);
+    let first = from.iter().zip(to).take_while(same).count();
+    let (rest_from, rest_to) = (&from[first..], &to[first..]);
+    let last = rest_from.iter().rev().zip(rest_to.iter().rev());
+    let last = last.take_while(same).count();
+    let firsts = from.iter().zip(to).take(first);
+    let lasts = from[from.len() - last..].iter().zip(&to[to.len() - last..]);
+    firsts.chain(lasts).map(|(a, b)| (*a, *b)).collect()
+}
+
+/// Per output file, the lines both trees have in it of one unit: every
+/// line of a unit they print on the same number of lines, else the
+/// lines [`same_lines`] pairs.
+fn links<'a>(lines: &[UnitLines<'a>; 2], trees: [&'a Tree; 2]) -> BTreeMap<&'a str, Vec<Link>> {
+    let text = |tree: &'a Tree, at: &UnitLine<'a>| tree.line(at.path, at.line).unwrap_or("");
+    let same_text = |a: &UnitLine<'a>, b: &UnitLine<'a>| text(trees[0], a) == text(trees[1], b);
     let mut out: BTreeMap<&str, Vec<Link>> = BTreeMap::new();
     for (pair, from) in &lines[0] {
-        let to = lines[1].get(pair).filter(|to| to.len() == from.len());
-        for (a, b) in from.iter().zip(to.into_iter().flatten()) {
-            if a.path == b.path {
-                out.entry(a.path).or_default().push(Link {
-                    line: (a.line, b.line),
-                    byte: (a.offset, b.offset),
-                    pair: *pair,
-                });
-            }
+        let Some(to) = lines[1].get(pair) else {
+            continue;
+        };
+        let pairs: Vec<(UnitLine<'a>, UnitLine<'a>)> = if from.len() == to.len() {
+            let both = from.iter().copied().zip(to.iter().copied());
+            both.filter(|(a, b)| a.path == b.path).collect()
+        } else {
+            let (from, to) = (by_path(from), by_path(to));
+            let in_both = from.iter().filter_map(|(path, a)| Some((a, to.get(path)?)));
+            in_both
+                .flat_map(|(a, b)| same_lines(a, b, &same_text))
+                .collect()
+        };
+        for (a, b) in pairs {
+            out.entry(a.path).or_default().push(Link {
+                line: (a.line, b.line),
+                byte: (a.offset, b.offset),
+                pair: *pair,
+            });
         }
     }
     out
@@ -683,7 +734,7 @@ impl<'a> Labeller<'a> {
             truth,
             from,
             to,
-            links: RefCell::new(links(&unit_lines)),
+            links: RefCell::new(links(&unit_lines, [from, to])),
             unit_lines,
             sets: RefCell::new(BTreeMap::new()),
             linker_lines: [linker_lines(from), linker_lines(to)],
@@ -875,6 +926,7 @@ impl<'a> Labeller<'a> {
         match of_file.at(to_side, at.line) {
             Some(Placed::InputMoved) => Label::InputReordered,
             Some(Placed::Kept) => Label::Displaced,
+            Some(Placed::Passed) => Label::InputPassed,
             Some(Placed::PipelineMoved) | None => Label::MovedInFile,
         }
     }
