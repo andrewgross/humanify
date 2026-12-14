@@ -61,10 +61,11 @@ only JavaScript left is `tools/webcrack-shim.ts`, which the binary runs (with
 `npx tsx`) to unpack webpack / browserify bundles, and node itself, which e2e
 uses to import every output. `package.json` holds exactly the shim's runtime.
 (The index builder's bundler recipes, `crates/humanify-ag-index/recipes/`,
-are configs it hands to rollup / webpack, not harness code.) The library truth
-layers, corpus freezes, bundle builds and npm caches are `cargo dev library
-layers|corpus freeze|corpus build|npm`; every committed layer re-freezes
-byte-identically on the corpora this host still has (exp202).
+are configs it hands to rollup / webpack, not harness code.) The corpus
+freezes, bundle builds and npm caches are `cargo dev library corpus
+freeze|corpus build|npm`. The library truth layers are frozen files the
+scorer reads; the code that built them is gone, so they can no longer be
+rebuilt.
 
 What the stages prove:
 

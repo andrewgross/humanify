@@ -1,9 +1,6 @@
-//! Python's `os.path` string functions, where a layer's bytes depend on
-//! them: `normpath`, `join`, `dirname`, `basename`, `relpath` (POSIX, on
-//! absolute or relative strings, never touching the disk), and `os.walk`'s
-//! traversal order (sorted, not following symlinked directories).
-
-use std::path::{Path, PathBuf};
+//! Python's `os.path` string functions, where a scored byte depends on
+//! them: `normpath`, `join`, `dirname`, `basename` (POSIX, on absolute or
+//! relative strings, without reading the disk).
 
 /// `os.path.normpath` (POSIX).
 pub fn normpath(path: &str) -> String {
@@ -58,60 +55,6 @@ pub fn dirname(p: &str) -> String {
 /// `os.path.basename`.
 pub fn basename(p: &str) -> &str {
     p.rsplit('/').next().unwrap_or(p)
-}
-
-/// `os.path.relpath(path, start)` for absolute paths.
-pub fn relpath(path: &str, start: &str) -> String {
-    let split = |p: &str| -> Vec<String> {
-        normpath(p)
-            .split('/')
-            .filter(|x| !x.is_empty())
-            .map(String::from)
-            .collect()
-    };
-    let (p, s) = (split(path), split(start));
-    let common = p.iter().zip(&s).take_while(|(a, b)| a == b).count();
-    let mut out: Vec<String> = vec!["..".to_string(); s.len() - common];
-    out.extend(p[common..].iter().cloned());
-    if out.is_empty() {
-        ".".into()
-    } else {
-        out.join("/")
-    }
-}
-
-/// `for root, dirs, files in os.walk(d): dirs.sort(); for f in
-/// sorted(files)`: every file path, in that order. A symlinked directory
-/// is listed as a directory and not descended into; unreadable
-/// directories, and directories named `skip`, are skipped.
-pub fn walk_files(dir: &Path, skip: Option<&str>, out: &mut Vec<PathBuf>) {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut dirs: Vec<(std::ffi::OsString, bool)> = Vec::new();
-    let mut files: Vec<std::ffi::OsString> = Vec::new();
-    for e in read.flatten() {
-        let name = e.file_name();
-        let path = e.path();
-        let is_link = e.file_type().is_ok_and(|t| t.is_symlink());
-        if path.is_dir() {
-            if skip.is_none_or(|s| name != s) {
-                dirs.push((name, is_link));
-            }
-        } else {
-            files.push(name);
-        }
-    }
-    files.sort();
-    dirs.sort();
-    for f in files {
-        out.push(dir.join(f));
-    }
-    for (d, is_link) in dirs {
-        if !is_link {
-            walk_files(&dir.join(d), skip, out);
-        }
-    }
 }
 
 #[cfg(test)]

@@ -145,25 +145,6 @@ fn layer_sources(
 
 /// Load an entry's truth with scorer 5/9/11's source-table corrections.
 pub fn load_truth(corpus: &Corpus, entry: &CorpusEntry) -> Result<Truth, String> {
-    load_truth_through(corpus, entry, true)
-}
-
-/// The frozen truth's source labels, uncorrected (lib096 `load_truth`).
-pub fn load_truth_raw_labels(corpus: &Corpus, entry: &CorpusEntry) -> Result<Vec<String>, String> {
-    let doc: TruthDoc = corpus.truth(entry)?;
-    doc.sources
-        .iter()
-        .map(|r| Src::from_row(r).map(|s| s.label))
-        .collect()
-}
-
-/// The source-table corrections with scorer 11's layer on or off (scorer
-/// 11's layer is built from the table without it).
-pub fn load_truth_through(
-    corpus: &Corpus,
-    entry: &CorpusEntry,
-    with_chained11: bool,
-) -> Result<Truth, String> {
     let doc: TruthDoc = corpus.truth(entry)?;
     let mut truth = Truth {
         method: doc.method,
@@ -199,14 +180,10 @@ pub fn load_truth_through(
             srcs[i] = Src::from_row(&row)?;
         }
     }
-    let layers: &[(LayerKind, &str)] = if with_chained11 {
-        &[
-            (LayerKind::Chained9, ".chained9.json.gz"),
-            (LayerKind::Chained11, ".chained11.json.gz"),
-        ]
-    } else {
-        &[(LayerKind::Chained9, ".chained9.json.gz")]
-    };
+    let layers: &[(LayerKind, &str)] = &[
+        (LayerKind::Chained9, ".chained9.json.gz"),
+        (LayerKind::Chained11, ".chained11.json.gz"),
+    ];
     for &(kind, suffix) in layers {
         for (i, row) in layer_sources(corpus, entry, kind, suffix)? {
             if row.get(3).and_then(Value::as_str) == Some(srcs[i].label.as_str()) {
