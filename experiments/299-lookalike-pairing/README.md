@@ -6,7 +6,7 @@ stub model on the real previous trees of the stored real-model walk
 `/work/mini-286/imports` (experiment 297's branch): five first hops and
 one second hop on the branch's own tree. Every tree the branch's binary
 wrote passes the layout check and answers `--version` and one prompt.
-No real-model run was made. Not merged. Branch
+Two short real-model walks were made (below). Branch
 `exp299-lookalike-pairing`, cut from main at d772542da.
 
 ## Totals
@@ -388,11 +388,34 @@ kind were not looked for beyond the lines listed here.
   wrong when a like statement was added to the run in the same release
   that added a new landmark inside it, and was left out for that reason.
 
+## The real-model walk
+
+Two real-model walks of the branch over 2.1.270..2.1.278 (eight hops),
+against one walk of main before the branch, all labelled with one
+labeller. Every tree of both walks boots. Lines outside `.humanify`.
+
+| | main | branch, walk 1 | branch, walk 2 |
+| --- | ---: | ---: | ---: |
+| all changed | 210,964 | 211,440 | 211,201 |
+| real | 187,319 | 187,756 | 187,475 |
+| noise | 2,318 | 2,232 | 2,355 |
+| `renamed` | 451 | 413 | 471 |
+| `renamed-by-change` | 211 | 153 | 193 |
+| `moved-in-file` | 287 | 268 | 307 |
+| `reshaped` | 251 | 292 | 281 |
+| unknown | 1,311 | 1,314 | 1,331 |
+
+The two walks of the branch are on both sides of main: noise moves by
+less than the about 100 lines two runs of one commit differ by. The
+walk does not resolve the change; it shows that nothing went back by
+more than that spread. It was merged because the pairing it replaces
+was wrong, not for a measured cut.
+
 ## What this does not show
 
-- No real-model run. The stub answers every ask with a new name, so it
-  overstates the cost of every pairing the cascade no longer makes and
-  cannot show whether the model keeps a name it is given as a hint.
+- The stub answers every ask with a new name, so it overstates the
+  cost of every pairing the cascade no longer makes, and the real-model
+  walks are too short to resolve the effect.
 - The count of what is still there is a script's, not a reading: a
   line counts when the name that differs is declared by a statement of
   a repeated shape on both sides. A local named like a top-level
