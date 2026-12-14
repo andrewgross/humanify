@@ -13,6 +13,15 @@
 //! one side's buckets matters, so the canonical serializer's equivalence
 //! classes carry over to statement roots.
 //!
+//! A BINDING'S CONTEXT is its place, not its statement: the declaration is
+//! the clone (`var x = null;`), and what tells one clone from the next is
+//! where it stands ([`place_keys`]). Places ARE compared across sides: a
+//! place names the nearest statements on both sides of the declaration
+//! that no other statement of the side looks like, and every statement
+//! between them, so two sides hold one place only when that whole stretch
+//! is the same on both. The cap below is the function rows' alone; a
+//! place hashes every statement of the list whatever its length.
+//!
 //! SHAPE. The contexts are precomputed eagerly per row at build time with
 //! the memo keyed by statement SPAN, in one pass. The statement is found
 //! by climbing the oxc semantic parent chain, and lines are measured from
@@ -118,6 +127,10 @@ pub struct FnStmtContext {
     /// Null when the function IS its
     /// own statement or the statement exceeds the cap.
     pub hash: Option<String>,
+    /// The place ([`place_keys`]) of a function that IS its own statement,
+    /// when it stands in the program's statement list or in one that holds
+    /// module bindings. One function of a side at most has a given place.
+    pub place: Option<String>,
 }
 
 /// The contexts of one binding row (parallel to `graph.module_bindings`).
@@ -127,13 +140,9 @@ pub struct BindingStmtContext {
     pub stmt_node_id: Option<NodeId>,
     /// The declaration statement's span.
     pub stmt_span: Option<Span>,
-    /// The previous sibling statement's span.
-    pub prev_sibling: Option<Span>,
-    /// The next sibling statement's span.
-    pub next_sibling: Option<Span>,
-    /// The neighboring statements'
-    /// hashes (`prev|next`, `^`/`$` for absent sides), null when neither
-    /// side hashes.
+    /// The binding's place ([`place_keys`]): where its declaration stands
+    /// between the two nearest statements no other statement of this side
+    /// looks like. One binding of a side at most has a given place.
     pub hash: Option<String>,
 }
 
@@ -195,6 +204,21 @@ impl StatementContexts {
             }
         }
 
+        // The statement lists whose statements have places, each read
+        // once: the program's own, and every list that holds a module
+        // binding's declaration.
+        let mut lists: Vec<Vec<Span>> = Vec::new();
+        let mut list_of_parent: HashMap<NodeId, usize> = HashMap::new();
+        let mut read_list = |stmt: NodeId| {
+            let parent = nodes.parent_id(stmt);
+            if !list_of_parent.contains_key(&parent)
+                && let Some(list) = statement_list(nodes, stmt)
+            {
+                lists.push(list);
+                list_of_parent.insert(parent, lists.len() - 1);
+            }
+        };
+
         // ── pass 1: the statement bookkeeping, per row ───────────────────
         let mut functions: Vec<FnStmtContext> = Vec::with_capacity(graph.functions.len());
         let mut wanted: HashSet<(u32, u32)> = HashSet::new();
@@ -202,6 +226,8 @@ impl StatementContexts {
         // its own statement or has no row node); hashing lands in
         // pass 2 so the program JSON is serialized once.
         let mut fn_hash_span: Vec<Option<Span>> = Vec::with_capacity(graph.functions.len());
+        // The statement of each row that IS its own statement.
+        let mut fn_own_stmt: Vec<Option<NodeId>> = Vec::with_capacity(graph.functions.len());
         for f in &graph.functions {
             let row_node_id = row_ids.get(&(f.span.start, f.span.end)).map(|(id, _)| *id);
             let stmt_node_id = row_node_id.and_then(|id| statement_parent_of(nodes, id));
@@ -210,24 +236,34 @@ impl StatementContexts {
             let usability = statement_usability(stmt_span, &line_starts);
             // Own statement → null; the
             // cap and the hash land in pass 2.
-            let hash_span = if is_own_statement { None } else { stmt_span };
+            let hash_span = if is_own_statement || !usability.usable() {
+                None
+            } else {
+                stmt_span
+            };
             if let Some(span) = hash_span {
                 wanted.insert((span.start, span.end));
             }
             fn_hash_span.push(hash_span);
+            let own_stmt = stmt_node_id.filter(|_| is_own_statement);
+            if let Some(stmt) = own_stmt
+                && matches!(nodes.parent_kind(stmt), AstKind::Program(_))
+            {
+                read_list(stmt);
+            }
+            fn_own_stmt.push(own_stmt);
             functions.push(FnStmtContext {
                 stmt_node_id,
                 stmt_span,
                 is_own_statement,
                 usability,
-                hash: None, // filled below
+                hash: None,  // filled below
+                place: None, // filled below
             });
         }
 
         let mut bindings: Vec<BindingStmtContext> = Vec::with_capacity(graph.module_bindings.len());
-        // (stmt span, prev sibling span, next sibling span) per binding row.
-        let mut binding_stmts: Vec<(Option<Span>, Option<Span>, Option<Span>)> =
-            Vec::with_capacity(graph.module_bindings.len());
+        let mut binding_stmt: Vec<Option<NodeId>> = Vec::with_capacity(graph.module_bindings.len());
         for b in &graph.module_bindings {
             let id_node = binding_ids
                 .get(&(b.span.start, b.span.end))
@@ -235,47 +271,46 @@ impl StatementContexts {
                 .unwrap_or(NodeId::DUMMY);
             let stmt_node_id = statement_parent_of(nodes, id_node);
             let stmt_span = stmt_node_id.map(|id| nodes.get_node(id).span());
-            if let Some(span) = stmt_span {
-                wanted.insert((span.start, span.end));
+            if let Some(stmt) = stmt_node_id {
+                read_list(stmt);
             }
-            let (prev, next) = stmt_node_id
-                .map(|id| sibling_spans(nodes, id))
-                .unwrap_or((None, None));
-            for s in [prev, next].into_iter().flatten() {
-                wanted.insert((s.start, s.end));
-            }
-            binding_stmts.push((stmt_span, prev, next));
+            binding_stmt.push(stmt_node_id);
             bindings.push(BindingStmtContext {
                 stmt_node_id,
                 stmt_span,
-                prev_sibling: prev,
-                next_sibling: next,
                 hash: None, // filled below
             });
         }
+        for span in lists.iter().flatten() {
+            wanted.insert((span.start, span.end));
+        }
 
         // ── pass 2: the wanted statements' JSON nodes, their hashes ──────
-        let hashes = wanted_statement_hashes(estree, &wanted, tables, &line_starts);
+        let hashes = wanted_statement_hashes(estree, &wanted, tables);
         let hash_of = |s: Span| hashes.get(&(s.start, s.end)).cloned();
         // Function rows: null when the statement is unusable, else the
         // canonical hash of the statement.
         for (ctx, hash_span) in functions.iter_mut().zip(fn_hash_span) {
             ctx.hash = hash_span.and_then(hash_of);
         }
-        // Binding rows: the neighbor context — the neighbors, not
-        // the declaration (the declaration is the clone; the statements
-        // around it carry the identity).
-        for (ctx, (_, prev, next)) in bindings.iter_mut().zip(binding_stmts) {
-            let prev_hash = prev.and_then(hash_of);
-            let next_hash = next.and_then(hash_of);
-            ctx.hash = match (prev_hash, next_hash) {
-                (None, None) => None,
-                (prev, next) => Some(format!(
-                    "{}|{}",
-                    prev.unwrap_or_else(|| "^".to_string()),
-                    next.unwrap_or_else(|| "$".to_string())
-                )),
-            };
+        // A row that is its own statement, in a list that was read: the
+        // statement's place.
+        let keys = place_keys(&lists, &hashes);
+        for (ctx, stmt) in functions.iter_mut().zip(fn_own_stmt) {
+            let place = stmt.and_then(|stmt| place_in_lists(nodes, stmt, &lists, &list_of_parent));
+            if let Some((list, at)) = place {
+                ctx.place = keys[list][at].clone();
+            }
+        }
+        // Binding rows: the place of the declaration, and which of the
+        // statement's bindings this one is.
+        let mut nth_in_statement: HashMap<(usize, usize), usize> = HashMap::new();
+        for (ctx, stmt) in bindings.iter_mut().zip(binding_stmt) {
+            let place = stmt.and_then(|stmt| place_in_lists(nodes, stmt, &lists, &list_of_parent));
+            let Some((list, at)) = place else { continue };
+            let nth = nth_in_statement.entry((list, at)).or_insert(0);
+            ctx.hash = keys[list][at].as_ref().map(|key| format!("{key}#{nth}"));
+            *nth += 1;
         }
 
         StatementContexts {
@@ -285,11 +320,20 @@ impl StatementContexts {
     }
 
     /// The context hash of one index node: functions read their enclosing
-    /// statement, bindings their neighbor context.
+    /// statement, bindings the place of their declaration.
     pub fn context_hash(&self, node: super::IndexNode) -> Option<&str> {
         match node {
             super::IndexNode::Function(i) => self.functions[i].hash.as_deref(),
             super::IndexNode::Binding(j) => self.bindings[j].hash.as_deref(),
+        }
+    }
+
+    /// The place of a function that is its own statement
+    /// ([`FnStmtContext::place`]); a binding's place is its context.
+    pub fn function_place(&self, node: super::IndexNode) -> Option<&str> {
+        match node {
+            super::IndexNode::Function(i) => self.functions[i].place.as_deref(),
+            super::IndexNode::Binding(_) => None,
         }
     }
 
@@ -315,26 +359,87 @@ impl StatementContexts {
     }
 }
 
-/// The statement hash for every wanted statement span: the
-/// usability cap, then the canonical hash of the statement's JSON subtree.
-/// A span that is unusable or has no JSON node answers None (absent).
-/// The hashes are pure per-statement maps and run on the pool.
+/// The statement hash for every wanted statement span: the canonical hash
+/// of the statement's JSON subtree. A span with no JSON node answers None
+/// (absent). The hashes are pure per-statement maps and run on the pool.
 fn wanted_statement_hashes(
     estree: &Value,
     wanted: &HashSet<(u32, u32)>,
     tables: &SymbolTables,
-    line_starts: &[u32],
 ) -> HashMap<(u32, u32), String> {
     let mut found: Vec<((u32, u32), &Value)> = Vec::new();
     let mut seen: HashSet<(u32, u32)> = HashSet::new();
     collect_wanted(estree, wanted, &mut seen, &mut found);
-    found.retain(|(key, _)| {
-        statement_usability(Some(Span::new(key.0, key.1)), line_starts).usable()
-    });
     let hashes = crate::par::map_ordered(&found, |(_, node)| {
         canonical_serialize(node, tables, &MATCH_KEY).hash
     });
     found.into_iter().map(|(key, _)| key).zip(hashes).collect()
+}
+
+/// The place of every statement of every list, as a key two sides can
+/// compare. A statement whose hash no other statement of the side has is a
+/// landmark, and is its own place. Any other statement stands in the
+/// stretch between two landmarks (or an end of its list): its place is the
+/// two landmarks, every statement of the stretch in order, and its
+/// position in it. So two sides give one place to a statement only when
+/// the whole stretch around it is the same on both, and one statement of a
+/// side at most has a given place. A stretch that holds a statement with no
+/// hash has no places.
+fn place_keys(
+    lists: &[Vec<Span>],
+    hashes: &HashMap<(u32, u32), String>,
+) -> Vec<Vec<Option<String>>> {
+    let hash_of = |s: &Span| hashes.get(&(s.start, s.end)).map(String::as_str);
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    for hash in lists.iter().flatten().filter_map(hash_of) {
+        *count.entry(hash).or_insert(0) += 1;
+    }
+    let landmark = |s: &Span| hash_of(s).filter(|hash| count[hash] == 1);
+    lists
+        .iter()
+        .map(|list| {
+            let mut keys: Vec<Option<String>> = vec![None; list.len()];
+            let mut start = 0;
+            while start < list.len() {
+                if let Some(hash) = landmark(&list[start]) {
+                    keys[start] = Some(format!("={hash}"));
+                    start += 1;
+                    continue;
+                }
+                let len = (list[start..].iter())
+                    .take_while(|s| landmark(s).is_none())
+                    .count();
+                let before = start.checked_sub(1).and_then(|at| landmark(&list[at]));
+                let after = list.get(start + len).and_then(landmark);
+                let stretch: Option<Vec<&str>> =
+                    list[start..start + len].iter().map(hash_of).collect();
+                if let Some(stretch) = stretch {
+                    let digest = stretch_digest(&stretch);
+                    for (nth, key) in keys[start..start + len].iter_mut().enumerate() {
+                        *key = Some(format!(
+                            "{}|{nth}|{digest}|{}",
+                            before.unwrap_or("^"),
+                            after.unwrap_or("$")
+                        ));
+                    }
+                }
+                start += len;
+            }
+            keys
+        })
+        .collect()
+}
+
+/// One digest for the statement hashes of a stretch, in order.
+fn stretch_digest(stretch: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for hash in stretch {
+        hasher.update(hash.as_bytes());
+        hasher.update(b",");
+    }
+    let digest = hasher.finalize();
+    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Babel's `getStatementParent` (`ancestry.js:37`): walk STARTING at the
@@ -357,22 +462,32 @@ fn statement_parent_of(nodes: &AstNodes<'_>, start: NodeId) -> Option<NodeId> {
     statement_parent(nodes, start).or_else(|| nodes.ancestor_ids(start).last().or(Some(start)))
 }
 
-/// The previous/next SIBLING statements of `stmt` — babel's
-/// `getPrevSibling`/`getNextSibling` (the neighbors in the parent's statement
-/// list; a non-list parent has none). Covers the SAME statement-list
-/// containers [`crate::babel_view::in_statement_list`] answers for (`Program.body`,
-/// `BlockStatement.body` (which in oxc splits by context — a function/arrow
-/// body is oxc's own `FunctionBody` node, whose statements it holds; babel
-/// types that body BlockStatement), `StaticBlock.body`,
-/// `SwitchCase.consequent`, `TSModuleBlock.body`) — after the fixed climb a
-/// statement whose parent is anything else has no siblings, which is what
-/// babel's non-array `getSibling` does too. Module bindings live in wrapper
-/// function bodies, so the FunctionBody arm is the common case.
-fn sibling_spans(nodes: &AstNodes<'_>, stmt: NodeId) -> (Option<Span>, Option<Span>) {
-    let stmt_span = nodes.get_node(stmt).span();
+/// Where `stmt` stands in the lists read so far: (list, position). None
+/// when its list is not one of them.
+fn place_in_lists(
+    nodes: &AstNodes<'_>,
+    stmt: NodeId,
+    lists: &[Vec<Span>],
+    list_of_parent: &HashMap<NodeId, usize>,
+) -> Option<(usize, usize)> {
+    let list = *list_of_parent.get(&nodes.parent_id(stmt))?;
+    let span = nodes.get_node(stmt).span();
+    let at = lists[list].partition_point(|s| s.start < span.start);
+    (lists[list].get(at) == Some(&span)).then_some((list, at))
+}
+
+/// The statement list `stmt` stands in, as spans in source order — the
+/// statement-list containers [`crate::babel_view::in_statement_list`]
+/// answers for (`Program.body`, `BlockStatement.body` (which in oxc splits
+/// by context — a function/arrow body is oxc's own `FunctionBody` node,
+/// whose statements it holds), `StaticBlock.body`, `SwitchCase.consequent`,
+/// `TSModuleBlock.body`). A statement whose parent is anything else stands
+/// in no list. Module bindings live in wrapper function bodies, so the
+/// FunctionBody arm is the common case.
+fn statement_list(nodes: &AstNodes<'_>, stmt: NodeId) -> Option<Vec<Span>> {
     let parent_id = nodes.parent_id(stmt);
     if parent_id == stmt {
-        return (None, None);
+        return None;
     }
     let list: &[oxc_ast::ast::Statement] = match nodes.get_node(parent_id).kind() {
         AstKind::Program(p) => &p.body,
@@ -381,18 +496,9 @@ fn sibling_spans(nodes: &AstNodes<'_>, stmt: NodeId) -> (Option<Span>, Option<Sp
         AstKind::StaticBlock(b) => &b.body,
         AstKind::SwitchCase(c) => &c.consequent,
         AstKind::TSModuleBlock(b) => &b.body,
-        _ => return (None, None),
+        _ => return None,
     };
-    let Some(pos) = list.iter().position(|s| s.span() == stmt_span) else {
-        return (None, None);
-    };
-    let prev = if pos > 0 {
-        Some(list[pos - 1].span())
-    } else {
-        None
-    };
-    let next = list.get(pos + 1).map(|s| s.span());
-    (prev, next)
+    Some(list.iter().map(|s| s.span()).collect())
 }
 
 /// One DFS over the program JSON, recording every WANTED node span's

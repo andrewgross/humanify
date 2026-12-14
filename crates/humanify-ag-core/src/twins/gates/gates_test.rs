@@ -1023,14 +1023,21 @@ fn a_corroborated_close_matchs_var_pair_keys_the_bucket_tier() {
         // bind:computeTotal / bind:computeCount), uniqueTwins 1.
         assert_eq!(sides.output.stats.bucket_twins, 2);
         assert_eq!(sides.output.stats.unique_twins, 1);
-        assert!(
-            sides
-                .output
-                .gated
-                .iter()
-                .all(|g| g.outcome == TwinOutcome::NoCandidacy),
-            "the handlers are cascade-claimed — no candidacy"
+        // The handlers stand after two edited functions, so their place
+        // says nothing; the cascade claims the first and the bucket tier
+        // bridges the second by the function it registers.
+        let outcomes: Vec<TwinOutcome> = sides.output.gated.iter().map(|g| g.outcome).collect();
+        assert_eq!(
+            outcomes,
+            [
+                TwinOutcome::NoCandidacy,
+                TwinOutcome::NoCandidacy,
+                TwinOutcome::Bridged
+            ]
         );
+        let pairs = pair_map(sides.output);
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs.get("j").map(String::as_str), Some("countHandler"));
     });
 }
 

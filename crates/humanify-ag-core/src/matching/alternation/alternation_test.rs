@@ -943,3 +943,113 @@ fn an_import_with_no_paired_reader_has_no_reader_identity() {
         assert_eq!(reader_identity_of(sides, "pathB"), Some("q2"));
     });
 }
+
+/// Three runs of `var x = null;`, each between two functions no other
+/// statement looks like, and nothing that reads them from a function.
+const NULL_RUNS_PRIOR: &str = r#"
+  function startOne() { return "one"; }
+  var oneA = null;
+  var oneB = null;
+  var oneC = null;
+  var oneD = null;
+  function startTwo() { return ["two"]; }
+  var twoA = null;
+  var twoB = null;
+  var twoC = null;
+  function startThree() { return { three: 3 }; }
+  var threeA = null;
+  var threeB = null;
+  var threeC = null;
+  function end() { return 4 + 4; }
+  console.log(startOne, startTwo, startThree, end);
+"#;
+
+/// The first run lost a declaration and the second gained one, so the
+/// two versions hold equally many declarations with a like one on each
+/// side. By their order in the bundle the first run's third declaration
+/// would be the second run's first inner one.
+#[test]
+fn a_declaration_of_a_changed_run_is_not_paired_by_its_order_in_the_bundle() {
+    let fresh = r#"
+  function s1() { return "one"; }
+  var a1 = null;
+  var a2 = null;
+  var a3 = null;
+  function s2() { return ["two"]; }
+  var b1 = null;
+  var b2 = null;
+  var b3 = null;
+  var b4 = null;
+  function s3() { return { three: 3 }; }
+  var c1 = null;
+  var c2 = null;
+  var c3 = null;
+  function s4() { return 4 + 4; }
+  console.log(s1, s2, s3, s4);
+"#;
+    with_two_sides(NULL_RUNS_PRIOR, fresh, |sides| {
+        for changed in ["oneA", "oneB", "oneC", "oneD", "twoA", "twoB", "twoC"] {
+            assert_eq!(binding_match_of(sides, changed), None, "{changed}");
+        }
+        assert_eq!(binding_match_of(sides, "threeA"), Some("c1"));
+        assert_eq!(binding_match_of(sides, "threeB"), Some("c2"));
+        assert_eq!(binding_match_of(sides, "threeC"), Some("c3"));
+    });
+}
+
+/// A run that stands unchanged between its two neighbours pairs in place
+/// whatever became of the other runs: here the second run is gone, so
+/// the bundle no longer holds as many like declarations as before.
+#[test]
+fn a_run_between_the_same_two_neighbours_pairs_in_place() {
+    let fresh = r#"
+  function s1() { return "one"; }
+  var a1 = null;
+  var a2 = null;
+  var a3 = null;
+  var a4 = null;
+  function s2() { return ["two"]; }
+  function s3() { return { three: 3 }; }
+  var c1 = null;
+  var c2 = null;
+  var c3 = null;
+  function s4() { return 4 + 4; }
+  console.log(s1, s2, s3, s4);
+"#;
+    with_two_sides(NULL_RUNS_PRIOR, fresh, |sides| {
+        assert_eq!(binding_match_of(sides, "oneA"), Some("a1"));
+        assert_eq!(binding_match_of(sides, "oneB"), Some("a2"));
+        assert_eq!(binding_match_of(sides, "oneC"), Some("a3"));
+        assert_eq!(binding_match_of(sides, "oneD"), Some("a4"));
+        assert_eq!(binding_match_of(sides, "twoB"), None);
+        assert_eq!(binding_match_of(sides, "threeB"), Some("c2"));
+    });
+}
+
+/// A declaration in a run whose neighbour on one side was edited has no
+/// place: the run could have grown or shrunk at that end.
+#[test]
+fn a_run_beside_an_edited_neighbour_has_no_place() {
+    let fresh = r#"
+  function s1() { return "one"; }
+  var a1 = null;
+  var a2 = null;
+  var a3 = null;
+  var a4 = null;
+  function s2() { return ["two", "edited"]; }
+  var b1 = null;
+  var b2 = null;
+  var b3 = null;
+  function s3() { return { three: 3 }; }
+  var c1 = null;
+  var c2 = null;
+  var c3 = null;
+  function s4() { return 4 + 4; }
+  console.log(s1, s2, s3, s4);
+"#;
+    with_two_sides(NULL_RUNS_PRIOR, fresh, |sides| {
+        assert_eq!(binding_match_of(sides, "oneB"), None);
+        assert_eq!(binding_match_of(sides, "twoB"), None);
+        assert_eq!(binding_match_of(sides, "threeB"), Some("c2"));
+    });
+}

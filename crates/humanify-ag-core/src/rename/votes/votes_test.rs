@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use super::{
-    PinRequest, PinResult, VoteCount, Votes, get_top_vote, rank_vote_suggestion,
+    PinRequest, PinResult, VoteCount, Votes, get_top_vote, module_vote_order, rank_vote_suggestion,
     try_single_vote_pin,
 };
 use crate::rename::validated::RenameState;
@@ -275,4 +275,32 @@ fn top_vote_needs_a_unique_leader_at_the_floor() {
     assert_eq!(t(&[("a", 1)], 2), None);
     // A later strictly-higher count clears an earlier tie.
     assert_eq!(t(&[("a", 1), ("b", 1), ("c", 3)], 1), Some("c"));
+}
+
+/// Two imports vote for one prior name: a new one that two readers of
+/// the old import now read stands first, the old import with its 22
+/// other readers after it. The one with more votes takes its turn first.
+#[test]
+fn the_row_with_more_votes_for_a_name_takes_it_first() {
+    let rows = vec![
+        (0, votes(&[("other", 3, 3)])),
+        (1, votes(&[("fsPromisesModule456", 2, 2)])),
+        (2, votes(&[("fsPromisesModule456", 22, 22)])),
+        (3, votes(&[("unvoted", 1, 1)])),
+        (4, votes(&[("pathModule768", 6, 2), ("pathModule3", 1, 0)])),
+        (5, votes(&[("pathModule768", 28, 28)])),
+    ];
+    assert_eq!(module_vote_order(&rows), [0, 2, 3, 5, 1, 4]);
+}
+
+/// Rows that vote equally for one name keep their order, and a row with
+/// no top vote keeps its turn.
+#[test]
+fn rows_with_equal_votes_for_a_name_keep_their_order() {
+    let rows = vec![
+        (0, votes(&[("shared", 4, 4)])),
+        (1, votes(&[("a", 2, 2), ("b", 2, 2)])),
+        (2, votes(&[("shared", 4, 1)])),
+    ];
+    assert_eq!(module_vote_order(&rows), [0, 1, 2]);
 }

@@ -189,3 +189,95 @@ fn statements_in_non_array_containers_are_climbed_past() {
         "an expression-statement arrow is not its own statement"
     );
 }
+
+/// The place of the module binding `name` in `code`.
+fn place_of(code: &str, name: &str) -> Option<String> {
+    let (_, graph, ctx) = contexts_of(code);
+    let row = (graph.module_bindings.iter())
+        .position(|b| b.name == name)
+        .unwrap_or_else(|| panic!("no module binding {name:?}"));
+    ctx.binding_rows()[row].hash.clone()
+}
+
+const RUN: &str = r#"
+  function before() { return "before"; }
+  var a = null;
+  var b = null;
+  var c = null;
+  function after() { return ["after"]; }
+  console.log(before, after, a, b, c);
+"#;
+
+#[test]
+fn a_place_is_the_same_under_other_names() {
+    let renamed = RUN
+        .replace("var a", "var x1")
+        .replace("var b", "var x2")
+        .replace("var c", "var x3")
+        .replace("a, b, c", "x1, x2, x3");
+    for (was, is) in [("a", "x1"), ("b", "x2"), ("c", "x3")] {
+        let place = place_of(RUN, was);
+        assert!(place.is_some(), "{was} has a place");
+        assert_eq!(place, place_of(&renamed, is), "{was} / {is}");
+    }
+}
+
+#[test]
+fn every_declaration_of_a_run_has_its_own_place() {
+    let places = [place_of(RUN, "a"), place_of(RUN, "b"), place_of(RUN, "c")];
+    assert_ne!(places[0], places[1]);
+    assert_ne!(places[1], places[2]);
+    assert_ne!(places[0], places[2]);
+}
+
+#[test]
+fn a_run_that_grew_shares_no_place_with_the_run_it_was() {
+    let grown = RUN.replace("var c = null;", "var c = null;\n  var d = null;");
+    for name in ["a", "b", "c"] {
+        assert_ne!(place_of(RUN, name), place_of(&grown, name), "{name}");
+    }
+}
+
+#[test]
+fn a_run_beside_an_edited_statement_shares_no_place_with_the_run_it_was() {
+    let edited = RUN.replace(r#"return ["after"];"#, r#"return ["after", 2];"#);
+    for name in ["a", "b", "c"] {
+        assert_ne!(place_of(RUN, name), place_of(&edited, name), "{name}");
+    }
+}
+
+#[test]
+fn a_change_beyond_the_two_landmarks_leaves_the_place() {
+    let more = RUN.replace(
+        "console.log(",
+        "var later = null;\n  function tail() { return 9; }\n  console.log(tail, later, ",
+    );
+    for name in ["a", "b", "c"] {
+        assert_eq!(place_of(RUN, name), place_of(&more, name), "{name}");
+    }
+}
+
+#[test]
+fn a_statement_longer_than_the_function_cap_is_a_landmark() {
+    let body: String = (0..80).map(|i| format!("    step({i});\n")).collect();
+    let long = RUN.replace(
+        r#"function before() { return "before"; }"#,
+        &format!("function before() {{\n{body}  }}"),
+    );
+    let longer = long.replace("var c = null;", "var c = null;\n  var d = null;");
+    assert!(place_of(&long, "a").is_some());
+    assert_ne!(place_of(&long, "a"), place_of(RUN, "a"));
+    assert_ne!(place_of(&long, "a"), place_of(&longer, "a"));
+}
+
+#[test]
+fn the_bindings_of_one_statement_have_places_apart() {
+    let code = r#"
+  function before() { return "before"; }
+  var a = null, b = null;
+  function after() { return ["after"]; }
+  console.log(before, after, a, b);
+"#;
+    assert!(place_of(code, "a").is_some());
+    assert_ne!(place_of(code, "a"), place_of(code, "b"));
+}
