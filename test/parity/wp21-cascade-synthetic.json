@@ -679,10 +679,9 @@
     ]
   },
   "H": {
-    "matches": {
-      "loadAlpha": "a1"
-    },
+    "matches": {},
     "ambiguous": {
+      "loadAlpha": ["a1", "a2", "a3"],
       "loadBeta": ["a1", "a2", "a3"]
     },
     "unmatched": [],
@@ -691,19 +690,19 @@
       "structuralHashUnique": 0,
       "identityResolved": 0,
       "memberKeyResolved": 0,
-      "enclosingStatementResolved": 1,
+      "enclosingStatementResolved": 0,
       "calleeShapesResolved": 0,
       "callerShapesResolved": 0,
       "calleeHashesResolved": 0,
       "twoHopShapesResolved": 0,
       "shingleSimilarityResolved": 0,
-      "shingleUnconsultable": 1,
+      "shingleUnconsultable": 2,
       "ordinalResolved": 0,
       "interchangeableResolved": 0,
       "injectivityDemoted": 0,
       "singletonRejected": 0,
       "singletonUnguarded": 0,
-      "stillAmbiguous": 1,
+      "stillAmbiguous": 2,
       "unmatched": 0,
       "propagationResolved": 0,
       "propagationByRung": {
@@ -718,11 +717,11 @@
         "noHashIsStatement": 0,
         "noHashTooLong": 0,
         "noHashOther": 0,
-        "noNewHolders": 1,
+        "noNewHolders": 2,
         "countMismatch": 0,
         "partnerFiltered": 0,
         "reached": 2,
-        "resolvedLocal": 1,
+        "resolvedLocal": 0,
         "resolvedSpanning": 0,
         "countMismatchLocal": 0,
         "countMismatchSpanning": 0,
@@ -741,14 +740,13 @@
         }
       }
     },
-    "pairResolutions": [
+    "pairResolutions": [],
+    "pairRejections": [
       {
         "prior": "loadAlpha",
-        "fresh": "a1",
-        "tier": "enclosingStatement"
-      }
-    ],
-    "pairRejections": [
+        "kind": "stillAmbiguous",
+        "candidates": ["a1", "a2", "a3"]
+      },
       {
         "prior": "loadBeta",
         "kind": "stillAmbiguous",

@@ -897,7 +897,9 @@ fn the_sort_makes_arrays_equal_agree_with_callee_shapes_equal() {
 // ---------------------------------------------------------------------------
 
 const CERTIFY_V1: &str = "\n    function helperAlpha(v) { let s = v + 111; while (s > 9) { s -= 3; } return s; }\n    function helperBeta(v) { let t = v * 222; if (t > 99) { t = t % 7; } return t; }\n    function wrapAlphaCall(a) { return helperAlpha(a); }\n    function wrapBetaCall(b) { return helperBeta(b); }\n    function firstSameWrap(c) { return helperAlpha(c); }\n    function secondSameWrap(d) { return helperAlpha(d); }\n  ";
-const CERTIFY_V2: &str = "\n    function hA(v) { let s = v + 111; while (s > 9) { s -= 3; } return s; }\n    function hB(v) { let t = v * 222; if (t > 99) { t = t % 7; } return t; }\n    function w1(a) { return hA(a); }\n    function w2(b) { return hB(b); }\n    function s1(c) { return hA(c); }\n    function s2(d) { return hA(d); }\n  ";
+/// Two new functions stand among the wrappers, so no wrapper stands where
+/// one stood: their place pairs none of them.
+const CERTIFY_V2: &str = "\n    function hA(v) { let s = v + 111; while (s > 9) { s -= 3; } return s; }\n    function hB(v) { let t = v * 222; if (t > 99) { t = t % 7; } return t; }\n    function x1(p) { return [p, \"one\"]; }\n    function w1(a) { return hA(a); }\n    function w2(b) { return hB(b); }\n    function s1(c) { return hA(c); }\n    function x2(q) { return { q, two: 2 }; }\n    function s2(d) { return hA(d); }\n  ";
 
 /// Cascade, then ordinal, then the certificate. The
 /// pool shape is returned as NAMES so it survives the scope (and the
@@ -1520,4 +1522,116 @@ fn the_stats_bag_serializes_in_its_fixed_key_order() {
          \"spanningParentUnknown\":0,\"reachedSpanBuckets\":{\"1-9\":0,\"10-24\":0,\"25-49\":0,\
          \"50-99\":0,\"100-199\":0,\"200-499\":0,\"500+\":0,\"unknown\":0}}}"
     );
+}
+
+/// Three runs of empty functions, each between two functions no other
+/// statement looks like. Nothing calls them, so only their place tells
+/// one from the next.
+const EMPTY_RUNS_PRIOR: &str = r#"
+  function startOne() { return "one"; }
+  function oneA() {}
+  function oneB() {}
+  function oneC() {}
+  function startTwo() { return ["two"]; }
+  function twoA() {}
+  function twoB() {}
+  function startThree() { return { three: 3 }; }
+  function threeA() {}
+  function threeB() {}
+  function end() { return 4 + 4; }
+"#;
+
+/// The cascade's matches after its last tiers, as the pipeline runs them.
+fn matched_after_tail_tiers(old: &SideRefs<'_>, new: &SideRefs<'_>) -> MatchResult {
+    let mut result = old.match_fn(new, MatchOptions::default());
+    resolve_ambiguous_by_ordinal(&mut result, &old.fn_side(), &new.fn_side());
+    cascade::assign_interchangeable_pools(&mut result, &old.fn_side(), &new.fn_side());
+    result
+}
+
+/// The first run lost a function and the second gained one, so both
+/// versions hold seven empty functions. By their order in the bundle the
+/// first run's last function would be the second run's first.
+#[test]
+fn an_empty_function_of_a_changed_run_is_not_paired_by_its_order_in_the_bundle() {
+    let fresh = r#"
+  function s1() { return "one"; }
+  function a1() {}
+  function a2() {}
+  function s2() { return ["two"]; }
+  function b1() {}
+  function b2() {}
+  function b3() {}
+  function s3() { return { three: 3 }; }
+  function c1() {}
+  function c2() {}
+  function s4() { return 4 + 4; }
+"#;
+    with_sides(EMPTY_RUNS_PRIOR, fresh, |old, new| {
+        let result = matched_after_tail_tiers(old, new);
+        let fresh_of = |name: &str| result.matches.get(&old.id_of(name)).cloned();
+        assert_eq!(fresh_of("threeA"), Some(new.id_of("c1")));
+        assert_eq!(fresh_of("threeB"), Some(new.id_of("c2")));
+        for changed in ["oneA", "oneB", "oneC", "twoA", "twoB"] {
+            assert_eq!(fresh_of(changed), None, "{changed}");
+        }
+    });
+}
+
+/// A run that stands unchanged between its two neighbours pairs in place
+/// when the bundle no longer holds as many empty functions as before.
+#[test]
+fn an_empty_function_between_the_same_two_neighbours_pairs_in_place() {
+    let fresh = r#"
+  function s1() { return "one"; }
+  function a1() {}
+  function a2() {}
+  function a3() {}
+  function s2() { return ["two"]; }
+  function s3() { return { three: 3 }; }
+  function c1() {}
+  function c2() {}
+  function s4() { return 4 + 4; }
+"#;
+    with_sides(EMPTY_RUNS_PRIOR, fresh, |old, new| {
+        let result = matched_after_tail_tiers(old, new);
+        let fresh_of = |name: &str| result.matches.get(&old.id_of(name)).cloned();
+        assert_eq!(fresh_of("oneA"), Some(new.id_of("a1")));
+        assert_eq!(fresh_of("oneB"), Some(new.id_of("a2")));
+        assert_eq!(fresh_of("oneC"), Some(new.id_of("a3")));
+        assert_eq!(fresh_of("twoA"), None);
+        assert_eq!(fresh_of("threeB"), Some(new.id_of("c2")));
+    });
+}
+
+/// Two functions of one shape beside an edited function: no place speaks
+/// for either, and the bundle holds as many of them as before. The last
+/// tier pairs them by their order, as it did before places were read.
+#[test]
+fn a_bucket_no_place_speaks_for_is_still_paired_by_its_order() {
+    let prior = r#"
+  function start() { return "one"; }
+  function lessOne(value) { return value - 1; }
+  function lessOneAgain(num) { return num - 1; }
+  function end() { return 4 + 4; }
+"#;
+    let fresh = r#"
+  function s1() { return "one"; }
+  function a1(e) { return e - 1; }
+  function a2(e) { return e - 1; }
+  function s2() { return 4 + 4 + 4; }
+"#;
+    with_sides(prior, fresh, |old, new| {
+        let result = matched_after_tail_tiers(old, new);
+        let fresh_of = |name: &str| result.matches.get(&old.id_of(name)).cloned();
+        assert_eq!(fresh_of("lessOne"), Some(new.id_of("a1")));
+        assert_eq!(fresh_of("lessOneAgain"), Some(new.id_of("a2")));
+        let tier_of = |name: &str| {
+            let id = old.id_of(name);
+            (result.pair_resolutions.iter())
+                .find(|row| row.prior == id)
+                .map(|row| row.tier.clone())
+        };
+        assert_eq!(tier_of("lessOne").as_deref(), Some("ordinal"));
+    });
 }

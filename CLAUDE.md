@@ -305,122 +305,45 @@ or refused with a WARNING line. Details:
 `crates/humanify-ag-dev/src/difflabel/`).** It takes two output trees and the
 two inputs they were made from, and gives every changed line of `diff -rN`
 exactly one label; the labels must add up to the diff's count or the verb
-fails. It compares the inputs unit by unit (every function and top-level
-statement, identifiers ignored) to find input code that is certainly
-unchanged, and reads each tree's `.humanify/layout.json` (the layout record,
-held to its tree by `cargo dev layout check` and by e2e) to know which
-input bytes each output line came from. Labels fall into six groups:
+fails. It finds the input code that is certainly unchanged (unit by unit,
+identifiers ignored, outside names agreeing) and reads each tree's
+`.humanify/layout.json` to know which input bytes each output line came
+from. The labels fall into six groups:
 
-- **real**: from input code that changed, is new or was removed, with no
-  like line on the other side (a line at another indentation counts here);
-  a require or export line that such a line uses; linker text of an input
-  file that is new; an unchanged line whose name now refers to other code
-  (`repointed`: the old name is still declared, the new one is declared in
-  changed input).
-- **kept**: from changed input code, but the other side has the same line
-  under other names (same hunk, in order) or in another hunk. Part real
-  edit, part names that did not carry over. Also `displaced`: a line of
-  unchanged input with the same text in the same file whose stretch changed
-  order with no other stretch of unchanged code in the file. It did not
-  move; the line diff paired lines of other code across it (a changed
-  function printed above it now and below it before) and charged these
-  lines instead of those. It is in this group because the lines the diff
-  would otherwise charge are the other side's same lines in another place,
-  which is what `kept-moved` is.
-- **input-moved**: from unchanged input that the input itself has in
-  another order or another chunk. `input-reordered`: the line has the same
-  text in the same file on both sides, its code stayed in its chunk, and it
-  changed order with unchanged code of its own input file that changed
-  order with it in the input too (from 2.1.248 Bun reorders the statements
-  of a chunk between versions, and the pipeline prints them in input order).
-  Any other stretch it changed order with is code the input moved to
-  another chunk, or code of another chunk that it had to pass on the way:
-  that code stands between it and a stretch of its own file it changed
-  order with (in the from tree) and is on the same side of that stretch in
-  both trees. Any other crossing with code that stayed in another chunk
-  makes the line `moved-in-file`. A stretch the diff keeps no line of (kept as
-  the line it is on the other side) is in no order the diff kept, so it is
-  not why another stretch is in the diff: a stretch that changed order
-  with a stretch the diff keeps a line of is judged by those stretches
-  alone (card version 6). The place of a line is judged through the
-  lines both trees have of its unit: every line when the trees print the
-  unit on the same number of lines, else every line of an output file
-  that has the same number of the unit's lines on both sides, else the
-  unit's first lines and last lines in that file for as long as their
-  text is the same (card version 8; a statement that is the last one of
-  a startup function on one side carries the function's closing line
-  there). A line that pairs with none stays `moved-in-file`.
-  `input-passed` (card version 8): the line has the same text in the
-  same file on both sides and did not move. Every stretch its stretch
-  changed order with is of another input file, is one the input moved
-  (it would be `input-reordered`), and had to pass this one on the way
-  past a stretch of its own file that the input changed its order with:
-  this stretch stands between the two in the from tree and is on the
-  same side of that stretch in both trees, so the crossing follows from
-  the input's swap. The line diff charged these lines instead of the
-  code the input moved past them, which is why they are in this group.
-  A stretch that also changed order with a stretch the input did not
-  move, with one of its own input file, or with one that did not have
-  to pass it stays `moved-in-file`. Code that itself
-  changed chunk and is printed in the same file at another position is
-  `moved-in-file` too, unless it is `input-passed`: the pipeline chose that position (since exp289 a
-  startup statement keeps its place when its chunk's startup function is
-  in the same file, `emit::startup_place`; since exp294 it keeps its file
-  when that function is in another file and the previous tree's file sets
-  the same name, as a part of the function that file exports,
-  `emit::cjs::startup`). `input-regrouped`: the
-  line has the same text in another file, and the input has its statement
-  in another module (the layout record's `modules` list says which module
-  declares a statement's names; two modules of two versions are the same
-  module when each holds most of the other's unchanged statements). A
-  statement with no declared name, or whose names several modules declare,
-  has no known module: it is `input-regrouped` when the input has it in
-  another chunk, and stays `moved-file` when it does not. A line of such
-  a statement whose text differs from the other side's only in how it
-  writes a read of another file is `input-regrouped` too (card version
-  7): a name is plain in the file that declares it and goes through the
-  file's import name anywhere else (`beta(z)` and `(0, m.beta)(z)`), so
-  the statement's change of file is the whole difference. The same line
-  of a statement the pipeline moved stays `reshaped`. Code changed chunk
-  when its two input files are not each other's partner and at least one
-  of them has a partner (two input files are partners when each holds most
-  of the other's unchanged units). Also a require or export
-  line that such lines use and no changed or kept line does. Neither an
-  edit nor the pipeline's doing, so it is in neither `real` nor `noise`.
-- **noise**: from unchanged input (renamed, moved, printed differently,
-  linker text reordered or renamed), and a require or export line that
-  only noise lines use. `renamed-by-change` is the part of renamed whose
-  differing name is declared in changed input.
-- **wiring**: require and export lines with no changed line known to use
-  them, the load-order file, the vendor module record.
-- **unknown**: repeated input text with no certain pair, unchanged-looking
-  code whose outside names do not agree with the other pairs (it may read
-  other code now), linker text of an input file whose code went to other
-  chunks, files the layout record does not cover.
+- **real**: an edit upstream made. `input-changed`, `input-reindented`,
+  `repointed`, `shared-line`, `linker-changed`, `linker-new-file`,
+  `entry-new-file`, `require-for-change`, `export-for-change`.
+- **kept**: changed code whose line the other side also has, under other
+  names or in another place, or an unchanged line the line diff charged in
+  place of such a line. `kept-renamed`, `kept-moved`, `displaced`,
+  `require-for-kept`, `export-for-kept`.
+- **input-moved**: unchanged code the input itself moved (reordered, or put
+  in another chunk or module). Neither an edit nor the pipeline's doing.
+  `input-reordered`, `input-passed`, `input-regrouped`,
+  `require-for-input-move`, `export-for-input-move`.
+- **noise**: unchanged code the pipeline renamed, moved or printed
+  differently. `renamed`, `renamed-by-change`, `moved-file`,
+  `moved-in-file`, `reshaped`, `not-in-other-tree`, `require-moved`,
+  `require-renamed`, `require-follows-noise`, `export-moved`,
+  `export-follows-noise`, `linker-moved`, `linker-renamed`,
+  `imports-reordered`, `entry-moved`.
+- **wiring**: require, export and glue lines no changed line is known to
+  need. `require-edge`, `export-line`, `pipeline-written`,
+  `init-call-changed`, `load-order`, `module-record`.
+- **unknown**: lines the labeller cannot place. `input-duplicate`,
+  `input-outside-units`, `linker-unpaired`, `no-origin`.
 
-A require or export line is labelled last, from the labels of the changed
-lines that use it. Repeated input text is paired when its copies stand
-between the same unchanged neighbours in both versions.
+The full rules live in the labeller's own docs: the label table
+(`Label::describe`) and the module docs of `difflabel/` (`label`, `order`,
+`truth`, `kept`, `users`, `linediff`). The rules change between labeller
+versions, so compare only cards written by the same labeller.
 
-Two units are the same code only when the names they read from outside
-agree: each name is a declaration, `(input file, byte)`, and every
-declaration maps to one declaration of the other version. A name a chunk
-imports is the declaration the other chunk exports, so code that Bun moved
-to another chunk, and that now reads the same code through an import line,
-still pairs. A unit whose import now names another export does not pair.
-An import from a file that is not an input (`node:fs`) stays a name of its
-own file.
-
-The changed lines are the minimal diff's (`diff --minimal`), file by file.
-A file pair that may differ by more than 500,000 lines is counted by the
-plain diff, because the minimal search does not finish on it (two hops of
-the stored walk: 2.1.241 → 2.1.242 and 2.1.247 → 2.1.248, both on
-`.humanify/humanified.js`). The bound is computed from the two texts alone
-(`difflabel::linediff`), so the same trees always get the same diff. The
-card lists such files in `lineDiff.plainFiles`; the report, the `eval score`
-summary and the walk report name them. A card with a file there compares
-only with a card that lists the same file: the plain diff charges more lines
-than the minimal one.
+The changed lines are the minimal diff's, file by file. A file pair that may
+differ by more than 500,000 lines is counted by the plain diff instead, and
+the card lists it in `lineDiff.plainFiles` (the report, the `eval score`
+summary and the walk report name them). A card with a file there compares
+only with a card that lists the same files: the plain diff charges more
+lines than the minimal one.
 
 `eval score` writes one label card per pair (`<v>.json`) and a summary table
 of the groups; the walk report shows the same groups per hop. There are no

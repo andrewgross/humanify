@@ -1,4 +1,35 @@
 //! The label of one changed line.
+//!
+//! Each label belongs to one of the six groups ([`Label::describe`] gives
+//! a label's group and meaning). Why some labels sit where they do:
+//!
+//! - `displaced` is in **kept**, not noise. The line is unchanged input
+//!   whose stretch kept its order with every other unchanged stretch of
+//!   the file: it did not move. The line diff paired lines of other code
+//!   across it (a changed function printed above it now and below it
+//!   before) and charged these lines instead of those, and the lines it
+//!   would otherwise charge are the other side's same lines in another
+//!   place, which is what `kept-moved` is.
+//! - **input-moved** is neither an edit nor the pipeline's doing, so it is
+//!   in neither real nor noise. From Claude Code 2.1.248 Bun reorders the
+//!   statements of a chunk between versions, and the pipeline prints them
+//!   in input order: that is `input-reordered`. `input-passed` is code
+//!   that stood still while code the input moved passed it.
+//! - Code that itself changed chunk and is printed in the same file at
+//!   another position is `moved-in-file` unless it is `input-passed`: the
+//!   pipeline chose that position. A startup statement keeps its place
+//!   when its chunk's startup function is in the same file
+//!   (`humanify_ag_core::emit::startup_place`), and keeps its file when
+//!   that function is in another file and the previous tree's file sets
+//!   the same name, as a part of the function that file exports (the
+//!   CommonJS emitter's startup module).
+//! - `renamed-by-change` is the part of `renamed` whose differing name is
+//!   declared in changed input.
+//!
+//! The place of an unchanged line is judged through the lines both trees
+//! have of its unit ([`links`]); what happened to that place is
+//! [`super::order`]'s question. A require or export line is labelled last,
+//! from the lines that use it ([`super::users`]).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -499,7 +530,10 @@ fn by_path<'a>(lines: &[UnitLine<'a>]) -> BTreeMap<&'a str, Vec<UnitLine<'a>>> {
 /// The lines of one output file that both trees have of a unit they
 /// print on different numbers of lines: every line when the file has
 /// the same number on both sides, else the unit's first lines and its
-/// last lines there for as long as their text is the same.
+/// last lines there for as long as their text is the same. A statement
+/// that is the last one of a startup function on one side carries the
+/// function's closing line there, which is why a unit can print on
+/// another number of lines.
 fn same_lines<'a>(
     from: &[UnitLine<'a>],
     to: &[UnitLine<'a>],
@@ -906,7 +940,9 @@ impl<'a> Labeller<'a> {
     }
 
     /// The label of a line its unit has on both sides in one file, by
-    /// what happened to the place of the run of lines it is in.
+    /// what happened to the place of the run of lines it is in. A line
+    /// that [`links`] pairs with no line of the other side stays
+    /// `moved-in-file`.
     fn moved_in_file(&self, to_side: bool, at: UnitLine<'a>) -> Label {
         let mut runs = self.runs.borrow_mut();
         let of_file = runs.entry(at.path).or_insert_with(|| {
@@ -934,6 +970,10 @@ impl<'a> Labeller<'a> {
     /// Whether the input has a pair's statements in another module than
     /// it had: both modules are known and are not the same module, or
     /// one is not known and the input has the pair in another chunk.
+    /// A statement's module is the one the layout record's `modules` list
+    /// says declares its names; a statement with no declared name, or
+    /// whose names several modules declare, has no known module. A line
+    /// that moved file and is not regrouped stays `moved-file`.
     fn regrouped(&self, pair: u32) -> bool {
         let module = |side: usize| self.modules[side].get(&pair).copied().flatten();
         match (module(0), module(1)) {
@@ -977,6 +1017,11 @@ impl<'a> Labeller<'a> {
         }
     }
 
+    /// The label of a line of an unchanged unit. A regrouped statement's
+    /// line whose text differs from the other side's only in how it writes
+    /// a read of another file (`beta(z)` and `(0, m.beta)(z)`) is
+    /// `input-regrouped` too: the change of file is the whole difference.
+    /// The same line of a statement the pipeline moved stays `reshaped`.
     fn unchanged(&self, to_side: bool, pair: u32, at: UnitLine<'a>, input: &str) -> Label {
         match self.unchanged_by_text(to_side, pair, at, input) {
             Label::MovedFile if self.regrouped(pair) => Label::InputRegrouped,

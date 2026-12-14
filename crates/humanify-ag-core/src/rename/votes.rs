@@ -398,6 +398,30 @@ fn rename_attempt(
     }
 }
 
+/// The order the module rows take their top vote in: first every row no
+/// other row out-votes for its name, then the rest, each group in row
+/// order. Two rows can vote for one prior name (a module split in two, a
+/// reader that now reads another import): the row with more votes for it
+/// takes it, whichever stands first. Rows with equally many take it in
+/// row order, as before.
+fn module_vote_order(module_votes: &[(usize, Votes)]) -> Vec<usize> {
+    let top_of = |votes: &Votes| -> Option<(String, u64)> {
+        let name = get_top_vote(totals(votes), MIN_MODULE_BINDING_VOTES)?;
+        let (_, count) = votes.iter().find(|(n, _)| n == name)?;
+        Some((name.to_string(), count.total))
+    };
+    let tops: Vec<Option<(String, u64)>> = module_votes.iter().map(|(_, v)| top_of(v)).collect();
+    let mut most: HashMap<&str, u64> = HashMap::new();
+    for (name, total) in tops.iter().flatten() {
+        let best = most.entry(name.as_str()).or_insert(0);
+        *best = (*best).max(*total);
+    }
+    let out_voted =
+        |i: &usize| (tops[*i].as_ref()).is_some_and(|(name, total)| *total < most[name.as_str()]);
+    let (later, first): (Vec<usize>, Vec<usize>) = (0..module_votes.len()).partition(out_voted);
+    first.into_iter().chain(later).collect()
+}
+
 fn apply_propagated_module_bindings(
     run: &mut TransferRun<'_, '_>,
     module_votes: &[(usize, Votes)],
@@ -405,7 +429,8 @@ fn apply_propagated_module_bindings(
     evidence: &TransferEvidence,
     fresh: &SideRows<'_, '_>,
 ) {
-    for (row, votes) in module_votes {
+    for at in module_vote_order(module_votes) {
+        let (row, votes) = &module_votes[at];
         let row = *row;
         let (name, scope, id_span) = {
             let m = &run.rows.modules[row];

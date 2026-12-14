@@ -20,6 +20,9 @@
 #               makes Bun move a module out of a chunk into a new one.
 #   bun-chunk-rehome/  the `rehome` app, built the same way: v1.1.0
 #               makes Bun move a module into a chunk that was there.
+#   bun-lookalike/  the `lookalike` app, built like bun-lazy: three
+#               modules that each declare a run of `null` slots; v1.1.0
+#               takes a slot from one module and gives one to another.
 #
 # both built with `bun build src/main.js --target=bun --format=cjs`
 # (unminified) — Bun's CommonJS output, the `// @bun @bun-cjs` wrapper.
@@ -65,6 +68,17 @@ for app in plain mixed lazy library; do
     (cd "$src" && "$bun_bin" build src/main.js --target=bun --format=cjs \
       --outfile="$out" >/dev/null)
   done
+done
+
+# bun-lookalike: the lookalike app, the same build as the four above
+# (it needs no package).
+for ver in 1.0.0 1.1.0; do
+  src="$scratch/lookalike-v$ver"
+  node "$here/source/gen.mjs" lookalike "$ver" "$src"
+  out="$fixtures/bun-lookalike/build/v$ver/build/index.js"
+  mkdir -p "$(dirname "$out")"
+  (cd "$src" && "$bun_bin" build src/main.js --target=bun --format=cjs \
+    --outfile="$out" >/dev/null)
 done
 
 decompile="${BUN_DECOMPILE:-bun-decompile}"
@@ -119,6 +133,9 @@ for app in plain mixed lazy library; do
   for ver in 1.0.0 1.1.0; do
     sha256sum "$fixtures/$(fixture_of "$app")/build/v$ver/build/index.js" | sed "s|$fixtures/||"
   done
+done
+for ver in 1.0.0 1.1.0; do
+  (cd "$fixtures" && sha256sum bun-lookalike/build/v$ver/build/index.js)
 done
 for ver in 1.0.0 1.1.0; do
   (cd "$fixtures" && sha256sum bun-chunks/build/v$ver/build/*.js)
