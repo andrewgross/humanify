@@ -1,4 +1,25 @@
 //! Which input units are certainly unchanged between two versions.
+//!
+//! Units are compared by text with identifiers ignored. Two units are the
+//! same code only when the names they read from outside agree: each name
+//! is a declaration, `(input file, byte)`, and every declaration maps to
+//! one declaration of the other version. A name a chunk imports is the
+//! declaration the other chunk exports, so code that Bun moved to another
+//! chunk, and that now reads the same code through an import line, still
+//! pairs. A unit whose import now names another export does not pair. An
+//! import from a file that is not an input (`node:fs`) stays a name of its
+//! own file.
+//!
+//! A unit whose text the other version has but that has no certain pair
+//! is [`Standing::Duplicate`] (the label `input-duplicate`): repeated
+//! text, or unchanged-looking code whose outside names disagree with
+//! the other pairs, so it may read other code now. Repeated text is
+//! paired when its copies stand between the same unchanged neighbours in
+//! both versions.
+//!
+//! Two input files are partners when each holds most of the other's
+//! unchanged units; code changed chunk when its two files are not each
+//! other's partner and at least one of them has a partner.
 
 use std::collections::BTreeMap;
 

@@ -1,6 +1,14 @@
 //! `cargo dev diff label`: every changed line between two output trees
 //! gets one label, from what the two inputs and each tree's layout
 //! record say about it.
+//!
+//! The inputs are compared unit by unit (every function and top-level
+//! statement) to find code that is certainly unchanged ([`truth`]). The
+//! layout record (`.humanify/layout.json`, held to its tree by `cargo dev
+//! layout check` and by e2e) says which input bytes each output line came
+//! from ([`tree`]). The run fails unless the labels add up to the diff's
+//! count ([`report`]). The rules change between labeller versions, so two
+//! cards compare only when the same labeller wrote them.
 
 mod kept;
 mod label;

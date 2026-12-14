@@ -1,5 +1,14 @@
 //! Which line diff counts a pair of texts: the minimal one, or the plain
 //! one when the minimal search would not finish.
+//!
+//! The changed lines are the minimal diff's (`diff --minimal`), file by
+//! file. The bound on how far two texts may differ is computed from the
+//! two texts alone, so the same trees always get the same diff. On the
+//! stored walk two hops cross it, 2.1.241 to 2.1.242 and 2.1.247 to
+//! 2.1.248, both on `.humanify/humanified.js`. The card lists such files
+//! in `lineDiff.plainFiles`, and a card with a file there compares only
+//! with a card that lists the same files: the plain diff charges more
+//! lines than the minimal one.
 
 use std::collections::BTreeMap;
 
