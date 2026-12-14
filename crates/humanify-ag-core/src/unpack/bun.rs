@@ -729,7 +729,6 @@ pub fn unpack_bun(
             file_name: rel_path,
             name: module_plan.naming.name.clone(),
             name_source: module_plan.naming.name_origin.as_str(),
-            run_source: module_plan.naming.name_source,
             structural_hash: module_plan.naming.structural_hash.clone(),
             runtime_identifier: module_plan.identifier.clone(),
             // The module's original source path, when the bundler kept it

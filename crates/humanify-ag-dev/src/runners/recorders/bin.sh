@@ -25,8 +25,6 @@ if [[ -n "$cfg" && -f "$cfg" ]]; then
 fi
 case "${1:-}" in
   detect) echo '{"detect":true}'; exit 0 ;;
-  format) [[ -n "$out" ]] && echo "formatted" > "$out"; exit 0 ;;
-  match) [[ -n "$out" ]] && cp "$RECORDER_MATCH_DUMP" "$out"; exit 0 ;;
   discover) [[ -n "$report" ]] && echo '{"libraryDiscovery":null}' > "$report"; exit 0 ;;
 esac
 if [[ -n "$out" ]]; then

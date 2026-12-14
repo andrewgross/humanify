@@ -26,7 +26,6 @@ use std::path::PathBuf;
 use super::{
     FinishReport, FinishSwitches, leftover_vendor_files, reconcile_post_split, this_runs_manifest,
 };
-use crate::modules::NameSource;
 use crate::modules::vendor_names::{BunModulesManifest, ManifestEntry};
 
 /// One scratch output tree with the fixture's files materialized where
@@ -181,7 +180,6 @@ fn record(adapter: &'static str) -> BunModulesManifest {
             file_name: "vendor/lib_aaaaaaaa.js".into(),
             name: "lib_aaaaaaaa".into(),
             name_source: "fallback",
-            run_source: NameSource::Fallback,
             structural_hash: "aaaaaaaaaaaaaaaa".into(),
             runtime_identifier: Some("lib_aaaaaaaa".into()),
             source_path: None,

@@ -634,7 +634,6 @@ pub struct Diagnostics {
 #[serde(rename_all = "camelCase")]
 pub struct Perf {
     pub perf_trace: Option<String>,
-    pub simulate_llm_latency: Option<String>,
 }
 
 fn parse_enum<T: serde::de::DeserializeOwned>(v: Option<String>) -> Option<T> {
@@ -884,7 +883,6 @@ impl Config {
             },
             perf: Perf {
                 perf_trace: r.text("perf.perf_trace"),
-                simulate_llm_latency: r.text("perf.simulate_llm_latency"),
             },
             config_file: file.map(|f| ConfigFileRecord {
                 path: f.path.clone(),

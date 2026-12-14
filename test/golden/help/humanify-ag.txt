@@ -405,8 +405,4 @@ Performance [perf]:
           Write a Chrome Trace Event performance trace to this JSON file.
           [unset: not written] [config: perf.perf_trace]
 
-      --perf-simulate-llm-latency <path>
-          Price this run's LLM schedule on a virtual clock; write the simulated wall time here.
-          [unset: not written] [config: perf.simulate_llm_latency]
-
 Every option is also a key of the --config file, shown as [config: section.key] (humanify.example.toml lists them all); a flag that disagrees with the file is refused, naming both. The API key is read from HUMANIFY_API_KEY in the environment, never from a flag or the file.

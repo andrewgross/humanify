@@ -411,13 +411,9 @@ pub struct ManifestEntry {
     pub name: String,
     /// Where `name` ORIGINALLY came from: a carried name keeps the prior
     /// manifest's label, so an unchanged library's entry is byte-identical
-    /// across hops. How THIS run got it is `run_source`.
+    /// across hops.
     #[serde(rename = "nameSource")]
     pub name_source: &'static str,
-    /// How THIS run got the name (a carry reads "carry-over") — run state,
-    /// never written.
-    #[serde(skip)]
-    pub run_source: NameSource,
     /// Structural hash — stable across builds. The cross-version join key.
     /// (The bundle's obfuscated factory variable is DELIBERATELY absent:
     /// Bun rerolls the token every build — a persisted field measured

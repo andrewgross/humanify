@@ -125,7 +125,7 @@ pub fn run(config: &Config) -> i32 {
         Err(e) => return crash(&mut *renderer, &e.to_string(), log_file.is_some()),
     };
 
-    let ended = run_pipeline(config, &provider, &ledger, &profiler, &mut *renderer);
+    let ended = pipeline_body(config, &provider, &ledger, &profiler, &mut *renderer);
     report_memo(&provider, &mut *renderer);
     // The closing step: it runs however the pipeline ended.
     finalize_profile(config, &profiler, &mut *renderer);
@@ -217,39 +217,6 @@ fn finalize_profile(
     renderer.message(&format!("Profile written to {path}"));
 }
 
-/// The pipeline, stage by stage.
-fn run_pipeline(
-    config: &Config,
-    provider: &dyn NameProvider,
-    ledger: &CallLedger,
-    profiler: &humanify_ag_core::profiling::Profiler,
-    renderer: &mut dyn ProgressRenderer,
-) -> Result<i32, Crash> {
-    let Some(sim_path) = &config.perf.simulate_llm_latency else {
-        return pipeline_body(config, provider, ledger, profiler, renderer);
-    };
-    // The instrument: the run's own answers, priced on a virtual clock
-    // with the rate limiter's slot count (crate::llm_sim).
-    let sim = crate::llm_sim::LatencySim::new(provider, config.llm.concurrency as usize);
-    let ended = pipeline_body(config, &sim, ledger, profiler, renderer);
-    let report = sim.report();
-    renderer.message(&format!(
-        "LLM latency simulation: {} calls, simulated LLM wall {:.1}s (effective concurrency {:.1})",
-        report.calls,
-        report.wall_ms / 1000.0,
-        if report.wall_ms > 0.0 {
-            report.busy_ms / report.wall_ms
-        } else {
-            0.0
-        }
-    ));
-    let text = serde_json::to_string_pretty(&report.to_json()).expect("a report serializes");
-    if let Err(e) = std::fs::write(sim_path, text) {
-        renderer.message(&format!("Error: cannot write {sim_path}: {e}"));
-    }
-    ended
-}
-
 /// How much backfill headroom the prompt window keeps beyond the outer
 /// concurrency bound: enough that no slow request
 /// starves the rate limiter.
@@ -303,6 +270,7 @@ fn cache_key_params(llm: &crate::config::Llm) -> CacheKeyParams {
     }
 }
 
+/// The pipeline, stage by stage.
 fn pipeline_body(
     config: &Config,
     provider: &dyn NameProvider,

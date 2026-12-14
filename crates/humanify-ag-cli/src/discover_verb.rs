@@ -33,11 +33,65 @@ use serde_json::{Value, json};
 
 use crate::config::{ConfigFile, Library, library_from_file};
 
-use crate::match_verb::VerbError;
 use crate::pipeline_config::enum_name;
 
 /// The output's schema; bump on a breaking shape change.
 pub const DISCOVER_SCHEMA: &str = "humanify-discover/1";
+
+/// Why the verb failed: the core stage's own error, or the verb's file and
+/// argument checks.
+#[derive(Debug, thiserror::Error)]
+pub enum VerbError {
+    #[error("{0}")]
+    Input(humanify_ag_core::unpack::input::InputError),
+    #[error("unknown {what} \"{name}\" (valid: {valid})")]
+    Override {
+        what: String,
+        name: String,
+        valid: String,
+    },
+    #[error("mkdir {0}: {1}")]
+    Mkdir(String, std::io::Error),
+    #[error("write {0}: {1}")]
+    Write(String, std::io::Error),
+    #[error(transparent)]
+    Unpack(#[from] humanify_ag_core::unpack::UnpackError),
+    #[error(transparent)]
+    Tree(#[from] crate::output_tree::WriteError),
+    #[error("library index {dir}: {why}")]
+    Index {
+        dir: String,
+        why: Box<humanify_ag_core::libindex::lookup::LoadError>,
+    },
+    #[error(transparent)]
+    Scratch(#[from] humanify_ag_io::scratch::ScratchError),
+    /// Every refused `[library]` key of the `--config` file, one a line.
+    #[error("{}", .0.join("\n"))]
+    Settings(Vec<String>),
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// A `--bundler` override: the enum's serialized name, with the valid set
+/// listed on a bad name (the verb fails louder than the pipeline, which
+/// silently drops an unknown override).
+fn parse_override<T>(value: Option<&str>, valid: &[T], what: &str) -> Result<Option<T>, VerbError>
+where
+    T: serde::de::DeserializeOwned + serde::Serialize + Copy,
+{
+    let Some(name) = value else {
+        return Ok(None);
+    };
+    if !valid.iter().any(|v| enum_name(*v) == name) {
+        let names: Vec<String> = valid.iter().map(|v| enum_name(*v)).collect();
+        return Err(VerbError::Override {
+            what: what.to_string(),
+            name: name.to_string(),
+            valid: names.join(", "),
+        });
+    }
+    Ok(serde_json::from_value(json!(name)).ok())
+}
 
 /// The verb's inputs.
 pub struct DiscoverArgs<'a> {
@@ -91,11 +145,7 @@ pub fn discover(
     let detection = humanify_ag_core::detect::detect_bundle(code);
     let toolchain = humanify_ag_core::toolchain::resolve_toolchain(
         &detection,
-        crate::match_verb::parse_override::<BundlerType>(
-            args.bundler,
-            &SELECTABLE_BUNDLERS,
-            "bundler",
-        )?,
+        parse_override::<BundlerType>(args.bundler, &SELECTABLE_BUNDLERS, "bundler")?,
         None,
     );
     let recipe = humanify_ag_core::libindex::recipe::detect_recipe(

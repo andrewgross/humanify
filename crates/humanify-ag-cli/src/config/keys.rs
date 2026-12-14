@@ -1147,11 +1147,4 @@ pub static KEYS: &[Key] = &[
         "not written",
         "Write a Chrome Trace Event performance trace to this JSON file.",
     ),
-    unset_text(
-        "perf",
-        "simulate_llm_latency",
-        "not written",
-        "Price this run's LLM schedule on a virtual clock; write the simulated wall time \
-         here.",
-    ),
 ];
