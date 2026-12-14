@@ -3,11 +3,7 @@ LOG="$RECORDER_ROOT/calls.log"
 me="$0"
 if [[ "${1:-}" == "--help" ]]; then
   echo "$me (in $PWD) :: --help" >> "$LOG"
-  if [[ -f "$(dirname "$0")/../../LEGACY_HELP" ]]; then
-    echo "Usage: humanify [options] <input>   --split  --llm-cache <dir>"
-  else
-    echo "Usage: humanify-ag [options] <input>   --config <file>  Settings file"
-  fi
+  echo "Usage: humanify-ag [options] <input>   --config <file>  Settings file"
   exit 0
 fi
 echo "$me (in $PWD) HUMANIFY_API_KEY=${HUMANIFY_API_KEY:-} :: $(printf '%q ' "$@")" >> "$LOG"

@@ -3,30 +3,24 @@
 //!
 //! - The package and binary name come from the CHECKOUT being built, never
 //!   from HEAD: a neutrality baseline or a walk hop builds an older commit.
-//!   The pipeline crate is `crates/humanify-ag-cli`, or `crates/humanify-cli`
-//!   in an older checkout, and its binary is the `[[bin]]` whose
-//!   path is `src/main.rs` in that crate's Cargo.toml (`humanify-ag` /
-//!   `humanify`). A checkout with neither is from before the cutover: it
-//!   has no pipeline binary, and it is refused.
+//!   The pipeline crate is `crates/humanify-ag-cli`, and its binary is the
+//!   `[[bin]]` whose path is `src/main.rs` in that crate's Cargo.toml. A
+//!   checkout without it (from before the crate had that name, or from
+//!   before the cutover) is refused.
 //! - The record carries the binary's sha256, the commit it was built from
 //!   and whether the tree was dirty — the binary block of the identity.
-//! - A legacy leg (a baseline binary with no `--config` flag) is told by
-//!   its `--help` text (`is_legacy_help`; neutrality probes it).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::proc::{Spawn, git, run_ok};
 
-/// The pipeline crates, newest first: (crate directory, package).
-const PIPELINE_CRATES: &[&str] = &["humanify-ag-cli", "humanify-cli"];
+/// The pipeline crate's directory.
+const PIPELINE_CRATE: &str = "humanify-ag-cli";
 
 /// A release build of the whole pipeline (cold: ~2.5 min; the deadline
 /// covers a loaded box).
 pub const BUILD_DEADLINE: Duration = Duration::from_secs(60 * 60);
-
-/// `--help` answers at once.
-const HELP_DEADLINE: Duration = Duration::from_secs(60);
 
 /// The pipeline crate of a checkout: its package and binary name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,38 +89,34 @@ pub fn pipeline_crate_from_manifest(cargo_toml: &str) -> Option<PipelineCrate> {
 
 /// The pipeline crate of the checkout at `root`.
 pub fn pipeline_crate_at(root: &Path) -> Result<PipelineCrate, String> {
-    for dir in PIPELINE_CRATES {
-        let manifest = root.join("crates").join(dir).join("Cargo.toml");
-        if let Ok(text) = std::fs::read_to_string(&manifest) {
-            return pipeline_crate_from_manifest(&text).ok_or_else(|| {
-                format!(
-                    "{}: no [package] name or no [[bin]] at src/main.rs",
-                    manifest.display()
-                )
-            });
-        }
-    }
-    Err(format!(
-        "{} has no pipeline crate (crates/humanify-ag-cli or crates/humanify-cli): a checkout \
-         from before the cutover has no pipeline binary",
-        root.display()
-    ))
+    let manifest = root.join("crates").join(PIPELINE_CRATE).join("Cargo.toml");
+    let Ok(text) = std::fs::read_to_string(&manifest) else {
+        return Err(format!(
+            "{} has no pipeline crate (crates/{PIPELINE_CRATE}): a checkout from before \
+             the crate had that name, or from before the cutover, is not built",
+            root.display()
+        ));
+    };
+    pipeline_crate_from_manifest(&text).ok_or_else(|| {
+        format!(
+            "{}: no [package] name or no [[bin]] at src/main.rs",
+            manifest.display()
+        )
+    })
 }
 
 /// The pipeline crate at `commit` in the repo at `repo`, without a
 /// checkout (`git show <commit>:crates/<dir>/Cargo.toml`).
 pub fn pipeline_crate_at_commit(repo: &Path, commit: &str) -> Result<PipelineCrate, String> {
-    for dir in PIPELINE_CRATES {
-        let spec = format!("{commit}:crates/{dir}/Cargo.toml");
-        if let Ok(text) = git(repo, &["show", &spec]) {
-            return pipeline_crate_from_manifest(&text)
-                .ok_or_else(|| format!("{spec}: no [package] name or no [[bin]] at src/main.rs"));
-        }
-    }
-    Err(format!(
-        "{commit} has no pipeline crate (crates/humanify-ag-cli or crates/humanify-cli): a ref \
-         from before the cutover has no pipeline binary"
-    ))
+    let spec = format!("{commit}:crates/{PIPELINE_CRATE}/Cargo.toml");
+    let Ok(text) = git(repo, &["show", &spec]) else {
+        return Err(format!(
+            "{commit} has no pipeline crate (crates/{PIPELINE_CRATE}): a ref from before \
+             the crate had that name, or from before the cutover, is not built"
+        ));
+    };
+    pipeline_crate_from_manifest(&text)
+        .ok_or_else(|| format!("{spec}: no [package] name or no [[bin]] at src/main.rs"))
 }
 
 /// Build the pipeline at the checkout `root` (`cargo build --release
@@ -169,15 +159,6 @@ pub fn describe(root: &Path, bin: &Path) -> Result<BinRecord, String> {
         name,
     })
 }
-
-/// Whether a binary's `--help` text is a LEGACY leg's: no `--config`
-/// option (a baseline from before config sweep step 5 takes flags only).
-pub fn is_legacy_help(help: &str) -> bool {
-    !help.contains("--config")
-}
-
-/// `--help` answers at once.
-pub const HELP_PROBE_DEADLINE: Duration = HELP_DEADLINE;
 
 /// Two commit spellings name the same commit (one is a prefix of the
 /// other; an empty one is unknown and matches nothing).

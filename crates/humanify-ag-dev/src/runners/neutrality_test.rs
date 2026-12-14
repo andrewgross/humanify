@@ -23,12 +23,6 @@ const ACCEPTS: &[&str] = &[
     "llm.endpoint",
 ];
 
-enum Baseline {
-    New,
-    PreRename,
-    Legacy,
-}
-
 fn corpus(rec: &Rec) {
     let input = rec
         .root
@@ -40,25 +34,13 @@ fn corpus(rec: &Rec) {
     std::fs::write(prior.join("humanified.js"), "prior\n").unwrap();
 }
 
-fn sandbox(rec: &Rec, baseline: Baseline) -> PathBuf {
+fn sandbox(rec: &Rec) -> PathBuf {
     let pairs = ("dev/eval/pairs.json", committed("dev/eval/pairs.json"));
     let new_crate = (
         "crates/humanify-ag-cli/Cargo.toml",
         cargo_toml("humanify-ag-cli", "humanify-ag"),
     );
-    let old_crate = (
-        "crates/humanify-cli/Cargo.toml",
-        cargo_toml("humanify-cli", "humanify"),
-    );
-    let mut base = vec![pairs.clone()];
-    match baseline {
-        Baseline::New => base.push(new_crate.clone()),
-        Baseline::PreRename => base.push(old_crate),
-        Baseline::Legacy => {
-            base.push(old_crate);
-            base.push(("LEGACY_HELP", String::new()));
-        }
-    }
+    let base = vec![pairs.clone(), new_crate.clone()];
     sandbox_repo(
         rec,
         &[
@@ -168,10 +150,10 @@ fn check(
     }
 }
 
-fn run_case(name: &str, baseline: Baseline, flags: &[&str]) {
+fn run_case(name: &str, flags: &[&str]) {
     let rec = Rec::new(name);
     corpus(&rec);
-    let repo = sandbox(&rec, baseline);
+    let repo = sandbox(&rec);
     let ctx = rec.ctx(&repo);
     let parsed =
         crate::settings::parse("eval neutrality", ACCEPTS, &[], &args(&rec, flags)).unwrap();
@@ -184,64 +166,22 @@ fn run_case(name: &str, baseline: Baseline, flags: &[&str]) {
 
 #[test]
 fn names_mode_both_legs_built_at_their_commits_and_launched_alike() {
-    run_case("neutrality-names", Baseline::New, &[]);
+    run_case("neutrality-names", &[]);
 }
 
 #[test]
 fn off_mode_no_index_the_setting_on_both_legs() {
     run_case(
         "neutrality-off",
-        Baseline::New,
         &["--pipeline-set", "library.matching=off"],
     );
-}
-
-#[test]
-fn a_baseline_from_before_the_rename_builds_humanify_cli() {
-    run_case("neutrality-baseline-pre-rename", Baseline::PreRename, &[]);
-}
-
-#[test]
-fn a_legacy_baseline_cannot_take_the_names_index_and_is_refused() {
-    run_case("neutrality-legacy-refused", Baseline::Legacy, &[]);
-}
-
-/// The legacy leg's own argv: reachable only with no setting at all (no
-/// verb flag gets there — off mode is itself a setting), so the config is
-/// built directly, as the golden was recorded (from a run
-/// config with no setting).
-#[test]
-fn the_legacy_leg_takes_its_settings_as_the_flags_it_had() {
-    let name = "neutrality-legacy-leg";
-    let rec = Rec::new(name);
-    corpus(&rec);
-    let repo = sandbox(&rec, Baseline::Legacy);
-    let ctx = rec.ctx(&repo);
-    let r = rec.root.clone();
-    let cfg = NeutralityConfig {
-        baseline: "baseline".into(),
-        from: "2.1.85".into(),
-        to: "2.1.86".into(),
-        workdir: r.join("work"),
-        cache: r.join("work/cache"),
-        priors: r.join("priors"),
-        inputs_base: r.join("inputs").display().to_string(),
-        endpoint_flag: Some("http://127.0.0.1:9/v1".into()),
-        pipeline_sets: Vec::new(),
-        naming_mode: "off".into(),
-        library_index: None,
-        own_packages: Vec::new(),
-    };
-    let pairs = crate::committed::eval::pairs(&repo).unwrap().value;
-    let status = run(&ctx, &cfg, &pairs, &JsValue::Null);
-    check(name, &rec, &repo, &cfg, status, &ctx.transcript());
 }
 
 #[test]
 fn a_baseline_leg_that_writes_cache_entries_voids_the_verdict() {
     let rec = Rec::new("neutrality-cold");
     corpus(&rec);
-    let repo = sandbox(&rec, Baseline::New);
+    let repo = sandbox(&rec);
     // the baseline's binary writes one cache entry: the legs asked different questions
     let bin = crate::runners::recording_test::BIN_RECORDER.replace(
         "if [[ -n \"$out\" ]]; then",
@@ -270,7 +210,7 @@ fn a_baseline_leg_that_writes_cache_entries_voids_the_verdict() {
 fn a_cache_another_live_run_holds_is_refused() {
     let rec = Rec::new("neutrality-claimed");
     corpus(&rec);
-    let repo = sandbox(&rec, Baseline::New);
+    let repo = sandbox(&rec);
     let ctx = rec.ctx(&repo);
     let parsed = crate::settings::parse("eval neutrality", ACCEPTS, &[], &args(&rec, &[])).unwrap();
     let pairs = crate::committed::eval::pairs(&repo).unwrap().value;
@@ -296,7 +236,7 @@ fn a_prior_root_without_the_rebased_tree_is_refused_never_substituted() {
     corpus(&rec);
     let priors = rec.root.join("priors");
     std::fs::rename(priors.join("2.1.85-rebased"), priors.join("2.1.85")).unwrap();
-    let repo = sandbox(&rec, Baseline::New);
+    let repo = sandbox(&rec);
     let ctx = rec.ctx(&repo);
     let parsed = crate::settings::parse("eval neutrality", ACCEPTS, &[], &args(&rec, &[])).unwrap();
     let pairs = crate::committed::eval::pairs(&repo).unwrap().value;
@@ -316,27 +256,4 @@ fn a_prior_root_without_the_rebased_tree_is_refused_never_substituted() {
         "nothing launched: {}",
         rec.calls()
     );
-}
-
-/// A leg binary whose `--help` does not run is refused: an empty help text
-/// is never read as a legacy binary's (which would launch it with flags).
-#[test]
-fn a_leg_whose_help_probe_fails_is_refused_never_read_as_legacy() {
-    let rec = Rec::new("neutrality-help-fails");
-    corpus(&rec);
-    let repo = sandbox(&rec, Baseline::New);
-    let bin = crate::runners::recording_test::BIN_RECORDER.replace(
-        "if [[ \"${1:-}\" == \"--help\" ]]; then\n",
-        "if [[ \"${1:-}\" == \"--help\" ]]; then\n  exit 1\n",
-    );
-    crate::runners::recording_test::write_exec(&rec.root.join("bin-recorder"), &bin);
-    let ctx = rec.ctx(&repo);
-    let parsed = crate::settings::parse("eval neutrality", ACCEPTS, &[], &args(&rec, &[])).unwrap();
-    let pairs = crate::committed::eval::pairs(&repo).unwrap().value;
-    let cfg = config_from(&parsed, &pairs).unwrap();
-    let status = run(&ctx, &cfg, &pairs, &JsValue::Null);
-    let said = ctx.transcript();
-    assert_ne!(status, 0, "{said}");
-    assert!(said.contains("--help did not run"), "{said}");
-    assert!(!rec.calls().contains("--split"), "{}", rec.calls());
 }

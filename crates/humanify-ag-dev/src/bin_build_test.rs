@@ -26,19 +26,16 @@ fn heads_pipeline_crate_is_humanify_ag() {
     );
 }
 
-/// The crate is read from the COMMIT: before the rename it was humanify-cli /
-/// humanify; before the cutover there was none (refused).
+/// The crate is read from the COMMIT: a commit from before the crate was
+/// named humanify-ag-cli, or from before the cutover, is refused.
 #[test]
-fn the_pipeline_crate_follows_the_commit_across_the_rename() {
+fn a_commit_without_the_pipeline_crate_is_refused() {
     let repo = repo_root();
-    let before_rename = git(&repo, &["rev-parse", "f8bbb20ae^1"]).unwrap();
-    let c = pipeline_crate_at_commit(&repo, &before_rename).unwrap();
-    assert_eq!(
-        (c.package.as_str(), c.binary.as_str()),
-        ("humanify-cli", "humanify")
-    );
     let after = pipeline_crate_at_commit(&repo, "f8bbb20ae").unwrap();
     assert_eq!(after.binary, "humanify-ag");
+    let before_rename = git(&repo, &["rev-parse", "f8bbb20ae^1"]).unwrap();
+    let err = pipeline_crate_at_commit(&repo, &before_rename).unwrap_err();
+    assert!(err.contains("before the cutover"), "{err}");
     let err = pipeline_crate_at_commit(&repo, "m4^{commit}~400").unwrap_err();
     assert!(err.contains("before the cutover"), "{err}");
 }

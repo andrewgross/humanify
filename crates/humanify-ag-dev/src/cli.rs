@@ -331,7 +331,7 @@ const VERBS: &[Verb] = &[
     Verb {
         words: &["build-bin"],
         usage: "build-bin [<checkout-dir> | <ref>] [--workdir D]",
-        proves: "which binary a checkout or a commit builds: its path, sha256, build commit and dirt (the package and binary name read from THAT commit; a ref is built in a detached worktree under <workdir>/build-bin, refused before the cutover)",
+        proves: "which binary a checkout or a commit builds: its path, sha256, build commit and dirt (the package and binary name read from THAT commit; a ref is built in a detached worktree under <workdir>/build-bin, refused when it has no crates/humanify-ag-cli)",
         cannot_prove: "anything about what the binary does",
         settings: &["run.workdir"],
         footprint: Footprint {

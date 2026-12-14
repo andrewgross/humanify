@@ -211,10 +211,11 @@ Three things it will tell you that are easy to misread:
 - a leg that exits non-zero having WRITTEN a tree is recorded and compared, not
   treated as a crash. The pipeline exits 1 on a rename-invariant failure.
 - the baseline leg runs in a detached worktree, and each leg BUILDS its
-  own binary from its own commit (`cargo dev build-bin <ref>`, which resolves
-  the package and binary name from that commit) — so
+  own binary from its own commit (`cargo dev build-bin <ref>`, which reads
+  the binary name from that commit) — so
   **`crates/` must not be edited while a candidate leg is building**. A
-  baseline ref from before the cutover has no binary that is the pipeline.
+  baseline ref without `crates/humanify-ag-cli` (from before the crate had
+  that name, or before the cutover) is refused.
 
 Using the cache here is the use rule 10 permits: it forbids the cache for a
 verdict about LLM-dependent behaviour, and this is a verdict about determinism
