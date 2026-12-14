@@ -1,5 +1,9 @@
 //! Lines of changed input that the other side also has: the same code
 //! under other names, at another indentation, or in another place.
+//!
+//! A kept line is part real edit, part names that did not carry over:
+//! `kept-renamed` when the other side has it in the same hunk in order,
+//! `kept-moved` when it is in another hunk.
 
 use std::collections::BTreeMap;
 

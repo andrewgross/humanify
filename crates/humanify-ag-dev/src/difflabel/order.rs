@@ -1,5 +1,9 @@
 //! Whether a stretch of unchanged input kept its place among a file's
 //! unchanged stretches, and when it did not, whether the input moved it.
+//!
+//! The labeller reads each [`Placed`] as one label: `displaced`,
+//! `input-reordered`, `input-passed`, or `moved-in-file` for a stretch the
+//! pipeline moved.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +22,10 @@ pub enum Placed {
     /// It stands in the same order with every stretch the input did not
     /// move: each stretch it changed order with is of another input file,
     /// was moved by the input, and had to pass it on the way past a
-    /// stretch of that file ([`passed_on_the_way`]).
+    /// stretch of that file ([`passed_on_the_way`]). A stretch that also
+    /// changed order with a stretch the input did not move, with one of
+    /// its own input file, or with one that did not have to pass it is
+    /// [`Placed::PipelineMoved`].
     Passed,
     /// The output changed its order with a stretch and the input did not.
     PipelineMoved,
