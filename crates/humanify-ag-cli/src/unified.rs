@@ -1111,7 +1111,7 @@ fn load_library_index(
     let load = match LibraryIndex::load(
         crate::index_files::IndexDir::boxed(&dir),
         recipe,
-        config.library.lookup.terser_slices,
+        humanify_ag_core::libindex::recipe::TerserSlices::Off,
     ) {
         Ok(index) => LibraryLoad {
             index_id: Some(index.id.clone()),

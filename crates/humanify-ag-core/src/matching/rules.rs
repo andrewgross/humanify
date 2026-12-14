@@ -417,10 +417,9 @@ pub mod lib {
     /// Lookup: the literal rule names the same family (agreement).
     pub const AGREEMENT: RuleSpec =
         RuleSpec::new("agreement", Stage::Guard, &[Literals, Families, Text]);
-    /// The call-context rule (`library.lookup.call_context`;
-    /// default off, so not in [`library`]'s list, which a run reports): a
-    /// unit's OWN callees (its INSIDE and OUT-OF edges, never who calls it)
-    /// held against the INSIDE and OUT-OF callees the index records for
+    /// The call-context rule (off in every run, so not in [`library`]'s
+    /// list, which a run reports): a unit's OWN callees (its INSIDE and
+    /// OUT-OF edges, not who calls it) held against the INSIDE and OUT-OF callees the index records for
     /// the matched print, by containment — as a tie-break, a support test
     /// or a relaxer of the node floor and the package cap.
     pub const CALL_CONTEXT: RuleSpec = RuleSpec::new(

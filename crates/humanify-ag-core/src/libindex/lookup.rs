@@ -1200,8 +1200,7 @@ pub struct CallContextRules {
 }
 
 impl CallContextRules {
-    /// The named settings the config key `library.lookup.call_context`
-    /// chooses from, in this order ("off" first: the default).
+    /// The named settings, in this order ("off" first: what runs use).
     pub const NAMES: [&'static str; 12] = [
         "off",
         "tie-break",
@@ -1338,7 +1337,8 @@ impl Default for LookupRules {
 }
 
 impl LookupRules {
-    /// The SHIPPED rules: what `[library.lookup]` defaults to — the
+    /// The SHIPPED rules: what every run uses (`[library.lookup] agreement`
+    /// may switch the claim rule) — the
     /// structural rule, the literal margin read by family. `Default` stays
     /// the engine's baseline (the agreement rule, margin by package), which
     /// the unit tests compare each rule against.

@@ -89,7 +89,7 @@ fn pipeline_command() -> clap::Command {
         .version(VERSION.as_str())
         .after_help(
             "A boolean's --no-<flag> turns it off (--no-split). The library tuning flags \
-             (--library-lookup-*, --library-discovery-*) are listed by --help. Every option is \
+             (--library-lookup-*) are listed by --help. Every option is \
              also a key of the --config file (humanify.example.toml); a flag that disagrees \
              with the file is refused. The API key is read from HUMANIFY_API_KEY in the \
              environment.",

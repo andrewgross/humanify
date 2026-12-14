@@ -114,6 +114,9 @@ the `[library.lookup]` and `[library.discovery]` defaults are the overnight
 campaign's MEASURED recommendation (experiments/106-matcher-hygiene, judged
 end to end on the campaign index in experiments/109-default-config), read
 from `LookupRules::recommended()` / `DiscoveryOptions::recommended()`.
+Only `[library.lookup] agreement` (the `library score --rule` choice) is
+still a key: the other `[library.lookup]`, `[library.lookup.targeted]` and
+`[library.discovery]` values below are compiled in and no longer settable.
 `LookupRules::default()` / `DiscoveryOptions::default()` stay the engine's
 baseline (the agreement rule, every guard off), which the unit tests compare
 each rule against. They change `names` (the default since exp171) and

@@ -160,7 +160,7 @@ pub fn discover(
             LibraryIndex::load(
                 crate::index_files::IndexDir::boxed(Path::new(dir)),
                 &recipe,
-                args.library.lookup.terser_slices,
+                humanify_ag_core::libindex::recipe::TerserSlices::Off,
             )
             .map_err(|why| VerbError::Index {
                 dir: dir.to_string(),

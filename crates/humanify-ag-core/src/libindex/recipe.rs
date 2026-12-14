@@ -369,8 +369,8 @@ pub fn choose_slice<'s>(
     })
 }
 
-/// Which slices a run reads beside the one [`choose_slice`] picked
-/// (`library.lookup.terser_slices`). Code minified by terser — a package's
+/// Which slices a run reads beside the one [`choose_slice`] picked (runs
+/// read none: `Off`). Code minified by terser — a package's
 /// own published `.min` dist, or a whole bundle re-minified — matches the
 /// terser-built rows far better than its bundler's slice, and the minifier
 /// verdict cannot tell terser from esbuild, so the slice choice cannot
