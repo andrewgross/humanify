@@ -20,7 +20,6 @@ fn the_persisted_stamps_keep_their_values() {
     assert_eq!(MATCH_KEY.version, 5); // Minifier style
 
     assert_eq!(STATEMENT.version, 3);
-    assert_eq!(KPI_STATEMENT.stamp(), "kpi-statement/2"); // the eval scorerVersion
     assert_eq!(LIBRARY_UNITS.stamp(), "units/4"); // The match key's v5 transforms
     assert_eq!(VENDOR_CONTENT.stamp(), "vendor-content-key/5"); // Likewise
     assert_eq!(LIBRARY_LITERALS_VERSION, 1);
@@ -31,13 +30,7 @@ fn the_persisted_stamps_keep_their_values() {
         .collect();
     assert_eq!(
         stamped,
-        [
-            "match-key",
-            "units",
-            "vendor-content-key",
-            "statement",
-            "kpi-statement"
-        ]
+        ["match-key", "units", "vendor-content-key", "statement"]
     );
 }
 

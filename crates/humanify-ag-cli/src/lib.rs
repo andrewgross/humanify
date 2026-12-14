@@ -11,9 +11,7 @@ pub mod failed_output;
 pub mod index_files;
 pub mod kill_switches;
 pub mod layout_stage;
-pub mod llm_sim;
 pub mod log;
-pub mod match_verb;
 pub mod output_tree;
 pub mod output_validation;
 pub mod pipeline_config;
@@ -74,8 +72,6 @@ mod kill_switches_test;
 mod launch_goldens_test;
 #[cfg(test)]
 mod library_config_test;
-#[cfg(test)]
-mod match_verb_test;
 #[cfg(test)]
 mod report_test;
 #[cfg(test)]

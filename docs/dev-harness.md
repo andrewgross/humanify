@@ -1,6 +1,8 @@
 # The dev harness: one Rust crate for every measurement (design)
 
-STATUS (2026-11-08): BUILT. Lanes L0-L5 landed it (exp191, exp195-exp199,
+STATUS: BUILT. The truth-layer builders (`library layers`, §1.6) were
+later deleted: the layers are frozen files the scorer reads.
+Earlier status (2026-11-08): BUILT. Lanes L0-L5 landed it (exp191, exp195-exp199,
 exp203); L5 deleted the TS / Python / sh harness after tag
 `experiments-code-final` and moved the committed data into `dev/` (§2.1). Two
 amendments the lanes made are binding over the text below: the eval KPI scorer

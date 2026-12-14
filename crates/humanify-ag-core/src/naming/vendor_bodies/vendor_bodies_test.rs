@@ -36,7 +36,6 @@ fn config() -> crate::naming::driver::NamingConfig {
         reconcile_prior_diff: true,
         naming_floor: true,
         naming_floor_sweep: true,
-        emit_rename_ledger: false,
         family_permute_disabled: false,
         params: humanify_ag_model::llm::CacheKeyParams {
             model: "m".into(),

@@ -220,10 +220,9 @@ pub fn statement_hash(stmt: &Value) -> String {
     statement_hash_in(&STATEMENT, stmt)
 }
 
-/// Hash one statement under a [`Walk::Statement`] form: [`STATEMENT`] (the
-/// split's identity, wrapper spelling unified) or
-/// [`super::forms::KPI_STATEMENT`] (the eval scorer's, spellings kept
-/// apart). The form's `transforms` are the only setting the walk reads.
+/// Hash one statement under a [`Walk::Statement`] form ([`STATEMENT`], the
+/// split's identity, or a variant of it). The form's `transforms` are the
+/// only setting the walk reads.
 pub fn statement_hash_in(form: &CanonicalForm, stmt: &Value) -> String {
     debug_assert!(
         form.walk == Walk::Statement,

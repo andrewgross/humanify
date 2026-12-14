@@ -141,31 +141,13 @@
     },
     {
       "file": "crates/humanify-ag-cli/src/main.rs",
-      "scope": "format_verb",
-      "construct": "fs",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/main.rs",
       "scope": "run_detect",
       "construct": "fs",
       "role": "shell"
     },
     {
       "file": "crates/humanify-ag-cli/src/main.rs",
-      "scope": "run_unpack",
-      "construct": "fs",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/main.rs",
       "scope": "format_check_verb",
-      "construct": "process",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/main.rs",
-      "scope": "format_verb",
       "construct": "process",
       "role": "shell"
     },
@@ -189,12 +171,6 @@
     },
     {
       "file": "crates/humanify-ag-cli/src/main.rs",
-      "scope": "format_verb",
-      "construct": "stdio",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/main.rs",
       "scope": "main",
       "construct": "stdio",
       "role": "shell"
@@ -202,48 +178,6 @@
     {
       "file": "crates/humanify-ag-cli/src/main.rs",
       "scope": "run_detect",
-      "construct": "stdio",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/main.rs",
-      "scope": "run_unpack",
-      "construct": "stdio",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/match_verb.rs",
-      "scope": "match_dump",
-      "construct": "env",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/match_verb.rs",
-      "scope": "match_dump",
-      "construct": "fs",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/match_verb.rs",
-      "scope": "read_text",
-      "construct": "fs",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/match_verb.rs",
-      "scope": "run_match",
-      "construct": "fs",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/match_verb.rs",
-      "scope": "match_dump",
-      "construct": "process",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/match_verb.rs",
-      "scope": "run_match",
       "construct": "stdio",
       "role": "shell"
     },
@@ -351,12 +285,6 @@
     },
     {
       "file": "crates/humanify-ag-cli/src/unified.rs",
-      "scope": "run_pipeline",
-      "construct": "fs",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/unified.rs",
       "scope": "type SharedFile",
       "construct": "fs",
       "role": "shell"
@@ -424,12 +352,6 @@
     {
       "file": "crates/humanify-ag-cli/src/writers.rs",
       "scope": "write_creating_parent",
-      "construct": "fs",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/writers.rs",
-      "scope": "write_rename_ledger",
       "construct": "fs",
       "role": "shell"
     },

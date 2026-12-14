@@ -322,10 +322,8 @@ output, because they run once the tree looks finished:
 
 After those, the run's REPORTS are written, in this order: `--diagnostics`
 (the naming report with the split's placement trail after the strategy
-trail), `--stats-json`, `--dump-artifacts`, `--rename-ledger`. They observe
-decisions already made — except `--rename-ledger`, which is NOT inert: it
-gates the family permute off (plugin.ts `finalizeWithFamilyPermute`), so a
-ledger run ships a different tree. (`humanify_ag_cli::unified::RunReports`, the
+trail), `--stats-json`, `--dump-artifacts`. They observe decisions already
+made. (`humanify_ag_cli::unified::RunReports`, the
 dump's records in `humanify_ag_core::artifact_dump`, written through the
 shell's `humanify_ag_cli::writers::DumpDir`.)
 
@@ -336,10 +334,8 @@ Stages 4, 5, 7, 8, 12 and all three post-placement passes. In particular:
 - **Matching (8) was folded into "naming".** It is a separate question with its
   own failure modes: naming decides what a thing should be called, matching
   decides whether it is the same thing as last release. Most cross-version
-  noise is a matching failure, not a naming one. Stage 8 has its own
-  inspection verb since exp092: `humanify-ag match` runs the stage cold (no
-  LLM path exists in it) and dumps every per-function/per-statement
-  decision — the ground-truth harness's instrument.
+  noise is a matching failure, not a naming one. `cargo dev match score`
+  judges the stage's decisions from a run's layout record.
 - **Vendor (5) was absent entirely** — the rule-8 blind spot.
 - **Carry (post-placement) was absent**, and it is the only stage whose output
   is consumed by a _future_ run.

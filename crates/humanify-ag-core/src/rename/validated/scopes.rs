@@ -254,7 +254,7 @@ pub struct BabelBinding {
     /// `binding.constantViolations`, in Babel's order.
     pub violations: Vec<Site>,
     /// Per violation (parallel to `violations`), the identifier spans of
-    /// THIS binding it writes (the rename ledger's write occurrences).
+    /// THIS binding it writes.
     pub violation_targets: Vec<Vec<Span>>,
     /// The export declaration (`export var/let/const/function/class`,
     /// `export default function/class`) that is an ancestor-or-self of

@@ -254,7 +254,7 @@ const VERBS: &[Verb] = &[
     Verb {
         words: &["library", "npm"],
         usage: "library npm <corpus> [--npm-registry DIR] [--npm-bundled DIR] [--packages a,b] [--jobs N]",
-        proves: "the npm caches the truth layers read hold every manifest and license collection the corpus needs (resumable: a cached file is never fetched again)",
+        proves: "the npm caches the scorer reads hold every manifest and license collection the corpus needs (resumable: a cached file is never fetched again)",
         cannot_prove: "that the registry still answers as it did when a layer was frozen",
         settings: &[
             "libscore.bundled",
@@ -301,21 +301,6 @@ const VERBS: &[Verb] = &[
         run: |_, parsed| library_corpus(parsed),
     },
     Verb {
-        words: &["library", "layers"],
-        usage: "library layers <corpus> --out DIR [--layers a,b] [--units L,...] [--index DIR] [--data-root DIR]",
-        proves: "re-freezing a corpus's truth layers reproduces every committed layer sha",
-        cannot_prove: "that a layer's rule is the right rule",
-        settings: &[
-            "libscore.data_root",
-            "libscore.index",
-            "libscore.layers",
-            "libscore.units",
-            "run.out",
-        ],
-        footprint: LIGHT,
-        run: |_, parsed| library_layers(parsed),
-    },
-    Verb {
         words: &["index", "build"],
         usage: "index build <spec> --registry D --store D --index-work D --index-out D [--chunks N] [--index-jobs N] [--merge-jobs N]",
         proves: "a library index built from a committed spec, chunked, with one merge",
@@ -346,7 +331,7 @@ const VERBS: &[Verb] = &[
     Verb {
         words: &["build-bin"],
         usage: "build-bin [<checkout-dir> | <ref>] [--workdir D]",
-        proves: "which binary a checkout or a commit builds: its path, sha256, build commit and dirt (the package and binary name read from THAT commit; a ref is built in a detached worktree under <workdir>/build-bin, refused before the cutover)",
+        proves: "which binary a checkout or a commit builds: its path, sha256, build commit and dirt (the package and binary name read from THAT commit; a ref is built in a detached worktree under <workdir>/build-bin, refused when it has no crates/humanify-ag-cli)",
         cannot_prove: "anything about what the binary does",
         settings: &["run.workdir"],
         footprint: Footprint {
@@ -864,32 +849,6 @@ fn library_corpus(parsed: &settings::Parsed) -> (u8, String, String) {
     }
 }
 
-fn refrozen_line(r: &crate::library::layers::Refrozen) -> String {
-    if !r.committed {
-        return format!(
-            "{:12} {} entries built; no committed manifest (a NEW layer: review, then commit its manifest)\n",
-            r.kind.prefix(),
-            r.entries
-        );
-    }
-    format!(
-        "{:12} {}/{} entries reproduce the committed sha; manifest {}{}\n",
-        r.kind.prefix(),
-        r.same,
-        r.entries,
-        if r.manifest_same {
-            "identical"
-        } else {
-            "DIFFERS"
-        },
-        if r.differ.is_empty() {
-            String::new()
-        } else {
-            format!("; differ: {}", r.differ.join(" "))
-        }
-    )
-}
-
 fn library_corpus_build(parsed: &settings::Parsed, name: &str) -> (u8, String, String) {
     use crate::library::{corpus_build, freeze};
     let root = parsed.settings.text("run.out").unwrap_or_else(|| {
@@ -909,53 +868,6 @@ fn library_corpus_build(parsed: &settings::Parsed, name: &str) -> (u8, String, S
         ),
         Err(e) => (2, String::new(), format!("{e}\n")),
     }
-}
-
-fn library_layers(parsed: &settings::Parsed) -> (u8, String, String) {
-    use crate::library::{corpus::Corpus, layers};
-    let usage = "usage: humanify-ag-dev library layers <corpus> --out DIR [--layers a,b] [--units L,...] [--index DIR] [--data-root DIR]\n";
-    let ([name], Some(out)) = (
-        parsed.positionals.as_slice(),
-        parsed.settings.text("run.out"),
-    ) else {
-        return (2, String::new(), usage.into());
-    };
-    let repo = crate::paths::repo_root();
-    let corpus = match Corpus::open(
-        &repo,
-        name,
-        parsed.settings.text("libscore.data_root").as_deref(),
-    ) {
-        Ok(c) => c,
-        Err(e) => return (2, String::new(), format!("{e}\n")),
-    };
-    let want = parsed.settings.list("libscore.layers");
-    let opts = layers::Options {
-        units: parsed.settings.list("libscore.units"),
-        index: parsed
-            .settings
-            .text("libscore.index")
-            .map(std::path::PathBuf::from),
-    };
-    let plan = match layers::plan(want.as_deref()) {
-        Ok(p) => p,
-        Err(e) => return (2, String::new(), format!("{e}\n")),
-    };
-    let mut text = String::new();
-    let mut ok = true;
-    for kind in plan {
-        match layers::refreeze(&corpus, kind, std::path::Path::new(&out), &opts) {
-            Ok(r) => {
-                ok &= r.differ.is_empty() && r.manifest_same;
-                text.push_str(&refrozen_line(&r));
-            }
-            Err(e) => {
-                ok = false;
-                text.push_str(&format!("{:12} FAILED: {e}\n", kind.prefix()));
-            }
-        }
-    }
-    (if ok { 0 } else { 1 }, text, String::new())
 }
 
 fn build_bin(parsed: &settings::Parsed) -> (u8, String, String) {

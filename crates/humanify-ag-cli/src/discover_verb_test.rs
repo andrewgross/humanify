@@ -183,12 +183,8 @@ fn a_bad_setting_or_an_unreadable_index_fails_the_verb() {
         discover(&code, None, &args(None)).is_ok(),
         "no index: evidence seeds only"
     );
-    // The lab knobs are config keys, refused like any other.
-    let bad = ConfigFile::check("cfg.toml", "[library.lookup]\ncover = 1.5\n").expect_err("x");
-    assert_eq!(
-        bad,
-        ["cfg.toml: library.lookup.cover = 1.5 is outside 0..1"]
-    );
+    // A retired tuning key is refused like any unknown key.
+    assert!(ConfigFile::check("cfg.toml", "[library.lookup]\ncover = 0.5\n").is_err());
     assert!(crate::discover_verb::library_settings(Some("/nonexistent/c.toml")).is_err());
 }
 
@@ -203,7 +199,7 @@ fn the_default_settings_are_the_shipped_recommendation() {
         format!("{:?}", LookupRules::recommended())
     );
     assert_eq!(
-        format!("{:?}", l.discovery_options()),
+        format!("{:?}", l.discovery_request(None).options),
         format!("{:?}", DiscoveryOptions::recommended())
     );
     let ours = l.discovery_request(Some(&ix)).lookup().expect("an index");

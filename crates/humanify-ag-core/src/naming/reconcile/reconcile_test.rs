@@ -161,7 +161,6 @@ fn the_pre_split_step_diffs_through_the_injected_differ() {
             differ: &failing,
         },
         crate::trail::StrategyTrail::default(),
-        None,
         &[],
     );
     match result {

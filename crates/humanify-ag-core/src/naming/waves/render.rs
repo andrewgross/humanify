@@ -246,9 +246,7 @@ pub fn render_program_with(
     view.pretty(Span::new(0, view.text.len() as u32), &edits, true)
 }
 
-/// The whole-text edit list [`render_program_with`] applies — the one
-/// list the rename ledger partitions (`rename::validated::ledger`), so a
-/// ledger replay is the render.
+/// The whole-text edit list [`render_program_with`] applies.
 pub fn program_edits(
     semantic: &Semantic<'_>,
     state: &RenameState,

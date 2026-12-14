@@ -15,7 +15,6 @@
 
 pub mod bun;
 pub mod chunk_link;
-pub mod gate;
 pub mod input;
 pub mod webcrack;
 

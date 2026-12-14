@@ -4,11 +4,10 @@
 //! - the PIPELINE program (`humanify-ag <input> [options]`) — the surface the
 //!   harness drives, declared for clap in `humanify_ag_cli::surface` (usage
 //!   errors exit 1 there);
-//! - the stage VERBS below (`detect`, `unpack`, `discover`, `format`,
-//!   `format-check`, `match`) — one pipeline stage run on its own, for
-//!   inspection and for the gate (`format-check` replays the committed
-//!   formatter goldens, test/parity/format-goldens.json — the formatter's
-//!   frozen spec; `match` is the ground-truth harness's instrument). Parsed
+//! - the stage VERBS below (`detect`, `discover`, `format-check`) — one
+//!   pipeline stage run on its own, for inspection and for the gate
+//!   (`format-check` replays the committed formatter goldens,
+//!   test/parity/format-goldens.json — the formatter's frozen spec). Parsed
 //!   by clap too, as their own command. `argv[1]` naming a verb selects
 //!   the verbs; anything else is the pipeline's (so an input file literally named like a verb must be
 //!   passed as `./<name>`).
@@ -27,7 +26,6 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use clap::Parser;
-use humanify_ag_cli::match_verb::VerbError;
 
 #[derive(Parser)]
 #[command(
@@ -73,55 +71,6 @@ enum Command {
         #[arg(long)]
         split_method: bool,
     },
-    /// WPB.2's unpack stage: detect the bundler, select the unpack adapter
-    /// and write its tree (bun and esbuild: vendor/*.js + runtime.js +
-    /// vendor/_bun-modules.json — one shared vendor-extraction flow;
-    /// webcrack: the subprocess shim; passthrough: index.js). Prints one
-    /// summary line.
-    Unpack {
-        /// The bundle (read as UTF-8, invalid bytes replaced).
-        input: String,
-        /// The output directory.
-        out_dir: String,
-        /// The prior release's humanified.js (`--prior-version`): its tree's
-        /// vendor manifest feeds carry-over names and the manifest order.
-        #[arg(long)]
-        prior_version: Option<String>,
-        /// Replay the vendor LLM namer from this cache dir (read-only;
-        /// misses fail the batch). Without it the LLM pass is skipped.
-        #[arg(long)]
-        llm_cache: Option<String>,
-        /// The vendor namer's model — part of the cache key, so it must
-        /// match the cache being replayed (the eval's local model is
-        /// `openai/gpt-oss-20b`). One default with the pipeline's
-        /// (`humanify_ag_cli::config::DEFAULT_MODEL`).
-        #[arg(long, default_value = humanify_ag_cli::config::DEFAULT_MODEL)]
-        model: String,
-        /// Reasoning effort sent with the vendor namer's requests (part of
-        /// the cache key too; the eval runs `low`). Unset, like the
-        /// pipeline's: the server's default.
-        #[arg(long, value_enum)]
-        reasoning_effort: Option<humanify_ag_cli::config::ReasoningEffort>,
-        #[arg(long)]
-        max_tokens: Option<u64>,
-        /// Write the vendor LLM batches (keys, evidence, proposals) + stats
-        /// as JSON here (the TS probe's `.llm.json` shape).
-        #[arg(long)]
-        llm_log: Option<String>,
-        /// Write the extracted modules in BUNDLE order ({factoryVar,
-        /// fileName, runtimeIdentifier}) as JSON here.
-        #[arg(long)]
-        bundle_order: Option<String>,
-        /// Write the content carry (finding #90) as JSON here: candidates,
-        /// prior leftovers, every carried module with its score, and the
-        /// declared-identity carries (finding #95) with their keys.
-        #[arg(long)]
-        carries: Option<String>,
-        /// The webcrack shim script (tools/webcrack-shim.ts), run with
-        /// `npx tsx` from its repo root; required for webpack/browserify.
-        #[arg(long)]
-        webcrack_shim: Option<String>,
-    },
     /// Library discovery on its own (exp096's library-matching score):
     /// detect → the unpack adapter (no namer, no prior, scratch dir) with
     /// discovery on → the `libraryDiscovery` report as JSON, every claimed
@@ -160,24 +109,6 @@ enum Command {
         #[arg(long)]
         out: Option<String>,
     },
-    /// WP5.6's native formatter (`core::format`): the stage-6 beautify of
-    /// one file — Babel's `transform()` with the four stage-6 plugins and
-    /// `@babel/generator` (retainLines off, comments off), byte for byte.
-    Format {
-        /// The file to format (read as UTF-8, invalid bytes replaced).
-        input: String,
-        /// Write here instead of stdout.
-        #[arg(short = 'o', long)]
-        out: Option<String>,
-        /// Print only (`transformWithPlugins(code, [])`): the G1 leg.
-        #[arg(long, default_value_t = false)]
-        no_transforms: bool,
-        /// Plant a perturbation (gate red runs): `drop:<visitor>` (a
-        /// visitor's node type or plugin name), `requeue-reversed`,
-        /// `rust-number-format`.
-        #[arg(long)]
-        plant: Option<String>,
-    },
     /// The formatter's golden check: every case of a goldens file (the
     /// committed test/parity/format-goldens.json — the formatter's frozen
     /// spec, captured from the TS beautifier — or a fuzz corpus of the same
@@ -189,43 +120,11 @@ enum Command {
         /// Print at most this many differing cases.
         #[arg(long, default_value_t = 10)]
         show: usize,
-        /// Plant a perturbation (as `format --plant`) on the stage-6 legs.
+        /// Plant a perturbation on the stage-6 legs (gate red runs):
+        /// `drop:<visitor>` (a visitor's node type or plugin name),
+        /// `requeue-reversed`, `rust-number-format`.
         #[arg(long)]
         plant: Option<String>,
-    },
-    /// The matching stage run on its own (detect → unpack → format →
-    /// graph → matching, then STOP before naming): every per-function and
-    /// per-statement decision — matched-to-which, the tier that resolved
-    /// it, the close tier's score, or unmatched — as one deterministic
-    /// JSON dump. Fully cold: no LLM path exists in this verb. The
-    /// ground-truth harness's instrument (experiments/092).
-    Match {
-        /// The new version's file — minified or bundled, as the pipeline
-        /// takes it.
-        input: String,
-        /// The prior release's (humanified) text, as `--prior-version`.
-        #[arg(long)]
-        prior_version: String,
-        /// Write the dump here instead of stdout.
-        #[arg(short = 'o', long)]
-        out: Option<String>,
-        /// Force the bundler type (as the pipeline's flag).
-        #[arg(long)]
-        bundler: Option<String>,
-        /// Force the minifier type (as the pipeline's flag).
-        #[arg(long)]
-        minifier: Option<String>,
-        /// Where the unpack adapter writes its tree; default a temp dir
-        /// that is removed afterwards.
-        #[arg(long)]
-        work_dir: Option<String>,
-        /// Keep the work dir even when it was a default temp dir.
-        #[arg(long, default_value_t = false)]
-        keep_work_dir: bool,
-        /// The webcrack shim script (tools/webcrack-shim.ts), required
-        /// to unpack webpack/browserify bundles.
-        #[arg(long)]
-        webcrack_shim: Option<String>,
     },
 }
 
@@ -252,39 +151,6 @@ fn main() {
             toolchain,
             split_method,
         }) => run_detect(&input, perf_trace.as_deref(), toolchain, split_method),
-        Some(Command::Unpack {
-            input,
-            out_dir,
-            prior_version,
-            llm_cache,
-            model,
-            reasoning_effort,
-            max_tokens,
-            llm_log,
-            bundle_order,
-            carries,
-            webcrack_shim,
-        }) => {
-            let args = UnpackArgs {
-                prior_version,
-                llm_cache,
-                key_params: humanify_ag_model::llm::CacheKeyParams {
-                    model,
-                    // Always a literal 0.
-                    temperature: Some(0.0),
-                    max_tokens,
-                    reasoning_effort: reasoning_effort.map(|e| e.name().to_string()),
-                },
-                llm_log,
-                bundle_order,
-                carries,
-                webcrack_shim,
-            };
-            if let Err(e) = run_unpack(&input, &out_dir, args) {
-                eprintln!("ERROR: {e}");
-                std::process::exit(1);
-            }
-        }
         Some(Command::Discover {
             input,
             library_index,
@@ -319,243 +185,16 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Some(Command::Format {
-            input,
-            out,
-            no_transforms,
-            plant,
-        }) => format_verb(&input, out.as_deref(), no_transforms, plant.as_deref()),
         Some(Command::FormatCheck {
             goldens,
             show,
             plant,
         }) => format_check_verb(&goldens, show, plant.as_deref()),
-        Some(Command::Match {
-            input,
-            prior_version,
-            out,
-            bundler,
-            minifier,
-            work_dir,
-            keep_work_dir,
-            webcrack_shim,
-        }) => {
-            let args = humanify_ag_cli::match_verb::MatchVerbArgs {
-                input: &input,
-                prior_version: &prior_version,
-                bundler: bundler.as_deref(),
-                minifier: minifier.as_deref(),
-                webcrack_shim: webcrack_shim.as_deref(),
-                work_dir: work_dir.as_deref(),
-                keep_work_dir,
-            };
-            if let Err(e) = humanify_ag_cli::match_verb::run_match(&args, out.as_deref()) {
-                eprintln!("ERROR: {e}");
-                std::process::exit(1);
-            }
-        }
         None => {
             // No subcommand: print help.
             Cli::command().print_help().expect("help should print");
         }
     }
-}
-
-/// The webcrack shim for a `--webcrack-shim <script>` flag (the one owner:
-/// `humanify_ag_cli::unminify::webcrack_shim`).
-fn webcrack_shim(script: &str) -> humanify_ag_cli::webcrack::WebcrackShim {
-    humanify_ag_cli::unminify::webcrack_shim(std::path::Path::new(script))
-}
-
-/// `humanify-ag unpack`'s flags beyond the two paths.
-struct UnpackArgs {
-    prior_version: Option<String>,
-    llm_cache: Option<String>,
-    key_params: humanify_ag_model::llm::CacheKeyParams,
-    llm_log: Option<String>,
-    bundle_order: Option<String>,
-    carries: Option<String>,
-    webcrack_shim: Option<String>,
-}
-
-/// `humanify-ag unpack`: detect, select the adapter, write its tree, print a
-/// summary line (+ the LLM cache counts when replaying).
-fn run_unpack(input: &str, out_dir: &str, args: UnpackArgs) -> Result<(), VerbError> {
-    use humanify_ag_core::modules::vendor_names::{ProviderVendorNamer, VendorNamer};
-    use humanify_ag_core::unpack::{AdapterOutcome, AdapterRun, gate, run_adapter};
-    use std::path::Path;
-
-    let code = humanify_ag_core::unpack::input::read_input(
-        Path::new(input),
-        &humanify_ag_cli::output_tree::Disk,
-    )
-    .map_err(VerbError::Input)?
-    .text;
-    let out = Path::new(out_dir);
-    let toolchain = humanify_ag_core::toolchain::resolve_toolchain(
-        &humanify_ag_core::detect::detect_bundle(&code),
-        None,
-        None,
-    );
-    let adapter = toolchain.unpack.piece;
-    let shim = args.webcrack_shim.as_deref().map(webcrack_shim);
-    let client = args.llm_cache.as_ref().map(|dir| {
-        humanify_ag_llm::LlmClient::replay_only(Path::new(dir), args.key_params.clone())
-    });
-    // The unpack subcommand records no dump: an off log retains nothing
-    // per dispatch.
-    let mut vendor_log = humanify_ag_core::artifact_dump::DispatchLog::off(args.key_params.clone());
-    let mut provider_namer = client
-        .as_ref()
-        .map(|c| ProviderVendorNamer::new(c, &mut vendor_log));
-    let mut recording = provider_namer.as_mut().map(|n| gate::RecordingNamer {
-        inner: n as &mut dyn VendorNamer,
-        batches: Vec::new(),
-    });
-    let prior = match args.prior_version.as_deref() {
-        // The verb reads the prior's vendor record only, not its text.
-        Some(p) => {
-            humanify_ag_cli::prior_tree::load_prior_tree(Path::new(p), String::new())?.vendor
-        }
-        None => None,
-    };
-    // The one dispatch site (`unpack::run_adapter`): every adapter gets
-    // the namer, the prior and the shim, and takes what it uses.
-    let mut tree = humanify_ag_cli::output_tree::tree_for(out);
-    let outcome = run_adapter(
-        adapter,
-        toolchain.layout.piece,
-        &code,
-        &mut tree,
-        AdapterRun {
-            interop: toolchain.interop.piece,
-            module_wrappers: toolchain.module_wrappers.piece,
-            module_identity: toolchain.module_identity.piece,
-            namer: recording.as_mut().map(|n| n as &mut dyn VendorNamer),
-            prior,
-            manifest_prior_order_disabled: false,
-            webcrack_shim: shim
-                .as_ref()
-                .map(|s| s as &dyn humanify_ag_core::unpack::webcrack::ExternalUnpacker),
-            library_discovery: None,
-        },
-    );
-    // What the adapter put in the tree is written whether or not it
-    // finished, as it was when the adapter wrote as it went.
-    humanify_ag_cli::output_tree::write_tree(&tree)?;
-    drop(tree);
-    let outcome = match outcome? {
-        AdapterOutcome::VendorRecord(outcome) => outcome,
-        AdapterOutcome::Files { result, .. } => {
-            println!(
-                "unpack: adapter={} files={}",
-                adapter.name(),
-                result.files.len()
-            );
-            return Ok(());
-        }
-    };
-    let mut sources: Vec<(String, usize)> = Vec::new();
-    // How THIS run named each module (a carry counts as carry-over) — the
-    // run-state source, not the manifest's origin label.
-    for f in outcome.manifest.iter().flat_map(|m| &m.factories) {
-        let source = f.run_source.as_str();
-        match sources.iter_mut().find(|(k, _)| k == source) {
-            Some((_, n)) => *n += 1,
-            None => sources.push((source.to_string(), 1)),
-        }
-    }
-    sources.sort();
-    let captures: usize = outcome
-        .manifest
-        .iter()
-        .flat_map(|m| &m.factories)
-        .map(|f| f.captures.len())
-        .sum();
-    println!(
-        "unpack: adapter={} files={} sources={} llm-renamed={}{}{}{} kept-in-app={} captures={}",
-        adapter.name(),
-        outcome.result.files.len(),
-        sources
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(","),
-        outcome.llm_renamed,
-        outcome
-            .rekey
-            .map(|r| format!(
-                " rekeyed-by-content={}/{} groups={}",
-                r.factories_joined, r.prior_entries, r.groups_joined
-            ))
-            .unwrap_or_default(),
-        outcome
-            .declared_carry
-            .as_ref()
-            .map(|c| format!(" declared-carried={}", c.len()))
-            .unwrap_or_default(),
-        outcome
-            .content_carry
-            .as_ref()
-            .map(|r| format!(
-                " content-carried={}/{} leftovers={}",
-                r.carries.len(),
-                r.candidates,
-                r.leftovers
-            ))
-            .unwrap_or_default(),
-        outcome.kept_in_app,
-        captures,
-    );
-    if let (Some(path), Some(report)) = (&args.carries, &outcome.content_carry) {
-        let json = serde_json::json!({
-            "candidates": report.candidates,
-            "leftovers": report.leftovers,
-            "carries": report.carries,
-            "declaredCarries": outcome.declared_carry.as_deref().unwrap_or_default(),
-        });
-        std::fs::write(
-            path,
-            serde_json::to_string_pretty(&json).expect("json") + "\n",
-        )
-        .map_err(|e| VerbError::Write(path.clone(), e))?;
-    }
-    if let Some(path) = &args.bundle_order {
-        let json = serde_json::to_string_pretty(&outcome.bundle_order).expect("json");
-        std::fs::write(
-            path,
-            json + "
-",
-        )
-        .map_err(|e| VerbError::Write(path.clone(), e))?;
-    }
-    let batches = recording.map(|r| r.batches).unwrap_or_default();
-    let stats = provider_namer.map(|n| n.stats).unwrap_or_default();
-    let cache = client.as_ref().and_then(|c| c.cache_stats());
-    if let Some(cache) = &cache {
-        println!(
-            "llm-cache hits: {} misses: {} writes: {}",
-            cache.hits, cache.misses, cache.writes
-        );
-    }
-    if let Some(path) = &args.llm_log {
-        let log = serde_json::json!({
-            "stats": {
-                "named": stats.named,
-                "declined": stats.declined,
-                "echoed": stats.echoed,
-                "batchesFailed": stats.batches_failed,
-            },
-            "cache": cache.map(|c| serde_json::json!({"hits": c.hits, "misses": c.misses})),
-            "batches": batches,
-        });
-        std::fs::write(
-            path,
-            serde_json::to_string_pretty(&log).expect("json") + "\n",
-        )
-        .map_err(|e| VerbError::Write(path.clone(), e))?;
-    }
-    Ok(())
 }
 
 /// `humanify-ag detect`: read the input as the pipeline does (lossy UTF-8,
@@ -639,54 +278,6 @@ fn toolchain_line(verdict: &humanify_ag_model::detection::BundlerDetectionResult
     .expect("a record serializes")
 }
 
-/// `humanify-ag format`: the native formatter on one file.
-fn format_verb(input: &str, out: Option<&str>, no_transforms: bool, plant: Option<&str>) {
-    use humanify_ag_core::format::{FormatOptions, Plant, Plugins, format};
-    let bytes = match std::fs::read(input) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("ERROR: cannot read {input}: {e}");
-            std::process::exit(1);
-        }
-    };
-    let code = String::from_utf8_lossy(&bytes);
-    let plant = match plant.map(Plant::parse) {
-        None => None,
-        Some(Ok(p)) => Some(p),
-        Some(Err(e)) => {
-            eprintln!("ERROR: {e}");
-            std::process::exit(2);
-        }
-    };
-    let opts = FormatOptions {
-        plugins: if no_transforms {
-            Plugins::NONE
-        } else {
-            Plugins::STAGE6
-        },
-        plant,
-        label_names: false,
-    };
-    let text = match format(&code, &opts) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("ERROR: {input}: {e}");
-            std::process::exit(1);
-        }
-    };
-    let written = match out {
-        Some(path) => std::fs::write(path, text.as_bytes()),
-        None => {
-            use std::io::Write;
-            std::io::stdout().write_all(text.as_bytes())
-        }
-    };
-    if let Err(e) = written {
-        eprintln!("ERROR: write: {e}");
-        std::process::exit(1);
-    }
-}
-
 /// `humanify-ag format-check`: a goldens file against the formatter.
 fn format_check_verb(path: &str, show: usize, plant: Option<&str>) {
     use humanify_ag_core::format::{FormatOptions, Plant, Plugins, format};
@@ -764,21 +355,6 @@ mod verb_parse_test {
         assert!(
             Cli::try_parse_from(["humanify-ag", "detect", "in.js", "--perf-trace", "p"]).is_ok()
         );
-        assert!(
-            Cli::try_parse_from(["humanify-ag", "unpack", "in", "out", "--bundle-order", "i"])
-                .is_ok()
-        );
-        assert!(
-            Cli::try_parse_from([
-                "humanify-ag",
-                "match",
-                "in",
-                "--prior-version",
-                "p",
-                "--sequential"
-            ])
-            .is_err()
-        );
     }
 
     /// The index builder is the `index` subcommand of the one
@@ -838,37 +414,3 @@ mod verb_parse_test {
 #[cfg(test)]
 #[path = "allocator_test.rs"]
 mod allocator_test;
-
-#[cfg(test)]
-mod help_golden_test {
-    use super::Cli;
-
-    /// The match verb's rendered help, pinned by a golden generated
-    /// deliberately with `humanify-ag match --help > test/golden/help/match.txt`
-    /// (the pipeline's help golden is pinned by surface_test; the clap
-    /// verbs had no help pin — the instrument's surface is a contract
-    /// with the ground-truth harness, so it is pinned from the first day).
-    #[test]
-    fn match_help_matches_the_golden() {
-        use clap::CommandFactory;
-        let mut cmd = Cli::command()
-            .find_subcommand("match")
-            .expect("the match verb exists")
-            .clone();
-        // Rendered through the parent (as `humanify-ag match --help` prints
-        // it), not standalone: the usage line carries the bin name.
-        cmd = cmd.bin_name("humanify-ag match");
-        let help = cmd.render_help().to_string();
-        let golden = std::fs::read_to_string(format!(
-            "{}/../../test/golden/help/match.txt",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .expect("the committed golden");
-        assert_eq!(
-            help.trim_end(),
-            golden.trim_end(),
-            "help for match (regenerate the golden with \
-             `humanify-ag match --help > test/golden/help/match.txt` after a deliberate change)"
-        );
-    }
-}

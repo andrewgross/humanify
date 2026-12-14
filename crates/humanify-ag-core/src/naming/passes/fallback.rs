@@ -188,7 +188,7 @@ impl Shapes {
             shape.push('\n');
             shape.push_str(&blinded(semantic.source_text(), write.span, names));
         }
-        let hash = crate::rename::validated::ledger::sha256_hex(&shape);
+        let hash = humanify_ag_model::hash_keys::sha256_hex(&shape);
         hash[..4].to_string()
     }
 }

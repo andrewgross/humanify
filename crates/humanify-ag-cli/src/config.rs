@@ -304,8 +304,7 @@ pub enum Unnamed {
 }
 
 /// The ONE library decision (config sweep step 6): what matching does, the
-/// index, what unnamed library code gets, and the lookup's and
-/// discovery's tunables.
+/// index, what unnamed library code gets, and the lookup's tunables.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Library {
@@ -333,7 +332,6 @@ pub struct Library {
     /// own code. They claim nothing.
     pub own_packages: Vec<String>,
     pub lookup: LibraryLookup,
-    pub discovery: LibraryDiscovery,
 }
 
 impl Library {
@@ -342,60 +340,12 @@ impl Library {
         self.unnamed == Unnamed::Leave
     }
 
-    /// The lookup's rules.
+    /// The lookup's rules: the shipped recommendation with the run's
+    /// claim rule.
     pub fn rules(&self) -> humanify_ag_core::libindex::lookup::LookupRules {
-        let l = &self.lookup;
         humanify_ag_core::libindex::lookup::LookupRules {
-            min_nodes: l.min_nodes,
-            min_content: l.min_content,
-            min_function_content: l.min_function_content,
-            cover: l.cover,
-            max_packages: l.max_packages,
-            support: l.support,
-            strong: l.strong,
-            specificity: l.specificity,
-            agreement: l.agreement,
-            min_literals: l.min_literals,
-            literal_score: l.literal_score,
-            literal_cover: l.literal_cover,
-            literal_margin: l.literal_margin,
-            literal_margin_by_family: l.literal_margin_by_family,
-            max_packages_by_family: l.max_packages_by_family,
-            call_context: l.call_context,
-        }
-    }
-
-    /// The fixpoint's tunables.
-    pub fn discovery_options(&self) -> humanify_ag_core::libdetect::discovery::DiscoveryOptions {
-        let d = &self.discovery;
-        humanify_ag_core::libdetect::discovery::DiscoveryOptions {
-            closure_floor: d.closure_floor,
-            queue_cap: d.queue_cap_bytes,
-            max_rounds: d.max_rounds,
-            veto_support: d.veto_support,
-            evidence_conflict: d.evidence_conflict,
-            literal_conflict: d.literal_conflict,
-            contested_cover: d.contested_cover,
-            banner_names: d.banner_names,
-            helper_families: d.helper_families,
-            helper_prints: d.helper_prints,
-            payload_min_bytes: d.payload_min_bytes,
-            specific_rivals: d.specific_rivals,
-            derived_families: d.derived_families,
-            context_presence: d.context_presence,
-            context_presence_slack: d.context_presence_slack,
-            shadow_ties: d.shadow_ties,
-            presence_fence: d.presence_fence,
-            declared_max_bytes: d.declared_max_bytes,
-            copy_presence: d.copy_presence,
-            copy_presence_factor: d.copy_presence_factor,
-            copy_presence_origin: d.copy_presence_origin,
-            copy_presence_own: d.copy_presence_own,
-            factory_bodies: d.factory_bodies,
-            factory_tie_fence: d.factory_tie_fence,
-            factory_whole_seed: d.factory_whole_seed,
-            factory_whole_cover: d.factory_whole_cover,
-            factory_banner_index: d.factory_banner_index,
+            agreement: self.lookup.agreement,
+            ..humanify_ag_core::libindex::lookup::LookupRules::recommended()
         }
     }
 
@@ -412,8 +362,8 @@ impl Library {
             list_units: self.report_units || self.matching == LibraryMatching::Names,
             index,
             rules: Some(self.rules()),
-            targeted: Some((self.lookup.targeted_min_nodes, self.lookup.targeted_support)),
-            options: self.discovery_options(),
+            targeted: None,
+            options: humanify_ag_core::libdetect::discovery::DiscoveryOptions::recommended(),
             unit_prints: false,
             call_context: false,
             placement_groups: self.matching == LibraryMatching::Names,
@@ -488,115 +438,12 @@ impl Library {
     }
 }
 
-/// `[library.lookup]` + `[library.lookup.targeted]`.
+/// `[library.lookup]`.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryLookup {
-    pub min_nodes: u32,
-    pub min_content: u32,
-    pub min_function_content: u32,
-    pub cover: f64,
-    pub max_packages: usize,
-    pub support: usize,
-    pub strong: u32,
-    pub specificity: Option<(u64, u64)>,
+    /// Require the literal rule to agree; false = the structural rule.
     pub agreement: bool,
-    pub min_literals: usize,
-    pub literal_score: f64,
-    pub literal_cover: f64,
-    pub literal_margin: f64,
-    pub literal_margin_by_family: bool,
-    pub max_packages_by_family: bool,
-    /// The call-context rule: written only when on, so a dump of
-    /// the default settings is the one it was before the key existed.
-    #[serde(
-        skip_serializing_if = "call_context_off",
-        serialize_with = "serialize_call_context"
-    )]
-    pub call_context: humanify_ag_core::libindex::lookup::CallContextRules,
-    #[serde(serialize_with = "serialize_terser_slices")]
-    pub terser_slices: humanify_ag_core::libindex::recipe::TerserSlices,
-    pub targeted_min_nodes: u32,
-    pub targeted_support: usize,
-}
-
-/// `[library.discovery]`.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LibraryDiscovery {
-    pub closure_floor: u32,
-    pub queue_cap_bytes: u32,
-    pub max_rounds: u32,
-    #[serde(serialize_with = "serialize_veto")]
-    pub veto_support: humanify_ag_core::libdetect::discovery::VetoSupport,
-    pub evidence_conflict: bool,
-    pub literal_conflict: bool,
-    pub contested_cover: f64,
-    #[serde(serialize_with = "serialize_banner_names")]
-    pub banner_names: humanify_ag_core::libdetect::discovery::BannerNames,
-    pub helper_families: u32,
-    #[serde(serialize_with = "serialize_helper_prints")]
-    pub helper_prints: humanify_ag_core::libdetect::discovery::HelperPrints,
-    pub payload_min_bytes: u32,
-    pub specific_rivals: bool,
-    pub derived_families: bool,
-    pub context_presence: f64,
-    pub context_presence_slack: u64,
-    pub shadow_ties: bool,
-    pub presence_fence: bool,
-    pub declared_max_bytes: u32,
-    pub copy_presence: f64,
-    pub copy_presence_factor: u64,
-    pub copy_presence_origin: bool,
-    pub copy_presence_own: f64,
-    pub factory_bodies: bool,
-    pub factory_tie_fence: bool,
-    pub factory_whole_seed: bool,
-    pub factory_whole_cover: f64,
-    pub factory_banner_index: bool,
-}
-
-fn serialize_banner_names<S: serde::Serializer>(
-    v: &humanify_ag_core::libdetect::discovery::BannerNames,
-    s: S,
-) -> Result<S::Ok, S::Error> {
-    s.serialize_str(keys::banner_names_name(*v))
-}
-
-fn serialize_helper_prints<S: serde::Serializer>(
-    v: &humanify_ag_core::libdetect::discovery::HelperPrints,
-    s: S,
-) -> Result<S::Ok, S::Error> {
-    s.serialize_str(v.name())
-}
-
-fn call_context_off(v: &humanify_ag_core::libindex::lookup::CallContextRules) -> bool {
-    *v == humanify_ag_core::libindex::lookup::CallContextRules::default()
-}
-
-fn serialize_call_context<S: serde::Serializer>(
-    v: &humanify_ag_core::libindex::lookup::CallContextRules,
-    s: S,
-) -> Result<S::Ok, S::Error> {
-    s.serialize_str(&format!(
-        "{}/{}",
-        v.name().unwrap_or("custom"),
-        v.callees.name()
-    ))
-}
-
-fn serialize_terser_slices<S: serde::Serializer>(
-    v: &humanify_ag_core::libindex::recipe::TerserSlices,
-    s: S,
-) -> Result<S::Ok, S::Error> {
-    s.serialize_str(v.name())
-}
-
-fn serialize_veto<S: serde::Serializer>(
-    v: &humanify_ag_core::libdetect::discovery::VetoSupport,
-    s: S,
-) -> Result<S::Ok, S::Error> {
-    s.serialize_str(keys::veto_support_name(*v))
 }
 
 /// Forced toolchain verdicts (detection decides when unset).
@@ -626,7 +473,6 @@ pub struct Diagnostics {
     pub stats_json: Option<String>,
     pub dump_artifacts: Option<String>,
     pub dump_asks: Option<String>,
-    pub rename_ledger: Option<String>,
 }
 
 /// Performance instruments.
@@ -634,7 +480,6 @@ pub struct Diagnostics {
 #[serde(rename_all = "camelCase")]
 pub struct Perf {
     pub perf_trace: Option<String>,
-    pub simulate_llm_latency: Option<String>,
 }
 
 fn parse_enum<T: serde::de::DeserializeOwned>(v: Option<String>) -> Option<T> {
@@ -644,10 +489,6 @@ fn parse_enum<T: serde::de::DeserializeOwned>(v: Option<String>) -> Option<T> {
 /// The `[library]` section, resolved.
 fn library_of(r: &Resolved) -> Library {
     let n = |k: &str| r.int(k).expect("defaulted");
-    let veto = match r.text("library.discovery.veto_support").as_deref() {
-        Some("all-rules") => humanify_ag_core::libdetect::discovery::VetoSupport::AllRules,
-        _ => humanify_ag_core::libdetect::discovery::VetoSupport::WithoutModule,
-    };
     Library {
         matching: parse_enum(r.text("library.matching")).expect("a checked choice"),
         index: r.text("library.index"),
@@ -659,87 +500,7 @@ fn library_of(r: &Resolved) -> Library {
         report_units: r.flag_on("library.report_units"),
         own_packages: r.list("library.own_packages").unwrap_or_default(),
         lookup: LibraryLookup {
-            min_nodes: n("library.lookup.min_nodes") as u32,
-            min_content: n("library.lookup.min_content") as u32,
-            min_function_content: n("library.lookup.min_function_content") as u32,
-            cover: r.float("library.lookup.cover"),
-            max_packages: n("library.lookup.max_packages") as usize,
-            support: n("library.lookup.support") as usize,
-            strong: n("library.lookup.strong") as u32,
-            specificity: r.flag_on("library.lookup.specificity").then(|| {
-                (
-                    n("library.lookup.specificity_factor"),
-                    n("library.lookup.specificity_slack"),
-                )
-            }),
             agreement: r.flag_on("library.lookup.agreement"),
-            min_literals: n("library.lookup.min_literals") as usize,
-            literal_score: r.float("library.lookup.literal_score"),
-            literal_cover: r.float("library.lookup.literal_cover"),
-            literal_margin: r.float("library.lookup.literal_margin"),
-            literal_margin_by_family: r.flag_on("library.lookup.literal_margin_by_family"),
-            max_packages_by_family: r.flag_on("library.lookup.max_packages_by_family"),
-            call_context: r
-                .text("library.lookup.call_context")
-                .as_deref()
-                .and_then(|t| {
-                    humanify_ag_core::libindex::lookup::CallContextRules::from_name(
-                        t,
-                        r.text("library.lookup.call_context_callees")
-                            .as_deref()
-                            .and_then(humanify_ag_core::libindex::callctx::CalleeFloor::parse)
-                            .expect("a checked choice"),
-                    )
-                })
-                .expect("a checked choice"),
-            terser_slices: r
-                .text("library.lookup.terser_slices")
-                .as_deref()
-                .and_then(|t| {
-                    humanify_ag_core::libindex::recipe::TerserSlices::from_name(
-                        t,
-                        r.float("library.lookup.terser_share"),
-                    )
-                })
-                .expect("a checked choice"),
-            targeted_min_nodes: n("library.lookup.targeted.min_nodes") as u32,
-            targeted_support: n("library.lookup.targeted.support") as usize,
-        },
-        discovery: LibraryDiscovery {
-            closure_floor: n("library.discovery.closure_floor") as u32,
-            queue_cap_bytes: n("library.discovery.queue_cap_bytes") as u32,
-            max_rounds: n("library.discovery.max_rounds") as u32,
-            veto_support: veto,
-            evidence_conflict: r.flag_on("library.discovery.evidence_conflict"),
-            literal_conflict: r.flag_on("library.discovery.literal_conflict"),
-            contested_cover: r.float("library.discovery.contested_cover"),
-            banner_names: match r.text("library.discovery.banner_names").as_deref() {
-                Some("known") => humanify_ag_core::libdetect::discovery::BannerNames::Known,
-                _ => humanify_ag_core::libdetect::discovery::BannerNames::Any,
-            },
-            helper_families: n("library.discovery.helper_families") as u32,
-            helper_prints: r
-                .text("library.discovery.helper_prints")
-                .as_deref()
-                .and_then(humanify_ag_core::libdetect::discovery::HelperPrints::parse)
-                .unwrap_or(humanify_ag_core::libdetect::discovery::HelperPrints::Off),
-            payload_min_bytes: n("library.discovery.payload_min_bytes") as u32,
-            specific_rivals: r.flag_on("library.discovery.specific_rivals"),
-            derived_families: r.flag_on("library.discovery.derived_families"),
-            context_presence: r.float("library.discovery.context_presence"),
-            context_presence_slack: n("library.discovery.context_presence_slack"),
-            shadow_ties: r.flag_on("library.discovery.shadow_ties"),
-            presence_fence: r.flag_on("library.discovery.presence_fence"),
-            declared_max_bytes: n("library.discovery.declared_max_bytes") as u32,
-            copy_presence: r.float("library.discovery.copy_presence"),
-            copy_presence_factor: n("library.discovery.copy_presence_factor"),
-            copy_presence_origin: r.flag_on("library.discovery.copy_presence_origin"),
-            copy_presence_own: r.float("library.discovery.copy_presence_own"),
-            factory_bodies: r.flag_on("library.discovery.factory_bodies"),
-            factory_tie_fence: r.flag_on("library.discovery.factory_tie_fence"),
-            factory_whole_seed: r.flag_on("library.discovery.factory_whole_seed"),
-            factory_whole_cover: r.float("library.discovery.factory_whole_cover"),
-            factory_banner_index: r.flag_on("library.discovery.factory_banner_index"),
         },
     }
 }
@@ -880,11 +641,9 @@ impl Config {
                 stats_json: r.text("diagnostics.stats_json"),
                 dump_artifacts: r.text("diagnostics.dump_artifacts"),
                 dump_asks: r.text("diagnostics.dump_asks"),
-                rename_ledger: r.text("diagnostics.rename_ledger"),
             },
             perf: Perf {
                 perf_trace: r.text("perf.perf_trace"),
-                simulate_llm_latency: r.text("perf.simulate_llm_latency"),
             },
             config_file: file.map(|f| ConfigFileRecord {
                 path: f.path.clone(),

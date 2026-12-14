@@ -4,7 +4,6 @@ pkg="" prev=""
 for a in "$@"; do [[ "$prev" == "-p" ]] && pkg="$a"; prev="$a"; done
 case "$pkg" in
   humanify-ag-cli) bin=humanify-ag ;;
-  humanify-cli) bin=humanify ;;
   *) echo "cargo recorder: unknown package $pkg" >&2; exit 1 ;;
 esac
 mkdir -p target/release

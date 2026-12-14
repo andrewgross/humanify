@@ -480,7 +480,7 @@ prints of the helper SOURCES among them (`helperSources`: tslib,
 `@babel/runtime`, `@swc/helpers`, regenerator-runtime, `@oxc-project/runtime`;
 not `@babel/helpers`, whose dist carries @babel/types, nor the core-js
 runtimes) stay behind as the helper table `helpers.jsonl`, which
-`library.discovery.helper_prints` reads (exp129); the
+discovery's helper-print rule reads (exp129); the
 families (the SYNTHESIS §4 five plus the scale lane's data-driven rule:
 same npm scope, and named scoped forks) are read at lookup time. The
 Stainless and es-shims template rules are file patterns kept in the

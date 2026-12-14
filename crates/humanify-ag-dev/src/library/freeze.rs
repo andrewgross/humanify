@@ -547,9 +547,8 @@ pub fn plan(corpus: &str) -> Result<Plan, String> {
 }
 
 /// `library corpus freeze <corpus> --out DIR`: freeze into DIR (data under
-/// it, the manifest beside), then compare the manifest's identity and,
-/// when it is the committed corpus, re-freeze its origin layer from the
-/// new data and compare that too. (all reproduce, report text)
+/// it, the manifest beside), then compare the manifest's identity with the
+/// committed corpus's. (reproduces, report text)
 pub fn run(repo: &Path, name: &str, out: &Path) -> Result<(bool, String), String> {
     let corpus = crate::committed::library::corpus_named(name)?;
     let frozen = freeze(plan(name)?, out)?;
@@ -559,7 +558,7 @@ pub fn run(repo: &Path, name: &str, out: &Path) -> Result<(bool, String), String
     let mut text = format!("froze {} entries -> {}\n", frozen.entries, mpath.display());
     let committed = super::corpus::Corpus::open(repo, name, Some(&out.to_string_lossy()));
     let Ok(c) = committed else {
-        text.push_str("no committed manifest to compare: a NEW corpus (commit the manifest, then `library layers`)\n");
+        text.push_str("no committed manifest to compare: a NEW corpus (commit the manifest)\n");
         return Ok((true, text));
     };
     let same = c.loaded.manifest_id == id;
@@ -569,28 +568,7 @@ pub fn run(repo: &Path, name: &str, out: &Path) -> Result<(bool, String), String
         corpus.suffix,
         &id[..12]
     ));
-    if !same {
-        return Ok((false, text));
-    }
-    let layer = &super::layers::ORIGIN_LAYERS[0];
-    let r = super::layers::refreeze_origin_layer(
-        &c,
-        layer,
-        out,
-        Path::new(super::layers::REGISTRY),
-        Path::new(super::layers::BUNDLED),
-    )?;
-    text.push_str(&format!(
-        "origins: {}/{} entries reproduce the committed sha; manifest {}\n",
-        r.same,
-        r.entries,
-        if r.manifest_same {
-            "identical"
-        } else {
-            "DIFFERS"
-        }
-    ));
-    Ok((r.differ.is_empty() && r.manifest_same, text))
+    Ok((same, text))
 }
 
 #[cfg(test)]

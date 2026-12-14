@@ -110,10 +110,6 @@ fn a_count_flag_is_typed() {
         &["in.js", "--naming-batch-size", "1.5"],
         "--naming-batch-size",
     );
-    refusal(
-        &["in.js", "--library-lookup-cover", "lots"],
-        "--library-lookup-cover",
-    );
     assert_eq!(
         parse_opts(&["in.js", "--llm-concurrency", "64"]).flag("llm.concurrency"),
         Some(&Val::Int(64))

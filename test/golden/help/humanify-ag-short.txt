@@ -94,13 +94,8 @@ Diagnostics [diagnostics]:
           Write the span-keyed decision-record dump to this directory
       --diagnostics-dump-asks <path>
           Write the reason-labelled ask log (one JSONL row per LLM ask) to this path
-      --diagnostics-rename-ledger <dir>
-          Write a replayable rename ledger + source snapshot + apply.mjs to this directory
 
 Performance [perf]:
-      --perf-trace <path>
-          Write a Chrome Trace Event performance trace to this JSON file
-      --perf-simulate-llm-latency <path>
-          Price this run's LLM schedule on a virtual clock; write the simulated wall time here
+      --perf-trace <path>  Write a Chrome Trace Event performance trace to this JSON file
 
-A boolean's --no-<flag> turns it off (--no-split). The library tuning flags (--library-lookup-*, --library-discovery-*) are listed by --help. Every option is also a key of the --config file (humanify.example.toml); a flag that disagrees with the file is refused. The API key is read from HUMANIFY_API_KEY in the environment.
+A boolean's --no-<flag> turns it off (--no-split). The library tuning flags (--library-lookup-*) are listed by --help. Every option is also a key of the --config file (humanify.example.toml); a flag that disagrees with the file is refused. The API key is read from HUMANIFY_API_KEY in the environment.

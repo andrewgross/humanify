@@ -46,7 +46,6 @@ use crate::rename::prior_names::{InitNameHold, PriorNameRule};
 use crate::trail::{Anchor, Attempt, Outcome, StrategyTrail, Tier, TrailTarget};
 use crate::twins::init_pair::InitEvidence;
 
-pub mod ledger;
 pub mod scopes;
 pub mod target;
 

@@ -42,7 +42,7 @@
 //! - when deferred and `outputValid`: [`sweep::run_deferred_sweep`] over the
 //!   reconciled text (anchor `reconciled`) else the generated one;
 //! - unless `--disable family-permute`, when `reconcilePriorDiff && prior &&
-//!   !sourceMap && !emitRenameLedger && outputValid`:
+//!   outputValid`:
 //!   [`family_permute::run_family_permute`] over the last text produced;
 //! - always: [`census_of_text`] of the shipped text (`coverage.mintedCensus`).
 //!

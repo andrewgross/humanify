@@ -1,5 +1,5 @@
-//! `library npm <corpus>`: fill the npm caches the truth layers read, for
-//! one corpus — which packages the layers need ([`needs`], [`owners`]),
+//! `library npm <corpus>`: fill the npm caches the scorer reads, for
+//! one corpus — which packages the truths name ([`needs`], [`owners`]),
 //! the registry manifests (`<cache>/<name>@<version|latest>.json`, the
 //! read fields only, `{"__error": 404}` for a name npm does not have) and
 //! the packages a published tarball's third-party license
@@ -14,8 +14,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::corpus::Corpus;
-use super::origins::{marker_regions7, path_version};
+use super::corpus::{Corpus, Role, read_map};
+use super::pyre;
+use crate::committed::library::CorpusEntry;
 use crate::proc::{self, Spawn};
 use serde_json::Value;
 
@@ -41,13 +42,98 @@ type Pv = (String, Option<String>);
 /// (every name, every [name, version]): what `fetch_metadata` fetches.
 pub type Universe = (Vec<String>, Vec<(String, String)>);
 
-fn sources_of(corpus: &Corpus) -> Result<Vec<super::layers::Loaded>, String> {
+#[derive(serde::Deserialize)]
+struct RawTruth {
+    #[serde(default)]
+    sources: Vec<Vec<Value>>,
+}
+
+/// One source-mapped entry's sources: the shipping package and version the
+/// frozen truth gives each, and the source map's path and content.
+struct Sources {
+    shippers: Vec<String>,
+    versions: Vec<Option<String>>,
+    paths: Vec<Option<String>>,
+    contents: Vec<Option<String>>,
+}
+
+fn load(corpus: &Corpus, entry: &CorpusEntry) -> Result<Sources, String> {
+    let truth: RawTruth = corpus.truth(entry)?;
+    let role = match entry.files.inner_map {
+        Some(_) => Role::InnerMap,
+        None => Role::Map,
+    };
+    let srcmap = read_map(&corpus.corpus_path(entry, role)?)?;
+    let col = |r: &Vec<Value>, i: usize| r.get(i).and_then(Value::as_str).map(String::from);
+    Ok(Sources {
+        shippers: truth
+            .sources
+            .iter()
+            .map(|r| col(r, 0).unwrap_or_default())
+            .collect(),
+        versions: truth.sources.iter().map(|r| col(r, 1)).collect(),
+        paths: srcmap
+            .sources
+            .iter()
+            .map(|v| v.as_str().map(String::from))
+            .collect(),
+        contents: srcmap.sources_content.unwrap_or_default(),
+    })
+}
+
+fn sources_of(corpus: &Corpus) -> Result<Vec<Sources>, String> {
     corpus
         .entries()
         .iter()
         .filter(|e| e.truth.method == "sourcemap")
-        .map(|e| super::layers::load(corpus, e))
+        .map(|e| load(corpus, e))
         .collect()
+}
+
+/// One marker region: (first line, origin, marker path).
+type Region = (usize, Option<String>, Option<String>);
+
+/// The module-marker regions of a source's content, with a lazy body after
+/// an `//#endregion` kept in the region before it.
+fn marker_regions(content: &str) -> Vec<Region> {
+    let lines: Vec<&str> = content.split('\n').collect();
+    let mut out: Vec<Region> = Vec::new();
+    let mut last: Option<(Option<String>, String)> = None;
+    let mut lazy = false;
+    for (i, line) in lines.iter().enumerate() {
+        if line.starts_with("//#endregion") {
+            out.push((i, None, None));
+            if let Some((Some(o), mp)) = last.as_ref()
+                && i + 1 < lines.len()
+                && pyre::lazy_body(lines[i + 1])
+            {
+                out.push((i + 1, Some(o.clone()), Some(mp.clone())));
+                lazy = true;
+            }
+            last = None;
+            continue;
+        }
+        if lazy && pyre::export_line(line) {
+            out.push((i, None, None));
+            lazy = false;
+            continue;
+        }
+        if let Some(p) = pyre::marker_path(line).filter(|p| pyre::pathlike(p, false)) {
+            let o = pyre::node_modules_pkgs(p).last().map(|s| s.to_string());
+            last = Some((o.clone(), p.to_string()));
+            out.push((i, o, Some(p.to_string())));
+            lazy = false;
+        }
+    }
+    out
+}
+
+/// The version of `pkg` a pnpm path names.
+fn path_version(path: &str, pkg: &str) -> Option<String> {
+    pyre::pnpm_pkgs(path)
+        .into_iter()
+        .find(|(name, _)| name.replace('+', "/") == pkg)
+        .map(|(_, v)| v.to_string())
 }
 
 /// (names, [name, version]) of every package the
@@ -61,7 +147,7 @@ pub fn needs(corpus: &Corpus) -> Result<Universe, String> {
             let regs = c
                 .as_deref()
                 .filter(|c| !c.is_empty())
-                .map_or_else(Vec::new, |c| marker_regions7(c, true, false));
+                .map_or_else(Vec::new, marker_regions);
             let other = |o: &Option<String>| o.as_ref().is_some_and(|o| o != pkg);
             if regs.iter().any(|r| other(&r.1)) {
                 for r in regs.iter().filter(|r| other(&r.1)) {
@@ -119,7 +205,7 @@ pub fn owners(corpus: &Corpus) -> Result<Vec<Pv>, String> {
             let regs = c
                 .as_deref()
                 .filter(|c| !c.is_empty())
-                .map_or_else(Vec::new, |c| marker_regions7(c, true, false));
+                .map_or_else(Vec::new, marker_regions);
             let other = |o: &Option<String>| o.as_ref().is_some_and(|o| o != pkg);
             let mut files: Vec<(String, Option<String>, String)> = Vec::new();
             if regs.iter().any(|r| other(&r.1)) {

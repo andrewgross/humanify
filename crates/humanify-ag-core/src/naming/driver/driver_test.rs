@@ -263,7 +263,7 @@ fn suffix() -> humanify_ag_testkit::fake::ShuffledFake {
     })
 }
 
-fn ledger_config() -> super::NamingConfig {
+fn naming_config() -> super::NamingConfig {
     super::NamingConfig {
         layout: crate::toolchain::BundleLayout::SingleWrapperFunction,
         module_wrappers: crate::toolchain::ModuleWrapperGrammar::BunAndEsbuild,
@@ -275,7 +275,6 @@ fn ledger_config() -> super::NamingConfig {
         reconcile_prior_diff: true,
         naming_floor: true,
         naming_floor_sweep: true,
-        emit_rename_ledger: true,
         family_permute_disabled: false,
         params: humanify_ag_model::llm::CacheKeyParams {
             model: "m".into(),
@@ -291,58 +290,14 @@ fn ledger_config() -> super::NamingConfig {
     }
 }
 
-/// The retaining test log: the ledger tests read the
-/// outcomes; a couple read the dispatch records.
+/// The retaining test log: a couple of tests read the dispatch records.
 fn retain_log() -> crate::artifact_dump::DispatchLog {
-    crate::artifact_dump::DispatchLog::retain_for_tests(ledger_config().params)
+    crate::artifact_dump::DispatchLog::retain_for_tests(naming_config().params)
 }
 
-/// `--rename-ledger`: the base stage
-/// derives from the naming-era renames over the FRESH text, each
-/// post-generate pass that applied a rename (the prior-diff reconcile, the
-/// deferred sweep) adds a stage over the text IT renamed, and the whole
-/// ledger replays onto the fresh text to the SHIPPED code — the ledger's
-/// self-check.
+/// A renamed shorthand property prints `key: name`.
 #[test]
-fn the_rename_ledger_replays_the_fresh_text_to_the_shipped_code() {
-    use crate::rename::validated::ledger::apply_rename_ledger;
-    let fresh =
-        "function a(b) {\n  var c = b + 1;\n  return c;\n}\nvar d = a(2);\nconsole.log(d);\n";
-    let prior = "function addOne(value) {\n  var result = value + 1;\n  return result;\n}\nvar total = addOne(2);\nconsole.log(total);\n";
-    for prior in [None, Some(prior)] {
-        let out = super::run_naming(
-            &super::NamingInput {
-                fresh,
-                prior,
-                library: None,
-                claimed_regions: &[],
-                prior_modules: &Default::default(),
-                era_bridge: None,
-                restorations: crate::naming::driver::no_restorations(),
-                statement_holds: &[],
-            },
-            &ledger_config(),
-            &suffix(),
-            &gnu_diff,
-            &mut retain_log(),
-        )
-        .expect("the stage runs");
-        let bundle = out.rename_ledger.as_ref().expect("a ledger in ledger mode");
-        assert_eq!(bundle.source, fresh);
-        assert!(!bundle.ledger.entries.is_empty(), "the waves renamed");
-        assert_eq!(
-            bundle.stage_sources.len(),
-            bundle.ledger.post.as_ref().map_or(0, Vec::len)
-        );
-        assert_eq!(
-            apply_rename_ledger(fresh, &bundle.ledger).as_deref(),
-            Ok(out.code.as_deref().expect("shipped")),
-            "prior {}",
-            prior.is_some()
-        );
-    }
-    // A renamed shorthand property prints `key: name` — the
-    // ledger records the printed form and pins the shipped text's hash.
+fn a_renamed_shorthand_property_prints_key_and_name() {
     let shorthand =
         "function a(b) {\n  var c = b + 1;\n  return { c };\n}\nvar d = a(2);\nconsole.log(d);\n";
     let out = super::run_naming(
@@ -356,7 +311,7 @@ fn the_rename_ledger_replays_the_fresh_text_to_the_shipped_code() {
             restorations: crate::naming::driver::no_restorations(),
             statement_holds: &[],
         },
-        &ledger_config(),
+        &naming_config(),
         &suffix(),
         &gnu_diff,
         &mut retain_log(),
@@ -364,36 +319,6 @@ fn the_rename_ledger_replays_the_fresh_text_to_the_shipped_code() {
     .expect("the stage runs");
     let shipped = out.code.as_deref().expect("shipped");
     assert!(shipped.contains("{ c: cNamed }"), "{shipped}");
-    let bundle = out.rename_ledger.as_ref().expect("a ledger");
-    assert_eq!(
-        bundle.ledger.output_sha256.as_deref(),
-        Some(crate::rename::validated::ledger::sha256_hex(shipped).as_str())
-    );
-    assert_eq!(
-        apply_rename_ledger(shorthand, &bundle.ledger).as_deref(),
-        Ok(shipped)
-    );
-    // Without the flag there is no ledger.
-    let mut config = ledger_config();
-    config.emit_rename_ledger = false;
-    let out = super::run_naming(
-        &super::NamingInput {
-            fresh,
-            prior: None,
-            library: None,
-            claimed_regions: &[],
-            prior_modules: &Default::default(),
-            era_bridge: None,
-            restorations: crate::naming::driver::no_restorations(),
-            statement_holds: &[],
-        },
-        &config,
-        &suffix(),
-        &gnu_diff,
-        &mut retain_log(),
-    )
-    .expect("the stage runs");
-    assert!(out.rename_ledger.is_none());
 }
 
 /// An `llm` trail row's `refCount` counts each reference and
@@ -416,7 +341,7 @@ fn the_llm_ref_count_counts_each_reference_once() {
                 restorations: crate::naming::driver::no_restorations(),
                 statement_holds: &[],
             },
-            &ledger_config(),
+            &naming_config(),
             &suffix(),
             &gnu_diff,
             &mut retain_log(),
@@ -501,8 +426,7 @@ fn a_cold_run_holds_the_module_names_once_not_once_per_function() {
         writeln!(fresh, "function f{i}(p) {{\n  return p + t{};\n}}", i % TOP).unwrap();
     }
     writeln!(fresh, "console.log(f0, t0);").unwrap();
-    let mut config = ledger_config();
-    config.emit_rename_ledger = false;
+    let config = naming_config();
     let out = super::run_naming(
         &super::NamingInput {
             fresh: &fresh,
@@ -555,8 +479,7 @@ fn the_wave_gauges_read_every_retained_owner_on_a_cold_run() {
         writeln!(fresh, "function f{i}(p) {{\n  return p + t{};\n}}", i).unwrap();
     }
     writeln!(fresh, "console.log(f0, f1, t0, t11);").unwrap();
-    let mut config = ledger_config();
-    config.emit_rename_ledger = false;
+    let config = naming_config();
     let run = |log: &mut crate::artifact_dump::DispatchLog| {
         super::run_naming(
             &super::NamingInput {
@@ -635,7 +558,7 @@ fn the_profile_names_the_wave_setup_and_render_constituents() {
             restorations: crate::naming::driver::no_restorations(),
             statement_holds: &[],
         },
-        &ledger_config(),
+        &naming_config(),
         &suffix(),
         &gnu_diff,
         &mut retain_log(),
@@ -689,7 +612,7 @@ fn a_prior_that_binds_nothing_warns() {
             restorations: crate::naming::driver::no_restorations(),
             statement_holds: &[],
         },
-        &ledger_config(),
+        &naming_config(),
         &suffix(),
         &gnu_diff,
         &mut retain_log(),
@@ -736,7 +659,7 @@ fn a_bound_prior_does_not_warn() {
                 restorations: crate::naming::driver::no_restorations(),
                 statement_holds: &[],
             },
-            &ledger_config(),
+            &naming_config(),
             &suffix(),
             &gnu_diff,
             &mut retain_log(),
@@ -812,8 +735,7 @@ fn the_census_splits_single_letter_survivors_by_provenance() {
         }))
     });
     let fresh = "function one() {\n  var Kq_ = start();\n  var j = Kq_ + 1;\n  return Kq_ * j;\n}\nfunction keep() {\n  var x = 1;\n  eval(\"x\");\n  return x;\n}\nconsume(one, keep);\n";
-    let mut config = ledger_config();
-    config.emit_rename_ledger = false;
+    let config = naming_config();
     let mut log = retain_log();
     let out = super::run_naming(
         &super::NamingInput {
@@ -993,8 +915,7 @@ var require_dep = __commonJS({
 });
 console.log(require_dep().label(appCounter));
 ";
-    let mut config = ledger_config();
-    config.emit_rename_ledger = false;
+    let config = naming_config();
     let mut log = crate::artifact_dump::DispatchLog::asks(config.params.clone());
     let out = super::run_naming(
         &super::NamingInput {
@@ -1064,7 +985,7 @@ fn prompts(fake: &humanify_ag_testkit::fake::ShuffledFake) -> Vec<String> {
 /// Every user prompt a fresh run of `fresh` sends, in dispatch order.
 fn prompts_of(fresh: &str, group: usize) -> Vec<String> {
     let provider = recording();
-    let mut config = ledger_config();
+    let mut config = naming_config();
     config.module_group_size = group;
     super::run_naming(
         &super::NamingInput {
@@ -1200,7 +1121,7 @@ fn the_lazy_init_helper_is_named_by_the_pipeline_not_the_model() {
             restorations: crate::naming::driver::no_restorations(),
             statement_holds: &[],
         },
-        &ledger_config(),
+        &naming_config(),
         &provider,
         &gnu_diff,
         &mut retain_log(),
@@ -1238,7 +1159,7 @@ fn the_plumbing_name_overrides_a_model_name_carried_from_the_prior() {
             restorations: crate::naming::driver::no_restorations(),
             statement_holds: &[],
         },
-        &ledger_config(),
+        &naming_config(),
         &recording(),
         &gnu_diff,
         &mut retain_log(),
@@ -1273,7 +1194,7 @@ fn a_repeated_library_import_is_named_from_its_specifier_not_asked() {
             restorations: crate::naming::driver::no_restorations(),
             statement_holds: &[],
         },
-        &ledger_config(),
+        &naming_config(),
         &provider,
         &gnu_diff,
         &mut retain_log(),
@@ -1323,7 +1244,7 @@ fn a_library_import_carried_from_the_prior_keeps_its_name() {
             restorations: crate::naming::driver::no_restorations(),
             statement_holds: &[],
         },
-        &ledger_config(),
+        &naming_config(),
         &recording(),
         &gnu_diff,
         &mut retain_log(),
@@ -1383,7 +1304,6 @@ fn a_reconcile_that_could_not_run_keeps_its_error_for_a_warning() {
             differ: &gnu_diff,
         },
         crate::trail::StrategyTrail::enabled(),
-        None,
         &[],
     );
     let error = done.err().expect("the pass reports why it did not run");
@@ -1411,10 +1331,9 @@ fn a_reconcile_the_corpus_gate_stopped_says_so() {
             differ: &gnu_diff,
         },
         crate::trail::StrategyTrail::enabled(),
-        None,
         &[],
     );
-    let Ok((run, _, _)) = done else {
+    let Ok((run, _)) = done else {
         panic!("the pass ran");
     };
     assert!(run.result.prior_too_dissimilar);

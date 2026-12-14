@@ -113,160 +113,9 @@
 # own_packages = []
 
 [library.lookup]
-# AST nodes a statement needs to be looked up.
-# flag: --library-lookup-min-nodes
-# min_nodes = 30
-# Content tokens a whole statement needs to be looked up.
-# flag: --library-lookup-min-content
-# min_content = 3
-# Content tokens a function needs to be looked up.
-# flag: --library-lookup-min-function-content
-# min_function_content = 0
-# Fraction of a statement's units the index must cover.
-# flag: --library-lookup-cover
-# cover = 0.5
-# Most packages a unit may match and still claim.
-# flag: --library-lookup-max-packages
-# max_packages = 3
-# A claim under `strong` nodes needs another claim of its package within this many units (0: none).
-# flag: --library-lookup-support
-# support = 10
-# Node count at which a claim needs no support.
-# flag: --library-lookup-strong
-# strong = 100
-# Refuse an index module much bigger than the query's module (factor x + slack).
-# flag: --library-lookup-specificity
-# specificity = true
-# Specificity: the index module may be at most this many times the query's.
-# flag: --library-lookup-specificity-factor
-# specificity_factor = 4
-# Specificity: plus this many bytes.
-# flag: --library-lookup-specificity-slack
-# specificity_slack = 4096
 # Require the literal rule to agree (same package family); false = the structural rule.
 # flag: --library-lookup-agreement
 # agreement = false
-# Literals a module needs for the literal rule.
-# flag: --library-lookup-min-literals
-# min_literals = 6
-# The literal rule's score floor (bits).
-# flag: --library-lookup-literal-score
-# literal_score = 20.0
-# The literal rule's cover floor.
-# flag: --library-lookup-literal-cover
-# literal_cover = 0.9
-# The literal rule's margin over the runner-up (bits).
-# flag: --library-lookup-literal-margin
-# literal_margin = 10.0
-# Read the literal margin against the best file of another package family, not another package: a sibling holding the same literals is no rival (exp106).
-# flag: --library-lookup-literal-margin-by-family
-# literal_margin_by_family = true
-# Count a print's owners by package family, not package, against max_packages: a scope's members or a fork and its origin are one identity, and a bigger index's carriers of the same code no longer make it too common (exp125).
-# flag: --library-lookup-max-packages-by-family
-# max_packages_by_family = false
-# Also read the index's terser-built slices (webpack, rollup) beside the bundle's own: "off", "union" (every print) or "fallback" (a print the bundle's slice does not hold) or "auto" (union for a bundle the terser slices alone hold `terser_share` of) — terser-minified code matches terser rows (exp127).
-# flag: --library-lookup-terser-slices
-# terser_slices = "off"
-# terser_slices = "auto": the share of the bundle's looked-up whole-unit nodes the terser-built slices alone must hold for the bundle to read them (exp127).
-# flag: --library-lookup-terser-share
-# terser_share = 0.2
-# The call-context rule (exp153, exp155): what a unit's own callees, read against the callees a /4 index records for the matched print (containment), may decide. "off"; "tie-break" (a structural tie goes to the one tied package it confirms); "tie-break-down" (exp155, the edges/2 flat callee-print table: the tie goes to the one tied family whose DOWN-scoped fit confirms it — an unheld callee the index knows nowhere, or the family holds anywhere, is skipped instead of counted against; an older index is silence and the tie stands); "support" / "support-or" (it replaces / joins the position window and the isolation veto's neighbour test); "veto" / "veto-or" (the veto's test only); "relax-floor" (a whole print of 20 nodes up is looked up for the owners it confirms); "relax-common" (a print held by too many owners is narrowed to those it confirms); "relax" (both); "tie-break+relax"; "tie-break+support-or+relax" (every role, all additive).
-# flag: --library-lookup-call-context
-# call_context = "off"
-# Which callees the call-context rule counts (exp153): "all" with a print, or "rowed" (at or over the index's 20-node row floor).
-# flag: --library-lookup-call-context-callees
-# call_context_callees = "all"
-
-[library.lookup.targeted]
-# The targeted round's node floor (the other rules are the lookup's).
-# flag: --library-lookup-targeted-min-nodes
-# min_nodes = 20
-# The targeted round's neighbour support (0: the region's own calls are the context).
-# flag: --library-lookup-targeted-support
-# support = 0
-
-[library.discovery]
-# Content floor a down-class start needs.
-# flag: --library-discovery-closure-floor
-# closure_floor = 30
-# Largest region queued for a targeted index lookup, bytes.
-# flag: --library-discovery-queue-cap-bytes
-# queue_cap_bytes = 256000
-# Fixpoint round limit.
-# flag: --library-discovery-max-rounds
-# max_rounds = 50
-# What may support a seed against the isolation veto: "without-module" or "all-rules" (the lab prototype's).
-# flag: --library-discovery-veto-support
-# veto_support = "all-rules"
-# Refuse an index seed or a propagated claim when another package family's index prints cover more of the unit than the claimed family's (exp102).
-# flag: --library-discovery-evidence-conflict
-# evidence_conflict = true
-# Refuse a propagated claim when the unit carries a long literal the index ties only to other package families (exp102).
-# flag: --library-discovery-literal-conflict
-# literal_conflict = true
-# Refuse a propagated claim on a unit another package family's prints also cover when the claimed family's prints cover less than this share of it (exp102; 0 = off).
-# flag: --library-discovery-contested-cover
-# contested_cover = 0.05
-# Which names a kept /*! banner may seed: "any" (the banner reader's) or "known" (with an index, only a package the index knows, in npm's spelling; exp106).
-# flag: --library-discovery-banner-names
-# banner_names = "known"
-# An index print at least this many package families hold is emitted helper code: a unit such prints cover half of is no seed and no propagated claim (exp106; 0 = off).
-# flag: --library-discovery-helper-families
-# helper_families = 0
-# A unit whose whole print the index's helper table holds (a helper source's own code: tslib, @babel/runtime, @swc/helpers) is no other package's index seed: "off", "seed" (dropped; propagation may still reach it) or "credit" (the helper package's seed when one helper family holds it; exp129).
-# flag: --library-discovery-helper-prints
-# helper_prints = "seed"
-# A propagated unit of at least this many bytes of its own (a module wrapper is not its body), nine tenths string literal (a wasm blob, a data table), needs the claimed family's own index evidence or a base64 payload naming it (exp106, exp113; 0 = off).
-# flag: --library-discovery-payload-min-bytes
-# payload_min_bytes = 4096
-# Read another family's prints in evidence_conflict / contested_cover under the lookup's specificity rule: a sponge's unspecific print is no rival (exp106).
-# flag: --library-discovery-specific-rivals
-# specific_rivals = true
-# Join package families by the npm-metadata links (libindex/families-derived.json, among the index's packages) wherever discovery asks "one family?" (exp106).
-# flag: --library-discovery-derived-families
-# derived_families = true
-# A package every index seed of which sits in a module group its index holds that code only in modules at least this many times the group's bytes (plus context_presence_slack) is no seed: its copy lives in a dist that inlines the code's origin (exp114; 0 = off).
-# flag: --library-discovery-context-presence
-# context_presence = 1.5
-# The context-presence slack in bytes (exp114).
-# flag: --library-discovery-context-presence-slack
-# context_presence_slack = 16384
-# A package whose every index seed is a tie with another family that has a seed of its own in the bundle is that family's shadow: its tied seeds become the rival's, the rest are dropped (exp114).
-# flag: --library-discovery-shadow-ties
-# shadow_ties = true
-# What context_presence / shadow_ties drop is claimed by no one, the dropped package nor a rival propagating into it: the code is ambiguous between a shipper and its origin, so name neither (exp114).
-# flag: --library-discovery-presence-fence
-# presence_fence = true
-# A declared seed (an inlined package.json, a scoped error prefix) whose statement is bigger than this many bytes is no seed: a manifest inside a huge statement names one of its packages, not the statement (exp112; 0 = off).
-# flag: --library-discovery-declared-max-bytes
-# declared_max_bytes = 65536
-# A package whose every index seed is a copy seed (another package holds at least this share of the nodes its prints cover there, in index modules copy_presence_factor times smaller: the origin its dist inlined) is no seed: a sponge, not shown in the bundle by code of its own (exp121; 0 = off).
-# flag: --library-discovery-copy-presence
-# copy_presence = 0.1
-# How many times smaller the origin's index module must be than the sponge's for copy_presence (exp121).
-# flag: --library-discovery-copy-presence-factor
-# copy_presence_factor = 4
-# What copy_presence drops becomes the seed of its origin (the package co-holding the most of it in the smaller module) instead of no one's (exp121).
-# flag: --library-discovery-copy-presence-origin
-# copy_presence_origin = true
-# For copy_presence, a package shows in the bundle only when its non-copy index seeds hold at least this share of its index seed bytes; otherwise its copy seeds go (exp121; 0 = any one non-copy seed vouches).
-# flag: --library-discovery-copy-presence-own
-# copy_presence_own = 0.1
-# Cut each bundled CommonJS module into its body statements, each judged and propagated as a lazy module's body is (the index's rows already hold factory bodies); off, a factory is one external unit no library claim reaches (exp128).
-# flag: --library-discovery-factory-bodies
-# factory_bodies = true
-# With factory_bodies: a bundled CommonJS module whose every index seed is a tie the structural rule accepts for two or more families (a fork, a sponge carrying it verbatim, generated code) and which has no untied, declared or banner seed is claimed by no one (exp132).
-# flag: --library-discovery-factory-tie-fence
-# factory_tie_fence = true
-# With factory_bodies: a package names a bundled CommonJS module's statements only when one of its index seeds there is a whole statement its family's index holds (or a declared or banner seed); function-print seeds alone are dropped, and a module left with no seed is claimed by no one (exp132).
-# flag: --library-discovery-factory-whole-seed
-# factory_whole_seed = true
-# With factory_whole_seed: a bundled CommonJS module is backed for a family whose index prints (each in a module the lookup's specificity rule reads) cover at least this share of the module's nodes, as a whole print would back it: a UMD or IIFE wrapper whose functions match while its whole print drifts. A shared helper, an inlined copy or a carrier's bundle covers less and keeps the rule (exp176; 0 = no exception).
-# flag: --library-discovery-factory-whole-cover
-# factory_whole_cover = 0.95
-# With factory_bodies: a /*! banner seed on a bundled CommonJS module's statement is refused when another family's index prints cover more of that statement than the banner family's (exp132).
-# flag: --library-discovery-factory-banner-index
-# factory_banner_index = true
 
 [unpack]
 # Force the bundler verdict.
@@ -311,14 +160,8 @@
 # Write the reason-labelled ask log (one JSONL row per LLM ask) to this path.
 # flag: --diagnostics-dump-asks
 # dump_asks =   (unset: not written)
-# Write a replayable rename ledger + source snapshot + apply.mjs to this directory.
-# flag: --diagnostics-rename-ledger
-# rename_ledger =   (unset: not written)
 
 [perf]
 # Write a Chrome Trace Event performance trace to this JSON file.
 # flag: --perf-trace
 # perf_trace =   (unset: not written)
-# Price this run's LLM schedule on a virtual clock; write the simulated wall time here.
-# flag: --perf-simulate-llm-latency
-# simulate_llm_latency =   (unset: not written)

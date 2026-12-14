@@ -61,10 +61,11 @@ only JavaScript left is `tools/webcrack-shim.ts`, which the binary runs (with
 `npx tsx`) to unpack webpack / browserify bundles, and node itself, which e2e
 uses to import every output. `package.json` holds exactly the shim's runtime.
 (The index builder's bundler recipes, `crates/humanify-ag-index/recipes/`,
-are configs it hands to rollup / webpack, not harness code.) The library truth
-layers, corpus freezes, bundle builds and npm caches are `cargo dev library
-layers|corpus freeze|corpus build|npm`; every committed layer re-freezes
-byte-identically on the corpora this host still has (exp202).
+are configs it hands to rollup / webpack, not harness code.) The corpus
+freezes, bundle builds and npm caches are `cargo dev library corpus
+freeze|corpus build|npm`. The library truth layers are frozen files the
+scorer reads; the code that built them is gone, so they can no longer be
+rebuilt.
 
 What the stages prove:
 
@@ -210,10 +211,11 @@ Three things it will tell you that are easy to misread:
 - a leg that exits non-zero having WRITTEN a tree is recorded and compared, not
   treated as a crash. The pipeline exits 1 on a rename-invariant failure.
 - the baseline leg runs in a detached worktree, and each leg BUILDS its
-  own binary from its own commit (`cargo dev build-bin <ref>`, which resolves
-  the package and binary name from that commit) — so
+  own binary from its own commit (`cargo dev build-bin <ref>`, which reads
+  the binary name from that commit) — so
   **`crates/` must not be edited while a candidate leg is building**. A
-  baseline ref from before the cutover has no binary that is the pipeline.
+  baseline ref without `crates/humanify-ag-cli` (from before the crate had
+  that name, or before the cutover) is refused.
 
 Using the cache here is the use rule 10 permits: it forbids the cache for a
 verdict about LLM-dependent behaviour, and this is a verdict about determinism

@@ -369,25 +369,6 @@ pub const STATEMENT: CanonicalForm = CanonicalForm {
     parent_names: ParentNames::Oxc,
 };
 
-/// The statement-hash scorer's statement identity: the
-/// statement walk WITHOUT the wrapper-spelling rule. A
-/// packaging tool's arrow -> function re-serialization is a pair equal
-/// under [`STATEMENT`] but not under this form: this form keeps the two
-/// spellings apart.
-/// Version = the eval scorecards' `scorerVersion`:
-///
-/// 1 = an earlier Babel statement hash (Babel node names in
-///     `VISITOR_KEYS` order), which the oldest cards carry. 2 = this walk
-///     over oxc's ESTree. Not the same bytes, so cards of the two
-///     versions are not comparable.
-pub const KPI_STATEMENT: CanonicalForm = CanonicalForm {
-    name: "kpi-statement",
-    version: 2,
-    stamped_in: Some("eval scorecard scorerVersion"),
-    transforms: TransformSet::NONE,
-    ..STATEMENT
-};
-
 // ---------------------------------------------------------------------------
 // The statement-align walk (close tier, in-run)
 // ---------------------------------------------------------------------------
@@ -443,7 +424,7 @@ pub const ALIGN_CONTENT: CanonicalForm = CanonicalForm {
 // ---------------------------------------------------------------------------
 
 /// Every form, in this file's order.
-pub const FORMS: [&CanonicalForm; 14] = [
+pub const FORMS: [&CanonicalForm; 13] = [
     &MATCH_KEY,
     &MATCH_KEY_PRIVATES_BLINDED,
     &MATCH_KEY_PRIVATES_VERBATIM,
@@ -453,7 +434,6 @@ pub const FORMS: [&CanonicalForm; 14] = [
     &IDENTITY_KEY,
     &RENAME_SIGNATURE,
     &STATEMENT,
-    &KPI_STATEMENT,
     &ALIGN_UNIT,
     &ALIGN_GROUP,
     &ALIGN_EXACT,

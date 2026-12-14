@@ -15,11 +15,8 @@
 //!
 //! Each leg runs the binary built from ITS commit: the candidate from this
 //! checkout (which must be clean: it IS the working tree), the baseline in
-//! a detached worktree (`build-bin`'s rename-aware build). A baseline
-//! whose binary takes no `--config` (an older commit) gets the
-//! same settings as the flags it had then — asked of its own `--help`;
-//! such a leg cannot take a `--pipeline-set` (nor a names-mode index), and
-//! is refused then. The neutrality launch goldens hold every launch.
+//! a detached worktree (`build-bin`). Both legs take the same `--config`
+//! file. The neutrality launch goldens hold every launch.
 //!
 //! WHAT IT CANNOT SEE: a change that only shows on another input, a change
 //! to how prompts are BUILT that leaves the cache key alone, and
@@ -32,7 +29,6 @@ use crate::json::js::JsValue;
 
 use super::tree_diff::{changed_lines_in_trees, differing_files, differing_sidecars};
 use super::{Ctx, count_files, remove, text, write};
-use crate::bin_build::{HELP_PROBE_DEADLINE, is_legacy_help};
 use crate::committed::eval::Pairs;
 use crate::launch::{HumanifyArgs, base_settings, write_config};
 use crate::proc::git;
@@ -163,78 +159,29 @@ impl Legs<'_> {
         self.cfg.workdir.join(name)
     }
 
-    /// The leg's argv after the input: a `--config` file when its binary
-    /// reads one, else the flags a legacy binary takes. Err refuses.
-    fn leg_flags(&self, label: &str, out: &Path, bin: &Path) -> Result<Vec<String>, String> {
-        let mut probe = self
-            .ctx
-            .spawn(&text(bin), &["--help".into()], HELP_PROBE_DEADLINE);
-        probe.cwd = Some(self.ctx.repo.clone());
-        let help = match crate::proc::run(&probe) {
-            Ok(d) if d.status.success() => String::from_utf8_lossy(&d.stdout).into_owned(),
-            Ok(d) => {
-                return Err(format!(
-                    "FATAL: leg {label}'s binary {} --help did not run (exit {:?})",
-                    text(bin),
-                    d.status.code()
-                ));
-            }
-            Err(e) => {
-                return Err(format!(
-                    "FATAL: leg {label}'s binary {} --help did not run: {e}",
-                    text(bin)
-                ));
-            }
-        };
+    /// The leg's argv after the input: its `--config` file and the run's
+    /// flags. Err refuses.
+    fn leg_flags(&self, label: &str, out: &Path) -> Result<Vec<String>, String> {
         let out_t = text(out);
-        if !is_legacy_help(&help) {
-            let toml = self.work(&format!("neutrality-{label}.toml"));
-            let mut entries =
-                base_settings(&self.pairs.llm.reasoning_effort, self.pairs.llm.concurrency);
-            entries.push(format!("llm.cache_dir={}", text(&self.cfg.cache)));
-            entries.extend(self.sets.iter().cloned());
-            write_config(&toml, &entries)?;
-            let toml_t = text(&toml);
-            let mut a = HumanifyArgs {
-                input: &self.input,
-                config: &toml_t,
-                endpoint: &self.endpoint,
-                model: &self.pairs.llm.model,
-                out: &out_t,
-                prior: Some(&self.prior),
-                verbose: false,
-            }
-            .argv();
-            a.remove(0);
-            return Ok(a);
+        let toml = self.work(&format!("neutrality-{label}.toml"));
+        let mut entries =
+            base_settings(&self.pairs.llm.reasoning_effort, self.pairs.llm.concurrency);
+        entries.push(format!("llm.cache_dir={}", text(&self.cfg.cache)));
+        entries.extend(self.sets.iter().cloned());
+        write_config(&toml, &entries)?;
+        let toml_t = text(&toml);
+        let mut a = HumanifyArgs {
+            input: &self.input,
+            config: &toml_t,
+            endpoint: &self.endpoint,
+            model: &self.pairs.llm.model,
+            out: &out_t,
+            prior: Some(&self.prior),
+            verbose: false,
         }
-        if !self.sets.is_empty() {
-            return Err(format!(
-                "FATAL: leg {label}'s binary takes no --config file; --pipeline-set cannot reach it"
-            ));
-        }
-        let effort = self.pairs.llm.reasoning_effort.clone();
-        let conc = self.pairs.llm.concurrency.to_string();
-        Ok([
-            "--split",
-            "--endpoint",
-            &self.endpoint,
-            "--model",
-            &self.pairs.llm.model,
-            "--reasoning-effort",
-            &effort,
-            "-c",
-            &conc,
-            "-o",
-            &out_t,
-            "--llm-cache",
-            &text(&self.cfg.cache),
-            "--prior-version",
-            &self.prior,
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect())
+        .argv();
+        a.remove(0);
+        Ok(a)
     }
 
     /// Run one leg from the checkout `src`: build its binary, launch it,
@@ -259,7 +206,7 @@ impl Legs<'_> {
             }
         };
         ctx.say(format!("    binary: {}", text(&bin)));
-        let flags = self.leg_flags(label, &out, &bin)?;
+        let flags = self.leg_flags(label, &out)?;
         ctx.say(format!("    flags: {}", flags.join(" ")));
         let mut args = vec![self.input.clone()];
         args.extend(flags);

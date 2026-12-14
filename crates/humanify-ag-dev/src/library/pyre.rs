@@ -99,57 +99,6 @@ fn not_space(c: char) -> bool {
     !is_space(c)
 }
 
-/// The package directory under a
-/// vendored directory (`.../third_party/<pkg>/...`), leftmost match.
-pub fn vendor_dir(inside: &str) -> Option<&str> {
-    const DIRS: [&str; 7] = [
-        "third_party",
-        "third-party",
-        "vendor",
-        "vendored",
-        "_vendor",
-        "bundled",
-        "external",
-    ];
-    for (i, _) in inside.char_indices() {
-        if i > 0 && inside.as_bytes()[i - 1] != b'/' {
-            continue;
-        }
-        let rest = &inside[i..];
-        let Some(after) = DIRS
-            .iter()
-            .find_map(|d| rest.strip_prefix(d).and_then(|r| r.strip_prefix('/')))
-        else {
-            continue;
-        };
-        if let Some(g) = package_dir(after) {
-            return Some(g);
-        }
-    }
-    None
-}
-
-/// `(@[^/]+/[^/]+|[^/@][^/]*)/` at the start of `s`: the group.
-fn package_dir(s: &str) -> Option<&str> {
-    let end = if let Some(rest) = s.strip_prefix('@') {
-        let a = rest.find('/')?;
-        if a == 0 {
-            return None;
-        }
-        let b = rest[a + 1..].find('/')?;
-        if b == 0 {
-            return None;
-        }
-        1 + a + 1 + b
-    } else {
-        if s.starts_with('/') || s.starts_with('@') || s.is_empty() {
-            return None;
-        }
-        s.find('/')?
-    };
-    Some(&s[..end])
-}
-
 /// The packages a path names:
 /// `node_modules/(@[^/\s]+/[^/\s]+|[^/@\s][^/\s]*)/`, every match.
 pub fn node_modules_pkgs(path: &str) -> Vec<&str> {

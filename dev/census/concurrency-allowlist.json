@@ -2,20 +2,6 @@
   "$comment": "Every concurrency site in the pipeline's non-test Rust, with the documented pattern it follows (docs/concurrency.md, \"The patterns\") and why. Checked by scripts/concurrency-census.ts (gate stage census:concurrency, and pre-commit on staged .rs). Key = file + scope (enclosing fn or item) + construct; no line numbers. `exception` marks a known deviation from the doc's rules and names the open finding. Seeded 2026-10-12 from the audit (docs/audits/rust-concurrency-2026-10.md).",
   "entries": [
     {
-      "file": "crates/humanify-ag-cli/src/llm_sim.rs",
-      "scope": "struct LatencySim",
-      "construct": "lock",
-      "pattern": "short-lock",
-      "reason": "--simulate-llm-latency report: one std Mutex taken briefly to append to / take the simulated report; never held across a call into the inner provider. Observation only (module doc)"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/llm_sim.rs",
-      "scope": "LatencySim::new",
-      "construct": "lock",
-      "pattern": "short-lock",
-      "reason": "--simulate-llm-latency report: one std Mutex taken briefly to append to / take the simulated report; never held across a call into the inner provider. Observation only (module doc)"
-    },
-    {
       "file": "crates/humanify-ag-cli/src/log.rs",
       "scope": "struct VerboseLogger",
       "construct": "lock",

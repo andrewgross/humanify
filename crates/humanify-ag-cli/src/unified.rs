@@ -125,7 +125,7 @@ pub fn run(config: &Config) -> i32 {
         Err(e) => return crash(&mut *renderer, &e.to_string(), log_file.is_some()),
     };
 
-    let ended = run_pipeline(config, &provider, &ledger, &profiler, &mut *renderer);
+    let ended = pipeline_body(config, &provider, &ledger, &profiler, &mut *renderer);
     report_memo(&provider, &mut *renderer);
     // The closing step: it runs however the pipeline ended.
     finalize_profile(config, &profiler, &mut *renderer);
@@ -217,39 +217,6 @@ fn finalize_profile(
     renderer.message(&format!("Profile written to {path}"));
 }
 
-/// The pipeline, stage by stage.
-fn run_pipeline(
-    config: &Config,
-    provider: &dyn NameProvider,
-    ledger: &CallLedger,
-    profiler: &humanify_ag_core::profiling::Profiler,
-    renderer: &mut dyn ProgressRenderer,
-) -> Result<i32, Crash> {
-    let Some(sim_path) = &config.perf.simulate_llm_latency else {
-        return pipeline_body(config, provider, ledger, profiler, renderer);
-    };
-    // The instrument: the run's own answers, priced on a virtual clock
-    // with the rate limiter's slot count (crate::llm_sim).
-    let sim = crate::llm_sim::LatencySim::new(provider, config.llm.concurrency as usize);
-    let ended = pipeline_body(config, &sim, ledger, profiler, renderer);
-    let report = sim.report();
-    renderer.message(&format!(
-        "LLM latency simulation: {} calls, simulated LLM wall {:.1}s (effective concurrency {:.1})",
-        report.calls,
-        report.wall_ms / 1000.0,
-        if report.wall_ms > 0.0 {
-            report.busy_ms / report.wall_ms
-        } else {
-            0.0
-        }
-    ));
-    let text = serde_json::to_string_pretty(&report.to_json()).expect("a report serializes");
-    if let Err(e) = std::fs::write(sim_path, text) {
-        renderer.message(&format!("Error: cannot write {sim_path}: {e}"));
-    }
-    ended
-}
-
 /// How much backfill headroom the prompt window keeps beyond the outer
 /// concurrency bound: enough that no slow request
 /// starves the rate limiter.
@@ -303,6 +270,7 @@ fn cache_key_params(llm: &crate::config::Llm) -> CacheKeyParams {
     }
 }
 
+/// The pipeline, stage by stage.
 fn pipeline_body(
     config: &Config,
     provider: &dyn NameProvider,
@@ -674,7 +642,6 @@ module step {}; in the shipped text {}; {} prior init names refused",
                 .map_err(Crash::of)?;
             renderer.message(&format!("Ask log: {n} ask(s) → {dest}"));
         }
-        reports.write_rename_ledger(renderer)?;
     }
     // No named file: the dump flags wrote nothing today, and the streamed
     // parts go the same way.
@@ -985,8 +952,7 @@ fn build_tree(
 }
 
 /// The run's recorded reports, written after the split in a fixed order
-/// (diagnostics, the library report, eval stats, the artifact dump, the
-/// rename ledger).
+/// (diagnostics, the library report, eval stats, the artifact dump).
 struct RunReports<'a> {
     config: &'a Config,
     outcome: &'a NamingOutcome,
@@ -1145,7 +1111,7 @@ fn load_library_index(
     let load = match LibraryIndex::load(
         crate::index_files::IndexDir::boxed(&dir),
         recipe,
-        config.library.lookup.terser_slices,
+        humanify_ag_core::libindex::recipe::TerserSlices::Off,
     ) {
         Ok(index) => LibraryLoad {
             index_id: Some(index.id.clone()),
@@ -1349,24 +1315,6 @@ impl RunReports<'_> {
         )
         .map_err(Crash::of)?;
         renderer.message(&format!("Artifact dump written to {}", ctx.dir));
-        Ok(())
-    }
-
-    /// `--rename-ledger` (writeRenameLedger): the ledger, its source
-    /// snapshot, the standalone applier.
-    fn write_rename_ledger(&self, renderer: &mut dyn ProgressRenderer) -> Result<(), Crash> {
-        let (Some(dir), Some(bundle)) = (
-            &self.config.diagnostics.rename_ledger,
-            &self.outcome.rename_ledger,
-        ) else {
-            return Ok(());
-        };
-        crate::writers::write_rename_ledger(Path::new(dir), bundle)
-            .map_err(|e| Crash(node_fs_error(&e, "open", dir)))?;
-        renderer.message(&format!(
-            "Rename ledger: {} rename(s) → {dir}/ (apply: node {dir}/apply.mjs)",
-            bundle.ledger.entries.len()
-        ));
         Ok(())
     }
 }
@@ -1706,22 +1654,6 @@ impl NamingRun<'_> {
             self.log,
         )
         .map_err(|e| e.to_string())?;
-        // buildRenameLedgerBundle's self-check (non-fatal: the ledger is a
-        // diagnostic artifact): replayed, it must reproduce the shipped code.
-        if let Some(bundle) = &outcome.rename_ledger {
-            use humanify_ag_core::rename::validated::ledger::apply_rename_ledger;
-            let problem = match apply_rename_ledger(&bundle.source, &bundle.ledger) {
-                Ok(replayed) if Some(&replayed) == outcome.code.as_ref() => None,
-                Ok(_) => Some("the replay differs from the shipped output".to_string()),
-                Err(e) => Some(e.to_string()),
-            };
-            if let Some(problem) = problem {
-                crate::log::debug_log(
-                    "rename-ledger",
-                    &format!("WARNING: replay does not reproduce the shipped output ({problem})"),
-                );
-            }
-        }
         // `--probe shingle-probe`: the close tier's per-pair census, logged
         // after the stage.
         for line in &outcome.probe_lines {
@@ -1995,7 +1927,6 @@ fn naming_config(config: &Config, toolchain: &Toolchain) -> NamingConfig {
         reconcile_prior_diff: config.matching.reconcile_prior_diff,
         naming_floor: config.naming.naming_floor,
         naming_floor_sweep: config.naming.naming_floor_sweep,
-        emit_rename_ledger: config.diagnostics.rename_ledger.is_some(),
         family_permute_disabled: config.switches.switch_on(Switch::FamilyPermute),
         params: cache_key_params(&config.llm),
         capture_dump: config.diagnostics.dump_artifacts.is_some(),

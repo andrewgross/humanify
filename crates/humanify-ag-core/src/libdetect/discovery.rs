@@ -384,7 +384,7 @@ impl Default for DiscoveryOptions {
 }
 
 impl DiscoveryOptions {
-    /// The SHIPPED options: what `[library.discovery]` defaults to —
+    /// The SHIPPED options: what every run uses —
     /// the guards, read under `specific_rivals`, banner names the
     /// index knows, metadata-derived families and the payload guard; the
     /// context presence with its fence and the declared cap, measured
@@ -2679,8 +2679,7 @@ pub struct BundlePieces {
     pub interop: crate::toolchain::InteropHelpers,
 }
 
-/// The targeted round's node floor when the run does not set one (config
-/// `library.lookup.targeted.min_nodes`).
+/// The targeted round's node floor when the run does not set one.
 pub const TARGETED_MIN_NODES: u32 = 20;
 /// The targeted round's neighbour support when the run does not set one:
 /// none — the region's own calls are the context.
