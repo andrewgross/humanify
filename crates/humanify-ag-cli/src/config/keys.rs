@@ -222,7 +222,6 @@ pub static PIPELINE: Registry = Registry {
         ("matching.prior_version", "folder|file"),
         ("llm.model", "model"),
         ("diagnostics.dump_artifacts", "dir"),
-        ("diagnostics.rename_ledger", "dir"),
     ],
 };
 
@@ -1133,12 +1132,6 @@ pub static KEYS: &[Key] = &[
         "dump_asks",
         "not written",
         "Write the reason-labelled ask log (one JSONL row per LLM ask) to this path.",
-    ),
-    unset_text(
-        "diagnostics",
-        "rename_ledger",
-        "not written",
-        "Write a replayable rename ledger + source snapshot + apply.mjs to this directory.",
     ),
     // [perf]
     unset_text(

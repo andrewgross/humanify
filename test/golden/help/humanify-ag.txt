@@ -396,10 +396,6 @@ Diagnostics [diagnostics]:
           Write the reason-labelled ask log (one JSONL row per LLM ask) to this path.
           [unset: not written] [config: diagnostics.dump_asks]
 
-      --diagnostics-rename-ledger <dir>
-          Write a replayable rename ledger + source snapshot + apply.mjs to this directory.
-          [unset: not written] [config: diagnostics.rename_ledger]
-
 Performance [perf]:
       --perf-trace <path>
           Write a Chrome Trace Event performance trace to this JSON file.

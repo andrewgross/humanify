@@ -113,7 +113,6 @@ fn the_deferred_sweep_asks_about_private_members_and_numbers_the_rest() {
         &params,
         usize::MAX,
         crate::trail::StrategyTrail::enabled(),
-        false,
         &WaveTunables::default(),
         &Default::default(),
         &MinifiedStems::empty(NameProfile::Bun),

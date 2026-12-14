@@ -31,19 +31,6 @@ pub struct PriorDiffOutcome {
     pub library_spans: Vec<(u32, u32)>,
     /// The strategy trail, continued through this pass.
     pub trail: StrategyTrail,
-    /// The rename ledger's stage for this pass (`--rename-ledger`, only
-    /// when a rename applied): its renames over the text it parsed.
-    pub ledger: Option<crate::rename::validated::ledger::RenameLedger>,
-}
-
-/// When the rename ledger's walk of this pass's AST happens (`--rename-
-/// ledger`): right after the pass, or after a LATER parse of this pass's
-/// output (the deferred sweep's), which on a full bundle clears Babel's
-/// scope cache — the walk then re-crawls (declaration order).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LedgerWalk {
-    Live,
-    AfterLaterParse,
 }
 
 /// What the step reconciles with: the run's rename eligibility and
@@ -75,7 +62,6 @@ pub fn run_prior_diff_reconciliation(
     prior_text: &str,
     rules: StepRules<'_>,
     trail: StrategyTrail,
-    ledger: Option<LedgerWalk>,
     library_spans: &[(u32, u32)],
 ) -> Result<PriorDiffOutcome, (StepError, Box<StrategyTrail>)> {
     let StepRules {
@@ -121,21 +107,10 @@ pub fn run_prior_diff_reconciliation(
     } else {
         library_spans.to_vec()
     };
-    let ledger = ledger.filter(|_| code.is_some()).map(|walk| {
-        use crate::rename::validated::ledger::{build_rename_ledger, parse_clears_scope_cache};
-        if walk == LedgerWalk::AfterLaterParse
-            && code.as_deref().is_some_and(parse_clears_scope_cache)
-        {
-            state.recrawl_order(|_| true);
-        }
-        let rendered = program_edits(semantic, &state, &[]);
-        build_rename_ledger(semantic.source_text(), &state, &rendered)
-    });
     Ok(PriorDiffOutcome {
         result,
         code,
         library_spans: library_spans_out,
         trail: state.finish().trail,
-        ledger,
     })
 }

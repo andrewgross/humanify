@@ -322,10 +322,8 @@ output, because they run once the tree looks finished:
 
 After those, the run's REPORTS are written, in this order: `--diagnostics`
 (the naming report with the split's placement trail after the strategy
-trail), `--stats-json`, `--dump-artifacts`, `--rename-ledger`. They observe
-decisions already made — except `--rename-ledger`, which is NOT inert: it
-gates the family permute off (plugin.ts `finalizeWithFamilyPermute`), so a
-ledger run ships a different tree. (`humanify_ag_cli::unified::RunReports`, the
+trail), `--stats-json`, `--dump-artifacts`. They observe decisions already
+made. (`humanify_ag_cli::unified::RunReports`, the
 dump's records in `humanify_ag_core::artifact_dump`, written through the
 shell's `humanify_ag_cli::writers::DumpDir`.)
 

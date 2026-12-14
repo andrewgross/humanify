@@ -626,7 +626,6 @@ pub struct Diagnostics {
     pub stats_json: Option<String>,
     pub dump_artifacts: Option<String>,
     pub dump_asks: Option<String>,
-    pub rename_ledger: Option<String>,
 }
 
 /// Performance instruments.
@@ -879,7 +878,6 @@ impl Config {
                 stats_json: r.text("diagnostics.stats_json"),
                 dump_artifacts: r.text("diagnostics.dump_artifacts"),
                 dump_asks: r.text("diagnostics.dump_asks"),
-                rename_ledger: r.text("diagnostics.rename_ledger"),
             },
             perf: Perf {
                 perf_trace: r.text("perf.perf_trace"),

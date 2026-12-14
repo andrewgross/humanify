@@ -11,19 +11,16 @@
 //!    the library-prefix pass, the naming floor (+ the pre-generate sweep
 //!    when it is not deferred), `generate`;
 //! 2. the prior-diff reconcile — when `reconcilePriorDiff && prior &&
-//!    !sourceMap && outputValid` (an Err is "did not run");
+//!    outputValid` (an Err is "did not run");
 //! 3. the deferred sweep — when the sweep is deferred `&& outputValid`, over the
 //!    reconciled text (anchor `reconciled`) else the generated one;
 //! 4. the family permute — unless `--disable family-permute`, when
-//!    `reconcilePriorDiff && prior && !sourceMap && !emitRenameLedger &&
-//!    outputValid`, over the last text produced;
+//!    `reconcilePriorDiff && prior && outputValid`, over the last text
+//!    produced;
 //! 5. the minted census of the shipped text, the coverage summary.
 //!
 //! The sweep is deferred ([`NamingConfig::sweep_deferred`]) when
-//! `namingFloor && namingFloorSweep && reconcilePriorDiff && prior &&
-//! !sourceMap`. There is no source-map output: `sourceMap` only gates
-//! passes here. The rename-ledger flag gates the family permute off and
-//! makes the stage hand on its ledger.
+//! `namingFloor && namingFloorSweep && reconcilePriorDiff && prior`.
 
 pub mod era;
 pub mod library;
@@ -88,8 +85,6 @@ pub struct NamingConfig {
     pub reconcile_prior_diff: bool,
     pub naming_floor: bool,
     pub naming_floor_sweep: bool,
-    /// `emitRenameLedger` (gates the family permute off).
-    pub emit_rename_ledger: bool,
     /// `--disable family-permute`.
     pub family_permute_disabled: bool,
     pub params: CacheKeyParams,
@@ -227,10 +222,6 @@ pub struct NamingOutcome {
     /// Cache misses / provider errors across every LLM pass.
     pub misses: usize,
     pub errors: usize,
-    /// `renameResult.renameLedger` (`emitRenameLedger` only): the base
-    /// stage over the fresh text, then one post stage per post-generate
-    /// pass that applied a rename (reconcile, deferred sweep).
-    pub rename_ledger: Option<crate::rename::validated::ledger::RenameLedgerBundle>,
     /// The naming era's artifact-dump capture (`capture_dump` only).
     pub capture: Option<era::EraCapture>,
     /// `--probe shingle-probe`'s debug lines (the CLI logs them).
@@ -290,7 +281,6 @@ pub fn run_naming<P: NameProvider>(
         fallback_names: !deferred,
         skip_libraries: config.skip_libraries,
         library: input.library,
-        rename_ledger: config.emit_rename_ledger,
         capture: config.capture_dump,
         tunables: config.tunables,
         shingle_probe: config.shingle_probe,
@@ -321,9 +311,7 @@ pub fn run_naming<P: NameProvider>(
     // The semantic baseline reads only the fresh text, and the family
     // permute's prior index only the prior text: both are built on a
     // thread of their own while the era runs.
-    let permute_may_run = !config.family_permute_disabled
-        && config.reconcile_prior_diff
-        && !config.emit_rename_ledger;
+    let permute_may_run = !config.family_permute_disabled && config.reconcile_prior_diff;
     let ((baseline, mut prior_members), era) = crate::par::beside(
         || {
             let prior_members = input
@@ -351,7 +339,6 @@ pub fn run_naming<P: NameProvider>(
         function_count,
         fn_hashes,
         prior_carry,
-        ledger,
         capture,
         probe_lines,
         stems,
@@ -409,7 +396,6 @@ pub fn run_naming<P: NameProvider>(
         verdict: None,
         fn_hashes,
         prior_carry,
-        rename_ledger: None,
         capture,
         probe_lines,
         plumbing,
@@ -418,11 +404,6 @@ pub fn run_naming<P: NameProvider>(
         library_layout,
         era_dump,
     };
-    // The ledger's post stages: (input text, the pass's ledger) per pass
-    // that produced code — reconcile over the generated text, the sweep
-    // over the reconciled text (else the generated one).
-    let mut ledger_stages: Vec<(String, crate::rename::validated::ledger::RenameLedger)> =
-        Vec::new();
     let Some(generated) = out.generated.clone() else {
         out.claims = out.trail.claims;
         return Ok(out);
@@ -438,11 +419,6 @@ pub fn run_naming<P: NameProvider>(
     let eligible = Eligibility::new(opts.never_rename);
     let trail = std::mem::take(&mut out.trail);
     // -- the prior-diff reconcile (on a valid output only) -----------------
-    let ledger_walk = config.emit_rename_ledger.then_some(if deferred {
-        crate::naming::reconcile::step::LedgerWalk::AfterLaterParse
-    } else {
-        crate::naming::reconcile::step::LedgerWalk::Live
-    });
     let reconcile = |prior: &str, trail: StrategyTrail| {
         reconcile_pass(
             &generated,
@@ -453,7 +429,6 @@ pub fn run_naming<P: NameProvider>(
                 differ,
             },
             trail,
-            ledger_walk,
             &library_generated_spans,
         )
     };
@@ -476,8 +451,7 @@ pub fn run_naming<P: NameProvider>(
     out.verdict = Some(verdict);
     let mut recon_library_spans: Vec<(u32, u32)> = Vec::new();
     match reconciled {
-        Some(Ok((run, stage, library_spans))) => {
-            ledger_stages.extend(stage.map(|l| (generated.clone(), l)));
+        Some(Ok((run, library_spans))) => {
             recon_library_spans = library_spans;
             out.reconcile = Some(run);
         }
@@ -519,7 +493,6 @@ pub fn run_naming<P: NameProvider>(
             &config.params,
             config.prompt_window,
             trail,
-            config.emit_rename_ledger,
             &config.tunables,
             &decided,
             &stems,
@@ -531,7 +504,6 @@ pub fn run_naming<P: NameProvider>(
             },
         ) {
             Ok(o) => {
-                ledger_stages.extend(o.ledger.map(|l| (text.clone(), l)));
                 out.misses += o.sweep.misses;
                 out.errors += o.sweep.errors;
                 if let Some(f) = out.floor.as_mut() {
@@ -566,33 +538,11 @@ pub fn run_naming<P: NameProvider>(
         .unwrap_or_else(|| generated.clone());
     out.claims = trail.claims;
     out.trail = trail;
-    out.rename_ledger = ledger.map(|mut base| {
-        let (stage_sources, stages): (Vec<String>, Vec<_>) = ledger_stages
-            .into_iter()
-            .map(|(text, l)| {
-                (
-                    text,
-                    crate::rename::validated::ledger::LedgerStage {
-                        source_sha256: l.source_sha256,
-                        entries: l.entries,
-                        edits: l.edits,
-                    },
-                )
-            })
-            .unzip();
-        base.post = (!stages.is_empty()).then_some(stages);
-        crate::rename::validated::ledger::RenameLedgerBundle {
-            ledger: base,
-            source: input.fresh.to_string(),
-            stage_sources,
-        }
-    });
 
     drop(ph);
     let ph = crate::profiling::phase("naming:family-permute");
     // -- the family permute ------------------------------------------------
-    let permute_eligible =
-        config.reconcile_prior_diff && !config.emit_rename_ledger && out.output_valid;
+    let permute_eligible = config.reconcile_prior_diff && out.output_valid;
     let mut shipped = resolved.clone();
     if !config.family_permute_disabled
         && permute_eligible
@@ -682,10 +632,6 @@ pub fn run_naming<P: NameProvider>(
             + asked(out.deferred_sweep.as_ref().map(|(_, run)| &run.result));
         leftovers.fallback = era_fallback.plus(&deferred_fallback);
     }
-    // The ledger pins the text its whole chain must reproduce.
-    if let Some(bundle) = out.rename_ledger.as_mut() {
-        bundle.ledger.output_sha256 = Some(crate::rename::validated::ledger::sha256_hex(&shipped));
-    }
     out.code = Some(shipped);
     Ok(out)
 }
@@ -727,35 +673,28 @@ fn deferred_library_spans<'a>(
 }
 
 /// The prior-diff reconcile over the generated text: the trail it hands
-/// on, and — when it ran — its result, its rename-ledger stage, and the
-/// placed modules' spans in the text it re-rendered (the deferred sweep
-/// parses that text next and needs its own hold over them).
-type ReconcileRun = (
-    PassRun<ReconcileResult>,
-    Option<crate::rename::validated::ledger::RenameLedger>,
-    Vec<(u32, u32)>,
-);
+/// on, and — when it ran — its result and the placed modules' spans in
+/// the text it re-rendered (the deferred sweep parses that text next and
+/// needs its own hold over them).
+type ReconcileRun = (PassRun<ReconcileResult>, Vec<(u32, u32)>);
 
 fn reconcile_pass(
     generated: &str,
     prior: &str,
     rules: StepRules<'_>,
     trail: StrategyTrail,
-    ledger_walk: Option<crate::naming::reconcile::step::LedgerWalk>,
     library_spans: &[(u32, u32)],
 ) -> (
     StrategyTrail,
     Result<ReconcileRun, crate::naming::reconcile::step::StepError>,
 ) {
-    match run_prior_diff_reconciliation(generated, prior, rules, trail, ledger_walk, library_spans)
-    {
+    match run_prior_diff_reconciliation(generated, prior, rules, trail, library_spans) {
         Ok(PriorDiffOutcome {
             result,
             code,
             library_spans,
             trail,
-            ledger,
-        }) => (trail, Ok((PassRun { result, code }, ledger, library_spans))),
+        }) => (trail, Ok((PassRun { result, code }, library_spans))),
         // Kept, never dropped: the CLI prints it (audit R3 — a failed
         // `diff` used to skip the whole pass in silence).
         Err((error, trail)) => (*trail, Err(error)),

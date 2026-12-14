@@ -642,7 +642,6 @@ module step {}; in the shipped text {}; {} prior init names refused",
                 .map_err(Crash::of)?;
             renderer.message(&format!("Ask log: {n} ask(s) → {dest}"));
         }
-        reports.write_rename_ledger(renderer)?;
     }
     // No named file: the dump flags wrote nothing today, and the streamed
     // parts go the same way.
@@ -953,8 +952,7 @@ fn build_tree(
 }
 
 /// The run's recorded reports, written after the split in a fixed order
-/// (diagnostics, the library report, eval stats, the artifact dump, the
-/// rename ledger).
+/// (diagnostics, the library report, eval stats, the artifact dump).
 struct RunReports<'a> {
     config: &'a Config,
     outcome: &'a NamingOutcome,
@@ -1319,24 +1317,6 @@ impl RunReports<'_> {
         renderer.message(&format!("Artifact dump written to {}", ctx.dir));
         Ok(())
     }
-
-    /// `--rename-ledger` (writeRenameLedger): the ledger, its source
-    /// snapshot, the standalone applier.
-    fn write_rename_ledger(&self, renderer: &mut dyn ProgressRenderer) -> Result<(), Crash> {
-        let (Some(dir), Some(bundle)) = (
-            &self.config.diagnostics.rename_ledger,
-            &self.outcome.rename_ledger,
-        ) else {
-            return Ok(());
-        };
-        crate::writers::write_rename_ledger(Path::new(dir), bundle)
-            .map_err(|e| Crash(node_fs_error(&e, "open", dir)))?;
-        renderer.message(&format!(
-            "Rename ledger: {} rename(s) → {dir}/ (apply: node {dir}/apply.mjs)",
-            bundle.ledger.entries.len()
-        ));
-        Ok(())
-    }
 }
 
 /// Stages 1-2: detect, resolve the run's toolchain (every plugin piece,
@@ -1674,22 +1654,6 @@ impl NamingRun<'_> {
             self.log,
         )
         .map_err(|e| e.to_string())?;
-        // buildRenameLedgerBundle's self-check (non-fatal: the ledger is a
-        // diagnostic artifact): replayed, it must reproduce the shipped code.
-        if let Some(bundle) = &outcome.rename_ledger {
-            use humanify_ag_core::rename::validated::ledger::apply_rename_ledger;
-            let problem = match apply_rename_ledger(&bundle.source, &bundle.ledger) {
-                Ok(replayed) if Some(&replayed) == outcome.code.as_ref() => None,
-                Ok(_) => Some("the replay differs from the shipped output".to_string()),
-                Err(e) => Some(e.to_string()),
-            };
-            if let Some(problem) = problem {
-                crate::log::debug_log(
-                    "rename-ledger",
-                    &format!("WARNING: replay does not reproduce the shipped output ({problem})"),
-                );
-            }
-        }
         // `--probe shingle-probe`: the close tier's per-pair census, logged
         // after the stage.
         for line in &outcome.probe_lines {
@@ -1963,7 +1927,6 @@ fn naming_config(config: &Config, toolchain: &Toolchain) -> NamingConfig {
         reconcile_prior_diff: config.matching.reconcile_prior_diff,
         naming_floor: config.naming.naming_floor,
         naming_floor_sweep: config.naming.naming_floor_sweep,
-        emit_rename_ledger: config.diagnostics.rename_ledger.is_some(),
         family_permute_disabled: config.switches.switch_on(Switch::FamilyPermute),
         params: cache_key_params(&config.llm),
         capture_dump: config.diagnostics.dump_artifacts.is_some(),

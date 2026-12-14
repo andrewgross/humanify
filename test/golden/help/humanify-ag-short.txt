@@ -94,8 +94,6 @@ Diagnostics [diagnostics]:
           Write the span-keyed decision-record dump to this directory
       --diagnostics-dump-asks <path>
           Write the reason-labelled ask log (one JSONL row per LLM ask) to this path
-      --diagnostics-rename-ledger <dir>
-          Write a replayable rename ledger + source snapshot + apply.mjs to this directory
 
 Performance [perf]:
       --perf-trace <path>  Write a Chrome Trace Event performance trace to this JSON file

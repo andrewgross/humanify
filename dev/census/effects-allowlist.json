@@ -357,12 +357,6 @@
     },
     {
       "file": "crates/humanify-ag-cli/src/writers.rs",
-      "scope": "write_rename_ledger",
-      "construct": "fs",
-      "role": "shell"
-    },
-    {
-      "file": "crates/humanify-ag-cli/src/writers.rs",
       "scope": "DumpDir::create",
       "construct": "fs",
       "role": "shell"

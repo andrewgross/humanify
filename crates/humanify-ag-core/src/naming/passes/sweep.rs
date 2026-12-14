@@ -70,7 +70,7 @@ use crate::naming::prompts::{
 use crate::naming::waves::batch::WaveTunables;
 use crate::naming::waves::generate::TextView;
 use crate::naming::waves::processor::{answer_refusal, disclose_reject};
-use crate::naming::waves::render::{Occurrences, program_edits, render_program};
+use crate::naming::waves::render::{Occurrences, render_program};
 use crate::rename::eligibility::Eligibility;
 use crate::rename::floor::{MinifiedStems, is_convention_carveout, is_sweep_answer_acceptable};
 use crate::rename::name_profile::NameProfile;
@@ -1353,9 +1353,6 @@ pub struct DeferredSweepOutcome {
     /// The re-rendered text — set only when a rename applied.
     pub code: Option<String>,
     pub trail: StrategyTrail,
-    /// The rename ledger's stage for this pass (`--rename-ledger`, only
-    /// when a rename applied): its renames over the text it parsed.
-    pub ledger: Option<crate::rename::validated::ledger::RenameLedger>,
     /// Private members the sweep left unnamed, numbered here.
     pub private_numbered: usize,
     /// Of those, the numbers the validated rename refused.
@@ -1401,7 +1398,6 @@ pub fn run_deferred_sweep<P: NameProvider>(
     params: &CacheKeyParams,
     prompt_window: usize,
     trail: StrategyTrail,
-    ledger: bool,
     tunables: &WaveTunables,
     decided: &DecidedNames,
     stems: &MinifiedStems,
@@ -1453,19 +1449,10 @@ pub fn run_deferred_sweep<P: NameProvider>(
     drop(ph);
     let code = (sweep.named + private_numbered + fallback.named > 0)
         .then(|| render_program(semantic, &state));
-    let ledger = (ledger && code.is_some()).then(|| {
-        let rendered = program_edits(semantic, &state, &[]);
-        crate::rename::validated::ledger::build_rename_ledger(
-            semantic.source_text(),
-            &state,
-            &rendered,
-        )
-    });
     Ok(DeferredSweepOutcome {
         sweep,
         code,
         trail: state.finish().trail,
-        ledger,
         private_numbered,
         private_refused,
         fallback,

@@ -311,9 +311,6 @@
 # Write the reason-labelled ask log (one JSONL row per LLM ask) to this path.
 # flag: --diagnostics-dump-asks
 # dump_asks =   (unset: not written)
-# Write a replayable rename ledger + source snapshot + apply.mjs to this directory.
-# flag: --diagnostics-rename-ledger
-# rename_ledger =   (unset: not written)
 
 [perf]
 # Write a Chrome Trace Event performance trace to this JSON file.

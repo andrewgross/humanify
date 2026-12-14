@@ -82,9 +82,6 @@ pub struct EraOptions<'o> {
     /// classification (None = no banner regions).
     pub skip_libraries: bool,
     pub library: Option<&'o LibraryClassification>,
-    /// `emitRenameLedger`: derive the ledger's base stage from the
-    /// naming-era renames before `generate`.
-    pub rename_ledger: bool,
     /// `--dump-artifacts`: take the [`EraCapture`].
     pub capture: bool,
     /// The waves' tunables (`--batch-size` …).
@@ -282,9 +279,6 @@ pub struct NamingEra {
     /// the prior's top-level statement texts and the binding-identity map,
     /// built once every naming-era pass has run (None without a prior).
     pub prior_carry: Option<PriorCarry>,
-    /// The rename ledger's base stage (`buildRenameLedger(originalCode,
-    /// ledgerBaseAst)`): every naming-era rename over the fresh text.
-    pub ledger: Option<crate::rename::validated::ledger::RenameLedger>,
     /// The artifact dump's capture (`--dump-artifacts`).
     pub capture: Option<EraCapture>,
     /// `--probe shingle-probe`'s debug lines, close-pair order.
@@ -820,7 +814,6 @@ fn run_era<P: NameProvider>(
         _ => crate::naming::module_names::ModulePlan::default(),
     };
     let rows = Rows::build(graph, semantic, start.rename.view());
-    let single_epoch = start.single_epoch;
     let stems = crate::rename::floor::MinifiedStems::of_program(opts.name_profile, semantic);
     let inputs = WaveInputs {
         semantic,
@@ -930,7 +923,6 @@ fn run_era<P: NameProvider>(
         function_count: graph.functions.len(),
         fn_hashes,
         prior_carry: None,
-        ledger: None,
         capture: None,
         probe_lines: Vec::new(),
         stems: crate::rename::floor::MinifiedStems::empty(opts.name_profile),
@@ -1033,29 +1025,6 @@ fn run_era<P: NameProvider>(
     }
     era.library_layout = library_layout;
     drop(ph);
-    // The ledger's base stage: the AST as the naming era left it (every
-    // pass before `generate` — the floor and the pre-generate sweep
-    // included), over the fresh text. Which scope OBJECTS a Babel
-    // `traverse(ast)` walk sees decides the entry order:
-    // - after the generated text's validation parse cleared Babel's
-    //   cache (a full bundle), every scope is a fresh crawl;
-    // - with a prior, the prior-match clear left the program scope and
-    //   the graph functions' retained `fn.path.scope`s out of the new
-    //   cache: the walk crawls them fresh (registration order, current
-    //   names), while the scopes the waves reached through new paths
-    //   keep their post-clear tables (the waves' model).
-    era.ledger = opts.rename_ledger.then(|| {
-        use crate::rename::validated::ledger::{build_rename_ledger, parse_clears_scope_cache};
-        if parse_clears_scope_cache(&generated) {
-            state.recrawl_order(|_| true);
-        } else if !single_epoch {
-            let program = state.view().program_scope();
-            let retained: std::collections::HashSet<_> = rows.fns.iter().map(|f| f.scope).collect();
-            state.recrawl_order(|s| s == program || retained.contains(&s));
-        }
-        let rendered = program_edits(semantic, &state, &[]);
-        build_rename_ledger(semantic.source_text(), &state, &rendered)
-    });
     era.generated = Some(generated);
     era.claims = state.claim_stats();
     era.library_named = state.library_named_symbols();
