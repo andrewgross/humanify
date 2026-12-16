@@ -31,7 +31,10 @@
 //!   built with Bun's `__esm` shape, which runs once, first the inits of
 //!   the lazy chunks it imports, then its external loads, then its body.
 //!   Its top-level names are declared at the top level (`var x;`) and
-//!   assigned in the init. Only what is order-free stays outside: function
+//!   assigned in the init. A chunk is whole source modules in a row; when
+//!   more than one of them runs code in the init, each of those gets its
+//!   own init and the chunk's init runs them in order ([`modules`]), so
+//!   later stages see source modules, not chunks. Only what is order-free stays outside: function
 //!   declarations, values and classes that run no code and read no
 //!   binding (`inert`), Bun's thunk-factory helpers (`__commonJS`, `__esm`)
 //!   and the factory calls that use them (so Bun's `__commonJS` modules
@@ -60,6 +63,7 @@ mod embedded;
 mod emit;
 mod error;
 mod graph;
+mod modules;
 mod names;
 
 pub use embedded::{EMBEDDED_DIR, EmbeddedFile};
@@ -76,6 +80,44 @@ use crate::output_tree::FolderReader;
 /// other.
 const ROOT: &str = "/$bunfs/root/";
 
+/// The file the decompiler writes beside the files it extracts, naming
+/// the Bun build that compiled the app.
+pub const BUILD_RECORD: &str = "bun-build.json";
+
+/// The Bun build that compiled the app, read from [`BUILD_RECORD`].
+/// Recorded only; the linker reads the input's shape from the input: two
+/// builds of one Bun version have emitted different shapes, and one build
+/// has emitted two.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct BunBuild {
+    pub version: String,
+    pub revision: String,
+}
+
+#[derive(serde::Deserialize)]
+struct BuildRecord {
+    bun: Option<BunBuild>,
+}
+
+/// The build record beside the entry: `None` when there is none or it
+/// names no build.
+fn bun_build(dir: &Path, disk: &dyn FolderReader) -> Result<Option<BunBuild>, LinkError> {
+    let path = dir.join(BUILD_RECORD);
+    if !disk.has_file(&path) {
+        return Ok(None);
+    }
+    let bytes = disk.read(&path).map_err(crate::error::FileError::at(
+        crate::error::FileOp::CannotRead,
+        &path,
+    ))?;
+    serde_json::from_slice::<BuildRecord>(&bytes)
+        .map(|r| r.bun)
+        .map_err(|e| LinkError::BuildRecord {
+            path,
+            why: e.to_string(),
+        })
+}
+
 /// What the linker did — the stats file's `inputLink` block.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LinkReport {
@@ -89,6 +131,13 @@ pub struct LinkReport {
     pub lazy: usize,
     /// Lazy chunks given an init.
     pub inits: usize,
+    /// ES modules Bun wrapped in their own `__esm` init.
+    pub bun_esm_wrappers: usize,
+    /// CommonJS modules Bun wrapped with `__commonJS`.
+    pub bun_cjs_wrappers: usize,
+    /// Inits of the source modules of lazy chunks cut into several
+    /// (`modules`).
+    pub module_inits: usize,
     /// `import(chunk)` sites.
     pub dynamic_imports: usize,
     /// `import.meta.require(chunk)` sites.
@@ -104,6 +153,8 @@ pub struct LinkReport {
     /// The embedded files the linked program reads by path: the output
     /// tree must carry each under [`EMBEDDED_DIR`] (sorted, one each).
     pub embedded: Vec<EmbeddedFile>,
+    /// The Bun build named beside the entry ([`BUILD_RECORD`]).
+    pub bun_build: Option<BunBuild>,
 }
 
 impl LinkReport {
@@ -115,6 +166,9 @@ impl LinkReport {
             "eager": self.eager,
             "lazy": self.lazy,
             "inits": self.inits,
+            "moduleInits": self.module_inits,
+            "bunEsmWrappers": self.bun_esm_wrappers,
+            "bunCjsWrappers": self.bun_cjs_wrappers,
             "dynamicImports": self.dynamic_imports,
             "syncRequires": self.sync_requires,
             "renamed": self.renamed,
@@ -122,6 +176,7 @@ impl LinkReport {
             "embeddedPaths": self.embedded_paths,
             "embeddedFiles": self.embedded.len(),
             "bunModulePaths": self.bun_module_paths,
+            "bunBuild": self.bun_build,
         })
     }
 }
@@ -162,6 +217,11 @@ pub enum LinkerText {
     Call { target: u32 },
     /// The hoisted declaration of the statement at chunk byte `src`.
     Decl { src: u32 },
+    /// The chunk's `nth` module init (`modules`): its opening and its
+    /// close.
+    ModuleInit { nth: u32 },
+    /// The call of the chunk's `nth` module init.
+    ModuleCall { nth: u32 },
 }
 
 /// Linked text the linker wrote for a chunk.
@@ -257,6 +317,7 @@ pub fn link(
     disk: &dyn FolderReader,
 ) -> Result<(String, LinkReport, LinkMap), LinkError> {
     let mut loader = Loader::new(entry, disk);
+    let bun_build = bun_build(&loader.dir, disk)?;
     let mut chunks: Vec<Chunk> = Vec::new();
     while let Some(path) = loader.queue.get(chunks.len()).cloned() {
         chunks.push(analyse::analyse(&path, &mut loader)?);
@@ -266,7 +327,8 @@ pub fn link(
     let needs_init = graph::needs_init(&chunks, &order, &placement.moved);
     let init_calls = graph::init_calls(&chunks, &order, &needs_init);
     let needs_ns = namespaces_needed(&chunks);
-    let names = names::assign(&chunks, &order, &needs_init, &needs_ns)?;
+    let split = modules::splits(&chunks, &needs_init, &placement.moved);
+    let names = names::assign(&chunks, &order, &needs_init, &needs_ns, &split)?;
     let embedded = embedded::resolve(&chunks, &loader.dir, disk)?;
     let emit::Linked {
         text,
@@ -279,6 +341,7 @@ pub fn link(
         placement: &placement,
         names: &names,
         init_calls: &init_calls,
+        split: &split,
         embedded: &embedded.edits,
     })?;
     let report = LinkReport {
@@ -287,6 +350,9 @@ pub fn link(
         eager: order.eager.iter().filter(|e| **e).count(),
         lazy: order.eager.iter().filter(|e| !**e).count(),
         inits: names.init.len(),
+        module_inits: names.module_init.len(),
+        bun_esm_wrappers: modules::wrapper_count(&chunks, analyse::ModuleHelper::Esm),
+        bun_cjs_wrappers: modules::wrapper_count(&chunks, analyse::ModuleHelper::CommonJs),
         dynamic_imports: chunks
             .iter()
             .flat_map(|c| &c.lazy)
@@ -302,6 +368,7 @@ pub fn link(
         embedded_paths: embedded.paths,
         bun_module_paths: embedded.bun_module_paths,
         embedded: embedded.files,
+        bun_build,
     };
     let files = chunks
         .iter()

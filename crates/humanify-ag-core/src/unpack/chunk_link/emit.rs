@@ -5,6 +5,7 @@
 use super::analyse::{Chunk, Declarator, Edit, Imported, Spec, Stmt, StmtKind};
 use super::error::LinkError;
 use super::graph::{Order, Placement, Target, resolve_export, resolve_sym};
+use super::modules::Split;
 use super::names::Names;
 use super::{ChunkSpan, LinkMark, LinkRun, LinkerText};
 
@@ -15,6 +16,9 @@ pub(super) struct Plan<'a> {
     pub names: &'a Names,
     /// Per chunk, the chunks whose init its init calls (`graph::init_calls`).
     pub init_calls: &'a [Vec<usize>],
+    /// Per chunk, its modules when its init is written per module
+    /// (`modules::splits`).
+    pub split: &'a [Option<Split>],
     /// Per chunk, the edits that replace its embedded-file uses
     /// (`embedded::resolve`).
     pub embedded: &'a [Vec<Edit>],
@@ -341,6 +345,10 @@ fn chunk(plan: &Plan<'_>, c: usize) -> Result<Buf, LinkError> {
         }
         external_loads(&mut init, &loads, |l| !eager && !l.inert, "");
     }
+    let split = plan.split[c].as_ref();
+    let mut module_inits: Vec<Buf> = split
+        .map(|s| s.modules.keys.iter().map(|_| Buf::default()).collect())
+        .unwrap_or_default();
     let mut prev_end = ch.stmts.first().map_or(0, |s| s.span.start as usize);
     for (i, st) in ch.stmts.iter().enumerate() {
         let range = (prev_end, st.span.end as usize);
@@ -351,7 +359,27 @@ fn chunk(plan: &Plan<'_>, c: usize) -> Result<Buf, LinkError> {
             range,
         };
         let at = (c, i);
-        statement(plan, at, st, &out, (&mut top, &mut init))?;
+        let into = match split {
+            Some(s) => &mut module_inits[s.modules.of[i]],
+            None => &mut init,
+        };
+        statement(plan, at, st, &out, (&mut top, into))?;
+    }
+    if let Some(split) = split {
+        for (nth, &m) in split.with_init.iter().enumerate() {
+            let name = &plan.names.module_init[&(c, m)];
+            let mark = LinkerText::ModuleInit { nth: nth as u32 };
+            top.mark(
+                &format!("var {name}={}(()=>{{", plan.names.esm_helper),
+                mark,
+            );
+            top.append(std::mem::take(&mut module_inits[m]));
+            top.mark("});", mark);
+            init.mark(
+                &format!("{name}();"),
+                LinkerText::ModuleCall { nth: nth as u32 },
+            );
+        }
     }
     if let Some(name) = plan.names.init.get(&c) {
         top.mark(

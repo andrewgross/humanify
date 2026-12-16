@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::analyse::{Chunk, Imported, Spec};
 use super::error::LinkError;
 use super::graph::{Order, Target, resolve_sym};
+use super::modules::Split;
 
 /// The CommonJS wrapper's parameters (and two names a binding can't take).
 const RESERVED: [&str; 7] = [
@@ -44,6 +45,9 @@ pub(super) struct Names {
     pub external: BTreeMap<(usize, usize), External>,
     /// Per chunk (written position), its init's name.
     pub init: BTreeMap<usize, String>,
+    /// Per (chunk, module), the init of a module of a chunk cut into
+    /// several (`modules`).
+    pub module_init: BTreeMap<(usize, usize), String>,
     pub esm_helper: String,
     /// The chunk whose `__toESM` the external default imports call.
     pub to_esm_chunk: Option<usize>,
@@ -104,6 +108,7 @@ pub(super) fn assign(
     order: &Order,
     needs_init: &[bool],
     needs_ns: &[bool],
+    split: &[Option<Split>],
 ) -> Result<Names, LinkError> {
     let mut globals = BTreeSet::new();
     let mut taken = BTreeSet::new();
@@ -118,6 +123,7 @@ pub(super) fn assign(
         of: BTreeMap::new(),
         external: BTreeMap::new(),
         init: BTreeMap::new(),
+        module_init: BTreeMap::new(),
         esm_helper: String::new(),
         to_esm_chunk: None,
         export_helper: String::new(),
@@ -162,6 +168,12 @@ pub(super) fn assign(
         if needs_init[c] {
             let n = names.fresh(&format!("i{stem}"));
             names.init.insert(c, n);
+        }
+        if let Some(split) = &split[c] {
+            for &m in &split.with_init {
+                let n = names.fresh(&format!("i{}", content_stem(&split.modules.keys[m])));
+                names.module_init.insert((c, m), n);
+            }
         }
         if needs_ns[c] {
             let n = names.fresh(&format!("n{stem}"));

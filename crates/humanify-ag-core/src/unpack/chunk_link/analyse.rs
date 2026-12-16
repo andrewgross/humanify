@@ -100,6 +100,9 @@ pub(super) struct Declarator {
     /// `var h = (…) => () => …` (h a plain name, never written): a thunk
     /// factory, order-free (building a closure reads nothing).
     pub thunk_factory: bool,
+    /// A thunk factory of the shape of Bun's `__esm` or `__commonJS`
+    /// helper: a call of it wraps one source module.
+    pub module_helper: Option<ModuleHelper>,
     /// Evaluating the value reads no binding and runs no code
     /// ([`Inert::value`]), so it is order-free.
     pub inert_value: bool,
@@ -130,9 +133,25 @@ pub(super) enum StmtKind {
     },
 }
 
+/// What a statement says about where a source module starts (`modules`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Boundary {
+    None,
+    /// An import of anything that is not a chunk: Bun keeps it where the
+    /// module that imports it starts.
+    ExternalImport,
+    /// `var ns = {}` followed by `f(ns, {name: () => binding, …})`: a
+    /// module's export table, written at the module's start.
+    ExportTable,
+}
+
 pub(super) struct Stmt {
     pub span: Span,
     pub kind: StmtKind,
+    /// The statement's code with names, bunfs paths and comments masked
+    /// (as [`Chunk::content_key`]): equal for one statement of two builds.
+    pub key: [u8; 32],
+    pub boundary: Boundary,
 }
 
 /// One place a binding's name is written.
@@ -184,7 +203,7 @@ pub(super) struct Chunk {
     pub static_deps: Vec<usize>,
     /// Every use of an embedded (non-chunk) bunfs file (`embedded`).
     pub file_refs: Vec<FileRef>,
-    /// The chunk's code with every name masked ([`content_key`]): what
+    /// The chunk's code with every name masked ([`masked_spans`]): what
     /// the linker's own names for it are derived from.
     pub content_key: [u8; 32],
 }
@@ -279,11 +298,25 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         file_refs: Vec::new(),
         content_key: [0; 32],
     };
-    for st in &program.body {
+    for (i, st) in program.body.iter().enumerate() {
         let kind = ctx.statement(st, loader, &mut chunk)?;
+        let boundary = if matches!(st, Statement::ImportDeclaration(_))
+            && chunk
+                .imports
+                .last()
+                .is_some_and(|d| matches!(d.spec, Spec::External(_)))
+        {
+            Boundary::ExternalImport
+        } else if is_export_table(st, program.body.get(i + 1)) {
+            Boundary::ExportTable
+        } else {
+            Boundary::None
+        };
         chunk.stmts.push(Stmt {
             span: st.span(),
             kind,
+            key: [0; 32],
+            boundary,
         });
     }
     chunk.thunk_factories = chunk
@@ -307,7 +340,15 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         .body
         .first()
         .map_or(text.len(), |s| s.span().start as usize);
-    chunk.content_key = content_key(&text, ctx.nodes, &program.comments);
+    let masked = masked_spans(ctx.nodes, &program.comments);
+    chunk.content_key = masked_hash(&text, &masked, (0, text.len()));
+    for st in &mut chunk.stmts {
+        st.key = masked_hash(
+            &text,
+            &masked,
+            (st.span.start as usize, st.span.end as usize),
+        );
+    }
     chunk.leading_comments = program
         .comments
         .iter()
@@ -319,8 +360,8 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
     Ok(chunk)
 }
 
-/// SHA-256 of the chunk's code with everything masked that varies between
-/// two builds of an unchanged module: every binding and reference (Bun
+/// What the chunk's and each statement's key ([`masked_hash`]) mask:
+/// everything that varies between two builds of an unchanged module: every binding and reference (Bun
 /// re-minifies them per build), every bunfs path (a chunk's file name is
 /// a hash of its contents, so it changes when ANY chunk it imports
 /// changes), and the chunk's import and export lists — the edges of the
@@ -330,8 +371,7 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
 /// Comments are dropped (every chunk's header names the release).
 /// Property names, strings and code shape are kept.
 /// An unchanged module keeps its key however the chunks around it move.
-fn content_key(text: &str, nodes: &AstNodes<'_>, comments: &[oxc_ast::Comment]) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
+fn masked_spans<'t>(nodes: &AstNodes<'_>, comments: &[oxc_ast::Comment]) -> Vec<(Span, &'t [u8])> {
     // (span, replacement): a name becomes one marker byte, a dropped
     // piece nothing (a chunk that gains an import keeps its key).
     let mut masked: Vec<(Span, &[u8])> = nodes
@@ -350,19 +390,69 @@ fn content_key(text: &str, nodes: &AstNodes<'_>, comments: &[oxc_ast::Comment]) 
         .collect();
     // Outer spans first: a dropped declaration hides the names inside it.
     masked.sort_unstable_by_key(|(s, _)| (s.start, std::cmp::Reverse(s.end)));
+    masked
+}
+
+/// SHA-256 of `text[range]` with the [`masked_spans`] inside it masked.
+fn masked_hash(text: &str, masked: &[(Span, &[u8])], (lo, hi): (usize, usize)) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    let mut at = 0usize;
-    for (span, replacement) in masked {
+    let mut at = lo;
+    let first = masked.partition_point(|(s, _)| (s.start as usize) < lo);
+    for (span, replacement) in &masked[first..] {
         let (start, end) = (span.start as usize, span.end as usize);
-        if start < at {
-            continue; // inside a dropped declaration
+        if start >= hi {
+            break;
+        }
+        if start < at || end > hi {
+            continue; // inside a dropped declaration, or not inside the range
         }
         hasher.update(&text.as_bytes()[at..start]);
         hasher.update(replacement);
         at = end;
     }
-    hasher.update(&text.as_bytes()[at..]);
+    hasher.update(&text.as_bytes()[at..hi]);
     hasher.finalize().into()
+}
+
+/// `var ns = {}` (one name, an empty object) whose next statement is
+/// `f(ns, {name: () => …, …})`: Bun's `__export` table of a module.
+fn is_export_table(st: &Statement<'_>, next: Option<&Statement<'_>>) -> bool {
+    let Statement::VariableDeclaration(v) = st else {
+        return false;
+    };
+    let [d] = v.declarations.as_slice() else {
+        return false;
+    };
+    let (Some(name), Some(Expression::ObjectExpression(o))) = (d.id.get_identifier_name(), &d.init)
+    else {
+        return false;
+    };
+    if !o.properties.is_empty() {
+        return false;
+    }
+    let Some(Statement::ExpressionStatement(e)) = next else {
+        return false;
+    };
+    let Expression::CallExpression(call) = &e.expression else {
+        return false;
+    };
+    let [target, table] = call.arguments.as_slice() else {
+        return false;
+    };
+    let names_ns =
+        matches!(target.as_expression(), Some(Expression::Identifier(i)) if i.name == name);
+    let getters = match table.as_expression() {
+        Some(Expression::ObjectExpression(t)) => {
+            !t.properties.is_empty()
+                && t.properties.iter().all(|p| {
+                    p.as_property()
+                        .is_some_and(|p| matches!(p.value, Expression::ArrowFunctionExpression(_)))
+                })
+        }
+        _ => false,
+    };
+    names_ns && getters
 }
 
 struct Ctx<'s, 'a> {
@@ -405,6 +495,55 @@ fn is_thunk_factory(e: &Expression<'_>) -> bool {
             a.body.as_expression().is_some_and(is_function_value)
         }
         _ => false,
+    }
+}
+
+/// Which of Bun's module helpers a thunk factory is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ModuleHelper {
+    /// `__esm`, `(fn, res) => () => (fn && (res = fn(fn = 0)), res)`: an
+    /// ES module's init.
+    Esm,
+    /// `__commonJS`, `(cb, mod) => () => (mod || cb(…), mod.exports)`: a
+    /// CommonJS module.
+    CommonJs,
+}
+
+/// Two parameters, a thunk whose body is a pair whose first half is
+/// `a && …` (`__esm`) or `a || …` (`__commonJS`).
+fn module_helper(e: &Expression<'_>) -> Option<ModuleHelper> {
+    use oxc_syntax::operator::LogicalOperator;
+    let Expression::ArrowFunctionExpression(outer) = e.without_parentheses() else {
+        return None;
+    };
+    let Some(Expression::ArrowFunctionExpression(thunk)) = outer
+        .body
+        .as_expression()
+        .map(Expression::without_parentheses)
+    else {
+        return None;
+    };
+    if outer.params.items.len() != 2 || !thunk.params.items.is_empty() {
+        return None;
+    }
+    let Some(Expression::SequenceExpression(pair)) = thunk
+        .body
+        .as_expression()
+        .map(Expression::without_parentheses)
+    else {
+        return None;
+    };
+    let [first, _] = pair.expressions.as_slice() else {
+        return None;
+    };
+    match first.without_parentheses() {
+        Expression::LogicalExpression(l) if l.operator == LogicalOperator::And => {
+            Some(ModuleHelper::Esm)
+        }
+        Expression::LogicalExpression(l) if l.operator == LogicalOperator::Or => {
+            Some(ModuleHelper::CommonJs)
+        }
+        _ => None,
     }
 }
 
@@ -627,6 +766,9 @@ impl Ctx<'_, '_> {
                     inert_value: dc.init.as_ref().is_some_and(|e| self.inert().value(e)),
                     thunk_factory: plain
                         .is_some_and(|(unwritten, init)| unwritten && is_thunk_factory(init)),
+                    module_helper: plain
+                        .filter(|(unwritten, _)| *unwritten)
+                        .and_then(|(_, init)| module_helper(init)),
                     require_alias: plain
                         .is_some_and(|(unwritten, init)| unwritten && is_import_meta_require(init)),
                 }

@@ -1331,3 +1331,235 @@ fn the_link_map_says_where_a_span_of_the_program_came_from() {
         "{offset}"
     );
 }
+
+/// A lazy chunk `chunk-l.js` with `body`, loaded by the entry, which then
+/// calls its export `go` when it has one.
+fn lazy_chunk(body: &str) -> PathBuf {
+    layout(&[
+        (
+            "index.js",
+            &format!(
+                "{HEAD}console.log(\"start\");import(\"/$bunfs/root/chunk-l.js\").then((m)=>m.go&&m.go());\n"
+            ),
+        ),
+        ("chunk-l.js", &format!("{HEAD}{body}")),
+    ])
+}
+
+/// The names of the inits the linker wrote, in written order.
+fn init_names(text: &str) -> Vec<String> {
+    text.match_indices("=__esm(()=>{")
+        .map(|(at, _)| {
+            let var = text[..at].rfind("var ").expect("the init's var") + "var ".len();
+            text[var..at].to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn a_lazy_chunk_is_cut_into_modules_at_a_built_in_import() {
+    // Bun 2.1.248+ writes a chunk as whole source modules in a row; a
+    // module that imports a Node built-in keeps that import where the
+    // module starts.
+    let entry = lazy_chunk(
+        "console.log(\"m1\");import{sep as s}from\"path\";console.log(\"m2\",s);\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start\nm1\nm2 /\ngo\n");
+    assert_eq!(report.module_inits, 2, "{text}");
+    let inits = init_names(&text);
+    assert_eq!(inits.len(), 3, "two module inits and the chunk's: {text}");
+    let chunk_init = init_after(&text, &format!("var {}=", inits[2]));
+    assert_eq!(
+        chunk_init,
+        format!("{}();{}();", inits[0], inits[1]),
+        "{text}"
+    );
+    assert!(init_after(&text, &format!("var {}=", inits[0])).contains("\"m1\""));
+    assert!(init_after(&text, &format!("var {}=", inits[1])).contains("\"m2\""));
+}
+
+#[test]
+fn an_export_table_starts_a_module() {
+    // A module whose namespace is used keeps its `__export` table at its
+    // start; the module's built-in import, when it has one, follows it.
+    let entry = lazy_chunk(
+        "var X=(t,a)=>{for(var n in a)Object.defineProperty(t,n,{get:a[n],enumerable:!0})};\
+         console.log(\"m1\");var N={};X(N,{f:()=>f});import{sep as s}from\"path\";\
+         function f(){return s}console.log(\"m2\",N.f());\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start\nm1\nm2 /\ngo\n");
+    assert_eq!(report.module_inits, 2, "{text}");
+    let inits = init_names(&text);
+    let second = init_after(&text, &format!("var {}=", inits[1]));
+    assert!(
+        second.starts_with("X(N,"),
+        "the table starts the module: {second}"
+    );
+}
+
+#[test]
+fn a_bun_module_wrapper_ends_a_module() {
+    // Bun up to 2.1.247 wraps each module in its own `__esm` init; the
+    // code after a wrapper is another module.
+    let entry = lazy_chunk(
+        "var E=(fn,res)=>()=>(fn&&(res=fn(fn=0)),res);\
+         console.log(\"m1\");var a;var i=E(()=>{a=1});console.log(\"m2\",(i(),a));\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start\nm1\nm2 1\ngo\n");
+    assert_eq!(report.module_inits, 2, "{text}");
+    assert_eq!(report.bun_esm_wrappers, 1, "{text}");
+}
+
+#[test]
+fn a_chunk_of_one_module_keeps_one_init() {
+    let entry = lazy_chunk(
+        "console.log(\"m1\");console.log(\"m1 again\");function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start\nm1\nm1 again\ngo\n");
+    assert_eq!(report.module_inits, 0, "{text}");
+    assert_eq!(report.bun_esm_wrappers, 0, "{text}");
+    assert_eq!(init_names(&text).len(), 1, "{text}");
+}
+
+#[test]
+fn a_modules_init_name_follows_its_code_not_its_chunk() {
+    // The same module, moved to another chunk next to other code, keeps
+    // its init's name: the name comes from the module's code, names and
+    // chunk paths masked.
+    let m2 = "import{sep as s}from\"path\";console.log(\"m2\",s);";
+    let one = lazy_chunk(&format!(
+        "console.log(\"m1\");{m2}function go(){{}}export{{go}};\n"
+    ));
+    let two = lazy_chunk(&format!(
+        "var q=[1];console.log(\"other\",q);{m2}function go(){{}}export{{go}};\n"
+    ));
+    let (a, _) = linked(&one);
+    let (b, _) = linked(&two);
+    assert_eq!(init_names(&a)[1], init_names(&b)[1], "{a}\n{b}");
+    assert_ne!(init_names(&a)[0], init_names(&b)[0], "{a}\n{b}");
+}
+
+#[test]
+fn the_bun_build_record_beside_the_entry_is_reported() {
+    let entry = layout(&[
+        (
+            "index.js",
+            &format!("{HEAD}import(\"/$bunfs/root/chunk-l.js\");\n"),
+        ),
+        ("chunk-l.js", &format!("{HEAD}console.log(1);\n")),
+        (
+            "bun-build.json",
+            "{\"bun\": {\"version\": \"1.4.1\", \"revision\": \"392624bed\"}}\n",
+        ),
+    ]);
+    let (_, report) = linked(&entry);
+    assert_eq!(
+        report.bun_build,
+        Some(super::BunBuild {
+            version: "1.4.1".into(),
+            revision: "392624bed".into()
+        })
+    );
+    assert_eq!(
+        report.to_json()["bunBuild"],
+        serde_json::json!({"version": "1.4.1", "revision": "392624bed"})
+    );
+}
+
+#[test]
+fn without_a_bun_build_record_none_is_reported() {
+    let entry = lazy_chunk("console.log(1);\n");
+    let (_, report) = linked(&entry);
+    assert_eq!(report.bun_build, None);
+    assert_eq!(report.to_json()["bunBuild"], serde_json::Value::Null);
+}
+
+#[test]
+fn an_unreadable_bun_build_record_is_refused() {
+    let entry = layout(&[
+        (
+            "index.js",
+            &format!("{HEAD}import(\"/$bunfs/root/chunk-l.js\");\n"),
+        ),
+        ("chunk-l.js", &format!("{HEAD}console.log(1);\n")),
+        ("bun-build.json", "{\"bun\": 7}\n"),
+    ]);
+    let err = read_input(&entry, &Disk).unwrap_err().to_string();
+    assert!(err.contains("bun-build.json"), "{err}");
+}
+
+/// The Claude Code inputs on this host (not in the repository).
+const CC_INPUTS: &str = "/Users/andrewgross/Development/claude-code-versions/inputs";
+
+/// What the Claude Code release says about its input: from 2.1.242 its
+/// app is split into chunks; up to 2.1.247 Bun wraps each source module in
+/// its own init, from 2.1.248 it does not. The release number is only the
+/// oracle here: the linker reads the shape from the input itself.
+#[test]
+#[ignore = "reads the Claude Code inputs on the host: cargo test -p humanify-ag-core -- --ignored claude_code"]
+fn claude_code_releases_link_with_the_shape_their_release_predicts() {
+    let mut checked = 0;
+    for patch in 242..=322 {
+        let dir = Path::new(CC_INPUTS).join(format!("claude-code-2.1.{patch}/binary-decompiled"));
+        let entry = dir.join("index.js");
+        if !entry.is_file() {
+            continue;
+        }
+        let (_, report) = linked(&entry);
+        let build = report
+            .bun_build
+            .clone()
+            .expect("a bun-build.json beside every input");
+        assert!(build.version.starts_with("1.4."), "2.1.{patch}: {build:?}");
+        if patch <= 247 {
+            assert!(report.bun_esm_wrappers > 3000, "2.1.{patch}: {report:?}");
+        } else {
+            assert!(report.bun_esm_wrappers < 200, "2.1.{patch}: {report:?}");
+        }
+        assert!(report.module_inits > 500, "2.1.{patch}: {report:?}");
+        checked += 1;
+    }
+    assert!(checked > 50, "only {checked} releases on this host");
+}
+
+#[test]
+fn each_module_init_of_a_chunk_has_its_own_mark() {
+    // The layout record names linker text by its mark: two module inits of
+    // one chunk marked alike would be one unit twice.
+    let entry = lazy_chunk(
+        "console.log(\"m1\");import{sep as s}from\"path\";console.log(\"m2\",s);\
+         function go(){}export{go};\n",
+    );
+    let bundle = read_input(&entry, &Disk).unwrap();
+    let map = bundle.link_map.expect("the layout is linked");
+    let module_marks: Vec<super::LinkerText> = map
+        .marks
+        .iter()
+        .map(|m| m.text)
+        .filter(|t| {
+            matches!(
+                t,
+                super::LinkerText::ModuleInit { .. } | super::LinkerText::ModuleCall { .. }
+            )
+        })
+        .collect();
+    use super::LinkerText::{ModuleCall, ModuleInit};
+    assert_eq!(
+        module_marks,
+        vec![
+            ModuleInit { nth: 0 },
+            ModuleInit { nth: 0 },
+            ModuleInit { nth: 1 },
+            ModuleInit { nth: 1 },
+            ModuleCall { nth: 0 },
+            ModuleCall { nth: 1 },
+        ]
+    );
+}

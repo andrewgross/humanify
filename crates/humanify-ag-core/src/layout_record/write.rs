@@ -117,19 +117,26 @@ impl Source {
     }
 
     fn is_startup(self) -> bool {
-        matches!(self, Source::Linker { text, .. } if text == LinkerText::Init)
+        matches!(
+            self,
+            Source::Linker {
+                text: LinkerText::Init | LinkerText::ModuleInit { .. },
+                ..
+            }
+        )
     }
 }
 
 fn linker_name(text: LinkerText) -> &'static str {
     match text {
-        LinkerText::Init => STARTUP,
+        LinkerText::Init | LinkerText::ModuleInit { .. } => STARTUP,
         LinkerText::Namespace => "namespace",
         LinkerText::Exports => "exports",
         LinkerText::ExternalNames => "externalNames",
         LinkerText::Load { .. } => "load",
         LinkerText::Call { .. } => "call",
         LinkerText::Decl { .. } => "decl",
+        LinkerText::ModuleCall { .. } => "moduleCall",
     }
 }
 
@@ -145,7 +152,9 @@ fn unit_at(source: Option<Source>, line: u32) -> Unit {
             unit.at = Some((file, None));
             unit.linker = Some(linker_name(text).to_string());
             match text {
-                LinkerText::Load { nth } => unit.nth = Some(nth),
+                LinkerText::Load { nth }
+                | LinkerText::ModuleCall { nth }
+                | LinkerText::ModuleInit { nth } => unit.nth = Some(nth),
                 LinkerText::Call { target } => unit.target = Some(target),
                 LinkerText::Decl { src } => unit.at = Some((file, Some(src))),
                 _ => {}
@@ -162,6 +171,8 @@ fn function_id(source: Source) -> FunctionId {
         Source::Linker { text, within, .. } => {
             let which = match text {
                 LinkerText::Load { nth: n }
+                | LinkerText::ModuleCall { nth: n }
+                | LinkerText::ModuleInit { nth: n }
                 | LinkerText::Call { target: n }
                 | LinkerText::Decl { src: n } => format!(":{n}"),
                 _ => String::new(),
