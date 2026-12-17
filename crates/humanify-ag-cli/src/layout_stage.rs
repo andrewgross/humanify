@@ -102,6 +102,12 @@ pub fn write_layout(
     layout.input_names = input.input_names.cloned();
     let text = layout.to_json();
     tree.put_rel(LAYOUT_PATH, text);
+    if let Some(link) = input.link {
+        tree.put_rel(
+            humanify_ag_core::unpack::chunk_link::INPUT_MODULES_PATH,
+            serde_json::to_string(&link.modules).expect("a module record serializes"),
+        );
+    }
     // The layout record now holds what the ledger held.
     if ledger.is_some() {
         tree.remove(&root.join(SPLIT_LEDGER_PATH));

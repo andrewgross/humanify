@@ -48,7 +48,9 @@ to the exporting chunk's binding, colliding top-level names are renamed
 apart, the entry's static closure runs in ESM order, a lazily loaded
 chunk's effects move into an `__esm`-shaped init (one per source module
 when the chunk holds several, cut where Bun's own marks are: a module
-wrapper, an export table, an import of a built-in), and `import(chunk)`
+wrapper, an export table, an import of a built-in; with a prior, also
+where the prior's run kept two modules apart, read from the prior tree's
+`.humanify/input-modules.json`), and `import(chunk)`
 becomes `Promise.resolve().then(() => (init(), ns))` (Bun's own single-file
 form). Every other input takes `single-file` and is returned
 byte-for-byte. It sits before detection, not in the adapter registry,

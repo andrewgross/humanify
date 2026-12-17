@@ -375,7 +375,7 @@ fn external_imports_become_requires() {
     // A lone entry with only externals is not a chunked layout ...
     assert!(read_input(&entry, &Disk).unwrap().link.is_none());
     // ... but the linker still maps its externals when it links one.
-    let (text, _, _) = link(&entry, &Disk).unwrap();
+    let (text, _, _) = link(&entry, &Disk, None).unwrap();
     assert_eq!(run(&text), "/ a/b /\n");
 }
 
@@ -789,7 +789,7 @@ fn a_lazy_chunks_var_declared_in_a_nested_block_is_refused() {
             &format!("{HEAD}if(globalThis){{var y=1}}function g(){{return y}}export{{g}};\n"),
         ),
     ]);
-    let err = link(&entry, &Disk).unwrap_err();
+    let err = link(&entry, &Disk, None).unwrap_err();
     assert!(err.to_string().contains("nested block"), "{err}");
 }
 
@@ -1052,7 +1052,7 @@ console.log(main());import(\"/$bunfs/root/chunk-b.js\").then((m)=>console.log(m.
     ];
     let refs: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
     let entry = layout(&refs);
-    let (text, _, map) = link(&entry, &Disk).unwrap();
+    let (text, _, map) = link(&entry, &Disk, None).unwrap();
     assert_eq!(run(&text), "42\n7\n");
     assert_eq!(map.files, ["index.js", "chunk-a.js", "chunk-b.js"]);
     for r in map.runs.iter().filter(|r| !r.edited) {
@@ -1230,7 +1230,7 @@ var k=7;class C{{static s=k;v(){{return k+c()+sep.length}}}}function b(){{return
         ),
     ];
     let refs: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
-    let (text, _, map) = link(&layout(&refs), &Disk).unwrap();
+    let (text, _, map) = link(&layout(&refs), &Disk, None).unwrap();
     assert_eq!(run(&text), "9\n");
     let b = &files[1].1;
     let mark = |needle: &str| {
@@ -1562,4 +1562,35 @@ fn each_module_init_of_a_chunk_has_its_own_mark() {
             ModuleCall { nth: 1 },
         ]
     );
+}
+
+#[test]
+fn modules_the_prior_kept_apart_stay_apart_when_the_module_between_them_is_deleted() {
+    // The prior release: `m1`, then a module marked by its built-in import
+    // (`h`), then an unmarked module (`t`) glued behind it.
+    let v1 = lazy_chunk(
+        "console.log(\"m1\");import{sep as s}from\"path\";console.log(\"h\",s);\
+         console.log(\"t\");function go(){console.log(\"go\")}export{go};\n",
+    );
+    let prior = crate::unpack::input::read_input_after(&v1, &Disk, None)
+        .unwrap()
+        .link_map
+        .expect("linked")
+        .modules;
+    // The next release deleted `h`: with nothing to mark it, `t` would
+    // join `m1`.
+    let v2 = lazy_chunk(
+        "console.log(\"m1\");console.log(\"t\");function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (_, alone) = linked(&v2);
+    assert_eq!(alone.module_inits, 0, "no prior: one module");
+    let bundle = crate::unpack::input::read_input_after(&v2, &Disk, Some(&prior)).unwrap();
+    let report = bundle.link.expect("linked");
+    assert_eq!(run(&bundle.text), "start\nm1\nt\ngo\n");
+    assert_eq!(report.module_inits, 2, "{}", bundle.text);
+    assert_eq!(report.carried_cuts, 1);
+    let inits = init_names(&bundle.text);
+    assert!(init_after(&bundle.text, &format!("var {}=", inits[0])).contains("\"m1\""));
+    assert!(!init_after(&bundle.text, &format!("var {}=", inits[0])).contains("\"t\""));
+    assert!(init_after(&bundle.text, &format!("var {}=", inits[1])).contains("\"t\""));
 }

@@ -237,6 +237,7 @@ fn linked_calling(calls: usize) -> (String, LinkMap) {
         LinkerText::Init,
     ));
     let map = LinkMap {
+        modules: Default::default(),
         files: vec!["a.js".into(), "b.js".into()],
         runs: vec![run("x()", 0, 7), run("y()", 1, 40)],
         spans: vec![
@@ -610,6 +611,7 @@ fn linked_statements() -> (String, LinkMap) {
         edited: false,
     };
     let map = LinkMap {
+        modules: Default::default(),
         files: vec!["a.js".into(), "b.js".into()],
         runs: vec![
             run("x()", 0, 7),

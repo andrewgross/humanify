@@ -138,6 +138,8 @@ pub struct LinkReport {
     /// Inits of the source modules of lazy chunks cut into several
     /// (`modules`).
     pub module_inits: usize,
+    /// Module cuts made because the prior release kept two modules apart.
+    pub carried_cuts: usize,
     /// `import(chunk)` sites.
     pub dynamic_imports: usize,
     /// `import.meta.require(chunk)` sites.
@@ -167,6 +169,7 @@ impl LinkReport {
             "lazy": self.lazy,
             "inits": self.inits,
             "moduleInits": self.module_inits,
+            "carriedCuts": self.carried_cuts,
             "bunEsmWrappers": self.bun_esm_wrappers,
             "bunCjsWrappers": self.bun_cjs_wrappers,
             "dynamicImports": self.dynamic_imports,
@@ -244,6 +247,19 @@ pub struct LinkMap {
     pub spans: Vec<ChunkSpan>,
     /// Sorted by `out`.
     pub marks: Vec<LinkMark>,
+    /// The modules the chunks were cut into.
+    pub modules: InputModules,
+}
+
+/// Where a run records the modules it cut its input into, for the next
+/// release's run to read as its prior's.
+pub const INPUT_MODULES_PATH: &str = ".humanify/input-modules.json";
+
+/// The modules a run cut its input into: per module, the keys of its
+/// statements (names, bunfs paths and comments masked), in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InputModules {
+    pub modules: Vec<Vec<String>>,
 }
 
 impl LinkMap {
@@ -315,6 +331,7 @@ fn sibling_specifiers(text: &str) -> Vec<&str> {
 pub fn link(
     entry: &Path,
     disk: &dyn FolderReader,
+    prior: Option<&InputModules>,
 ) -> Result<(String, LinkReport, LinkMap), LinkError> {
     let mut loader = Loader::new(entry, disk);
     let bun_build = bun_build(&loader.dir, disk)?;
@@ -327,7 +344,10 @@ pub fn link(
     let needs_init = graph::needs_init(&chunks, &order, &placement.moved);
     let init_calls = graph::init_calls(&chunks, &order, &needs_init);
     let needs_ns = namespaces_needed(&chunks);
-    let split = modules::splits(&chunks, &needs_init, &placement.moved);
+    let cuts = modules::cut_all(&chunks, &modules::Carry::new(&chunks, prior));
+    let carried_cuts = cuts.iter().map(|m| m.carried).sum();
+    let input_modules = modules::record(&chunks, &cuts);
+    let split = modules::splits(cuts, &needs_init, &placement.moved);
     let names = names::assign(&chunks, &order, &needs_init, &needs_ns, &split)?;
     let embedded = embedded::resolve(&chunks, &loader.dir, disk)?;
     let emit::Linked {
@@ -351,6 +371,7 @@ pub fn link(
         lazy: order.eager.iter().filter(|e| !**e).count(),
         inits: names.init.len(),
         module_inits: names.module_init.len(),
+        carried_cuts,
         bun_esm_wrappers: modules::wrapper_count(&chunks, analyse::ModuleHelper::Esm),
         bun_cjs_wrappers: modules::wrapper_count(&chunks, analyse::ModuleHelper::CommonJs),
         dynamic_imports: chunks
@@ -388,6 +409,7 @@ pub fn link(
             runs,
             spans,
             marks,
+            modules: input_modules,
         },
     ))
 }
