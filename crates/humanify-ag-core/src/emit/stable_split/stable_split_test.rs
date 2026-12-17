@@ -885,11 +885,11 @@ fn an_unchanged_run_glued_to_another_module_keeps_its_file_in_the_runnable_tree(
     assert_eq!(file_holding(&v2, "function dimensionsOf"), image_file);
     assert_eq!(
         sha(&ledger_text(&v1)),
-        "df061bda8ce964a0f3ef84324e4eb012824975d50733118009b5655b79cb12a8"
+        "dcbf22318efef06af28b5de4a228d57fcce4648da8c8b9eaf5a575b19f208e76"
     );
     assert_eq!(
         sha(&ledger_text(&v2)),
-        "e9ae3585add0489e4c8a5f76e82d3eb428ea4df8f30327505487bc6f0999978a"
+        "25abdffcf66a52d0128d1ceaeac0a8c104668d9c6056cda6b6ce9e1e54934060"
     );
 }
 
