@@ -1381,6 +1381,26 @@ fn a_lazy_chunk_is_cut_into_modules_at_a_built_in_import() {
 }
 
 #[test]
+fn a_modules_own_code_is_written_just_before_its_init() {
+    // The fossil reader takes a module as the statements up to its init,
+    // so a module's functions belong before its own init, not another's.
+    let entry = lazy_chunk(
+        "function one(){return 1}console.log(\"m1\",one());import{sep as s}from\"path\";\
+         function two(){return s}console.log(\"m2\",two());\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (text, _) = linked(&entry);
+    assert_eq!(run(&text), "start\nm1 1\nm2 /\ngo\n");
+    let inits = init_names(&text);
+    let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("{s} in {text}"));
+    let first_init = at(&format!("var {}=", inits[0]));
+    let second_init = at(&format!("var {}=", inits[1]));
+    assert!(at("function one") < first_init, "{text}");
+    assert!(first_init < at("function two"), "{text}");
+    assert!(at("function two") < second_init, "{text}");
+}
+
+#[test]
 fn an_export_table_starts_a_module() {
     // A module whose namespace is used keeps its `__export` table at its
     // start; the module's built-in import, when it has one, follows it.

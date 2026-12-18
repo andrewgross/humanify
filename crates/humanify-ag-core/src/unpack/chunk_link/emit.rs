@@ -346,9 +346,15 @@ fn chunk(plan: &Plan<'_>, c: usize) -> Result<Buf, LinkError> {
         external_loads(&mut init, &loads, |l| !eager && !l.inert, "");
     }
     let split = plan.split[c].as_ref();
-    let mut module_inits: Vec<Buf> = split
-        .map(|s| s.modules.keys.iter().map(|_| Buf::default()).collect())
-        .unwrap_or_default();
+    let per_module = || -> Vec<Buf> {
+        split
+            .map(|s| s.modules.keys.iter().map(|_| Buf::default()).collect())
+            .unwrap_or_default()
+    };
+    let mut module_inits = per_module();
+    // Each module's top-level code, written just before its own init:
+    // the fossil reader takes a module as the statements up to its init.
+    let mut module_tops = per_module();
     let mut prev_end = ch.stmts.first().map_or(0, |s| s.span.start as usize);
     for (i, st) in ch.stmts.iter().enumerate() {
         let range = (prev_end, st.span.end as usize);
@@ -359,26 +365,33 @@ fn chunk(plan: &Plan<'_>, c: usize) -> Result<Buf, LinkError> {
             range,
         };
         let at = (c, i);
-        let into = match split {
-            Some(s) => &mut module_inits[s.modules.of[i]],
-            None => &mut init,
+        let pair = match split {
+            Some(s) => {
+                let m = s.modules.of[i];
+                (&mut module_tops[m], &mut module_inits[m])
+            }
+            None => (&mut top, &mut init),
         };
-        statement(plan, at, st, &out, (&mut top, into))?;
+        statement(plan, at, st, &out, pair)?;
     }
     if let Some(split) = split {
-        for (nth, &m) in split.with_init.iter().enumerate() {
+        let mut nth = 0u32;
+        for (m, (module_top, module_init)) in module_tops.into_iter().zip(module_inits).enumerate()
+        {
+            top.append(module_top);
+            if !split.with_init.contains(&m) {
+                continue;
+            }
             let name = &plan.names.module_init[&(c, m)];
-            let mark = LinkerText::ModuleInit { nth: nth as u32 };
+            let mark = LinkerText::ModuleInit { nth };
             top.mark(
                 &format!("var {name}={}(()=>{{", plan.names.esm_helper),
                 mark,
             );
-            top.append(std::mem::take(&mut module_inits[m]));
+            top.append(module_init);
             top.mark("});", mark);
-            init.mark(
-                &format!("{name}();"),
-                LinkerText::ModuleCall { nth: nth as u32 },
-            );
+            init.mark(&format!("{name}();"), LinkerText::ModuleCall { nth });
+            nth += 1;
         }
     }
     if let Some(name) = plan.names.init.get(&c) {
