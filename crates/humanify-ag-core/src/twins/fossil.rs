@@ -26,7 +26,10 @@ pub struct FossilModule {
     /// Wrapper indexes of the segment, contiguous, init included.
     pub statements: Vec<usize>,
     /// Rename-blind statement hashes of the segment, SORTED (the
-    /// cross-version signature).
+    /// cross-version signature). When the init's body holds more
+    /// statements than the segment outside the init, those are in it too:
+    /// Bun moves a lazy module's code into its init, so a module can be
+    /// its init alone, and one edit in it would leave no hash in common.
     pub hashes: Vec<String>,
     /// Module indexes of leading init calls — the import edges.
     pub imports: Vec<usize>,
@@ -303,18 +306,20 @@ fn init_function_of(arg: Option<&Value>) -> (Option<&Value>, Option<String>) {
 /// esbuild heads every wrapped module body with `"use strict";`
 /// (the Directive Prologue), which the scan reads through — the init
 /// calls start after it.
+/// The statements of an init function's block body (none for an
+/// expression body).
+fn init_body(init_fn: Option<&Value>) -> &[Value] {
+    init_fn
+        .and_then(|f| f.get("body"))
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("BlockStatement"))
+        .and_then(|b| b.get("body"))
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
 fn leading_init_calls(init_fn: Option<&Value>) -> Vec<String> {
     let mut leading: Vec<String> = Vec::new();
-    let Some(fn_body) = init_fn.and_then(|f| f.get("body")) else {
-        return leading;
-    };
-    if fn_body.get("type").and_then(Value::as_str) != Some("BlockStatement") {
-        return leading;
-    }
-    let Some(body) = fn_body.get("body").and_then(Value::as_array) else {
-        return leading;
-    };
-    let mut stmts = body.as_slice();
+    let mut stmts = init_body(init_fn);
     // The Directive Prologue: leading string-literal expression statements.
     while matches!(
         stmts.first().map(|s| (s.get("type").and_then(Value::as_str), s.get("expression"))),
@@ -355,15 +360,17 @@ fn leading_init_calls(init_fn: Option<&Value>) -> Vec<String> {
     leading
 }
 
-struct RawInit {
+struct RawInit<'a> {
     index: usize,
+    /// The statements of the init function's body.
+    body: &'a [Value],
     name: String,
     leading: Vec<String>,
     /// esbuild only: the original source path, from the object key.
     source_path: Option<String>,
 }
 
-fn find_init_defs(body: &[Value], esm_helpers: &HashSet<String>) -> Vec<RawInit> {
+fn find_init_defs<'a>(body: &'a [Value], esm_helpers: &HashSet<String>) -> Vec<RawInit<'a>> {
     let mut raw: Vec<RawInit> = Vec::new();
     for (i, stmt) in body.iter().enumerate() {
         if stmt.get("type").and_then(Value::as_str) != Some("VariableDeclaration") {
@@ -404,6 +411,7 @@ fn find_init_defs(body: &[Value], esm_helpers: &HashSet<String>) -> Vec<RawInit>
             }
             raw.push(RawInit {
                 index: i,
+                body: init_body(init_fn),
                 name: name.unwrap_or_default().to_string(),
                 leading: leading_init_calls(init_fn),
                 source_path,
@@ -480,6 +488,13 @@ pub fn extract_fossil_modules(
             .flat_map(|&i| declared_names(&body[i]))
             .collect();
         let mut hashes_of: Vec<String> = statements.iter().map(|&i| hashes[i].clone()).collect();
+        if !hashes[r.index].is_empty() && r.body.len() >= statements.len() {
+            hashes_of.extend(
+                r.body
+                    .iter()
+                    .map(crate::hash::statement_hash::statement_hash),
+            );
+        }
         hashes_of.sort();
         modules.push(FossilModule {
             init_index: r.index,
@@ -721,6 +736,59 @@ fn is_module_factory_definition(stmt: &Value, factory_helper: Option<&str>) -> b
                     && ident_name(i.get("callee")) == Some(helper)
             })
         })
+}
+
+/// The module bindings setup code assigns (`x = …` at the top level of
+/// `stmts`, sequences included), each once, named by `name`.
+pub fn assigned_names(stmts: &[Value], name: impl Fn(&Value) -> Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |e: &Value| {
+        let e = unparen_json(e);
+        if node_type(e) == "AssignmentExpression"
+            && e.get("operator").and_then(Value::as_str) == Some("=")
+            && let Some(left) = e.get("left").filter(|l| node_type(l) == "Identifier")
+            && let Some(n) = name(left)
+            && !out.contains(&n)
+        {
+            out.push(n);
+        }
+    };
+    for s in stmts {
+        let Some(e) = s
+            .get("expression")
+            .filter(|_| node_type(s) == "ExpressionStatement")
+            .map(unparen_json)
+        else {
+            continue;
+        };
+        match node_type(e) {
+            "SequenceExpression" => e
+                .get("expressions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .for_each(&mut push),
+            _ => push(e),
+        }
+    }
+    out
+}
+
+/// Per statement of a wrapper body, the module bindings its lazy init
+/// assigns, sorted and comma-joined; `None` for a statement that is no
+/// init or assigns nothing.
+pub fn init_assigns(body: &[Value]) -> Vec<Option<String>> {
+    let mut out = vec![None; body.len()];
+    for init in find_init_defs(body, &lazy_init_helper_names(body)) {
+        let mut names = assigned_names(init.body, |id| {
+            id.get("name").and_then(Value::as_str).map(str::to_string)
+        });
+        names.sort();
+        if !names.is_empty() {
+            out[init.index] = Some(names.join(","));
+        }
+    }
+    out
 }
 
 /// The wrapper indexes of the lazy-init definitions — each recorded

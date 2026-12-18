@@ -1,7 +1,9 @@
 //! `align_file_statements` / `align_emission_order` semantics (the
 //! emission-order cases, in miniature).
 
-use super::{AlignSwitches, align_emission_order, align_file_statements, alignment_key};
+use super::{
+    AlignSwitches, FileAssigns, align_emission_order, align_file_statements, alignment_key,
+};
 use crate::emit::load_order::LoadOrderFacts;
 use crate::hash::forms::STATEMENT;
 use crate::place::ledger::StableSplitLedger;
@@ -22,7 +24,13 @@ fn unambiguous_statements_take_their_prior_order() {
     let keys = strings(&["a", "b", "c"]);
     let prior = strings(&["c", "a", "b"]);
     assert_eq!(
-        align_file_statements(&[0, 1, 2], &keys, Some(&prior), &pure(3)),
+        align_file_statements(
+            &[0, 1, 2],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(3)
+        ),
         vec![2, 0, 1]
     );
 }
@@ -33,7 +41,13 @@ fn a_novel_statement_follows_its_predecessor() {
     let prior = strings(&["b", "a"]);
     // `new` anchors after `a` (its predecessor), wherever `a` goes.
     assert_eq!(
-        align_file_statements(&[0, 1, 2], &keys, Some(&prior), &pure(3)),
+        align_file_statements(
+            &[0, 1, 2],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(3)
+        ),
         vec![2, 0, 1]
     );
 }
@@ -46,7 +60,13 @@ fn a_novel_statement_does_not_follow_a_statement_that_moved() {
     let keys = strings(&["a", "b", "m", "new", "c"]);
     let prior = strings(&["m", "a", "b", "c"]);
     assert_eq!(
-        align_file_statements(&[0, 1, 2, 3, 4], &keys, Some(&prior), &pure(5)),
+        align_file_statements(
+            &[0, 1, 2, 3, 4],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(5)
+        ),
         vec![2, 0, 1, 3, 4]
     );
 }
@@ -59,7 +79,13 @@ fn novel_statements_between_two_moved_neighbours_go_with_them() {
     let keys = strings(&["p", "new1", "new2", "q", "a", "b", "c"]);
     let prior = strings(&["a", "b", "c", "p", "q"]);
     assert_eq!(
-        align_file_statements(&[0, 1, 2, 3, 4, 5, 6], &keys, Some(&prior), &pure(7)),
+        align_file_statements(
+            &[0, 1, 2, 3, 4, 5, 6],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(7)
+        ),
         vec![4, 5, 6, 0, 1, 2, 3]
     );
 }
@@ -86,7 +112,13 @@ fn the_new_half_of_a_split_function_stays_beside_the_half_that_kept_the_name() {
         key("hc", "gamma"),
     ];
     assert_eq!(
-        align_file_statements(&[0, 1, 2, 3, 4, 5], &keys, Some(&prior), &pure(6)),
+        align_file_statements(
+            &[0, 1, 2, 3, 4, 5],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(6)
+        ),
         vec![3, 4, 5, 0, 1, 2]
     );
 }
@@ -99,7 +131,13 @@ fn a_novel_statement_between_moved_statements_that_stood_apart_stays() {
     let keys = strings(&["a", "p", "new", "q", "b", "c", "d"]);
     let prior = strings(&["p", "a", "b", "q", "c", "d"]);
     assert_eq!(
-        align_file_statements(&[0, 1, 2, 3, 4, 5, 6], &keys, Some(&prior), &pure(7)),
+        align_file_statements(
+            &[0, 1, 2, 3, 4, 5, 6],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(7)
+        ),
         vec![1, 0, 2, 4, 3, 5, 6]
     );
 }
@@ -110,7 +148,13 @@ fn a_fingerprint_found_once_on_each_side_keeps_its_place_under_a_new_name() {
     let keys = vec![key("h1", "renamed"), key("h2", "b"), key("h3", "c")];
     let prior = vec![key("h3", "c"), key("h1", "old"), key("h2", "b")];
     assert_eq!(
-        align_file_statements(&[0, 1, 2], &keys, Some(&prior), &pure(3)),
+        align_file_statements(
+            &[0, 1, 2],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(3)
+        ),
         vec![2, 0, 1]
     );
 }
@@ -126,7 +170,13 @@ fn a_repeated_fingerprint_claims_nothing_by_itself() {
     ];
     let prior = vec![key("h3", "c"), key("h1", "old"), key("h2", "b")];
     assert_eq!(
-        align_file_statements(&[0, 1, 2, 3], &keys, Some(&prior), &pure(4)),
+        align_file_statements(
+            &[0, 1, 2, 3],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(4)
+        ),
         vec![0, 2, 1, 3]
     );
 }
@@ -136,11 +186,23 @@ fn ambiguous_keys_do_not_claim_and_fewer_than_two_claims_is_identity() {
     let keys = strings(&["x", "x", "y"]);
     let prior = strings(&["y", "x", "x"]);
     assert_eq!(
-        align_file_statements(&[0, 1, 2], &keys, Some(&prior), &pure(3)),
+        align_file_statements(
+            &[0, 1, 2],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(3)
+        ),
         vec![0, 1, 2]
     );
     assert_eq!(
-        align_file_statements(&[0, 1], &strings(&["a", "b"]), None, &pure(2)),
+        align_file_statements(
+            &[0, 1],
+            &strings(&["a", "b"]),
+            None,
+            &FileAssigns::NONE,
+            &pure(2)
+        ),
         vec![0, 1]
     );
 }
@@ -162,6 +224,7 @@ fn emission_order_is_identity_without_a_usable_prior() {
         &pure(2),
         Some(&prior),
         None,
+        &[],
         AlignSwitches::default(),
     );
     assert_eq!(perm, vec![0, 1]);
@@ -177,6 +240,7 @@ fn emission_order_is_identity_without_a_usable_prior() {
         &pure(2),
         Some(&ts_era),
         None,
+        &[],
         AlignSwitches::default(),
     );
     assert_eq!(perm, vec![0, 1], "a v1 ledger must not align the emission");
@@ -190,6 +254,7 @@ fn emission_order_is_identity_without_a_usable_prior() {
         &pure(2),
         Some(&good),
         None,
+        &[],
         AlignSwitches::default(),
     );
     assert_eq!(perm, vec![1, 0]);
@@ -216,7 +281,13 @@ fn an_edited_statement_keeps_its_prior_place_by_a_name_only_it_binds() {
         key("new", "Dialog,props"),
     ];
     assert_eq!(
-        align_file_statements(&[0, 1, 2, 3], &keys, Some(&prior), &pure(4)),
+        align_file_statements(
+            &[0, 1, 2, 3],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(4)
+        ),
         vec![0, 3, 1, 2]
     );
 }
@@ -239,7 +310,62 @@ fn a_shared_name_claims_no_prior_place() {
         key("he", "props,w"),
     ];
     assert_eq!(
-        align_file_statements(&[0, 1, 2, 3], &keys, Some(&prior), &pure(4)),
+        align_file_statements(
+            &[0, 1, 2, 3],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(4)
+        ),
         vec![0, 1, 2, 3]
+    );
+}
+
+/// A module init that upstream split in two: the half that kept the
+/// prior init's name keeps its place by the name; the other half, under a
+/// new name and with a new body, keeps the same place by the module
+/// bindings it assigns, which the prior init assigned.
+#[test]
+fn a_split_init_keeps_its_place_by_the_bindings_it_assigns() {
+    let key = |h: &str, n: &str| alignment_key(h, Some(n));
+    let prior = vec![key("hi", "initOld"), key("h1", "f1"), key("h2", "f2")];
+    let prior_assigns = vec![Some("a,b".to_string()), None, None];
+    let keys = vec![
+        key("h1", "f1"),
+        key("hA", "initNew"),
+        key("h2", "f2"),
+        key("hB", "initOld"),
+    ];
+    let fresh_assigns = vec![None, Some("a".to_string()), None, Some("b".to_string())];
+    let assigns = FileAssigns {
+        fresh: &fresh_assigns,
+        prior: &prior_assigns,
+    };
+    assert_eq!(
+        align_file_statements(&[0, 1, 2, 3], &keys, Some(&prior), &assigns, &pure(4)),
+        vec![1, 3, 0, 2]
+    );
+}
+
+/// Bindings that point at two prior statements claim no place.
+#[test]
+fn bindings_assigned_by_two_prior_inits_claim_nothing() {
+    let key = |h: &str, n: &str| alignment_key(h, Some(n));
+    let prior = vec![
+        key("hi", "initA"),
+        key("h1", "f1"),
+        key("hj", "initB"),
+        key("h2", "f2"),
+    ];
+    let prior_assigns = vec![Some("a".to_string()), None, Some("b".to_string()), None];
+    let keys = vec![key("h1", "f1"), key("h2", "f2"), key("hN", "initNew")];
+    let fresh_assigns = vec![None, None, Some("a,b".to_string())];
+    let assigns = FileAssigns {
+        fresh: &fresh_assigns,
+        prior: &prior_assigns,
+    };
+    assert_eq!(
+        align_file_statements(&[0, 1, 2], &keys, Some(&prior), &assigns, &pure(3)),
+        vec![0, 1, 2]
     );
 }

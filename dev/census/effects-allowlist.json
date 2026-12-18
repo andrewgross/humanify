@@ -267,6 +267,12 @@
     },
     {
       "file": "crates/humanify-ag-cli/src/unified.rs",
+      "scope": "prior_input_modules",
+      "construct": "fs",
+      "role": "shell"
+    },
+    {
+      "file": "crates/humanify-ag-cli/src/unified.rs",
       "scope": "open_log_file",
       "construct": "fs",
       "role": "shell"

@@ -3,10 +3,12 @@
 
 use super::{
     PriorInits, PriorModuleInit, init_name_hold, pair_modules_by_content, prior_module_inits,
+    top_vote,
 };
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
 use crate::twins::fossil::FossilModule;
 use crate::twins::init_pair::InitEvidence;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 
 fn hs(list: &[&str]) -> Vec<String> {
@@ -328,4 +330,17 @@ fn modules_of_one_shape_do_not_vouch_for_each_others_names() {
         &prior,
     );
     assert_eq!(got, vec![vec![], vec![]]);
+}
+
+#[test]
+fn a_prior_module_whose_init_name_another_module_holds_lends_nothing_by_votes() {
+    // Most statements came from a prior module that continues under its
+    // own name; the next prior module's name is free.
+    let votes: BTreeMap<usize, usize> = [(0, 42), (1, 35), (2, 5)].into_iter().collect();
+    let free = |p: usize| p == 2;
+    assert_eq!(top_vote(&votes, free), Some((2, 5)));
+    assert_eq!(top_vote(&votes, |_| true), Some((0, 42)));
+    let tied: BTreeMap<usize, usize> = [(0, 5), (1, 5)].into_iter().collect();
+    assert_eq!(top_vote(&tied, |_| true), None);
+    assert_eq!(top_vote(&votes, |_| false), None);
 }

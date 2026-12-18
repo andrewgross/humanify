@@ -117,19 +117,26 @@ impl Source {
     }
 
     fn is_startup(self) -> bool {
-        matches!(self, Source::Linker { text, .. } if text == LinkerText::Init)
+        matches!(
+            self,
+            Source::Linker {
+                text: LinkerText::Init | LinkerText::ModuleInit { .. },
+                ..
+            }
+        )
     }
 }
 
 fn linker_name(text: LinkerText) -> &'static str {
     match text {
-        LinkerText::Init => STARTUP,
+        LinkerText::Init | LinkerText::ModuleInit { .. } => STARTUP,
         LinkerText::Namespace => "namespace",
         LinkerText::Exports => "exports",
         LinkerText::ExternalNames => "externalNames",
         LinkerText::Load { .. } => "load",
         LinkerText::Call { .. } => "call",
         LinkerText::Decl { .. } => "decl",
+        LinkerText::ModuleCall { .. } => "moduleCall",
     }
 }
 
@@ -145,7 +152,9 @@ fn unit_at(source: Option<Source>, line: u32) -> Unit {
             unit.at = Some((file, None));
             unit.linker = Some(linker_name(text).to_string());
             match text {
-                LinkerText::Load { nth } => unit.nth = Some(nth),
+                LinkerText::Load { nth }
+                | LinkerText::ModuleCall { nth }
+                | LinkerText::ModuleInit { nth } => unit.nth = Some(nth),
                 LinkerText::Call { target } => unit.target = Some(target),
                 LinkerText::Decl { src } => unit.at = Some((file, Some(src))),
                 _ => {}
@@ -162,6 +171,8 @@ fn function_id(source: Source) -> FunctionId {
         Source::Linker { text, within, .. } => {
             let which = match text {
                 LinkerText::Load { nth: n }
+                | LinkerText::ModuleCall { nth: n }
+                | LinkerText::ModuleInit { nth: n }
                 | LinkerText::Call { target: n }
                 | LinkerText::Decl { src: n } => format!(":{n}"),
                 _ => String::new(),
@@ -439,6 +450,7 @@ impl Marked {
                     line: at,
                     at: unit.at,
                     linker: Some(START_LIST.to_string()),
+                    nth: unit.nth,
                     ..Unit::default()
                 });
                 continue;
@@ -585,6 +597,7 @@ fn as_piece(mut unit: Unit, part: &PartLines, (at, count): (u32, u32), statement
             at: file,
             linker: Some(NEXT_PART.to_string()),
             nth: Some(part.nth),
+            of: Some(statement),
             ..Unit::default()
         });
     }
@@ -598,7 +611,7 @@ fn split_file(
     shipped_starts: &[u32],
     lines: &FileLines,
     marked: &Marked,
-    names: &[Vec<String>],
+    names: &StatementNames,
 ) -> Result<FileEntry, LayoutError> {
     let written = (split.line_count)(&lines.path);
     let mut at = 1 + lines.header_lines + written.saturating_sub(lines.total());
@@ -630,7 +643,8 @@ fn split_file(
         if let (Some(ledger), true) = (split.ledger, starts) {
             unit.n = Some(statement as u32);
             unit.hash = ledger.hashes.get(statement).cloned();
-            unit.names = names.get(statement).cloned().unwrap_or_default();
+            unit.names = names.declared.get(statement).cloned().unwrap_or_default();
+            unit.assigns = names.assigns.get(statement).cloned().unwrap_or_default();
         }
         units.push(match part {
             Some(part) => as_piece(unit, part, (at, count), statement as u32),
@@ -641,10 +655,25 @@ fn split_file(
     Ok(FileEntry { units })
 }
 
-/// The names each statement declares, by its position in the named text.
-fn statement_names(ledger: &SplitLedger) -> Vec<Vec<String>> {
+/// By a statement's position in the named text: the names it declares,
+/// and the module bindings it assigns when it is a module init.
+#[derive(Default)]
+struct StatementNames {
+    declared: Vec<Vec<String>>,
+    assigns: Vec<Vec<String>>,
+}
+
+fn statement_names(ledger: &SplitLedger) -> StatementNames {
+    StatementNames {
+        declared: by_statement(ledger, &ledger.emit_names),
+        assigns: by_statement(ledger, &ledger.emit_assigns),
+    }
+}
+
+/// A per-slot column of comma-joined names, by statement.
+fn by_statement(ledger: &SplitLedger, column: &[Option<String>]) -> Vec<Vec<String>> {
     let mut names = vec![Vec::new(); ledger.emit_names.len()];
-    for (slot, written) in ledger.emit_names.iter().enumerate() {
+    for (slot, written) in column.iter().enumerate() {
         let statement = ledger.emit_indexes.as_ref().map_or(slot, |at| at[slot]);
         if let (Some(written), Some(own)) = (written, names.get_mut(statement)) {
             *own = written.split(',').map(str::to_string).collect();

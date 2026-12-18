@@ -21,9 +21,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{Correction, InitIdentityReport, OwnStatements};
+use super::{Correction, InitIdentityReport, OwnStatements, PriorModuleInit};
 use crate::graph::UnifiedGraph;
-use crate::rename::prior_names::CallerVotes;
+use crate::rename::prior_names::{CallerVotes, InitNameHold};
 use crate::rename::transfer::lifecycle::Lifecycle;
 use crate::rename::validated::RenameState;
 use crate::twins::init_pair::{InitEvidence, same_module};
@@ -59,6 +59,38 @@ pub fn callers_vouch_for_another(
     votes
         .and_then(voted_name)
         .is_some_and(|voted| voted != name)
+}
+
+/// The votes for names the wrapper could wear. A vote for any other name
+/// is the callers' memory of another module (one this module was chained
+/// behind, say) and speaks against nothing.
+pub fn credible_votes(
+    votes: Option<&BTreeMap<String, CallerVotes>>,
+    credible: impl Fn(&str) -> bool,
+) -> Option<BTreeMap<String, CallerVotes>> {
+    votes.map(|votes| {
+        (votes.iter())
+            .filter(|(name, _)| credible(name))
+            .map(|(name, v)| (name.clone(), *v))
+            .collect()
+    })
+}
+
+/// The votes for `module`'s wrapper that name what it could wear: a prior
+/// init name the init-name hold allows it, or that of a prior app module
+/// it shares half its statements with ([`carry_by_callers`]'s own test).
+pub fn module_votes(
+    votes: &BTreeMap<usize, BTreeMap<String, CallerVotes>>,
+    hold: &InitNameHold,
+    module: usize,
+    hashes: &[String],
+    prior: &[PriorModuleInit],
+) -> Option<BTreeMap<String, CallerVotes>> {
+    credible_votes(votes.get(&module), |name| {
+        hold.evidence(module, name).is_some()
+            || (prior.iter())
+                .any(|p| p.init_name == name && p.app && same_module(hashes, &p.hashes))
+    })
 }
 
 /// Whether the callers of a wrapper speak against `name`: they voted and
@@ -100,7 +132,11 @@ pub fn carry_by_callers(
         })
         .filter(|(m, name, evidence)| match evidence {
             InitEvidence::UniqueHash | InitEvidence::SameExports => true,
-            InitEvidence::SameModule => !callers_vouch_for_another(carry.init_votes.get(m), name),
+            InitEvidence::SameModule => {
+                let hashes = &input.modules[*m].hashes;
+                let votes = module_votes(&carry.init_votes, &hold, *m, hashes, input.prior);
+                !callers_vouch_for_another(votes.as_ref(), name)
+            }
             _ => false,
         })
         .map(|(_, name, _)| name.as_str())

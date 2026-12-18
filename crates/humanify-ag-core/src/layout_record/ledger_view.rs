@@ -42,6 +42,7 @@ pub fn ledger_of(layout: &Layout) -> Result<Option<StableSplitLedger>, LedgerVie
     let mut names: Vec<&[String]> = vec![&[]; statements];
     let (mut emit_hashes, mut emit_names) = (hashes.clone(), vec![None; statements]);
     let mut emit_indexes = vec![0u64; statements];
+    let mut emit_assigns = vec![None; statements];
     let bad = LedgerViewError::Positions { statements };
     for (path, units) in &by_file {
         let mut slots: Vec<u32> = units.iter().filter_map(|u| u.n).collect();
@@ -59,6 +60,8 @@ pub fn ledger_of(layout: &Layout) -> Result<Option<StableSplitLedger>, LedgerVie
             emit_hashes[slot as usize] = hash;
             emit_names[slot as usize] = (!unit.names.is_empty()).then(|| unit.names.join(","));
             emit_indexes[slot as usize] = u64::from(n);
+            emit_assigns[slot as usize] =
+                (!unit.assigns.is_empty()).then(|| unit.assigns.join(","));
         }
     }
     let order: Vec<String> = order.into_iter().flatten().collect();
@@ -82,6 +85,7 @@ pub fn ledger_of(layout: &Layout) -> Result<Option<StableSplitLedger>, LedgerVie
         emit_hashes: Some(emit_hashes),
         emit_names: Some(emit_names),
         emit_indexes: Some(emit_indexes),
+        emit_assigns: Some(emit_assigns),
         hash_version,
         fossil_modules: layout.modules.clone(),
     }))

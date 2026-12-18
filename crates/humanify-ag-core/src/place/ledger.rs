@@ -53,6 +53,9 @@ pub struct SplitLedger {
     pub hashes: Vec<String>,
     pub emit_hashes: Vec<String>,
     pub emit_names: Vec<Option<String>>,
+    /// Per slot, the module bindings a module init assigns, comma-joined.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emit_assigns: Vec<Option<String>>,
     pub hash_version: u64,
     /// Only the module regime records fossil modules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +89,9 @@ pub struct StableSplitLedger {
     pub emit_names: Option<Vec<Option<String>>>,
     #[serde(default)]
     pub emit_indexes: Option<Vec<u64>>,
+    /// Per slot, the module bindings a module init assigns, comma-joined.
+    #[serde(default)]
+    pub emit_assigns: Option<Vec<Option<String>>>,
     pub hash_version: u64,
     #[serde(default)]
     pub fossil_modules: Option<Vec<FossilLedgerModule>>,

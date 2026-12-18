@@ -582,7 +582,14 @@ pub fn carry_init_names(
         // another name outweigh the pairing: small modules pair with a
         // look-alike, and a record can name a module's init otherwise
         // than the text does.
-        if by_callers::callers_vouch_for_another(carry.init_votes.get(&f), &prior[p].init_name) {
+        let votes = by_callers::module_votes(
+            &carry.init_votes,
+            &carry.inits,
+            f,
+            &modules[f].hashes,
+            prior,
+        );
+        if by_callers::callers_vouch_for_another(votes.as_ref(), &prior[p].init_name) {
             continue;
         }
         corrections.push(Correction {
@@ -883,6 +890,20 @@ impl<'a> PriorFacts<'a> {
     }
 }
 
+/// The prior module most statements voted for, among those `usable`
+/// accepts; a tie is none.
+pub(super) fn top_vote(
+    votes: &BTreeMap<usize, usize>,
+    usable: impl Fn(usize) -> bool,
+) -> Option<(usize, usize)> {
+    let usable: Vec<(usize, usize)> = (votes.iter())
+        .filter(|(p, _)| usable(**p))
+        .map(|(&p, &n)| (p, n))
+        .collect();
+    let &(prior, n) = usable.iter().max_by_key(|(_, n)| *n)?;
+    (usable.iter().filter(|(_, v)| *v == n).count() == 1).then_some((prior, n))
+}
+
 /// One unnamed wrapper's claim to a prior init name.
 struct NameClaim {
     module: usize,
@@ -902,6 +923,7 @@ fn claim_by_names(
     declared: &Declared,
     facts: &PriorFacts<'_>,
     module_of: impl Fn(usize) -> Option<usize>,
+    usable: impl Fn(&str) -> bool,
 ) -> Option<NameClaim> {
     let m = &input.modules[module];
     let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
@@ -912,10 +934,7 @@ fn claim_by_names(
             *votes.entry(prior).or_default() += 1;
         }
     }
-    let (&prior, &statements) = votes.iter().max_by_key(|(_, n)| **n)?;
-    if votes.values().filter(|n| **n == statements).count() != 1 {
-        return None;
-    }
+    let (prior, statements) = top_vote(&votes, |p| usable(&input.prior[p].init_name))?;
     // One statement alone can be a look-alike the function matcher
     // paired: it vouches only for a module it is half of.
     if statements < 2 && statements * 2 < declaring {
@@ -986,9 +1005,22 @@ pub fn carry_by_own_statements(
             }),
             // A name the statements kept can be a look-alike's; the
             // functions that start the module are asked too.
-            None => claim_by_names(module, input, &declared, &facts, module_of)
-                .filter(|c| !named.contains(c.target.as_str()))
-                .filter(|c| !by_callers::callers_say_otherwise(votes.get(&module), &c.target)),
+            None => {
+                let hashes = &input.modules[module].hashes;
+                let votes = by_callers::module_votes(&votes, &hold, module, hashes, input.prior);
+                // A prior module whose name another module holds or wears
+                // continues there; the next one by votes may lend its own.
+                let wrapper = input.wrappers[module];
+                let usable = |name: &str| {
+                    !named.contains(name)
+                        && wrapper.is_none_or(|b| {
+                            let holder = state.binding_in(state.scope_of_binding(b), name);
+                            holder.is_none_or(|h| h == b)
+                        })
+                };
+                claim_by_names(module, input, &declared, &facts, module_of, usable)
+                    .filter(|c| !by_callers::callers_say_otherwise(votes.as_ref(), &c.target))
+            }
         };
         claims.extend(claim);
     }

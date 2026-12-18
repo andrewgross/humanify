@@ -56,6 +56,10 @@ pub enum LinkError {
     /// An embedded file path where `__dirname` is bound.
     #[error("{}: /$bunfs/root/{rest} sits where `__dirname` is bound; not linked", path.display())]
     DirnameBound { path: PathBuf, rest: String },
+    /// The Bun build record beside the entry is not the decompiler's
+    /// `{"bun": {"version": …, "revision": …}}` (or `{"bun": null}`).
+    #[error("{}: not a Bun build record ({why})", path.display())]
+    BuildRecord { path: PathBuf, why: String },
     /// A path literal could not be serialized.
     #[error(transparent)]
     Json(serde_json::Error),

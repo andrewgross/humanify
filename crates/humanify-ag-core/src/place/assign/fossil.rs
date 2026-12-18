@@ -892,6 +892,7 @@ pub fn assign_fossil(
     for &s in &extract.eager_zone {
         assignment[s] = FOSSIL_BOOTSTRAP_FILE.to_string();
     }
+    let vanished = vanished_neighbours(name_layout, &evidence.fresh_hash_count);
     let places = PlacesInput {
         extract: &extract,
         body,
@@ -899,6 +900,7 @@ pub fn assign_fossil(
         homes: &homes,
         regions: &regions,
         region_files: &region_files,
+        vanished: &vanished,
     };
     let kept = keep_prior_places(&places, &mut assignment);
     let kept_statements = kept.kept;
@@ -1175,12 +1177,36 @@ fn prior_homes<'p>(
     for (j, m) in prior_modules.iter().enumerate() {
         in_file.entry(m.file.as_str()).or_default().push(j);
     }
+    let mut by_init_name: HashMap<&str, Option<usize>> = HashMap::new();
+    for (j, m) in prior_modules.iter().enumerate() {
+        if let Some(name) = m.declared.last() {
+            (by_init_name.entry(name.as_str()))
+                .and_modify(|held| *held = None)
+                .or_insert(Some(j));
+        }
+    }
     let mut init_pairs = Vec::new();
     for (i, module) in extract.modules.iter().enumerate() {
         let s = module.init_index;
-        let Some(home) = homes[s] else {
+        let Some(mut home) = homes[s] else {
             continue;
         };
+        let by_name = by_init_name
+            .get(module.init_name.as_str())
+            .copied()
+            .flatten();
+        let named = named_home(
+            evidence,
+            module,
+            (home, &homes),
+            by_name,
+            &in_file,
+            prior_modules,
+        );
+        if let Some(file) = named {
+            home = file;
+            homes[s] = Some(file);
+        }
         let candidates = in_file.get(home).map_or(&[][..], Vec::as_slice);
         match init_prior_module(evidence, module, home, candidates, prior_modules) {
             InitPair::Module(j) => init_pairs.push((i, j)),
@@ -1189,6 +1215,41 @@ fn prior_homes<'p>(
         }
     }
     PriorHomes { homes, init_pairs }
+}
+
+/// The file of the prior module an init's NAME pairs it with, in place of
+/// the home its unique hash gives. A setup body's hash masks every name,
+/// so a body that only starts other modules is a count of calls, and
+/// when upstream adds a call it takes another module's prior shape. The
+/// name wins when the module shares half its statements with the prior
+/// module of that name and not with the module whose shape it took, and
+/// more of its other statements lived in that module's file than in the
+/// one the hash gives.
+fn named_home<'p>(
+    evidence: &CarriedEvidence<'_, 'p>,
+    module: &FossilModule,
+    (home, homes): (&str, &[Option<&'p str>]),
+    by_name: Option<usize>,
+    in_file: &HashMap<&str, Vec<usize>>,
+    prior_modules: &'p [FossilLedgerModule],
+) -> Option<&'p str> {
+    let s = module.init_index;
+    let named = &prior_modules[by_name?];
+    let by_hash = evidence.hash_is_unique(s) && evidence.by_hash(s) == Some(home);
+    if !by_hash || named.file == home || !same_module(&module.hashes, &named.hashes) {
+        return None;
+    }
+    let shape_holder_agrees = (in_file.get(home).into_iter().flatten()).any(|&k| {
+        let prior = &prior_modules[k];
+        prior.hashes.contains(&evidence.hashes[s]) && same_module(&module.hashes, &prior.hashes)
+    });
+    let lived_in = |file: &str| {
+        (module.statements.iter())
+            .filter(|&&t| t != s && homes[t] == Some(file))
+            .count()
+    };
+    let file = named.file.as_str();
+    (!shape_holder_agrees && lived_in(file) > lived_in(home)).then_some(file)
 }
 
 /// What an init's prior home says about its module.
@@ -1418,6 +1479,8 @@ struct CarriedEvidence<'a, 'p> {
     /// Name → the hash of the one prior statement declaring it (`None`
     /// when several did), from the prior's emitted layout.
     prior_name_hash: HashMap<&'p str, Option<&'p str>>,
+    /// [`prior_declarers`].
+    prior_declarer: PriorDeclarers<'p>,
     /// The files the prior's modules were filed in. A vendor file that is
     /// none of them held a neighbour run's statements only.
     module_files: HashSet<&'p str>,
@@ -1455,6 +1518,87 @@ pub(crate) fn prior_name_hashes(prior: Option<&StableSplitLedger>) -> HashMap<&s
     out
 }
 
+/// The prior statements that declare each name. The record lists every
+/// name a statement binds, parameters included; a prior statement this
+/// bundle holds once, unchanged and no bare declaration, whose own
+/// declarations lack the name only bound it inside, and does not count.
+#[derive(Default)]
+struct PriorDeclarers<'p> {
+    /// Name → the hash of the one prior statement that counts.
+    one: HashMap<&'p str, Option<&'p str>>,
+    /// Name → the files of the prior statements left out of `one`.
+    inside: HashMap<&'p str, Vec<&'p str>>,
+    /// Name → the file of the one prior declaration of a bare shape
+    /// (`var a, b;`) that lists it: such a statement lists only what it
+    /// declares.
+    bare: HashMap<&'p str, Option<&'p str>>,
+}
+
+impl PriorDeclarers<'_> {
+    /// The one file of `files` (the prior's files of the name) that a
+    /// counted statement stands in.
+    fn file_of<'f>(&self, name: &str, files: &'f [String]) -> Option<&'f str> {
+        let mut inside = self.inside.get(name).cloned().unwrap_or_default();
+        let mut left = files
+            .iter()
+            .filter(|f| match inside.iter().position(|g| g == f) {
+                Some(k) => {
+                    inside.swap_remove(k);
+                    false
+                }
+                None => true,
+            });
+        match (left.next(), left.next()) {
+            (Some(f), None) => Some(f.as_str()),
+            _ => None,
+        }
+    }
+}
+
+fn prior_declarers<'p>(
+    prior: Option<&'p StableSplitLedger>,
+    fresh_names: &HashMap<&str, Option<&[String]>>,
+    bare_hashes: &HashSet<&str>,
+) -> PriorDeclarers<'p> {
+    let mut out = PriorDeclarers::default();
+    let Some(p) = prior else {
+        return out;
+    };
+    let (Some(names), Some(hashes)) = (p.emit_names.as_ref(), p.emit_hashes.as_ref()) else {
+        return out;
+    };
+    for (slot, (slot_names, h)) in names.iter().zip(hashes).enumerate() {
+        let at = match p.emit_indexes.as_ref().map(|ix| ix.get(slot)) {
+            None => slot,
+            Some(Some(&n)) => match usize::try_from(n) {
+                Ok(n) => n,
+                Err(_) => continue,
+            },
+            Some(None) => continue,
+        };
+        let Some(file) = p.order.get(at) else {
+            continue;
+        };
+        let kept = fresh_names.get(h.as_str()).copied().flatten();
+        let bare = bare_hashes.contains(h.as_str());
+        for n in (slot_names.as_deref().unwrap_or("").split(',')).filter(|n| !n.is_empty()) {
+            if bare {
+                (out.bare.entry(n))
+                    .and_modify(|cur| *cur = None)
+                    .or_insert(Some(file.as_str()));
+            }
+            if kept.is_some_and(|own| !own.iter().any(|o| o == n)) {
+                out.inside.entry(n).or_default().push(file.as_str());
+                continue;
+            }
+            (out.one.entry(n))
+                .and_modify(|cur| *cur = None)
+                .or_insert(Some(h.as_str()));
+        }
+    }
+    out
+}
+
 impl<'a, 'p> CarriedEvidence<'a, 'p> {
     fn new(
         body: &[Value],
@@ -1471,11 +1615,19 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         for n in names.iter().flatten() {
             *fresh_name_count.entry(n.clone()).or_default() += 1;
         }
+        let mut fresh_names: HashMap<&str, Option<&[String]>> = HashMap::new();
         let bare: Vec<bool> = body.iter().map(is_bare_declaration).collect();
+        for ((h, own), bare) in hashes.iter().zip(&names).zip(&bare) {
+            let own = (!bare).then_some(own.as_slice());
+            (fresh_names.entry(h.as_str()))
+                .and_modify(|cur| *cur = None)
+                .or_insert(own);
+        }
         let bare_hashes = (hashes.iter().zip(&bare))
             .filter(|(_, bare)| **bare)
             .map(|(h, _)| h.as_str())
             .collect();
+        let prior_declarer = prior_declarers(prior, &fresh_names, &bare_hashes);
         CarriedEvidence {
             bare,
             bare_hashes,
@@ -1486,6 +1638,7 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             fresh_name_count,
             prior_names: prior.map(|p| &p.name_to_files),
             prior_name_hash: prior_name_hashes(prior),
+            prior_declarer,
             module_files: HashSet::new(),
         }
     }
@@ -1521,19 +1674,17 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             if self.bare[s] && known.is_none() && !prior_names.contains_key(n) {
                 continue;
             }
-            let prior_hash = known.copied().flatten()?;
-            let any_declaration = self.bare[s] && self.bare_hashes.contains(prior_hash);
-            let elsewhere = self.fresh_hash_count.contains_key(prior_hash) && !any_declaration;
-            if prior_hash != self.hashes[s] && elsewhere {
-                return None;
-            }
-            let [f] = prior_names.get(n)?.as_slice() else {
-                return None;
+            let declaration = self.bare[s]
+                .then(|| self.prior_declarer.bare.get(n.as_str()).copied().flatten())
+                .flatten();
+            let f = match declaration {
+                Some(f) => f,
+                None => self.file_by_name(s, n, prior_names)?,
             };
-            if file.is_some_and(|g| g != f.as_str()) {
+            if file.is_some_and(|g| g != f) {
                 return None;
             }
-            file = Some(f.as_str());
+            file = Some(f);
         }
         file
     }
@@ -1562,6 +1713,22 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             return false;
         }
         is_bare_declaration(&body[s]) || !self.prior_files.contains_key(self.hashes[s].as_str())
+    }
+
+    /// The prior file of the one prior statement declaring `n`, when
+    /// that statement is gone from this bundle, is this one, or is a
+    /// declaration of a bare shape.
+    fn file_by_name(
+        &self,
+        s: usize,
+        n: &str,
+        prior_names: &'p HashMap<String, Vec<String>>,
+    ) -> Option<&'p str> {
+        let prior_hash = self.prior_declarer.one.get(n).copied().flatten()?;
+        let f = (self.prior_declarer).file_of(n, prior_names.get(n)?)?;
+        let any_declaration = self.bare[s] && self.bare_hashes.contains(prior_hash);
+        let elsewhere = self.fresh_hash_count.contains_key(prior_hash) && !any_declaration;
+        (prior_hash == self.hashes[s] || !elsewhere).then_some(f)
     }
 
     /// The statement's prior file: its hash when the prior held it in one
@@ -1648,6 +1815,47 @@ struct PlacesInput<'a, 'p> {
     homes: &'a [Option<&'p str>],
     regions: &'a [Region<'a>],
     region_files: &'a [String],
+    vanished: &'a VanishedNeighbours<'p>,
+}
+
+/// Prior statements whose neighbour in the prior bundle, in the same
+/// file, is a statement no statement of this bundle is: by hash, each
+/// hash once in the prior.
+#[derive(Default)]
+struct VanishedNeighbours<'p> {
+    /// The next statement vanished.
+    next: HashSet<&'p str>,
+    /// The previous statement vanished.
+    prev: HashSet<&'p str>,
+}
+
+fn vanished_neighbours<'p>(
+    prior: Option<&'p StableSplitLedger>,
+    fresh: &HashMap<&str, usize>,
+) -> VanishedNeighbours<'p> {
+    let mut out = VanishedNeighbours::default();
+    let Some((hashes, order)) = prior.and_then(|p| p.hashes.as_deref().map(|h| (h, &p.order)))
+    else {
+        return out;
+    };
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    for h in hashes {
+        *count.entry(h.as_str()).or_default() += 1;
+    }
+    let gone = |k: usize| !fresh.contains_key(hashes[k].as_str());
+    for k in 1..hashes.len().min(order.len()) {
+        if order[k - 1] != order[k] {
+            continue;
+        }
+        let (a, b) = (hashes[k - 1].as_str(), hashes[k].as_str());
+        if gone(k) && count[a] == 1 {
+            out.next.insert(a);
+        }
+        if gone(k - 1) && count[b] == 1 {
+            out.prev.insert(b);
+        }
+    }
+    out
 }
 
 /// What [`keep_prior_places`] did.
@@ -1782,6 +1990,9 @@ struct NewRun<'f> {
     members: Vec<usize>,
     before: Option<&'f str>,
     after: Option<&'f str>,
+    /// The nearest paired statements themselves.
+    before_at: Option<usize>,
+    after_at: Option<usize>,
 }
 
 /// The file of each NEW statement ([`CarriedEvidence::is_new`]: code the
@@ -1839,6 +2050,12 @@ fn place_new_statements(
             let (file, tier) = match run_target(&run) {
                 RunTarget::Stay => (own.clone(), None),
                 RunTarget::Join(file) => (file.to_string(), Some(BESIDE_NEIGHBOURS)),
+                RunTarget::Between(first, second)
+                    if continued(&run, input, first, second).is_some() =>
+                {
+                    let file = continued(&run, input, first, second).unwrap_or(&own);
+                    (file.to_string(), Some(BESIDE_NEIGHBOURS))
+                }
                 RunTarget::Between(first, second) => {
                     let bytes: u32 = run.members.iter().map(|&s| spans[s].1 - spans[s].0).sum();
                     let fresh = (bytes >= NEW_FILE_MIN_BYTES)
@@ -1878,6 +2095,20 @@ fn place_new_statements(
     out
 }
 
+/// The neighbour file a run continues: it stands where a prior statement
+/// of that file vanished, so it is that statement edited.
+fn continued<'f>(
+    run: &NewRun<'f>,
+    input: &PlacesInput,
+    first: Option<&'f str>,
+    second: Option<&'f str>,
+) -> Option<&'f str> {
+    let hash = |s: usize| input.evidence.hashes[s].as_str();
+    let next = (run.before_at).is_some_and(|s| input.vanished.next.contains(hash(s)));
+    let prev = (run.after_at).is_some_and(|s| input.vanished.prev.contains(hash(s)));
+    first.filter(|_| next).or(second.filter(|_| prev))
+}
+
 /// What the files on a run's two sides say.
 enum RunTarget<'f> {
     /// No app file on either side: the module's file, as before.
@@ -1907,21 +2138,26 @@ fn new_runs<'f>(
 ) -> Vec<NewRun<'f>> {
     let mut runs: Vec<NewRun<'f>> = Vec::new();
     let mut before: Option<&'f str> = None;
+    let mut before_at: Option<usize> = None;
     let mut open = false;
     for &s in &module.statements {
         if paired(s) {
             let file = assignment[s].as_str();
             if open && let Some(run) = runs.last_mut() {
                 run.after = Some(file);
+                run.after_at = Some(s);
             }
             open = false;
             before = Some(file);
+            before_at = Some(s);
         } else if is_new(s) {
             if !open {
                 runs.push(NewRun {
                     members: Vec::new(),
                     before,
                     after: None,
+                    before_at,
+                    after_at: None,
                 });
                 open = true;
             }

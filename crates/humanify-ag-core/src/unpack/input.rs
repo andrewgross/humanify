@@ -20,7 +20,7 @@
 
 use std::path::Path;
 
-use super::chunk_link::{self, LinkError, LinkMap, LinkReport};
+use super::chunk_link::{self, InputModules, LinkError, LinkMap, LinkReport};
 use crate::error::{FileError, FileOp};
 use crate::output_tree::FolderReader;
 
@@ -61,11 +61,11 @@ impl InputLayout {
         path: &Path,
         text: String,
         disk: &dyn FolderReader,
+        prior: Option<&InputModules>,
     ) -> Result<(String, Option<(LinkReport, LinkMap)>), LinkError> {
         match self {
-            InputLayout::BunChunks => {
-                chunk_link::link(path, disk).map(|(text, report, map)| (text, Some((report, map))))
-            }
+            InputLayout::BunChunks => chunk_link::link(path, disk, prior)
+                .map(|(text, report, map)| (text, Some((report, map)))),
             InputLayout::SingleFile => Ok((text, None)),
         }
     }
@@ -104,21 +104,38 @@ pub enum InputError {
 /// layout registry. Every file (the input, its chunks, its embedded
 /// files) is read through `disk`, the shell's reader.
 pub fn read_input(path: &Path, disk: &dyn FolderReader) -> Result<InputBundle, InputError> {
+    read_input_after(path, disk, None)
+}
+
+/// [`read_input`] for a release after the one whose run recorded
+/// `prior`: a code-split input keeps apart the modules that run kept
+/// apart.
+pub fn read_input_after(
+    path: &Path,
+    disk: &dyn FolderReader,
+    prior: Option<&InputModules>,
+) -> Result<InputBundle, InputError> {
     let bytes = disk
         .read(path)
         .map_err(FileError::at(FileOp::CannotRead, path))?;
-    input_from_text(path, String::from_utf8_lossy(&bytes).into_owned(), disk)
+    input_from_text(
+        path,
+        String::from_utf8_lossy(&bytes).into_owned(),
+        disk,
+        prior,
+    )
 }
 
-/// [`read_input`] for a caller that read the file itself (and reports a
-/// failed read its own way): `text` is the file at `path`.
+/// [`read_input_after`] for a caller that read the file itself (and
+/// reports a failed read its own way): `text` is the file at `path`.
 pub fn input_from_text(
     path: &Path,
     text: String,
     disk: &dyn FolderReader,
+    prior: Option<&InputModules>,
 ) -> Result<InputBundle, InputError> {
     let layout = choose_input_layout(path, &text, disk);
-    let (text, linked) = layout.read(path, text, disk)?;
+    let (text, linked) = layout.read(path, text, disk, prior)?;
     let (link, link_map) = linked.unzip();
     Ok(InputBundle {
         text,

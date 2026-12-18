@@ -113,11 +113,28 @@ impl Found {
     }
 }
 
-type UnitKey<'a> = (u32, Option<u32>, Option<&'a str>, Option<u32>, Option<u32>);
+type UnitKey<'a> = (
+    u32,
+    Option<u32>,
+    Option<&'a str>,
+    Option<u32>,
+    Option<u32>,
+    Option<u32>,
+);
 
+/// A unit's identity: its origin, linker kind and the fields that tell
+/// linker text of one input file apart (`of`: the statement a piece of a
+/// startup function belongs to).
 fn unit_key(unit: &Unit) -> Option<UnitKey<'_>> {
     let (input, byte) = unit.at?;
-    Some((input, byte, unit.linker.as_deref(), unit.target, unit.nth))
+    Some((
+        input,
+        byte,
+        unit.linker.as_deref(),
+        unit.target,
+        unit.nth,
+        unit.of,
+    ))
 }
 
 fn row_line(row: &Row) -> u32 {

@@ -46,7 +46,11 @@ shape from 2.1.242 — and LINKS the chunks into one program shaped like the
 single-file `@bun-cjs` bundle before it: imports become direct references
 to the exporting chunk's binding, colliding top-level names are renamed
 apart, the entry's static closure runs in ESM order, a lazily loaded
-chunk's effects move into an `__esm`-shaped init, and `import(chunk)`
+chunk's effects move into an `__esm`-shaped init (one per source module
+when the chunk holds several, cut where Bun's own marks are: a module
+wrapper, an export table, an import of a built-in; with a prior, also
+where the prior's run kept two modules apart, read from the prior tree's
+`.humanify/input-modules.json`), and `import(chunk)`
 becomes `Promise.resolve().then(() => (init(), ns))` (Bun's own single-file
 form). Every other input takes `single-file` and is returned
 byte-for-byte. It sits before detection, not in the adapter registry,
@@ -54,7 +58,9 @@ because detection, the library
 recipe, the run-time index, the split's markers and the bun adapter all
 read the input text: placed after detection, five of them would read the
 20 KB loader. The linked program then takes the bun adapter like any Bun
-bundle. The stats file's `inputLink` block records what was linked.
+bundle. The stats file's `inputLink` block records what was linked, and the Bun
+build the decompiler names beside the entry (`bun-build.json`); the build
+is recorded, never decided on.
 From 2.1.246 the app also carries EMBEDDED FILES beside its chunks
 (exp217, `chunk_link::embedded`): a text import read through
 `import.meta.require` is written as the text; any other

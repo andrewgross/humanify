@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{callers_say_otherwise, callers_vouch_for_another, voted_name};
+use super::{callers_say_otherwise, callers_vouch_for_another, credible_votes, voted_name};
 use crate::rename::prior_names::CallerVotes;
 
 fn votes(list: &[(&str, u32, u32)]) -> BTreeMap<String, CallerVotes> {
@@ -74,4 +74,28 @@ fn only_callers_that_vouch_for_one_name_vouch_for_another() {
     let split = votes(&[("initA", 2, 0), ("initC", 1, 0)]);
     assert!(!callers_vouch_for_another(Some(&split), "initB"));
     assert!(!callers_vouch_for_another(None, "initB"));
+}
+
+#[test]
+fn votes_for_a_name_the_wrapper_cannot_wear_speak_against_nothing() {
+    // The callers remember the module this one was chained behind; the
+    // init-name hold refuses that name to this module.
+    let stray = votes(&[("initUrlReader", 5, 0)]);
+    let credible = credible_votes(Some(&stray), |name| name == "initCliHostConfig");
+    assert!(!callers_vouch_for_another(
+        credible.as_ref(),
+        "initCliHostConfig"
+    ));
+    assert!(!callers_say_otherwise(
+        credible.as_ref(),
+        "initCliHostConfig"
+    ));
+    // A vote for a name the wrapper could wear still speaks.
+    let rival = votes(&[("initUrlReader", 5, 0)]);
+    let credible = credible_votes(Some(&rival), |_| true);
+    assert!(callers_vouch_for_another(
+        credible.as_ref(),
+        "initCliHostConfig"
+    ));
+    assert!(credible_votes(None, |_| true).is_none());
 }

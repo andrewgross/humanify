@@ -285,10 +285,12 @@ fn pipeline_body(
     let ph = phase("read+detect");
     // The one reader of the input file: a Bun code-split entry comes back
     // linked into one program, anything else as read.
+    let prior_modules = prior_input_modules(config)?;
     let input_bundle = humanify_ag_core::unpack::input::input_from_text(
         Path::new(input),
         read_utf8(input)?,
         &crate::output_tree::Disk,
+        prior_modules.as_ref(),
     )
     .map_err(|e| Crash(format!("cannot link the input {input}: {e}")))?;
     let input_link = input_bundle.link.clone();
@@ -1972,6 +1974,27 @@ fn prior_module_carry(
         ));
     }
     carry
+}
+
+/// The modules the prior's run cut its input into, when it recorded them
+/// (a single-file input records none).
+fn prior_input_modules(
+    config: &Config,
+) -> Result<Option<humanify_ag_core::unpack::chunk_link::InputModules>, Crash> {
+    use humanify_ag_core::unpack::chunk_link::INPUT_MODULES_PATH;
+    let Some(prior) = config.matching.prior_version.as_deref() else {
+        return Ok(None);
+    };
+    let path = humanify_ag_core::place::layout::split_tree_root_of(Path::new(prior))
+        .join(INPUT_MODULES_PATH);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(Crash(format!("cannot read {}: {e}", path.display()))),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| Crash(format!("cannot read {}: {e}", path.display())))
 }
 
 /// The whole prior, read once

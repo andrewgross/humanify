@@ -549,3 +549,59 @@ fn a_three_parameter_memoizer_is_not_an_init_helper() {
         assert!(ex.modules.is_empty(), "no phantom modules: {memo}");
     }
 }
+
+#[test]
+fn a_module_whose_code_is_all_in_its_init_matches_itself_after_one_edit() {
+    let module = |version: &str| {
+        format!(
+            "\
+{ESM_HELPER}
+var config, cache, limits, banner, theme, queue;
+var firstInit = __esm(() => {{}});
+var setupInit = __esm(() => {{
+  config = {{ VERSION: \"{version}\", retries: 3 }};
+  cache = new Map();
+  limits = {{ files: 10, depth: 4 }};
+  banner = makeBanner(config);
+  theme = {{ dark: true }};
+  queue = [];
+}});
+"
+        )
+    };
+    let extract = |code: &str| {
+        let (hashes, values) = inventory_of(code);
+        extract_fossil_modules(&values, &hashes).expect("extract")
+    };
+    let before = extract(&module("2.1.275"));
+    let after = extract(&module("2.1.276"));
+    assert_eq!(
+        before.modules[1].statements.len(),
+        1,
+        "the module is its init alone"
+    );
+    assert!(
+        crate::twins::init_pair::same_module(&before.modules[1].hashes, &after.modules[1].hashes),
+        "a module changed in one statement of its init is still the same module: {:?} vs {:?}",
+        before.modules[1].hashes,
+        after.modules[1].hashes
+    );
+}
+
+#[test]
+fn an_inits_assigned_bindings_are_read_per_statement() {
+    let code = format!(
+        "\
+{helper}
+var alphaValue, alphaSpare;
+var alphaInit = __esm(() => {{ readConfig(0); (alphaValue = readConfig(1)), (alphaSpare = 2); alphaValue = 3; }});
+var plain = 4;
+",
+        helper = ESM_HELPER
+    );
+    let (_, values) = inventory_of(&code);
+    assert_eq!(
+        super::init_assigns(&values),
+        vec![None, None, Some("alphaSpare,alphaValue".to_string()), None]
+    );
+}

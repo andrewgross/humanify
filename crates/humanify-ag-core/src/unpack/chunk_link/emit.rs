@@ -5,6 +5,7 @@
 use super::analyse::{Chunk, Declarator, Edit, Imported, Spec, Stmt, StmtKind};
 use super::error::LinkError;
 use super::graph::{Order, Placement, Target, resolve_export, resolve_sym};
+use super::modules::Split;
 use super::names::Names;
 use super::{ChunkSpan, LinkMark, LinkRun, LinkerText};
 
@@ -15,6 +16,9 @@ pub(super) struct Plan<'a> {
     pub names: &'a Names,
     /// Per chunk, the chunks whose init its init calls (`graph::init_calls`).
     pub init_calls: &'a [Vec<usize>],
+    /// Per chunk, its modules when its init is written per module
+    /// (`modules::splits`).
+    pub split: &'a [Option<Split>],
     /// Per chunk, the edits that replace its embedded-file uses
     /// (`embedded::resolve`).
     pub embedded: &'a [Vec<Edit>],
@@ -341,6 +345,16 @@ fn chunk(plan: &Plan<'_>, c: usize) -> Result<Buf, LinkError> {
         }
         external_loads(&mut init, &loads, |l| !eager && !l.inert, "");
     }
+    let split = plan.split[c].as_ref();
+    let per_module = || -> Vec<Buf> {
+        split
+            .map(|s| s.modules.keys.iter().map(|_| Buf::default()).collect())
+            .unwrap_or_default()
+    };
+    let mut module_inits = per_module();
+    // Each module's top-level code, written just before its own init:
+    // the fossil reader takes a module as the statements up to its init.
+    let mut module_tops = per_module();
     let mut prev_end = ch.stmts.first().map_or(0, |s| s.span.start as usize);
     for (i, st) in ch.stmts.iter().enumerate() {
         let range = (prev_end, st.span.end as usize);
@@ -351,7 +365,45 @@ fn chunk(plan: &Plan<'_>, c: usize) -> Result<Buf, LinkError> {
             range,
         };
         let at = (c, i);
-        statement(plan, at, st, &out, (&mut top, &mut init))?;
+        let pair = match split {
+            Some(s) => {
+                let m = s.modules.of[i];
+                (&mut module_tops[m], &mut module_inits[m])
+            }
+            None => (&mut top, &mut init),
+        };
+        statement(plan, at, st, &out, pair)?;
+    }
+    if let Some(split) = split {
+        // The module inits run in a chain: the first runs what the chunk's
+        // init would run first (the inits of the chunks it imports, its
+        // external loads), each later one first runs the one before it,
+        // and the chunk's loaders run the last.
+        let mut before: Option<(&str, u32)> = None;
+        for (m, (module_top, module_init)) in module_tops.into_iter().zip(module_inits).enumerate()
+        {
+            top.append(module_top);
+            if !split.with_init.contains(&m) {
+                continue;
+            }
+            let nth = before.map_or(0, |(_, n)| n + 1);
+            let name = plan.names.module_init[&(c, m)].as_str();
+            let mark = LinkerText::ModuleInit { nth };
+            top.mark(
+                &format!("var {name}={}(()=>{{", plan.names.esm_helper),
+                mark,
+            );
+            match before {
+                None => top.append(std::mem::take(&mut init)),
+                Some((prev, n)) => {
+                    top.mark(&format!("{prev}();"), LinkerText::ModuleCall { nth: n })
+                }
+            }
+            top.append(module_init);
+            top.mark("});", mark);
+            before = Some((name, nth));
+        }
+        return Ok(top);
     }
     if let Some(name) = plan.names.init.get(&c) {
         top.mark(

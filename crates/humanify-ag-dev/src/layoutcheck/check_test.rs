@@ -84,6 +84,21 @@ fn one_identity_given_twice_fails() {
     );
 }
 
+/// Pieces of two startup functions of one input file carry the same
+/// piece number; the statement each is a piece of (`of`) keeps them apart.
+#[test]
+fn pieces_of_two_startup_functions_keep_apart_by_their_statement() {
+    let piece = |of: u32, line: u32| {
+        json!({"at": [1, null], "linker": "initPart", "nth": 1, "of": of, "line": line,
+               "body": [{"at": [1, null], "linker": "nextPart", "nth": 1, "of": of, "line": line + 1}]})
+    };
+    let mut two = good();
+    let units = two["out.js"]["units"].as_array_mut().unwrap();
+    units.push(piece(3, 7));
+    units.push(piece(5, 9));
+    assert_eq!(failures(&layout(two), &files(10), None), [] as [&str; 0]);
+}
+
 #[test]
 fn an_input_the_run_did_not_read_fails() {
     let mut bad = good();

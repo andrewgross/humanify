@@ -1979,6 +1979,36 @@ fn file_of<'a>(b: &Body, out: &'a FossilAssignment, name: &str) -> &'a str {
 }
 
 #[test]
+fn an_edited_statement_keeps_its_file_when_another_file_binds_its_name_inside() {
+    // The record lists every name a statement binds, its parameters too:
+    // a render helper that takes a `readConfig` parameter lists the name.
+    // That helper is unchanged and declares no `readConfig` of its own, so
+    // the name still says where the edited `readConfig` lived.
+    let mut prior = spread_prior(CONFIG, RENDER);
+    let names = prior.emit_names.as_mut().expect("names");
+    names[3] = Some("drawBox,readConfig".to_string());
+    (prior.name_to_files.get_mut("readConfig").expect("declared")).push(RENDER.to_string());
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".yaml\"; }",
+        "function parseConfig(text) { return text.split(\"=\"); }",
+        "function drawBox(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return drawBox(2) + readConfig(\"a\"); }",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&prior));
+    assert_eq!(
+        file_of(&b, &out, "readConfig"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
 fn a_new_statement_between_two_statements_of_one_file_joins_that_file() {
     let b = spread(&[(2, "function mergeConfig(a, b) { return { ...a, ...b }; }")]);
     let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
@@ -2319,6 +2349,40 @@ fn a_declaration_that_loses_a_name_stays_in_its_prior_file() {
 }
 
 #[test]
+fn a_declaration_keeps_its_file_when_an_edited_function_binds_its_name_inside() {
+    // The config reader took a `boxStyle` parameter, and upstream edited
+    // it: the record lists the name in the config file too, and nothing
+    // says that statement only bound it inside. A declaration lists only
+    // what it declares, so the one prior declaration of the name says
+    // where it lived.
+    let mut prior = declaration_prior(&[(BOX_VARS, RENDER)]);
+    let names = prior.emit_names.as_mut().expect("names");
+    names[1] = Some("boxStyle,readConfig".to_string());
+    (prior.name_to_files.get_mut("boxStyle").expect("declared")).push(CONFIG.to_string());
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".yaml\"; }",
+        CONFIG_VARS[1],
+        CONFIG_VARS[0],
+        "function parseConfig(text) { return text.split(\"=\"); }",
+        "function drawBox(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return drawBox(2) + readConfig(\"a\"); }",
+        "var boxWidth, boxStyle;",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&prior));
+    assert_eq!(
+        file_of(&b, &out, "boxStyle"),
+        RENDER,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
 fn a_declaration_with_one_prior_name_of_two_stays_in_its_prior_file() {
     let b = spread_declaring("var boxWidth, boxPanel;");
     let prior = declaration_prior(&[("var boxWidth, boxTool;", RENDER)]);
@@ -2375,4 +2439,91 @@ fn a_run_that_declares_only_minified_names_is_no_file_of_its_own() {
     let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
     assert_eq!(out.assignment[3], CONFIG, "{:?}", out.assignment);
     assert_eq!(out.new_code.new_files, 0);
+}
+
+/// v1 of the barrel case: two modules whose setup bodies only start
+/// another module, one call and two calls.
+fn barrels_v1() -> Body {
+    body_of(&[
+        ESM,
+        "function cOne(k) { return !k; }",
+        "var init_c = __esm(() => {});",
+        "function aOne(k) { return k + 1; }",
+        "function aTwo(k) { return k * 2; }",
+        "function aThree(k) { return k - 3; }",
+        "var init_a = __esm(() => { init_c(); });",
+        "function bOne(k) { return [k]; }",
+        "function bTwo(k) { return { k }; }",
+        "function bThree(k) { return typeof k; }",
+        "var init_b = __esm(() => { init_c(); init_c(); });",
+        "console.log(init_a, init_b);",
+    ])
+}
+
+#[test]
+fn an_init_whose_masked_shape_moved_to_another_module_stays_with_its_own_module() {
+    let b = barrels_v1();
+    let first = assign(&b, None);
+    let files: Vec<String> = (first.fossil_modules.iter())
+        .map(|m| m.file.clone())
+        .collect();
+    let prior = written_ledger(
+        &b,
+        &first,
+        &[
+            (files[0].as_str(), "src/c.js"),
+            (files[1].as_str(), "src/a.js"),
+            (files[2].as_str(), "src/b.js"),
+        ],
+    );
+    // Each setup body gained a call: the first module's init now has the
+    // second's prior shape, once on both sides.
+    let v2 = body_of(&[
+        ESM,
+        "function cOne(k) { return !k; }",
+        "var init_c = __esm(() => {});",
+        "function aOne(k) { return k + 1; }",
+        "function aTwo(k) { return k * 2; }",
+        "function aThree(k) { return k - 3; }",
+        "var init_a = __esm(() => { init_c(); init_c(); });",
+        "function bOne(k) { return [k]; }",
+        "function bTwo(k) { return { k }; }",
+        "function bThree(k) { return typeof k; }",
+        "var init_b = __esm(() => { init_c(); init_c(); init_c(); });",
+        "console.log(init_a, init_b);",
+    ]);
+    let out = assign(&v2, Some(&prior));
+    let a = &out.assignment;
+    assert_eq!(a[6], "src/a.js", "{a:?}");
+    assert_eq!(a[10], "src/b.js", "{a:?}");
+    let moved = crate::place::prior_moves::count_prior_moves(&out.prior_pairs, a);
+    assert_eq!(moved.moved, 0, "{moved:?}");
+}
+
+#[test]
+fn a_long_run_in_the_place_of_a_vanished_prior_statement_stays_in_its_file() {
+    // Upstream edited the config parser and the run renamed it: it is new
+    // code, long, between the config file and the render file. In the
+    // prior the config file's next statement after `readConfig` was the
+    // parser, which nothing here is any more: the run is that statement.
+    let long = long_function("parseConfigText");
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".json\"; }",
+        long.as_str(),
+        "function drawBox(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return drawBox(2) + readConfig(\"a\"); }",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(
+        file_of(&b, &out, "parseConfigText"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(out.new_code.new_files, 0, "{:?}", out.new_code);
 }
