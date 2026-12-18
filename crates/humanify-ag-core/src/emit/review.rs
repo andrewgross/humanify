@@ -32,6 +32,8 @@ pub struct ReviewSplit {
     /// `ledger.emitHashes` / `emitNames`, per slot.
     pub emit_hashes: Vec<String>,
     pub emit_names: Vec<Option<String>>,
+    /// Per slot, the module bindings a module init assigns.
+    pub emit_assigns: Vec<Option<String>>,
     /// `ledger.files`: the distinct files, sorted by UTF-16 code units.
     pub files: Vec<String>,
     /// The review tree: path → content, in first-slot order.
@@ -49,13 +51,26 @@ pub fn review_split(
     assignment: &[String],
     hashes: &[String],
     names: &[Option<String>],
+    assigns: &[Option<String>],
     facts: &[LoadOrderFacts],
     prior: Option<&StableSplitLedger>,
     switches: AlignSwitches,
 ) -> ReviewSplit {
-    let perm = align_emission_order(assignment, hashes, facts, prior, Some(names), switches);
+    let perm = align_emission_order(
+        assignment,
+        hashes,
+        facts,
+        prior,
+        Some(names),
+        assigns,
+        switches,
+    );
     let emit_hashes: Vec<String> = perm.iter().map(|&i| hashes[i].clone()).collect();
     let emit_names: Vec<Option<String>> = perm.iter().map(|&i| names[i].clone()).collect();
+    let emit_assigns: Vec<Option<String>> = perm
+        .iter()
+        .map(|&i| assigns.get(i).cloned().flatten())
+        .collect();
     // The emitted files: slot i holds body[perm[i]] and belongs to assignment[i].
     let mut layout: Vec<(String, Vec<usize>)> = Vec::new();
     let mut at: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
@@ -82,6 +97,7 @@ pub fn review_split(
         perm,
         emit_hashes,
         emit_names,
+        emit_assigns,
         files,
         contents,
         layout,

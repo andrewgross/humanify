@@ -45,6 +45,7 @@ fn split_vector(name: &str, placed: &[(&str, &[&str])]) -> (super::SplitOutcome,
         hashes: None,
         emit_hashes: None,
         emit_names: None,
+        emit_assigns: None,
         emit_indexes: None,
         hash_version: 0,
         fossil_modules: None,
@@ -667,7 +668,7 @@ fn a_moved_library_module_lands_at_its_vendor_path() {
     assert_eq!(file, "vendor/ms/module-1.js");
     assert_eq!(
         sha(&ledger_text(&outcome)),
-        "833c2c264fb3bbb85a6756936015bc8edbc3abb214cdc7b4064c3c220ca31e83"
+        "8cdc7757e21057315c843c3a887a91061903c0d0453612cef605ed0516311e13"
     );
     // And no other file shares the name.
     assert_eq!(
@@ -885,11 +886,11 @@ fn an_unchanged_run_glued_to_another_module_keeps_its_file_in_the_runnable_tree(
     assert_eq!(file_holding(&v2, "function dimensionsOf"), image_file);
     assert_eq!(
         sha(&ledger_text(&v1)),
-        "dcbf22318efef06af28b5de4a228d57fcce4648da8c8b9eaf5a575b19f208e76"
+        "539baf000465eb3971df80987743b99d8076a847edfd8a274b612e79411dfb95"
     );
     assert_eq!(
         sha(&ledger_text(&v2)),
-        "25abdffcf66a52d0128d1ceaeac0a8c104668d9c6056cda6b6ce9e1e54934060"
+        "7b070f99b3691fc0df259ab4afecf51fbecb656811c47e2c502137c85b0c23f1"
     );
 }
 

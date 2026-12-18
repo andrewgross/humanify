@@ -738,6 +738,59 @@ fn is_module_factory_definition(stmt: &Value, factory_helper: Option<&str>) -> b
         })
 }
 
+/// The module bindings setup code assigns (`x = …` at the top level of
+/// `stmts`, sequences included), each once, named by `name`.
+pub fn assigned_names(stmts: &[Value], name: impl Fn(&Value) -> Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |e: &Value| {
+        let e = unparen_json(e);
+        if node_type(e) == "AssignmentExpression"
+            && e.get("operator").and_then(Value::as_str) == Some("=")
+            && let Some(left) = e.get("left").filter(|l| node_type(l) == "Identifier")
+            && let Some(n) = name(left)
+            && !out.contains(&n)
+        {
+            out.push(n);
+        }
+    };
+    for s in stmts {
+        let Some(e) = s
+            .get("expression")
+            .filter(|_| node_type(s) == "ExpressionStatement")
+            .map(unparen_json)
+        else {
+            continue;
+        };
+        match node_type(e) {
+            "SequenceExpression" => e
+                .get("expressions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .for_each(&mut push),
+            _ => push(e),
+        }
+    }
+    out
+}
+
+/// Per statement of a wrapper body, the module bindings its lazy init
+/// assigns, sorted and comma-joined; `None` for a statement that is no
+/// init or assigns nothing.
+pub fn init_assigns(body: &[Value]) -> Vec<Option<String>> {
+    let mut out = vec![None; body.len()];
+    for init in find_init_defs(body, &lazy_init_helper_names(body)) {
+        let mut names = assigned_names(init.body, |id| {
+            id.get("name").and_then(Value::as_str).map(str::to_string)
+        });
+        names.sort();
+        if !names.is_empty() {
+            out[init.index] = Some(names.join(","));
+        }
+    }
+    out
+}
+
 /// The wrapper indexes of the lazy-init definitions — each recorded
 /// module's last statement — in bundle order.
 pub fn lazy_init_indices(body: &[Value]) -> Vec<usize> {

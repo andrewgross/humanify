@@ -73,6 +73,7 @@ fn probe_ledger_in(raw: &str) -> SplitLedger {
         hashes: ts.hashes,
         emit_hashes: ts.emit_hashes,
         emit_names: ts.emit_names,
+        emit_assigns: Vec::new(),
         hash_version: 3,
         fossil_modules: None,
         emit_indexes: ts.emit_indexes,

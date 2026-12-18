@@ -29,7 +29,7 @@ use crate::naming::waves::render::Occurrences;
 use crate::place::stems::{accept_proposed_name, module_stem_of_wrapper, stem_of};
 use crate::rename::validated::RenameState;
 use crate::rename::validated::scopes::BindingId;
-use crate::twins::fossil::{FossilModule, declared_idents, is_export_registration};
+use crate::twins::fossil::{FossilModule, assigned_names, declared_idents, is_export_registration};
 
 /// Declared names shown (one per declarator, not per statement).
 pub const MAX_DECLARED: usize = 14;
@@ -423,35 +423,7 @@ impl<'a, 's> EvidenceSource<'a, 's> {
     /// body's top level, sequences included).
     fn assigns(&self, m: usize) -> Vec<String> {
         let init = &self.body[self.modules[m].init_index];
-        let mut out: Vec<String> = Vec::new();
-        let mut push = |e: &Value| {
-            if node_type(e) == "AssignmentExpression"
-                && e.get("operator").and_then(Value::as_str) == Some("=")
-                && let Some(left) = e.get("left").filter(|l| node_type(l) == "Identifier")
-                && let Some(name) = self.current(left)
-                && !out.contains(&name)
-            {
-                out.push(name);
-            }
-        };
-        for s in Self::init_body(init) {
-            let Some(e) = s
-                .get("expression")
-                .filter(|_| node_type(s) == "ExpressionStatement")
-            else {
-                continue;
-            };
-            match node_type(e) {
-                "SequenceExpression" => e
-                    .get("expressions")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .for_each(&mut push),
-                _ => push(e),
-            }
-        }
-        out
+        assigned_names(Self::init_body(init), |id| self.current(id))
     }
 
     /// The object other code reads the module as: the export registrar's

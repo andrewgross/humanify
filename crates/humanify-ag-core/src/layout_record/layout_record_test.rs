@@ -449,6 +449,7 @@ fn split_ledger() -> SplitLedger {
         hashes: vec!["h0".into(), "h1".into()],
         emit_hashes: vec!["h1".into(), "h0".into()],
         emit_names: vec![Some("b,c".into()), Some("alpha".into())],
+        emit_assigns: vec![Some("x,y".into()), None],
         hash_version: 3,
         fossil_modules: Some(vec![FossilLedgerModule {
             file: file(),
@@ -500,7 +501,8 @@ fn a_split_statement_carries_its_position_fingerprint_and_names() {
     assert_eq!(
         got["files"]["src/a.js"],
         json!({"units": [
-            {"at": [0, 37], "line": 3, "n": 1, "hash": "h1", "names": ["b", "c"]},
+            {"at": [0, 37], "line": 3, "n": 1, "hash": "h1", "names": ["b", "c"],
+             "assigns": ["x", "y"]},
             {"at": [0, 12], "line": 4, "n": 0, "hash": "h0", "names": ["alpha"],
              "rows": [[5, 25]]},
         ]})
@@ -521,6 +523,7 @@ fn the_ledger_reads_back_from_the_layout() {
     assert_eq!(got.emit_hashes.as_ref(), Some(&ledger.emit_hashes));
     assert_eq!(got.emit_names.as_ref(), Some(&ledger.emit_names));
     assert_eq!(got.emit_indexes, Some(vec![1, 0]));
+    assert_eq!(got.emit_assigns.as_ref(), Some(&ledger.emit_assigns));
     assert_eq!(got.hash_version, 3);
     assert_eq!(got.fossil_modules, ledger.fossil_modules);
     let homes: BTreeMap<_, _> = got.name_to_files.into_iter().collect();

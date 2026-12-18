@@ -609,7 +609,7 @@ fn split_file(
     shipped_starts: &[u32],
     lines: &FileLines,
     marked: &Marked,
-    names: &[Vec<String>],
+    names: &StatementNames,
 ) -> Result<FileEntry, LayoutError> {
     let written = (split.line_count)(&lines.path);
     let mut at = 1 + lines.header_lines + written.saturating_sub(lines.total());
@@ -641,7 +641,8 @@ fn split_file(
         if let (Some(ledger), true) = (split.ledger, starts) {
             unit.n = Some(statement as u32);
             unit.hash = ledger.hashes.get(statement).cloned();
-            unit.names = names.get(statement).cloned().unwrap_or_default();
+            unit.names = names.declared.get(statement).cloned().unwrap_or_default();
+            unit.assigns = names.assigns.get(statement).cloned().unwrap_or_default();
         }
         units.push(match part {
             Some(part) => as_piece(unit, part, (at, count), statement as u32),
@@ -652,10 +653,25 @@ fn split_file(
     Ok(FileEntry { units })
 }
 
-/// The names each statement declares, by its position in the named text.
-fn statement_names(ledger: &SplitLedger) -> Vec<Vec<String>> {
+/// By a statement's position in the named text: the names it declares,
+/// and the module bindings it assigns when it is a module init.
+#[derive(Default)]
+struct StatementNames {
+    declared: Vec<Vec<String>>,
+    assigns: Vec<Vec<String>>,
+}
+
+fn statement_names(ledger: &SplitLedger) -> StatementNames {
+    StatementNames {
+        declared: by_statement(ledger, &ledger.emit_names),
+        assigns: by_statement(ledger, &ledger.emit_assigns),
+    }
+}
+
+/// A per-slot column of comma-joined names, by statement.
+fn by_statement(ledger: &SplitLedger, column: &[Option<String>]) -> Vec<Vec<String>> {
     let mut names = vec![Vec::new(); ledger.emit_names.len()];
-    for (slot, written) in ledger.emit_names.iter().enumerate() {
+    for (slot, written) in column.iter().enumerate() {
         let statement = ledger.emit_indexes.as_ref().map_or(slot, |at| at[slot]);
         if let (Some(written), Some(own)) = (written, names.get_mut(statement)) {
             *own = written.split(',').map(str::to_string).collect();

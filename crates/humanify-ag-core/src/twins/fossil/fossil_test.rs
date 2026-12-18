@@ -587,3 +587,21 @@ var setupInit = __esm(() => {{
         after.modules[1].hashes
     );
 }
+
+#[test]
+fn an_inits_assigned_bindings_are_read_per_statement() {
+    let code = format!(
+        "\
+{helper}
+var alphaValue, alphaSpare;
+var alphaInit = __esm(() => {{ readConfig(0); (alphaValue = readConfig(1)), (alphaSpare = 2); alphaValue = 3; }});
+var plain = 4;
+",
+        helper = ESM_HELPER
+    );
+    let (_, values) = inventory_of(&code);
+    assert_eq!(
+        super::init_assigns(&values),
+        vec![None, None, Some("alphaSpare,alphaValue".to_string()), None]
+    );
+}

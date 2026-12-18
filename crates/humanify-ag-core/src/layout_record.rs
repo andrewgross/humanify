@@ -122,6 +122,10 @@ pub struct Unit {
     /// The names it declares, as written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<String>,
+    /// Of a module init the split placed: the module bindings its body
+    /// assigns, as written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assigns: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<Row>,
     /// Of a statement with no input text of its own (a wrapper around

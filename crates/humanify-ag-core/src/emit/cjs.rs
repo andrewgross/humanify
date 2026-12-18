@@ -43,7 +43,7 @@ use crate::naming::waves::generate::{Replacement, TextView};
 use crate::place::layout::METADATA_DIR;
 use crate::rename::validated::scopes::{BabelScopes, BindingId, BindingKind, SiteType};
 
-use super::align::{AlignSwitches, align_file_statements, alignment_key};
+use super::align::{AlignSwitches, FileAssigns, align_file_statements, alignment_key};
 use super::entry_order::{ENTRY_MARKER, pinned_entry_order};
 use super::import_alias::{ImportAliases, ImportScope, PriorImportAliases, build_import_aliases};
 use super::load_order::LoadOrderFacts;
@@ -2051,7 +2051,7 @@ fn ordered_indexes_by_file(plan: &Plan<'_, '_>) -> Vec<(usize, Vec<usize>)> {
     }
     for (f, idxs) in &mut by_file {
         let seq = seq_by_file.get(input.files[*f].as_str()).map(Vec::as_slice);
-        *idxs = align_file_statements(idxs, &keys, seq, input.facts);
+        *idxs = align_file_statements(idxs, &keys, seq, &FileAssigns::NONE, input.facts);
     }
     by_file
 }

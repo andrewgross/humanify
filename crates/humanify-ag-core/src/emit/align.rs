@@ -252,6 +252,73 @@ fn name_claims(
     out
 }
 
+/// The init tier: an init that claimed nothing (upstream split or merged
+/// its module, so its body and its name changed) claims the prior rank of
+/// the one prior init that assigned the module bindings it assigns, each
+/// binding assigned by one init on each side. Two halves of a split init
+/// may claim the same rank: both stand where the init stood.
+fn assign_claims(
+    slots: &[usize],
+    prior_len: usize,
+    assigns: &FileAssigns<'_>,
+    claimed: &HashMap<usize, i64>,
+) -> HashMap<usize, i64> {
+    let names = |a: &Option<String>| -> Vec<String> {
+        a.as_deref()
+            .map(|a| {
+                a.split(',')
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut fresh: HashMap<String, usize> = HashMap::new();
+    for &s in slots {
+        for n in names(assigns.fresh.get(s).unwrap_or(&None)) {
+            *fresh.entry(n).or_insert(0) += 1;
+        }
+    }
+    let mut prior: HashMap<String, (usize, i64)> = HashMap::new();
+    for (rank, a) in assigns.prior.iter().enumerate().take(prior_len) {
+        for n in names(a) {
+            prior.entry(n).or_insert((0, rank as i64)).0 += 1;
+        }
+    }
+    let mut out = HashMap::new();
+    for &s in slots.iter().filter(|s| !claimed.contains_key(s)) {
+        let ranks: std::collections::BTreeSet<i64> = names(assigns.fresh.get(s).unwrap_or(&None))
+            .iter()
+            .filter(|n| fresh.get(*n) == Some(&1))
+            .filter_map(|n| match prior.get(n) {
+                Some(&(1, rank)) => Some(rank),
+                _ => None,
+            })
+            .collect();
+        if let (1, Some(&r)) = (ranks.len(), ranks.first()) {
+            out.insert(s, r);
+        }
+    }
+    out
+}
+
+/// The module bindings each init statement assigns, comma-joined: of this
+/// run's statements (by statement index, like the keys) and of the prior
+/// file's (parallel to its sequence). `None` for a statement that is no
+/// init.
+pub struct FileAssigns<'a> {
+    pub fresh: &'a [Option<String>],
+    pub prior: &'a [Option<String>],
+}
+
+impl FileAssigns<'_> {
+    /// No init knows what it assigns.
+    pub const NONE: FileAssigns<'static> = FileAssigns {
+        fresh: &[],
+        prior: &[],
+    };
+}
+
 /// `alignFileStatements(slots, keys, priorSeq, facts)`: one file's
 /// statement indices ordered to match its prior emission order, within
 /// what the load-time dependencies allow. PRECISION gate: only a key with
@@ -262,6 +329,7 @@ pub fn align_file_statements(
     slots: &[usize],
     keys: &[String],
     prior_seq: Option<&[String]>,
+    assigns: &FileAssigns<'_>,
     facts: &[LoadOrderFacts],
 ) -> Vec<usize> {
     let Some(prior_seq) = prior_seq.filter(|s| !s.is_empty()) else {
@@ -293,13 +361,15 @@ pub fn align_file_statements(
     let by_hash = hash_claims(slots, keys, prior_seq, &claimed);
     claimed.extend(by_hash);
     let by_name = name_claims(slots, keys, prior_seq, &claimed);
+    claimed.extend(by_name);
+    let by_assign = assign_claims(slots, prior_seq.len(), assigns, &claimed);
     // A statement with no claim stands between its two bundle neighbours
     // when the previous file has them next to each other; else it stays
     // with the claims the bundle did not move, and one that moved goes
     // back to its prior place alone.
     let ranks: Vec<Option<i64>> = slots
         .iter()
-        .map(|s| claimed.get(s).or_else(|| by_name.get(s)).copied())
+        .map(|s| claimed.get(s).or_else(|| by_assign.get(s)).copied())
         .collect();
     let desired = order_by_ranks(slots, &ranks, unmoved);
     order_respecting_load_order(slots, &desired, facts)
@@ -349,6 +419,7 @@ pub fn align_emission_order(
     facts: &[LoadOrderFacts],
     prior: Option<&StableSplitLedger>,
     names: Option<&[Option<String>]>,
+    assigns: &[Option<String>],
     switches: AlignSwitches,
 ) -> Vec<usize> {
     let n = assignment.len();
@@ -360,11 +431,20 @@ pub fn align_emission_order(
         return (0..n).collect();
     }
     let mut prior_seq_by_file: HashMap<&str, Vec<String>> = HashMap::new();
+    let mut prior_assigns_by_file: HashMap<&str, Vec<Option<String>>> = HashMap::new();
+    let prior_assigns = prior
+        .emit_assigns
+        .as_ref()
+        .filter(|a| a.len() == prior_layout.len());
     for (i, file) in prior.order.iter().enumerate() {
         prior_seq_by_file
             .entry(file.as_str())
             .or_default()
             .push(prior_layout[i].clone());
+        prior_assigns_by_file
+            .entry(file.as_str())
+            .or_default()
+            .push(prior_assigns.and_then(|a| a[i].clone()));
     }
     // Slots per file, in bundle order; files in first-appearance order
     // (unobservable here: each file fills only its slots).
@@ -396,6 +476,10 @@ pub fn align_emission_order(
             slots,
             &keys,
             prior_seq_by_file.get(file).map(Vec::as_slice),
+            &FileAssigns {
+                fresh: assigns,
+                prior: prior_assigns_by_file.get(file).map_or(&[], Vec::as_slice),
+            },
             facts,
         );
         for (k, &slot) in slots.iter().enumerate() {

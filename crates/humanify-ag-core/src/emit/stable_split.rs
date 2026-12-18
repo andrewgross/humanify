@@ -35,6 +35,7 @@ use super::startup_place::{PriorStartup, read_prior_startup};
 use crate::finish::relink::VendorBridge;
 use crate::modules::vendor_names::ManifestCapture;
 use crate::twins::fossil::declared_names as fossil_declared_names;
+use crate::twins::fossil::init_assigns;
 use serde_json::Value;
 
 /// What the split is asked to do (its own options + the runnable
@@ -234,10 +235,20 @@ fn build_ledger(
         hashes: input.hashes.clone(),
         emit_hashes: emit_hashes.to_vec(),
         emit_names: emit_names.to_vec(),
+        emit_assigns: Vec::new(),
         hash_version: STATEMENT.version,
         fossil_modules: None,
         emit_indexes: None,
     }
+}
+
+/// Per emitted slot, the bindings its statement's init assigns
+/// (`emit_indexes`: the statement at each slot).
+fn slot_assigns(assigns: &[Option<String>], emit_indexes: &[usize]) -> Vec<Option<String>> {
+    emit_indexes
+        .iter()
+        .map(|&i| assigns.get(i).cloned().flatten())
+        .collect()
 }
 
 /// Why the stable split failed (before anything is written).
@@ -405,6 +416,7 @@ pub fn stable_split(
         .iter()
         .map(|s| statement_align_name(declared_names(s)))
         .collect();
+    let assigns = init_assigns(&input.body);
     let lazy_init = options.module_wrappers.lazy_init_helpers(&input.body);
     let facts = bundle_load_order_facts(
         statements,
@@ -421,6 +433,7 @@ pub fn stable_split(
         shipped,
         input: &input,
         names: &names,
+        assigns: &assigns,
         facts: &facts,
         prior: options.prior,
         prior_tree: options.prior_tree,
@@ -500,6 +513,7 @@ pub fn stable_split(
             if !options.align.emit_align_disabled {
                 ledger.emit_hashes = tree.emit_hashes.clone();
                 ledger.emit_names = tree.emit_names.clone();
+                ledger.emit_assigns = slot_assigns(&assigns, &tree.emit_indexes);
                 ledger.emit_indexes = Some(tree.emit_indexes.clone());
             }
             outcome.stats.startup = Some(tree.startup).filter(|s| !s.is_empty());
@@ -529,6 +543,7 @@ pub fn stable_split(
                 // the runnable layout.
                 ledger.emit_hashes = layout.emit_hashes.clone();
                 ledger.emit_names = layout.emit_names.clone();
+                ledger.emit_assigns = slot_assigns(&assigns, &layout.emit_indexes);
                 ledger.emit_indexes = Some(layout.emit_indexes.clone());
                 outcome.layout = layout.by_file.clone();
             }
@@ -563,6 +578,7 @@ struct WriteContext<'c, 'a> {
     shipped: &'a str,
     input: &'c SplitInput,
     names: &'c [Option<String>],
+    assigns: &'c [Option<String>],
     facts: &'c [LoadOrderFacts],
     prior: Option<&'c StableSplitLedger>,
     prior_tree: Option<&'c crate::prior_tree::PriorFiles>,
@@ -602,6 +618,7 @@ fn write_split(ctx: &WriteContext<'_, '_>, assignment: &[String]) -> Result<Writ
         assignment,
         &input.hashes,
         ctx.names,
+        ctx.assigns,
         ctx.facts,
         ctx.prior,
         ctx.align,
@@ -613,6 +630,10 @@ fn write_split(ctx: &WriteContext<'_, '_>, assignment: &[String]) -> Result<Writ
         &review.emit_hashes,
         &review.emit_names,
     );
+    let ledger = SplitLedger {
+        emit_assigns: review.emit_assigns.clone(),
+        ..ledger
+    };
     // `assert_concat_equivalence`: the review tree is checked to
     // reconstruct the bundle's statements — a pre-commit failure.
     super::review::assert_concat_equivalence(
