@@ -168,3 +168,38 @@ fn the_pre_split_step_diffs_through_the_injected_differ() {
         Ok(_) => panic!("a failing differ must fail the step"),
     }
 }
+
+/// The bundle pass diffs the whole bundle, where code can align with a
+/// lookalike in another file: it keeps a name the careful rounds could not
+/// settle, and only the split-file pass, which diffs a file against its
+/// own prior file, runs the relaxed round.
+#[test]
+fn the_bundle_pass_leaves_a_deferred_declaration_alone() {
+    let prior = "function f(params) {\n  var headers = new Headers(requestParameters);\n  return send(headers);\n}\n";
+    let next = "function f(options) {\n  var authHeaders = new Headers(options);\n  return send(authHeaders);\n}\n";
+    let differ = |a: &str, b: &str| humanify_ag_io::diff::compute_normal_diff(a, b);
+    let eligible = crate::rename::eligibility::Eligibility::new(
+        crate::rename::eligibility::NeverRename::UNIVERSAL,
+    );
+    let Ok(outcome) = super::step::run_prior_diff_reconciliation(
+        next,
+        prior,
+        super::step::StepRules {
+            eligible: &eligible,
+            profile: crate::rename::name_profile::NameProfile::Bun,
+            differ: &differ,
+        },
+        crate::trail::StrategyTrail::default(),
+        &[],
+    ) else {
+        panic!("the step must run");
+    };
+    let renames: Vec<(&str, &str, &str)> = outcome
+        .result
+        .renames
+        .iter()
+        .map(|r| (r.from_name.as_str(), r.to_name.as_str(), r.kind.as_str()))
+        .collect();
+    assert_eq!(renames, Vec::<(&str, &str, &str)>::new());
+    assert!(outcome.code.is_none());
+}

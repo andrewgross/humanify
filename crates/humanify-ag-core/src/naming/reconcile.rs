@@ -13,7 +13,8 @@
 //! hold), and application goes through validated rename. Tiers by what
 //! the rename overwrites: asymmetric (minted → descriptive), descriptive
 //! (declaration dependencies already reconciled), consumer (changed
-//! declaration, ≥2 distinct witnesses), and the relaxed LAST-RESORT round.
+//! declaration, ≥2 distinct witnesses), and the relaxed LAST-RESORT round
+//! (split-file pass only).
 //!
 //! Ordering is part of the contract: groups keep the first-occurrence
 //! order of their bindings, survivors apply in
@@ -92,9 +93,11 @@ pub enum ReconcilePass {
 
 impl ReconcileOptions {
     /// The pipeline's options for `pass` against the prior text. Every
-    /// tier is on in both passes except two, which only the split-file
-    /// pass turns on: the mixed-hunk tier, and skipping a file's require
-    /// bindings (`skip_import_declarations`).
+    /// tier is on in both passes except three, which only the split-file
+    /// pass turns on: the mixed-hunk tier, skipping a file's require
+    /// bindings (`skip_import_declarations`), and the relaxed last-resort
+    /// round. The bundle diff can align code with a lookalike in another
+    /// file; a split file is diffed against its own prior file.
     pub fn pipeline(pass: ReconcilePass, prior_text: &str) -> Self {
         let split_file = pass == ReconcilePass::SplitFile;
         ReconcileOptions {
@@ -105,7 +108,7 @@ impl ReconcileOptions {
             prior_line_count: Some(prior_text.split('\n').count()),
             consumer_tier: true,
             prior_names: Some(collect_word_tokens(prior_text)),
-            last_resort_tier: true,
+            last_resort_tier: split_file,
             skip_import_declarations: split_file,
             skeleton_vote_tier: true,
         }
