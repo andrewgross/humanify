@@ -2376,3 +2376,62 @@ fn a_run_that_declares_only_minified_names_is_no_file_of_its_own() {
     assert_eq!(out.assignment[3], CONFIG, "{:?}", out.assignment);
     assert_eq!(out.new_code.new_files, 0);
 }
+
+/// v1 of the barrel case: two modules whose setup bodies only start
+/// another module, one call and two calls.
+fn barrels_v1() -> Body {
+    body_of(&[
+        ESM,
+        "function cOne(k) { return !k; }",
+        "var init_c = __esm(() => {});",
+        "function aOne(k) { return k + 1; }",
+        "function aTwo(k) { return k * 2; }",
+        "function aThree(k) { return k - 3; }",
+        "var init_a = __esm(() => { init_c(); });",
+        "function bOne(k) { return [k]; }",
+        "function bTwo(k) { return { k }; }",
+        "function bThree(k) { return typeof k; }",
+        "var init_b = __esm(() => { init_c(); init_c(); });",
+        "console.log(init_a, init_b);",
+    ])
+}
+
+#[test]
+fn an_init_whose_masked_shape_moved_to_another_module_stays_with_its_own_module() {
+    let b = barrels_v1();
+    let first = assign(&b, None);
+    let files: Vec<String> = (first.fossil_modules.iter())
+        .map(|m| m.file.clone())
+        .collect();
+    let prior = written_ledger(
+        &b,
+        &first,
+        &[
+            (files[0].as_str(), "src/c.js"),
+            (files[1].as_str(), "src/a.js"),
+            (files[2].as_str(), "src/b.js"),
+        ],
+    );
+    // Each setup body gained a call: the first module's init now has the
+    // second's prior shape, once on both sides.
+    let v2 = body_of(&[
+        ESM,
+        "function cOne(k) { return !k; }",
+        "var init_c = __esm(() => {});",
+        "function aOne(k) { return k + 1; }",
+        "function aTwo(k) { return k * 2; }",
+        "function aThree(k) { return k - 3; }",
+        "var init_a = __esm(() => { init_c(); init_c(); });",
+        "function bOne(k) { return [k]; }",
+        "function bTwo(k) { return { k }; }",
+        "function bThree(k) { return typeof k; }",
+        "var init_b = __esm(() => { init_c(); init_c(); init_c(); });",
+        "console.log(init_a, init_b);",
+    ]);
+    let out = assign(&v2, Some(&prior));
+    let a = &out.assignment;
+    assert_eq!(a[6], "src/a.js", "{a:?}");
+    assert_eq!(a[10], "src/b.js", "{a:?}");
+    let moved = crate::place::prior_moves::count_prior_moves(&out.prior_pairs, a);
+    assert_eq!(moved.moved, 0, "{moved:?}");
+}

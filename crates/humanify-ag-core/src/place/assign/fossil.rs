@@ -1175,12 +1175,36 @@ fn prior_homes<'p>(
     for (j, m) in prior_modules.iter().enumerate() {
         in_file.entry(m.file.as_str()).or_default().push(j);
     }
+    let mut by_init_name: HashMap<&str, Option<usize>> = HashMap::new();
+    for (j, m) in prior_modules.iter().enumerate() {
+        if let Some(name) = m.declared.last() {
+            (by_init_name.entry(name.as_str()))
+                .and_modify(|held| *held = None)
+                .or_insert(Some(j));
+        }
+    }
     let mut init_pairs = Vec::new();
     for (i, module) in extract.modules.iter().enumerate() {
         let s = module.init_index;
-        let Some(home) = homes[s] else {
+        let Some(mut home) = homes[s] else {
             continue;
         };
+        let by_name = by_init_name
+            .get(module.init_name.as_str())
+            .copied()
+            .flatten();
+        let named = named_home(
+            evidence,
+            module,
+            (home, &homes),
+            by_name,
+            &in_file,
+            prior_modules,
+        );
+        if let Some(file) = named {
+            home = file;
+            homes[s] = Some(file);
+        }
         let candidates = in_file.get(home).map_or(&[][..], Vec::as_slice);
         match init_prior_module(evidence, module, home, candidates, prior_modules) {
             InitPair::Module(j) => init_pairs.push((i, j)),
@@ -1189,6 +1213,41 @@ fn prior_homes<'p>(
         }
     }
     PriorHomes { homes, init_pairs }
+}
+
+/// The file of the prior module an init's NAME pairs it with, in place of
+/// the home its unique hash gives. A setup body's hash masks every name,
+/// so a body that only starts other modules is a count of calls, and
+/// when upstream adds a call it takes another module's prior shape. The
+/// name wins when the module shares half its statements with the prior
+/// module of that name and not with the module whose shape it took, and
+/// more of its other statements lived in that module's file than in the
+/// one the hash gives.
+fn named_home<'p>(
+    evidence: &CarriedEvidence<'_, 'p>,
+    module: &FossilModule,
+    (home, homes): (&str, &[Option<&'p str>]),
+    by_name: Option<usize>,
+    in_file: &HashMap<&str, Vec<usize>>,
+    prior_modules: &'p [FossilLedgerModule],
+) -> Option<&'p str> {
+    let s = module.init_index;
+    let named = &prior_modules[by_name?];
+    let by_hash = evidence.hash_is_unique(s) && evidence.by_hash(s) == Some(home);
+    if !by_hash || named.file == home || !same_module(&module.hashes, &named.hashes) {
+        return None;
+    }
+    let shape_holder_agrees = (in_file.get(home).into_iter().flatten()).any(|&k| {
+        let prior = &prior_modules[k];
+        prior.hashes.contains(&evidence.hashes[s]) && same_module(&module.hashes, &prior.hashes)
+    });
+    let lived_in = |file: &str| {
+        (module.statements.iter())
+            .filter(|&&t| t != s && homes[t] == Some(file))
+            .count()
+    };
+    let file = named.file.as_str();
+    (!shape_holder_agrees && lived_in(file) > lived_in(home)).then_some(file)
 }
 
 /// What an init's prior home says about its module.
