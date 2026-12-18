@@ -1369,15 +1369,18 @@ fn a_lazy_chunk_is_cut_into_modules_at_a_built_in_import() {
     assert_eq!(run(&text), "start\nm1\nm2 /\ngo\n");
     assert_eq!(report.module_inits, 2, "{text}");
     let inits = init_names(&text);
-    assert_eq!(inits.len(), 3, "two module inits and the chunk's: {text}");
-    let chunk_init = init_after(&text, &format!("var {}=", inits[2]));
-    assert_eq!(
-        chunk_init,
-        format!("{}();{}();", inits[0], inits[1]),
-        "{text}"
-    );
+    assert_eq!(inits.len(), 2, "two module inits, no chunk init: {text}");
     assert!(init_after(&text, &format!("var {}=", inits[0])).contains("\"m1\""));
-    assert!(init_after(&text, &format!("var {}=", inits[1])).contains("\"m2\""));
+    let second = init_after(&text, &format!("var {}=", inits[1]));
+    assert!(
+        second.starts_with(&format!("{}();", inits[0])),
+        "each module init runs the one before it: {text}"
+    );
+    assert!(second.contains("\"m2\""));
+    assert!(
+        text.contains(&format!("({}(),", inits[1])),
+        "the chunk's loaders run its last module init: {text}"
+    );
 }
 
 #[test]
@@ -1414,7 +1417,7 @@ fn a_chunk_of_several_modules_gets_module_inits_when_only_one_runs_code() {
     assert_eq!(run(&text), "start\nm2 1 /\ngo\n");
     assert_eq!(report.module_inits, 1, "{text}");
     let inits = init_names(&text);
-    assert_eq!(inits.len(), 2, "one module init and the chunk's: {text}");
+    assert_eq!(inits.len(), 1, "one module init, no chunk init: {text}");
     assert!(init_after(&text, &format!("var {}=", inits[0])).contains("\"m2\""));
 }
 
@@ -1434,8 +1437,8 @@ fn an_export_table_starts_a_module() {
     let inits = init_names(&text);
     let second = init_after(&text, &format!("var {}=", inits[1]));
     assert!(
-        second.starts_with("X(N,"),
-        "the table starts the module: {second}"
+        second.starts_with(&format!("{}();X(N,", inits[0])),
+        "the table starts the module, after the chain's call: {second}"
     );
 }
 
@@ -1595,9 +1598,8 @@ fn each_module_init_of_a_chunk_has_its_own_mark() {
             ModuleInit { nth: 0 },
             ModuleInit { nth: 0 },
             ModuleInit { nth: 1 },
-            ModuleInit { nth: 1 },
             ModuleCall { nth: 0 },
-            ModuleCall { nth: 1 },
+            ModuleInit { nth: 1 },
         ]
     );
 }

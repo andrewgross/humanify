@@ -33,7 +33,9 @@
 //!   Its top-level names are declared at the top level (`var x;`) and
 //!   assigned in the init. A chunk is whole source modules in a row; when
 //!   it holds more than one, each that runs code in the init gets its
-//!   own init, written just after its own top-level code, and the chunk's init runs them in order ([`modules`]), so
+//!   own init, written just after its own top-level code; each runs the
+//!   one before it, the first runs the chunk's imports, and the last is
+//!   the chunk's init ([`modules`]), so
 //!   later stages see source modules, not chunks. Only what is order-free stays outside: function
 //!   declarations, values and classes that run no code and read no
 //!   binding (`inert`), Bun's thunk-factory helpers (`__commonJS`, `__esm`)
@@ -223,7 +225,7 @@ pub enum LinkerText {
     /// The chunk's `nth` module init (`modules`): its opening and its
     /// close.
     ModuleInit { nth: u32 },
-    /// The call of the chunk's `nth` module init.
+    /// The call of the chunk's `nth` module init, by the next one.
     ModuleCall { nth: u32 },
 }
 

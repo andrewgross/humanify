@@ -165,15 +165,19 @@ pub(super) fn assign(
     let keys = chunk_keys(chunks);
     for &c in &order.chunks {
         let stem = content_stem(&keys[c]);
-        if needs_init[c] {
-            let n = names.fresh(&format!("i{stem}"));
-            names.init.insert(c, n);
-        }
         if let Some(split) = &split[c] {
+            // A chunk written per module has no init of its own: its last
+            // module init runs the others (`emit`).
             for &m in &split.with_init {
                 let n = names.fresh(&format!("i{}", content_stem(&split.modules.keys[m])));
                 names.module_init.insert((c, m), n);
             }
+            if let Some(last) = split.with_init.last() {
+                names.init.insert(c, names.module_init[&(c, *last)].clone());
+            }
+        } else if needs_init[c] {
+            let n = names.fresh(&format!("i{stem}"));
+            names.init.insert(c, n);
         }
         if needs_ns[c] {
             let n = names.fresh(&format!("n{stem}"));

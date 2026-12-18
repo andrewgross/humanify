@@ -375,24 +375,35 @@ fn chunk(plan: &Plan<'_>, c: usize) -> Result<Buf, LinkError> {
         statement(plan, at, st, &out, pair)?;
     }
     if let Some(split) = split {
-        let mut nth = 0u32;
+        // The module inits run in a chain: the first runs what the chunk's
+        // init would run first (the inits of the chunks it imports, its
+        // external loads), each later one first runs the one before it,
+        // and the chunk's loaders run the last.
+        let mut before: Option<(&str, u32)> = None;
         for (m, (module_top, module_init)) in module_tops.into_iter().zip(module_inits).enumerate()
         {
             top.append(module_top);
             if !split.with_init.contains(&m) {
                 continue;
             }
-            let name = &plan.names.module_init[&(c, m)];
+            let nth = before.map_or(0, |(_, n)| n + 1);
+            let name = plan.names.module_init[&(c, m)].as_str();
             let mark = LinkerText::ModuleInit { nth };
             top.mark(
                 &format!("var {name}={}(()=>{{", plan.names.esm_helper),
                 mark,
             );
+            match before {
+                None => top.append(std::mem::take(&mut init)),
+                Some((prev, n)) => {
+                    top.mark(&format!("{prev}();"), LinkerText::ModuleCall { nth: n })
+                }
+            }
             top.append(module_init);
             top.mark("});", mark);
-            init.mark(&format!("{name}();"), LinkerText::ModuleCall { nth });
-            nth += 1;
+            before = Some((name, nth));
         }
+        return Ok(top);
     }
     if let Some(name) = plan.names.init.get(&c) {
         top.mark(
