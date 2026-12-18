@@ -81,8 +81,8 @@ pub(super) struct Modules {
     pub carried: usize,
 }
 
-/// A lazy chunk whose init is written as one init per module: more than
-/// one of its modules has code that runs in the init.
+/// A lazy chunk whose init is written as one init per module: it holds
+/// more than one module and one of them has code that runs in the init.
 pub(super) struct Split {
     pub modules: Modules,
     /// The modules with code that runs in the init, in order.
@@ -131,7 +131,8 @@ pub(super) fn splits(
                 .map(|(of, _)| *of)
                 .collect();
             with_init.dedup();
-            (with_init.len() > 1).then_some(Split { modules, with_init })
+            (modules.keys.len() > 1 && !with_init.is_empty())
+                .then_some(Split { modules, with_init })
         })
         .collect()
 }

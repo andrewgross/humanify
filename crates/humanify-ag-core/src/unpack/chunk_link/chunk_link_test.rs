@@ -1401,6 +1401,24 @@ fn a_modules_own_code_is_written_just_before_its_init() {
 }
 
 #[test]
+fn a_chunk_of_several_modules_gets_module_inits_when_only_one_runs_code() {
+    // Whether a chunk is written per module depends on its modules, not on
+    // how many of them run code: a second module gaining init code
+    // upstream would otherwise re-lay out the whole chunk.
+    let entry = lazy_chunk(
+        "function one(){return 1}import{sep as s}from\"path\";\
+         console.log(\"m2\",one(),s);\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start\nm2 1 /\ngo\n");
+    assert_eq!(report.module_inits, 1, "{text}");
+    let inits = init_names(&text);
+    assert_eq!(inits.len(), 2, "one module init and the chunk's: {text}");
+    assert!(init_after(&text, &format!("var {}=", inits[0])).contains("\"m2\""));
+}
+
+#[test]
 fn an_export_table_starts_a_module() {
     // A module whose namespace is used keeps its `__export` table at its
     // start; the module's built-in import, when it has one, follows it.

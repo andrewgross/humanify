@@ -32,8 +32,8 @@
 //!   the lazy chunks it imports, then its external loads, then its body.
 //!   Its top-level names are declared at the top level (`var x;`) and
 //!   assigned in the init. A chunk is whole source modules in a row; when
-//!   more than one of them runs code in the init, each of those gets its
-//!   own init and the chunk's init runs them in order ([`modules`]), so
+//!   it holds more than one, each that runs code in the init gets its
+//!   own init, written just after its own top-level code, and the chunk's init runs them in order ([`modules`]), so
 //!   later stages see source modules, not chunks. Only what is order-free stays outside: function
 //!   declarations, values and classes that run no code and read no
 //!   binding (`inert`), Bun's thunk-factory helpers (`__commonJS`, `__esm`)
