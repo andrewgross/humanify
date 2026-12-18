@@ -811,7 +811,7 @@ fn the_startup_statements_of_a_tree_are_read_from_its_record() {
                  ]},
                 {"at": [0, null], "linker": "init", "line": 10, "n": 1, "hash": "h1",
                  "names": ["initA"], "body": [{"at": [0, 7], "line": 11}]},
-                {"at": [1, null], "linker": "initPart", "nth": 1, "line": 13,
+                {"at": [1, null], "linker": "initPart", "nth": 1, "of": 2, "line": 13,
                  "names": ["initBPart2"],
                  "body": [{"at": [1, 44], "line": 14}, {"at": [1, 48], "line": 15}]},
             ]},
@@ -843,4 +843,42 @@ fn the_startup_statements_of_a_tree_are_read_from_its_record() {
     };
     assert_eq!(read.len(), 1, "{read:?}");
     assert_eq!(read["src/b.js"], want);
+}
+
+/// A chunk of several modules has several startup functions: a later
+/// part belongs to the one whose statement it is a piece of.
+#[test]
+fn a_part_belongs_to_its_own_startup_function_in_a_chunk_of_several() {
+    let layout = serde_json::json!({
+        "format": 1,
+        "inputs": ["a.js"],
+        "priorLayout": null,
+        "namedText": ".humanify/humanified.js",
+        "files": {
+            ".humanify/humanified.js": {"units": []},
+            "src/b.js": {"units": [
+                {"at": [1, null], "linker": "init", "line": 1, "n": 2, "hash": "h2",
+                 "names": ["initB"], "body": [{"at": [1, 40], "line": 2}]},
+                {"at": [1, null], "linker": "initPart", "nth": 1, "of": 2, "line": 4,
+                 "names": ["initBPart2"], "body": [{"at": [1, 44], "line": 5}]},
+            ]},
+            "src/c.js": {"units": [
+                {"at": [1, null], "linker": "init", "line": 1, "n": 5, "hash": "h5",
+                 "names": ["initC"], "body": [{"at": [1, 60], "line": 2}]},
+            ]},
+        },
+        "priorAmbiguous": [],
+    });
+    let layout = Layout::parse(&layout.to_string()).unwrap();
+    let b = "var initB = w(() => {\n  y();\n});\nfunction initBPart2() {\n  z();\n}\n";
+    let c = "var initC = w(() => {\n  x();\n});\n";
+    let read = read_prior_startup(&layout, |path| match path {
+        "src/b.js" => Some(b.to_string()),
+        "src/c.js" => Some(c.to_string()),
+        _ => None,
+    });
+    let inits: Vec<&str> = (read["src/b.js"].functions.iter())
+        .map(|f| f.init.as_str())
+        .collect();
+    assert_eq!(inits, ["initB", "initB"]);
 }

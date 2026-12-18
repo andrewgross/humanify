@@ -892,18 +892,19 @@ pub fn place(
 }
 
 /// One file's startup statements, read from its units and its lines.
-/// `inits`: the name of each input file's startup function.
+/// `inits`: the name of each startup function by its position in the
+/// named text.
 fn read_file(units: &[Unit], lines: &[&str], inits: &BTreeMap<u32, String>) -> PriorFile {
     let kind = |unit: &Unit, kind: &str| unit.linker.as_deref() == Some(kind);
     let named = |unit: &Unit| unit.names.first().cloned();
-    let chunk = |unit: &Unit| unit.at.map(|at| at.0);
     let mut file = PriorFile::default();
     for (at, unit) in units.iter().enumerate() {
-        let init = chunk(unit).and_then(|c| inits.get(&c));
+        let head = kind(unit, STARTUP);
+        let of = if head { unit.n } else { unit.of };
+        let init = of.and_then(|n| inits.get(&n));
         let (Some(name), Some(init)) = (named(unit), init) else {
             continue;
         };
-        let head = kind(unit, STARTUP);
         if !(head || kind(unit, STARTUP_PART)) || unit.body.is_empty() {
             continue;
         }
@@ -942,8 +943,7 @@ pub fn read_prior_startup(
         .flat_map(|f| &f.1.units)
         .filter(|u| kind(u, STARTUP))
     {
-        let chunk = unit.at.map(|at| at.0);
-        inits.extend(chunk.zip(unit.names.first().cloned()));
+        inits.extend(unit.n.zip(unit.names.first().cloned()));
     }
     let mut out = PriorStartup::new();
     for (path, entry) in split() {
