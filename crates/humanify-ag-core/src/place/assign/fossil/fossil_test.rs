@@ -1979,6 +1979,36 @@ fn file_of<'a>(b: &Body, out: &'a FossilAssignment, name: &str) -> &'a str {
 }
 
 #[test]
+fn an_edited_statement_keeps_its_file_when_another_file_binds_its_name_inside() {
+    // The record lists every name a statement binds, its parameters too:
+    // a render helper that takes a `readConfig` parameter lists the name.
+    // That helper is unchanged and declares no `readConfig` of its own, so
+    // the name still says where the edited `readConfig` lived.
+    let mut prior = spread_prior(CONFIG, RENDER);
+    let names = prior.emit_names.as_mut().expect("names");
+    names[3] = Some("drawBox,readConfig".to_string());
+    (prior.name_to_files.get_mut("readConfig").expect("declared")).push(RENDER.to_string());
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".yaml\"; }",
+        "function parseConfig(text) { return text.split(\"=\"); }",
+        "function drawBox(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return drawBox(2) + readConfig(\"a\"); }",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&prior));
+    assert_eq!(
+        file_of(&b, &out, "readConfig"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
 fn a_new_statement_between_two_statements_of_one_file_joins_that_file() {
     let b = spread(&[(2, "function mergeConfig(a, b) { return { ...a, ...b }; }")]);
     let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
@@ -2310,6 +2340,40 @@ fn a_declaration_that_gains_a_name_stays_in_its_prior_file() {
 fn a_declaration_that_loses_a_name_stays_in_its_prior_file() {
     let b = spread_declaring("var boxWidth, boxStyle;");
     let out = assign(&b, Some(&declaration_prior(&[(BOX_VARS, RENDER)])));
+    assert_eq!(
+        file_of(&b, &out, "boxStyle"),
+        RENDER,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn a_declaration_keeps_its_file_when_an_edited_function_binds_its_name_inside() {
+    // The config reader took a `boxStyle` parameter, and upstream edited
+    // it: the record lists the name in the config file too, and nothing
+    // says that statement only bound it inside. A declaration lists only
+    // what it declares, so the one prior declaration of the name says
+    // where it lived.
+    let mut prior = declaration_prior(&[(BOX_VARS, RENDER)]);
+    let names = prior.emit_names.as_mut().expect("names");
+    names[1] = Some("boxStyle,readConfig".to_string());
+    (prior.name_to_files.get_mut("boxStyle").expect("declared")).push(CONFIG.to_string());
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".yaml\"; }",
+        CONFIG_VARS[1],
+        CONFIG_VARS[0],
+        "function parseConfig(text) { return text.split(\"=\"); }",
+        "function drawBox(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return drawBox(2) + readConfig(\"a\"); }",
+        "var boxWidth, boxStyle;",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&prior));
     assert_eq!(
         file_of(&b, &out, "boxStyle"),
         RENDER,

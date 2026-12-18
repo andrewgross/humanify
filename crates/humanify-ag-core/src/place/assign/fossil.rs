@@ -1479,6 +1479,8 @@ struct CarriedEvidence<'a, 'p> {
     /// Name → the hash of the one prior statement declaring it (`None`
     /// when several did), from the prior's emitted layout.
     prior_name_hash: HashMap<&'p str, Option<&'p str>>,
+    /// [`prior_declarers`].
+    prior_declarer: PriorDeclarers<'p>,
     /// The files the prior's modules were filed in. A vendor file that is
     /// none of them held a neighbour run's statements only.
     module_files: HashSet<&'p str>,
@@ -1516,6 +1518,87 @@ pub(crate) fn prior_name_hashes(prior: Option<&StableSplitLedger>) -> HashMap<&s
     out
 }
 
+/// The prior statements that declare each name. The record lists every
+/// name a statement binds, parameters included; a prior statement this
+/// bundle holds once, unchanged and no bare declaration, whose own
+/// declarations lack the name only bound it inside, and does not count.
+#[derive(Default)]
+struct PriorDeclarers<'p> {
+    /// Name → the hash of the one prior statement that counts.
+    one: HashMap<&'p str, Option<&'p str>>,
+    /// Name → the files of the prior statements left out of `one`.
+    inside: HashMap<&'p str, Vec<&'p str>>,
+    /// Name → the file of the one prior declaration of a bare shape
+    /// (`var a, b;`) that lists it: such a statement lists only what it
+    /// declares.
+    bare: HashMap<&'p str, Option<&'p str>>,
+}
+
+impl PriorDeclarers<'_> {
+    /// The one file of `files` (the prior's files of the name) that a
+    /// counted statement stands in.
+    fn file_of<'f>(&self, name: &str, files: &'f [String]) -> Option<&'f str> {
+        let mut inside = self.inside.get(name).cloned().unwrap_or_default();
+        let mut left = files
+            .iter()
+            .filter(|f| match inside.iter().position(|g| g == f) {
+                Some(k) => {
+                    inside.swap_remove(k);
+                    false
+                }
+                None => true,
+            });
+        match (left.next(), left.next()) {
+            (Some(f), None) => Some(f.as_str()),
+            _ => None,
+        }
+    }
+}
+
+fn prior_declarers<'p>(
+    prior: Option<&'p StableSplitLedger>,
+    fresh_names: &HashMap<&str, Option<&[String]>>,
+    bare_hashes: &HashSet<&str>,
+) -> PriorDeclarers<'p> {
+    let mut out = PriorDeclarers::default();
+    let Some(p) = prior else {
+        return out;
+    };
+    let (Some(names), Some(hashes)) = (p.emit_names.as_ref(), p.emit_hashes.as_ref()) else {
+        return out;
+    };
+    for (slot, (slot_names, h)) in names.iter().zip(hashes).enumerate() {
+        let at = match p.emit_indexes.as_ref().map(|ix| ix.get(slot)) {
+            None => slot,
+            Some(Some(&n)) => match usize::try_from(n) {
+                Ok(n) => n,
+                Err(_) => continue,
+            },
+            Some(None) => continue,
+        };
+        let Some(file) = p.order.get(at) else {
+            continue;
+        };
+        let kept = fresh_names.get(h.as_str()).copied().flatten();
+        let bare = bare_hashes.contains(h.as_str());
+        for n in (slot_names.as_deref().unwrap_or("").split(',')).filter(|n| !n.is_empty()) {
+            if bare {
+                (out.bare.entry(n))
+                    .and_modify(|cur| *cur = None)
+                    .or_insert(Some(file.as_str()));
+            }
+            if kept.is_some_and(|own| !own.iter().any(|o| o == n)) {
+                out.inside.entry(n).or_default().push(file.as_str());
+                continue;
+            }
+            (out.one.entry(n))
+                .and_modify(|cur| *cur = None)
+                .or_insert(Some(h.as_str()));
+        }
+    }
+    out
+}
+
 impl<'a, 'p> CarriedEvidence<'a, 'p> {
     fn new(
         body: &[Value],
@@ -1532,11 +1615,19 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         for n in names.iter().flatten() {
             *fresh_name_count.entry(n.clone()).or_default() += 1;
         }
+        let mut fresh_names: HashMap<&str, Option<&[String]>> = HashMap::new();
         let bare: Vec<bool> = body.iter().map(is_bare_declaration).collect();
+        for ((h, own), bare) in hashes.iter().zip(&names).zip(&bare) {
+            let own = (!bare).then_some(own.as_slice());
+            (fresh_names.entry(h.as_str()))
+                .and_modify(|cur| *cur = None)
+                .or_insert(own);
+        }
         let bare_hashes = (hashes.iter().zip(&bare))
             .filter(|(_, bare)| **bare)
             .map(|(h, _)| h.as_str())
             .collect();
+        let prior_declarer = prior_declarers(prior, &fresh_names, &bare_hashes);
         CarriedEvidence {
             bare,
             bare_hashes,
@@ -1547,6 +1638,7 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             fresh_name_count,
             prior_names: prior.map(|p| &p.name_to_files),
             prior_name_hash: prior_name_hashes(prior),
+            prior_declarer,
             module_files: HashSet::new(),
         }
     }
@@ -1582,19 +1674,17 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             if self.bare[s] && known.is_none() && !prior_names.contains_key(n) {
                 continue;
             }
-            let prior_hash = known.copied().flatten()?;
-            let any_declaration = self.bare[s] && self.bare_hashes.contains(prior_hash);
-            let elsewhere = self.fresh_hash_count.contains_key(prior_hash) && !any_declaration;
-            if prior_hash != self.hashes[s] && elsewhere {
-                return None;
-            }
-            let [f] = prior_names.get(n)?.as_slice() else {
-                return None;
+            let declaration = self.bare[s]
+                .then(|| self.prior_declarer.bare.get(n.as_str()).copied().flatten())
+                .flatten();
+            let f = match declaration {
+                Some(f) => f,
+                None => self.file_by_name(s, n, prior_names)?,
             };
-            if file.is_some_and(|g| g != f.as_str()) {
+            if file.is_some_and(|g| g != f) {
                 return None;
             }
-            file = Some(f.as_str());
+            file = Some(f);
         }
         file
     }
@@ -1623,6 +1713,22 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             return false;
         }
         is_bare_declaration(&body[s]) || !self.prior_files.contains_key(self.hashes[s].as_str())
+    }
+
+    /// The prior file of the one prior statement declaring `n`, when
+    /// that statement is gone from this bundle, is this one, or is a
+    /// declaration of a bare shape.
+    fn file_by_name(
+        &self,
+        s: usize,
+        n: &str,
+        prior_names: &'p HashMap<String, Vec<String>>,
+    ) -> Option<&'p str> {
+        let prior_hash = self.prior_declarer.one.get(n).copied().flatten()?;
+        let f = (self.prior_declarer).file_of(n, prior_names.get(n)?)?;
+        let any_declaration = self.bare[s] && self.bare_hashes.contains(prior_hash);
+        let elsewhere = self.fresh_hash_count.contains_key(prior_hash) && !any_declaration;
+        (prior_hash == self.hashes[s] || !elsewhere).then_some(f)
     }
 
     /// The statement's prior file: its hash when the prior held it in one
