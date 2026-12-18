@@ -450,6 +450,7 @@ impl Marked {
                     line: at,
                     at: unit.at,
                     linker: Some(START_LIST.to_string()),
+                    nth: unit.nth,
                     ..Unit::default()
                 });
                 continue;
@@ -596,6 +597,7 @@ fn as_piece(mut unit: Unit, part: &PartLines, (at, count): (u32, u32), statement
             at: file,
             linker: Some(NEXT_PART.to_string()),
             nth: Some(part.nth),
+            of: Some(statement),
             ..Unit::default()
         });
     }

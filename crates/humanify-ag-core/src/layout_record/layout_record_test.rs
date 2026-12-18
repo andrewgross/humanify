@@ -693,7 +693,7 @@ fn a_startup_function_written_in_pieces_lists_each_piece() {
              "body": [
                 {"at": [1, null], "linker": "startList", "line": 4},
                 {"at": [1, 40], "line": 5},
-                {"at": [1, null], "linker": "nextPart", "nth": 0, "line": 6},
+                {"at": [1, null], "linker": "nextPart", "nth": 0, "of": 1, "line": 6},
              ]},
             {"at": [0, null], "linker": "init", "line": 8,
              "body": [{"at": [0, 7], "line": 9}]},
@@ -767,7 +767,7 @@ fn a_piece_in_another_file_is_listed_in_the_file_that_holds_it() {
              "names": ["ibPart2"],
              "body": [
                 {"at": [1, 44], "line": 7},
-                {"at": [1, null], "linker": "nextPart", "nth": 1, "line": 8},
+                {"at": [1, null], "linker": "nextPart", "nth": 1, "of": 1, "line": 8},
              ]},
         ])
     );
@@ -778,11 +778,107 @@ fn a_piece_in_another_file_is_listed_in_the_file_that_holds_it() {
              "body": [
                 {"at": [1, null], "linker": "startList", "line": 4},
                 {"at": [1, 40], "line": 5},
-                {"at": [1, null], "linker": "nextPart", "nth": 0, "line": 6},
+                {"at": [1, null], "linker": "nextPart", "nth": 0, "of": 1, "line": 6},
              ]},
             {"at": [1, null], "linker": "initPart", "nth": 2, "of": 1, "line": 8,
              "names": ["ibPart3"],
              "body": [{"at": [1, 48], "line": 9}]},
         ])
+    );
+}
+
+/// Two module inits cut from one chunk, both in `src/m.js`, each with
+/// its start list written as one line: each start list names its init's
+/// module, so the two lines keep apart.
+#[test]
+fn start_lists_of_two_modules_of_one_chunk_keep_apart() {
+    let code = "var ia=w(()=>{iz();iz();iz();x()});var ib=w(()=>{iz();iz();iz();y()});";
+    let at = |needle: &str| code.find(needle).unwrap() as u32;
+    let second = at("var ib");
+    let mark = |out: u32, len: usize, text| LinkMark {
+        out,
+        len: len as u32,
+        chunk: 0,
+        text,
+    };
+    let mut marks = vec![mark(
+        0,
+        "var ia=w(()=>{".len(),
+        LinkerText::ModuleInit { nth: 0 },
+    )];
+    for n in 0..3u32 {
+        marks.push(mark(at("iz();") + 5 * n, 5, LinkerText::Call { target: n }));
+    }
+    marks.push(mark(second - 3, 3, LinkerText::ModuleInit { nth: 0 }));
+    marks.push(mark(
+        second,
+        "var ib=w(()=>{".len(),
+        LinkerText::ModuleInit { nth: 1 },
+    ));
+    let calls = second + "var ib=w(()=>{".len() as u32;
+    for n in 0..3u32 {
+        marks.push(mark(calls + 5 * n, 5, LinkerText::Call { target: n }));
+    }
+    marks.push(mark(
+        code.len() as u32 - 3,
+        3,
+        LinkerText::ModuleInit { nth: 1 },
+    ));
+    let run = |from: &str, src| LinkRun {
+        out: at(from),
+        chunk: 0,
+        src,
+        len: 3,
+        edited: false,
+    };
+    let map = LinkMap {
+        modules: Default::default(),
+        files: vec!["a.js".into()],
+        runs: vec![run("x()", 7), run("y()", 40)],
+        spans: vec![ChunkSpan {
+            out: 0,
+            end: code.len() as u32,
+            chunk: 0,
+        }],
+        marks,
+    };
+    let f = formatted(code);
+    let second = f.text.find("var ib").unwrap() as u32;
+    let spans = [(0, second - 1), (second, f.text.len() as u32)];
+    let files = [FileLines {
+        path: "src/m.js".into(),
+        header_lines: 2,
+        statements: vec![(0, 4), (1, 4)],
+        lifted: vec![(0, 1, 3), (1, 1, 3)],
+        parts: Vec::new(),
+    }];
+    let run = Run {
+        input: Input {
+            link: Some(&map),
+            name: "a.js",
+            unpack: None,
+        },
+        named_text: ".humanify/humanified.js",
+        split: Some(Split {
+            spans: &spans,
+            files: &files,
+            line_count: &|_| 10,
+            ledger: None,
+        }),
+        ..one_file(&f, None)
+    };
+    let got = value(&layout_of(&run).unwrap());
+    let lists: Vec<&serde_json::Value> = got["files"]["src/m.js"]["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| &u["body"][0])
+        .collect();
+    assert_eq!(
+        lists,
+        [
+            &json!({"at": [0, null], "linker": "startList", "nth": 0, "line": 4}),
+            &json!({"at": [0, null], "linker": "startList", "nth": 1, "line": 8}),
+        ]
     );
 }

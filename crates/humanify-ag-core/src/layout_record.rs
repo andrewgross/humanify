@@ -104,11 +104,13 @@ pub struct Unit {
     pub target: Option<u32>,
     /// Of a `load`: which of the file's loads it is. Of a piece of a
     /// startup function and of the call of the next piece: which of the
-    /// function's pieces it is, in the order they run.
+    /// function's pieces it is, in the order they run. Of a module init
+    /// and of its start list: which module of its input file it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nth: Option<u32>,
-    /// Of a later piece of a startup function: the position in the named
-    /// text (`n`) of the statement it is a piece of.
+    /// Of a later piece of a startup function and of the call of the next
+    /// piece: the position in the named text (`n`) of the statement it is
+    /// a piece of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<u32>,
     /// Its first line in the output file.
