@@ -892,6 +892,7 @@ pub fn assign_fossil(
     for &s in &extract.eager_zone {
         assignment[s] = FOSSIL_BOOTSTRAP_FILE.to_string();
     }
+    let vanished = vanished_neighbours(name_layout, &evidence.fresh_hash_count);
     let places = PlacesInput {
         extract: &extract,
         body,
@@ -899,6 +900,7 @@ pub fn assign_fossil(
         homes: &homes,
         regions: &regions,
         region_files: &region_files,
+        vanished: &vanished,
     };
     let kept = keep_prior_places(&places, &mut assignment);
     let kept_statements = kept.kept;
@@ -1707,6 +1709,47 @@ struct PlacesInput<'a, 'p> {
     homes: &'a [Option<&'p str>],
     regions: &'a [Region<'a>],
     region_files: &'a [String],
+    vanished: &'a VanishedNeighbours<'p>,
+}
+
+/// Prior statements whose neighbour in the prior bundle, in the same
+/// file, is a statement no statement of this bundle is: by hash, each
+/// hash once in the prior.
+#[derive(Default)]
+struct VanishedNeighbours<'p> {
+    /// The next statement vanished.
+    next: HashSet<&'p str>,
+    /// The previous statement vanished.
+    prev: HashSet<&'p str>,
+}
+
+fn vanished_neighbours<'p>(
+    prior: Option<&'p StableSplitLedger>,
+    fresh: &HashMap<&str, usize>,
+) -> VanishedNeighbours<'p> {
+    let mut out = VanishedNeighbours::default();
+    let Some((hashes, order)) = prior.and_then(|p| p.hashes.as_deref().map(|h| (h, &p.order)))
+    else {
+        return out;
+    };
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    for h in hashes {
+        *count.entry(h.as_str()).or_default() += 1;
+    }
+    let gone = |k: usize| !fresh.contains_key(hashes[k].as_str());
+    for k in 1..hashes.len().min(order.len()) {
+        if order[k - 1] != order[k] {
+            continue;
+        }
+        let (a, b) = (hashes[k - 1].as_str(), hashes[k].as_str());
+        if gone(k) && count[a] == 1 {
+            out.next.insert(a);
+        }
+        if gone(k - 1) && count[b] == 1 {
+            out.prev.insert(b);
+        }
+    }
+    out
 }
 
 /// What [`keep_prior_places`] did.
@@ -1841,6 +1884,9 @@ struct NewRun<'f> {
     members: Vec<usize>,
     before: Option<&'f str>,
     after: Option<&'f str>,
+    /// The nearest paired statements themselves.
+    before_at: Option<usize>,
+    after_at: Option<usize>,
 }
 
 /// The file of each NEW statement ([`CarriedEvidence::is_new`]: code the
@@ -1898,6 +1944,12 @@ fn place_new_statements(
             let (file, tier) = match run_target(&run) {
                 RunTarget::Stay => (own.clone(), None),
                 RunTarget::Join(file) => (file.to_string(), Some(BESIDE_NEIGHBOURS)),
+                RunTarget::Between(first, second)
+                    if continued(&run, input, first, second).is_some() =>
+                {
+                    let file = continued(&run, input, first, second).unwrap_or(&own);
+                    (file.to_string(), Some(BESIDE_NEIGHBOURS))
+                }
                 RunTarget::Between(first, second) => {
                     let bytes: u32 = run.members.iter().map(|&s| spans[s].1 - spans[s].0).sum();
                     let fresh = (bytes >= NEW_FILE_MIN_BYTES)
@@ -1937,6 +1989,20 @@ fn place_new_statements(
     out
 }
 
+/// The neighbour file a run continues: it stands where a prior statement
+/// of that file vanished, so it is that statement edited.
+fn continued<'f>(
+    run: &NewRun<'f>,
+    input: &PlacesInput,
+    first: Option<&'f str>,
+    second: Option<&'f str>,
+) -> Option<&'f str> {
+    let hash = |s: usize| input.evidence.hashes[s].as_str();
+    let next = (run.before_at).is_some_and(|s| input.vanished.next.contains(hash(s)));
+    let prev = (run.after_at).is_some_and(|s| input.vanished.prev.contains(hash(s)));
+    first.filter(|_| next).or(second.filter(|_| prev))
+}
+
 /// What the files on a run's two sides say.
 enum RunTarget<'f> {
     /// No app file on either side: the module's file, as before.
@@ -1966,21 +2032,26 @@ fn new_runs<'f>(
 ) -> Vec<NewRun<'f>> {
     let mut runs: Vec<NewRun<'f>> = Vec::new();
     let mut before: Option<&'f str> = None;
+    let mut before_at: Option<usize> = None;
     let mut open = false;
     for &s in &module.statements {
         if paired(s) {
             let file = assignment[s].as_str();
             if open && let Some(run) = runs.last_mut() {
                 run.after = Some(file);
+                run.after_at = Some(s);
             }
             open = false;
             before = Some(file);
+            before_at = Some(s);
         } else if is_new(s) {
             if !open {
                 runs.push(NewRun {
                     members: Vec::new(),
                     before,
                     after: None,
+                    before_at,
+                    after_at: None,
                 });
                 open = true;
             }

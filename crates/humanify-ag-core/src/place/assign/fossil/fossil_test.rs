@@ -2435,3 +2435,31 @@ fn an_init_whose_masked_shape_moved_to_another_module_stays_with_its_own_module(
     let moved = crate::place::prior_moves::count_prior_moves(&out.prior_pairs, a);
     assert_eq!(moved.moved, 0, "{moved:?}");
 }
+
+#[test]
+fn a_long_run_in_the_place_of_a_vanished_prior_statement_stays_in_its_file() {
+    // Upstream edited the config parser and the run renamed it: it is new
+    // code, long, between the config file and the render file. In the
+    // prior the config file's next statement after `readConfig` was the
+    // parser, which nothing here is any more: the run is that statement.
+    let long = long_function("parseConfigText");
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".json\"; }",
+        long.as_str(),
+        "function drawBox(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return drawBox(2) + readConfig(\"a\"); }",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&spread_prior(CONFIG, RENDER)));
+    assert_eq!(
+        file_of(&b, &out, "parseConfigText"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(out.new_code.new_files, 0, "{:?}", out.new_code);
+}
