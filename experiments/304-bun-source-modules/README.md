@@ -9,12 +9,22 @@ layout record (`.humanify/layout.json`), not the written files. Branch
 
 ## Totals
 
-Over the eight hops, the branch writes **1,980 noise lines against
-main's 2,185** (−205, −9%), and **206,318 changed lines in all against
-210,882** (−4,564). Lines are lines outside `.humanify`, labelled by
-`cargo dev diff label`. Each side is one cold walk; nobody has measured
-how far two cold walks of one commit differ, so the noise gap is a
-measurement, not a band.
+Over the eight hops, the branch writes **206,318 changed lines in all
+against main's 210,882** (−4,564). That comes from code that no longer
+moves when Bun moves it (`input-moved` 6,661 → 295). Against that, the
+branch writes about 2,900 more require, export and wiring lines
+(`require-for-change` +1,688, `export-for-change` +876, wiring +421):
+main keeps Bun's big chunks almost whole (its largest file is 276,809
+lines), the branch writes them as module-sized files, so one upstream
+edit pulls in more require lines. The labeller counts the first two as
+real change. Noise alone is **1,980 against 2,185** (−205); noise and
+wiring together are 3,232 against 3,016 (+216).
+
+Lines are lines outside `.humanify` (`vendor/` included), labelled by
+`cargo dev diff label`. Each side is one cold walk. On 2.1.270 →
+2.1.271, two walks of each commit with different histories gave noise
+413 and 478 (main) and 470 and 584 (branch), so gaps of a few hundred
+lines are inside the draw.
 
 ## What changed
 
@@ -115,6 +125,38 @@ Noise by label, eight hops:
   Fixed in 0867c17a4.
 - The tree has more files: 2,436 `.js` files under `src/` at 2.1.278,
   against 1,765 on main.
+
+## Hops where Bun's output changes form
+
+Two more cold walks of each side, main at 6ec69b386 and the merge
+4530d753c, over the releases where Bun's output changes form. All exits
+0, all boots ok, no cached answers. Each cell is main → branch.
+
+| hop | what changes in the input | all changed lines | noise | wiring |
+| --- | --- | --- | --- | --- |
+| 2.1.241 → 2.1.242 | one file becomes 1,385 chunks | 414,135 → 413,253 | 9,854 → 3,970 | 6,627 → 16,162 |
+| 2.1.245 → 2.1.246 | Bun 1.4.0 → 1.4.1, ~840 chunks named `_N.js` | 183,266 → 177,530 | 19,662 → 13,812 | 2,149 → 3,894 |
+| 2.1.247 → 2.1.248 | new Bun build: module wrappers 5,812 → 86, chunks 1,430 → 1,780 | 419,495 → 387,491 | 65,872 → 53,382 | 13,145 → 21,177 |
+| 2.1.268 → 2.1.269 | Bun 1.4.1 → 1.4.3: the last 67 module wrappers go | 134,503 → 127,855 | 1,183 → 1,505 | 2,092 → 2,366 |
+| 2.1.270 → 2.1.271 | new Bun build | 54,874 → 55,547 | 478 → 584 | 162 → 246 |
+| 2.1.240 → 2.1.250, eight hops | | 1,069,133 → 1,030,262 | 98,298 → 73,912 | 22,951 → 42,965 |
+| 2.1.266 → 2.1.271, five hops | | 261,277 → 254,432 | 2,156 → 2,537 | 2,634 → 3,097 |
+
+- The branch has fewer changed lines in both ranges. On the early
+  range it also has 24,386 fewer noise lines, mostly `moved-file`
+  (2.1.247 → 2.1.248: 43,099 → 23,092). On the late range its noise is
+  381 lines higher, most of it at 2.1.268 → 2.1.269 (`renamed` 398 →
+  548, `linker-renamed` 66 → 131).
+- From 2.1.248 on, Bun writes almost no module wrappers, so module
+  boundaries come only from the previous release's run. The module
+  count depends on how far back the run's history goes: a walk that
+  starts at 2.1.240 cuts 2,075 modules at 2.1.250 (2,763 carried cuts);
+  a fresh run at 2.1.266 finds 793, and one at 2.1.270 about 1,000.
+- At 2.1.247 → 2.1.248 the branch still pays for modules that merge
+  when the wrappers vanish: `linker-renamed` 1,933 → 6,440 and
+  `require-follows-noise` 4,718 → 8,816. Example: the agent-spawn init
+  is renamed and moves to a new file with its 1,500-line body, although
+  every binding it assigns is declared in its old file.
 
 ## What did not work
 
