@@ -1250,8 +1250,8 @@ fn prior_inits_of(prior: &str) -> crate::naming::module_names::PriorModuleCarry 
             .iter()
             .map(
                 |m| crate::naming::module_names::init_identity::PriorModuleInit {
-                    hashes: m.hashes.clone(),
                     code: m.code.clone(),
+                    init_code: m.init_code.clone(),
                     init_name: m.init_name.clone(),
                     app: true,
                     file: file_of(m),
@@ -2044,10 +2044,10 @@ fn a_module_at_the_same_place_that_starts_another_module_is_not_the_prior_one() 
 }
 
 #[test]
-fn an_init_that_is_the_priors_statement_takes_that_statements_name() {
+fn an_init_that_runs_the_priors_code_takes_that_inits_name() {
     // The prior TEXT is the edited-setup build, so the transfer cannot
-    // pair the color module's setup body; the ledger says the prior held
-    // this very init statement, in a module whose other statements are
+    // pair the color module's setup body; the ledger says a prior init
+    // ran this very code, in a module whose other statements are
     // all different.
     let prior = run(EDITED_SETUP_BUNDLE, None, &ModuleProvider::new(by_purpose))
         .code
@@ -2056,21 +2056,10 @@ fn an_init_that_is_the_priors_statement_takes_that_statements_name() {
         .code
         .expect("shipped");
     let mut carry = prior_inits_of(&ledger_of);
-    let body = era_body(TWO_MODULES);
-    let hashes = crate::naming::module_names::init_identity::body_hashes(&body);
-    let init_hash = hashes[4].clone();
     let color = (carry.inits.iter_mut())
         .find(|m| m.init_name == "initColorUtils")
         .expect("the color module");
-    color.hashes = vec![
-        init_hash,
-        "x1".into(),
-        "x2".into(),
-        "x3".into(),
-        "x4".into(),
-    ];
-    color.hashes.sort();
-    color.code = color.hashes.clone();
+    color.code = ["x1", "x2", "x3", "x4"].map(String::from).to_vec();
     carry.declared.clear();
     let out = run_with_prior_modules(
         TWO_MODULES,

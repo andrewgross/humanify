@@ -31,6 +31,10 @@ pub struct FossilModule {
     /// What the module is across versions, SORTED: the hashes of its own
     /// code ([`module_code`]).
     pub code: Vec<String>,
+    /// What the init is across versions: one hash of the code its body
+    /// runs, start-up calls left out. Empty when it only starts other
+    /// modules, unless the module is that init alone.
+    pub init_code: String,
     /// Module indexes of leading init calls — the import edges.
     pub imports: Vec<usize>,
     /// Names the segment declares (post-rename; same-version use only).
@@ -474,6 +478,12 @@ pub struct FossilMapError {
     pub statements: usize,
 }
 
+/// The statements of an init's body that are its module's code: not its
+/// directives and not its start-up calls.
+fn own_statements(body: &[Value]) -> impl Iterator<Item = &Value> {
+    (body.iter()).filter(|s| s.get("directive").is_none() && !is_init_call_statement(s))
+}
+
 /// A module's own code: the hashes of its statements outside the init and
 /// of the statements inside the init's body, sorted. The init's wrapper
 /// and its start-up calls are how a build orders its modules, and one
@@ -487,17 +497,58 @@ fn module_code(statements: &[usize], init: &RawInit<'_>, hashes: &[String]) -> V
     let mut code: Vec<String> = (statements.iter())
         .filter(|&&i| i != init.index)
         .map(|&i| hashes[i].clone())
-        .chain(
-            (init.body.iter())
-                .filter(|s| s.get("directive").is_none() && !is_init_call_statement(s))
-                .map(crate::hash::statement_hash::statement_hash),
-        )
+        .chain(own_statements(init.body).map(crate::hash::statement_hash::statement_hash))
         .collect();
     if code.is_empty() {
         code.push(hashes[init.index].clone());
     }
     code.sort();
     code
+}
+
+/// The init's own code ([`FossilModule::init_code`]). `code` is the
+/// module's, `init_hash` the init statement's.
+fn init_code(init: &RawInit<'_>, code: &[String], init_hash: &str) -> String {
+    if init_hash.is_empty() {
+        return String::new();
+    }
+    if matches!(code, [only] if only == init_hash) {
+        return init_hash.to_string();
+    }
+    let runs: Vec<String> = (own_statements(init.body))
+        .map(crate::hash::statement_hash::statement_hash)
+        .collect();
+    if runs.is_empty() {
+        return String::new();
+    }
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(runs.join("|"));
+    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Per fresh module, the prior module whose init runs the same code, when
+/// that code stands once on both sides.
+pub fn pair_inits_by_code<'a>(
+    fresh: impl Iterator<Item = &'a str>,
+    prior: impl Iterator<Item = &'a str>,
+) -> Vec<Option<usize>> {
+    fn once<'a>(codes: &[&'a str]) -> HashMap<&'a str, Option<usize>> {
+        let mut at: HashMap<&str, Option<usize>> = HashMap::new();
+        for (i, code) in codes.iter().enumerate().filter(|(_, c)| !c.is_empty()) {
+            at.entry(code)
+                .and_modify(|held| *held = None)
+                .or_insert(Some(i));
+        }
+        at
+    }
+    let fresh: Vec<&str> = fresh.collect();
+    let (here, there) = (once(&fresh), once(&prior.collect::<Vec<_>>()));
+    (fresh.iter())
+        .map(|code| {
+            here.get(code).copied().flatten()?;
+            there.get(code).copied().flatten()
+        })
+        .collect()
 }
 
 /// Extract the fossil modules of a wrapper body. `hashes` is the
@@ -533,12 +584,14 @@ pub fn extract_fossil_modules(
         let mut hashes_of: Vec<String> = statements.iter().map(|&i| hashes[i].clone()).collect();
         hashes_of.sort();
         let code = module_code(&statements, r, hashes);
+        let init_code = init_code(r, &code, &hashes[r.index]);
         modules.push(FossilModule {
             init_index: r.index,
             init_name: r.name.clone(),
             statements,
             hashes: hashes_of,
             code,
+            init_code,
             imports: r
                 .leading
                 .iter()

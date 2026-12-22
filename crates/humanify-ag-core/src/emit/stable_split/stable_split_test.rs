@@ -149,7 +149,7 @@ fn sha(text: &str) -> String {
         .collect()
 }
 
-/// A fossil module's ledger row: key order file, hashes, code, imports,
+/// A fossil module's ledger row: key order file, hashes, code, initCode, imports,
 /// declared, tokens, sourcePath (when kept), mechanicalStem.
 #[test]
 fn a_fossil_module_row_is_written_in_the_ledger_key_order() {
@@ -157,6 +157,7 @@ fn a_fossil_module_row_is_written_in_the_ledger_key_order() {
         file: "src/a.js".into(),
         hashes: vec!["h1".into()],
         code: vec!["h1".into()],
+        init_code: "i1".into(),
         imports: vec![2, 0],
         declared: vec!["x".into()],
         tokens: vec!["t".into()],
@@ -166,7 +167,7 @@ fn a_fossil_module_row_is_written_in_the_ledger_key_order() {
     let written = serde_json::to_string(&m).unwrap();
     assert_eq!(
         written,
-        r#"{"file":"src/a.js","hashes":["h1"],"code":["h1"],"imports":[2,0],"declared":["x"],"tokens":["t"],"sourcePath":"lib/a.ts","mechanicalStem":"x"}"#
+        r#"{"file":"src/a.js","hashes":["h1"],"code":["h1"],"initCode":"i1","imports":[2,0],"declared":["x"],"tokens":["t"],"sourcePath":"lib/a.ts","mechanicalStem":"x"}"#
     );
 }
 
@@ -669,7 +670,7 @@ fn a_moved_library_module_lands_at_its_vendor_path() {
     assert_eq!(file, "vendor/ms/module-1.js");
     assert_eq!(
         sha(&ledger_text(&outcome)),
-        "ec51baf6384d1108b9364af2f099d504edc244200bc4aa5c7835eadca6aeaa14"
+        "64dab3fb726a53e28f4aa06c1bda504935cb0636323b14bb27aa7058626dbafe"
     );
     // And no other file shares the name.
     assert_eq!(
@@ -887,11 +888,11 @@ fn an_unchanged_run_glued_to_another_module_keeps_its_file_in_the_runnable_tree(
     assert_eq!(file_holding(&v2, "function dimensionsOf"), image_file);
     assert_eq!(
         sha(&ledger_text(&v1)),
-        "2018d72a2f1731180074f3abafa553dc9a8199b5542aef668697394b8e1295e9"
+        "cef334a0a2a9769dbf21664d5560c4258421b575df6bf700d03b6edaa239593f"
     );
     assert_eq!(
         sha(&ledger_text(&v2)),
-        "2ff389427402d811df80a9aa7007fd34d25ed712272a15854df59e2b09fdb527"
+        "3e0eb18424f52b012dfeccc1a51f5da6025fe8fea3528a63e0d823cb41e941d5"
     );
 }
 

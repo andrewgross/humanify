@@ -21,6 +21,10 @@ pub struct FossilLedgerModule {
     /// The hashes of the module's own code, sorted
     /// ([`crate::twins::fossil::FossilModule::code`]).
     pub code: Vec<String>,
+    /// The hash of the code the module's init runs
+    /// ([`crate::twins::fossil::FossilModule::init_code`]).
+    #[serde(rename = "initCode")]
+    pub init_code: String,
     pub imports: Vec<usize>,
     pub declared: Vec<String>,
     pub tokens: Vec<String>,
@@ -256,9 +260,14 @@ pub fn rederive_stale_era_hashes(
         .ok_or(RederiveError::NoHashes)?;
     let input = super::input::split_input(prior_text, layout)?;
     let current = input.hashes;
-    let codes: Vec<Vec<String>> =
-        crate::twins::fossil::extract_fossil_modules(&input.body, &current)
-            .map(|extract| extract.modules.into_iter().map(|m| m.code).collect())?;
+    let codes: Vec<(Vec<String>, String)> =
+        crate::twins::fossil::extract_fossil_modules(&input.body, &current).map(|extract| {
+            extract
+                .modules
+                .into_iter()
+                .map(|m| (m.code, m.init_code))
+                .collect()
+        })?;
     if current.len() != recorded.len() {
         return Err(RederiveError::CountMismatch {
             prior: current.len(),
@@ -298,13 +307,14 @@ pub fn rederive_stale_era_hashes(
                     hashes.sort();
                     // The text's modules are the ledger's when there are
                     // as many; else a module's statements stand in.
-                    let code = (codes.get(i))
+                    let (code, init_code) = (codes.get(i))
                         .filter(|_| codes.len() == modules.len())
-                        .unwrap_or(&hashes)
-                        .clone();
+                        .cloned()
+                        .unwrap_or_else(|| (hashes.clone(), String::new()));
                     Ok(FossilLedgerModule {
                         hashes,
                         code,
+                        init_code,
                         ..m.clone()
                     })
                 })

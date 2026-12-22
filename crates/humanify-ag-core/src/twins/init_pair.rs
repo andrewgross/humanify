@@ -8,8 +8,8 @@
 //! many modules share one shape (`() => {}`, `x = new Map()`). So the
 //! answer reads the module:
 //!
-//! 1. the init's hash stands once in this bundle and the prior module's
-//!    file held it once: it is the prior's statement;
+//! 1. the code the init runs, start-up calls left out, stands once in
+//!    this bundle and once in the prior: it is the prior's init;
 //! 2. the module and the prior module share at least half their statement
 //!    hashes ([`same_module`]);
 //! 3. another statement of the module is, by its own hash (once here, in
@@ -35,7 +35,7 @@ pub fn same_module(fresh: &[String], prior: &[String]) -> bool {
 /// What says an init is a prior module's init, strongest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InitEvidence {
-    /// The init's own hash, once on both sides.
+    /// The code the init runs, once on both sides.
     UniqueHash,
     /// The two modules share at least half their statements.
     SameModule,
@@ -78,8 +78,8 @@ impl InitEvidence {
 
 /// One init held against one prior module.
 pub struct InitClaim<'a> {
-    /// The init's hash stands once in this bundle and the prior module's
-    /// file held it.
+    /// The code the init runs stands once on both sides, and there it is
+    /// the prior module's.
     pub init_is_prior_statement: bool,
     /// The module's statement hashes, sorted.
     pub module: &'a [String],

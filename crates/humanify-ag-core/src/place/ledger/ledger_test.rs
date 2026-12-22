@@ -186,7 +186,7 @@ fn written_ledger(fossil: &str) -> String {
     )
 }
 
-const FOSSIL: &str = r#"{"file":"src/a.js","hashes":["h"],"code":["h"],"imports":[],"declared":["a"],"tokens":["a"],"mechanicalStem":"a"}"#;
+const FOSSIL: &str = r#"{"file":"src/a.js","hashes":["h"],"code":["h"],"initCode":"","imports":[],"declared":["a"],"tokens":["a"],"mechanicalStem":"a"}"#;
 
 fn read_text(text: &str) -> Result<StableSplitLedger, String> {
     serde_json::from_str(text).map_err(|e| e.to_string())
