@@ -12,9 +12,11 @@
 //!
 //! A module with none of these marks stays joined to the one before it,
 //! unless the previous release's run kept the two apart: a statement
-//! that stands once in both releases is cut from the statements before
-//! it when the prior put it in another module than the nearest such
-//! statement before it ([`Carry`]). The glue between modules is only
+//! whose code stands once in both releases is cut from the statements
+//! before it when the prior put it in another module than the nearest
+//! such statement before it ([`Carry`]). A start-up call and Bun's own
+//! module wrapper are not a module's code: one build writes them, the
+//! next does not. The glue between modules is only
 //! their order in the chunk, so without that, deleting a marked module
 //! upstream glues what followed it onto another module.
 //!
@@ -24,7 +26,7 @@
 use std::collections::BTreeMap;
 
 use super::InputModules;
-use super::analyse::{Boundary, Chunk, ModuleHelper, StmtKind};
+use super::analyse::{Boundary, Chunk, ModuleHelper, Stmt, StmtKind};
 use super::graph::{Target, resolve_sym};
 
 /// A statement key as the record spells it: its first 8 bytes in hex.
@@ -48,9 +50,9 @@ impl Carry {
             };
         };
         let mut here: BTreeMap<String, usize> = BTreeMap::new();
-        for st in chunks.iter().flat_map(|c| &c.stmts) {
-            if !matches!(st.kind, StmtKind::Removed) {
-                *here.entry(record_key(&st.key)).or_default() += 1;
+        for (c, chunk) in chunks.iter().enumerate() {
+            for key in chunk.stmts.iter().flat_map(|st| code_of(chunks, c, st)) {
+                *here.entry(record_key(key)).or_default() += 1;
             }
         }
         let mut seen: BTreeMap<&str, Option<usize>> = BTreeMap::new();
@@ -65,6 +67,26 @@ impl Carry {
             .filter(|(k, _)| here.get(k) == Some(&1))
             .collect();
         Carry { module_of }
+    }
+
+    /// The one prior module a statement's code was in: that of every key
+    /// of it the prior knows.
+    fn prior_module(&self, code: &[[u8; 32]]) -> Option<usize> {
+        let mut known = code
+            .iter()
+            .filter_map(|k| self.module_of.get(&record_key(k)).copied());
+        let first = known.next()?;
+        known.all(|m| m == first).then_some(first)
+    }
+}
+
+/// The keys of a statement's own code: of the statements inside a module
+/// Bun wrapped in its own init, else of the statement
+/// ([`Stmt::code`]).
+fn code_of<'c>(chunks: &'c [Chunk], c: usize, st: &'c Stmt) -> &'c [[u8; 32]] {
+    match &st.wrapped {
+        Some(inside) if wrapped_by(chunks, c, &st.kind) == Some(ModuleHelper::Esm) => inside,
+        _ => &st.code,
     }
 }
 
@@ -94,16 +116,14 @@ pub(super) fn cut_all(chunks: &[Chunk], carry: &Carry) -> Vec<Modules> {
     (0..chunks.len()).map(|c| cut(chunks, c, carry)).collect()
 }
 
-/// The record of `cuts`: per module, its statements' keys (imports and
-/// exports left out), chunk by chunk.
+/// The record of `cuts`: per module, the keys of its own code
+/// ([`code_of`]), chunk by chunk.
 pub(super) fn record(chunks: &[Chunk], cuts: &[Modules]) -> InputModules {
     let mut modules = Vec::new();
-    for (chunk, cut) in chunks.iter().zip(cuts) {
+    for (c, (chunk, cut)) in chunks.iter().zip(cuts).enumerate() {
         let mut keys: Vec<Vec<String>> = vec![Vec::new(); cut.keys.len()];
         for (st, m) in chunk.stmts.iter().zip(&cut.of) {
-            if !matches!(st.kind, StmtKind::Removed) {
-                keys[*m].push(record_key(&st.key));
-            }
+            keys[*m].extend(code_of(chunks, c, st).iter().map(record_key));
         }
         modules.extend(keys.into_iter().filter(|k| !k.is_empty()));
     }
@@ -160,9 +180,7 @@ fn cut(chunks: &[Chunk], c: usize, carry: &Carry) -> Modules {
                 Boundary::ExternalImport => !prev_removed && !only_table,
                 Boundary::None => after_wrapper && !removed,
             };
-        let prior = (!removed)
-            .then(|| carry.module_of.get(&record_key(&st.key)).copied())
-            .flatten();
+        let prior = carry.prior_module(code_of(chunks, c, st));
         let kept_apart = code > 0 && matches!((last_prior, prior), (Some(a), Some(b)) if a != b);
         if marked || kept_apart {
             carried += usize::from(!marked);

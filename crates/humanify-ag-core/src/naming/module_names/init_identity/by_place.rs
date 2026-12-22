@@ -101,7 +101,7 @@ fn starts_agree(
 /// the same statements stood ([`pair_runs`]). A module is known when its
 /// wrapper wears, with evidence, an init name one prior module had. A
 /// module agrees with the prior module at its place when the two have the
-/// same statement hashes and start the same modules ([`starts_agree`]),
+/// same code and start the same modules ([`starts_agree`]),
 /// and the prior module is app code whose init name no other prior module
 /// has and no module of this bundle claims by its init or its content.
 pub fn carry_by_place(
@@ -143,7 +143,7 @@ pub fn carry_by_place(
         p.app
             && prior_of[name] == Some(prior)
             && !claimed.contains(name)
-            && module.hashes == p.hashes
+            && module.code == p.code
             && starts_agree(module, p, name_of)
     };
     let corrections: Vec<(usize, Correction)> = pair_runs(&standing, agrees)

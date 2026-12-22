@@ -25,12 +25,12 @@ pub struct FossilModule {
     pub init_name: String,
     /// Wrapper indexes of the segment, contiguous, init included.
     pub statements: Vec<usize>,
-    /// Rename-blind statement hashes of the segment, SORTED (the
-    /// cross-version signature). When the init's body holds more
-    /// statements than the segment outside the init, those are in it too:
-    /// Bun moves a lazy module's code into its init, so a module can be
-    /// its init alone, and one edit in it would leave no hash in common.
+    /// Rename-blind statement hashes of the segment, SORTED: which
+    /// statements it holds, the init included.
     pub hashes: Vec<String>,
+    /// What the module is across versions, SORTED: the hashes of its own
+    /// code ([`module_code`]).
+    pub code: Vec<String>,
     /// Module indexes of leading init calls — the import edges.
     pub imports: Vec<usize>,
     /// Names the segment declares (post-rename; same-version use only).
@@ -302,6 +302,23 @@ fn init_function_of(arg: Option<&Value>) -> (Option<&Value>, Option<String>) {
     }
 }
 
+/// A zero-arg call of a plain identifier, as an expression statement.
+pub fn is_init_call_statement(s: &Value) -> bool {
+    if node_type(s) != "ExpressionStatement" {
+        return false;
+    }
+    let Some(e) = s.get("expression").map(unparen_json) else {
+        return false;
+    };
+    node_type(e) == "CallExpression"
+        && e.get("arguments")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        && e.get("callee")
+            .map(unparen_json)
+            .is_some_and(|c| node_type(c) == "Identifier")
+}
+
 /// Leading zero-arg identifier calls of an init body — the import edges.
 /// esbuild heads every wrapped module body with `"use strict";`
 /// (the Directive Prologue), which the scan reads through — the init
@@ -457,6 +474,32 @@ pub struct FossilMapError {
     pub statements: usize,
 }
 
+/// A module's own code: the hashes of its statements outside the init and
+/// of the statements inside the init's body, sorted. The init's wrapper
+/// and its start-up calls are how a build orders its modules, and one
+/// build writes them where the next writes none, so they are left out. A
+/// module with nothing else (a barrel) is its init statement.
+fn module_code(statements: &[usize], init: &RawInit<'_>, hashes: &[String]) -> Vec<String> {
+    // The caller asked for no hashes.
+    if hashes[init.index].is_empty() {
+        return Vec::new();
+    }
+    let mut code: Vec<String> = (statements.iter())
+        .filter(|&&i| i != init.index)
+        .map(|&i| hashes[i].clone())
+        .chain(
+            (init.body.iter())
+                .filter(|s| s.get("directive").is_none() && !is_init_call_statement(s))
+                .map(crate::hash::statement_hash::statement_hash),
+        )
+        .collect();
+    if code.is_empty() {
+        code.push(hashes[init.index].clone());
+    }
+    code.sort();
+    code
+}
+
 /// Extract the fossil modules of a wrapper body. `hashes` is the
 /// rename-blind statement hash per statement, SAME ORDER AS `body` — the
 /// caller computes them once for everything (the inventory's own).
@@ -488,19 +531,14 @@ pub fn extract_fossil_modules(
             .flat_map(|&i| declared_names(&body[i]))
             .collect();
         let mut hashes_of: Vec<String> = statements.iter().map(|&i| hashes[i].clone()).collect();
-        if !hashes[r.index].is_empty() && r.body.len() >= statements.len() {
-            hashes_of.extend(
-                r.body
-                    .iter()
-                    .map(crate::hash::statement_hash::statement_hash),
-            );
-        }
         hashes_of.sort();
+        let code = module_code(&statements, r, hashes);
         modules.push(FossilModule {
             init_index: r.index,
             init_name: r.name.clone(),
             statements,
             hashes: hashes_of,
+            code,
             imports: r
                 .leading
                 .iter()

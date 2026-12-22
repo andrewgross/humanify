@@ -1251,6 +1251,7 @@ fn prior_inits_of(prior: &str) -> crate::naming::module_names::PriorModuleCarry 
             .map(
                 |m| crate::naming::module_names::init_identity::PriorModuleInit {
                     hashes: m.hashes.clone(),
+                    code: m.code.clone(),
                     init_name: m.init_name.clone(),
                     app: true,
                     file: file_of(m),
@@ -1767,16 +1768,16 @@ fn a_barrel_keeps_its_init_name_by_the_modules_it_starts() {
     assert!(code.contains(&format!("var {x} = __esm(")), "{x}\n{code}");
 }
 
-/// A lead module, two modules that are each an empty object, a list and an
-/// empty setup body, and a module whose three functions start them. `picker` and
+/// A lead module, two modules that are each an empty object, an empty list,
+/// a list and an empty setup body, and a module whose three functions start them. `picker` and
 /// `store` are the lists' own texts.
 fn export_tables(picker: &str, store: &str) -> String {
     format!(
         "var W = (fn, res) => () => (fn && (res = fn(fn = 0)), res);\n\
 function z1() {{\n  return \"lead-in\";\n}}\n\
 var Gy = W(() => {{\n  z1();\n}});\n\
-var p1 = {{}};\nvar p2 = [{picker}];\nvar Gp = W(() => {{}});\n\
-var q1 = {{}};\nvar q2 = [{store}];\nvar Gq = W(() => {{}});\n\
+var p1 = {{}};\nvar p0 = [];\nvar p2 = [{picker}];\nvar Gp = W(() => {{}});\n\
+var q1 = {{}};\nvar q0 = [];\nvar q2 = [{store}];\nvar Gq = W(() => {{}});\n\
 function go1() {{\n  Gp();\n  return \"start-all\";\n}}\n\
 function go2(x) {{\n  Gp();\n  Gq();\n  return x ? 1 : 2;\n}}\n\
 function go3(x) {{\n  Gq();\n  return [x, x];\n}}\n\
@@ -1799,7 +1800,7 @@ fn a_changed_look_alike_module_keeps_its_init_name_by_its_callers() {
         ["initPickerState", "initStoreState"],
         "{prior}"
     );
-    // Both lists changed: each module shares two statements of three with
+    // Both lists changed: each module shares two statements of four with
     // BOTH prior modules, so its statements name neither.
     let out = run_with_prior_modules(
         &export_tables("\"picker-shut\", 2", "\"store-shut\", 3, 4"),
@@ -1850,7 +1851,7 @@ fn callers_do_not_hand_a_departed_modules_name_to_a_module_of_other_statements()
     // The picker module is gone; the module the same functions now start
     // is two functions and a setup body with code.
     let fresh = export_tables("\"picker-open\"", "\"store-open\"").replace(
-        "var p1 = {};\nvar p2 = [\"picker-open\"];\nvar Gp = W(() => {});\n",
+        "var p1 = {};\nvar p0 = [];\nvar p2 = [\"picker-open\"];\nvar Gp = W(() => {});\n",
         "function p1(x) {\n  return { x, kind: \"brand-new\" };\n}\n\
 function p2(x) {\n  return p1(x).kind.length > 3;\n}\nvar Gp = W(() => {\n  p2(p1);\n});\n",
     );
@@ -2069,6 +2070,7 @@ fn an_init_that_is_the_priors_statement_takes_that_statements_name() {
         "x4".into(),
     ];
     color.hashes.sort();
+    color.code = color.hashes.clone();
     carry.declared.clear();
     let out = run_with_prior_modules(
         TWO_MODULES,

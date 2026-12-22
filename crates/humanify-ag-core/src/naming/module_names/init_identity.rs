@@ -79,10 +79,12 @@ const COMMON_HASH_CAP: usize = 512;
 pub const BY_MODULE_IDENTITY: &str = "module-identity";
 
 /// One prior module as this step reads it: its sorted statement hashes,
-/// its init's name, and whether it is app code (not under `vendor/`).
+/// its sorted code ([`FossilModule::code`]), its init's name, and whether
+/// it is app code (not under `vendor/`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PriorModuleInit {
     pub hashes: Vec<String>,
+    pub code: Vec<String>,
     pub init_name: String,
     pub app: bool,
     /// The file the prior split wrote the module to.
@@ -149,6 +151,7 @@ pub fn prior_module_inits(ledger: &StableSplitLedger) -> Vec<PriorModuleInit> {
             loads.sort();
             Some(PriorModuleInit {
                 hashes,
+                code: m.code.clone(),
                 init_name,
                 app: !m.file.starts_with("vendor/"),
                 file: m.file.clone(),
@@ -247,11 +250,12 @@ fn hold_candidates(
     module: &FossilModule,
     lived_in: &[&str],
     hash_holders: &HashMap<&str, Vec<usize>>,
+    code_holders: &HashMap<&str, Vec<usize>>,
     file_modules: &HashMap<&str, Vec<usize>>,
     init_hash: &str,
 ) -> Vec<usize> {
-    let shared = (module.hashes.iter())
-        .filter_map(|h| hash_holders.get(h.as_str()))
+    let shared = (module.code.iter())
+        .filter_map(|h| code_holders.get(h.as_str()))
         .filter(|list| list.len() <= COMMON_HASH_CAP);
     let mut out: Vec<usize> = (hash_holders.get(init_hash).into_iter())
         .chain(shared)
@@ -300,11 +304,14 @@ pub fn init_name_hold(
         *name_count.entry(m.init_name.as_str()).or_default() += 1;
         file_modules.entry(m.file.as_str()).or_default().push(j);
     }
-    let prior_side: Vec<&[String]> = prior.modules.iter().map(|m| m.hashes.as_slice()).collect();
-    let hash_holders = holders(&prior_side);
+    let prior_side: Vec<&[String]> = prior.modules.iter().map(|m| m.code.as_slice()).collect();
+    let code_holders = holders(&prior_side);
+    let statement_side: Vec<&[String]> =
+        prior.modules.iter().map(|m| m.hashes.as_slice()).collect();
+    let hash_holders = holders(&statement_side);
     // Half the statements say which module this is only when no other
     // module says the same: modules of one shape share every statement.
-    let fresh_side: Vec<&[String]> = modules.iter().map(|m| m.hashes.as_slice()).collect();
+    let fresh_side: Vec<&[String]> = modules.iter().map(|m| m.code.as_slice()).collect();
     let paired: HashMap<usize, usize> = pair_modules_by_content(&fresh_side, &prior_side)
         .into_iter()
         .collect();
@@ -325,7 +332,14 @@ pub fn init_name_hold(
             .collect();
         let mut allowed = Claims::new();
         let pair = paired.get(&i).copied();
-        for j in hold_candidates(module, &lived_in, &hash_holders, &file_modules, init_hash) {
+        for j in hold_candidates(
+            module,
+            &lived_in,
+            &hash_holders,
+            &code_holders,
+            &file_modules,
+            init_hash,
+        ) {
             let p = &prior.modules[j];
             // Two prior modules of one init name: the name does not say
             // which module is meant, so their statements are not compared.
@@ -338,8 +352,8 @@ pub fn init_name_hold(
                         .count()
                         == 1
                     && holds_init(&j),
-                module: &module.hashes,
-                prior_module: (named_once && pair == Some(j)).then_some(p.hashes.as_slice()),
+                module: &module.code,
+                prior_module: (named_once && pair == Some(j)).then_some(p.code.as_slice()),
             };
             if let Some(evidence) = init_evidence(&claim, || lived_in.contains(&p.file.as_str())) {
                 allowed.insert(p.init_name.clone(), evidence);
@@ -550,8 +564,8 @@ pub fn carry_init_names(
     if prior.is_empty() || modules.is_empty() {
         return report;
     }
-    let fresh_side: Vec<&[String]> = modules.iter().map(|m| m.hashes.as_slice()).collect();
-    let prior_side: Vec<&[String]> = prior.iter().map(|m| m.hashes.as_slice()).collect();
+    let fresh_side: Vec<&[String]> = modules.iter().map(|m| m.code.as_slice()).collect();
+    let prior_side: Vec<&[String]> = prior.iter().map(|m| m.code.as_slice()).collect();
     let row_of = wrapper_rows(graph, state);
     let mut corrections: Vec<Correction> = Vec::new();
     for (f, p) in pair_modules_by_content(&fresh_side, &prior_side) {
@@ -582,13 +596,8 @@ pub fn carry_init_names(
         // another name outweigh the pairing: small modules pair with a
         // look-alike, and a record can name a module's init otherwise
         // than the text does.
-        let votes = by_callers::module_votes(
-            &carry.init_votes,
-            &carry.inits,
-            f,
-            &modules[f].hashes,
-            prior,
-        );
+        let votes =
+            by_callers::module_votes(&carry.init_votes, &carry.inits, f, &modules[f].code, prior);
         if by_callers::callers_vouch_for_another(votes.as_ref(), &prior[p].init_name) {
             continue;
         }
@@ -1006,8 +1015,8 @@ pub fn carry_by_own_statements(
             // A name the statements kept can be a look-alike's; the
             // functions that start the module are asked too.
             None => {
-                let hashes = &input.modules[module].hashes;
-                let votes = by_callers::module_votes(&votes, &hold, module, hashes, input.prior);
+                let code = &input.modules[module].code;
+                let votes = by_callers::module_votes(&votes, &hold, module, code, input.prior);
                 // A prior module whose name another module holds or wears
                 // continues there; the next one by votes may lend its own.
                 let wrapper = input.wrappers[module];

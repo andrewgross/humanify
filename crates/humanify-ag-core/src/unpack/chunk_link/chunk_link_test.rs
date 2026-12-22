@@ -1634,3 +1634,29 @@ fn modules_the_prior_kept_apart_stay_apart_when_the_module_between_them_is_delet
     assert!(!init_after(&bundle.text, &format!("var {}=", inits[0])).contains("\"t\""));
     assert!(init_after(&bundle.text, &format!("var {}=", inits[1])).contains("\"t\""));
 }
+
+#[test]
+fn modules_bun_wrapped_stay_apart_when_the_next_build_writes_no_wrappers() {
+    // The prior build wrapped each module in its own init; this one
+    // writes the same statements bare, with nothing between the modules.
+    let v1 = lazy_chunk(
+        "var esm=(f,r)=>()=>(f&&(r=f(f=0)),r);\
+         function one(){return\"one\"}var i1=esm(()=>{console.log(\"m1\",one())});\
+         function two(){return\"two\"}var i2=esm(()=>{i1();console.log(\"m2\",two())});\
+         i2();function go(){console.log(\"go\")}export{go};\n",
+    );
+    let prior = crate::unpack::input::read_input_after(&v1, &Disk, None)
+        .unwrap()
+        .link_map
+        .expect("linked")
+        .modules;
+    let v2 = lazy_chunk(
+        "console.log(\"m1\",one());function one(){return\"one\"}\
+         console.log(\"m2\",two());function two(){return\"two\"}\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let bundle = crate::unpack::input::read_input_after(&v2, &Disk, Some(&prior)).unwrap();
+    assert_eq!(run(&bundle.text), "start\nm1 one\nm2 two\ngo\n");
+    let report = bundle.link.expect("linked");
+    assert_eq!(report.module_inits, 2, "{}", bundle.text);
+}

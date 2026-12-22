@@ -149,13 +149,14 @@ fn sha(text: &str) -> String {
         .collect()
 }
 
-/// A fossil module's ledger row: key order file, hashes, imports,
+/// A fossil module's ledger row: key order file, hashes, code, imports,
 /// declared, tokens, sourcePath (when kept), mechanicalStem.
 #[test]
 fn a_fossil_module_row_is_written_in_the_ledger_key_order() {
     let m = crate::place::ledger::FossilLedgerModule {
         file: "src/a.js".into(),
         hashes: vec!["h1".into()],
+        code: vec!["h1".into()],
         imports: vec![2, 0],
         declared: vec!["x".into()],
         tokens: vec!["t".into()],
@@ -165,7 +166,7 @@ fn a_fossil_module_row_is_written_in_the_ledger_key_order() {
     let written = serde_json::to_string(&m).unwrap();
     assert_eq!(
         written,
-        r#"{"file":"src/a.js","hashes":["h1"],"imports":[2,0],"declared":["x"],"tokens":["t"],"sourcePath":"lib/a.ts","mechanicalStem":"x"}"#
+        r#"{"file":"src/a.js","hashes":["h1"],"code":["h1"],"imports":[2,0],"declared":["x"],"tokens":["t"],"sourcePath":"lib/a.ts","mechanicalStem":"x"}"#
     );
 }
 
@@ -668,7 +669,7 @@ fn a_moved_library_module_lands_at_its_vendor_path() {
     assert_eq!(file, "vendor/ms/module-1.js");
     assert_eq!(
         sha(&ledger_text(&outcome)),
-        "8cdc7757e21057315c843c3a887a91061903c0d0453612cef605ed0516311e13"
+        "ec51baf6384d1108b9364af2f099d504edc244200bc4aa5c7835eadca6aeaa14"
     );
     // And no other file shares the name.
     assert_eq!(
@@ -886,11 +887,11 @@ fn an_unchanged_run_glued_to_another_module_keeps_its_file_in_the_runnable_tree(
     assert_eq!(file_holding(&v2, "function dimensionsOf"), image_file);
     assert_eq!(
         sha(&ledger_text(&v1)),
-        "539baf000465eb3971df80987743b99d8076a847edfd8a274b612e79411dfb95"
+        "2018d72a2f1731180074f3abafa553dc9a8199b5542aef668697394b8e1295e9"
     );
     assert_eq!(
         sha(&ledger_text(&v2)),
-        "7b070f99b3691fc0df259ab4afecf51fbecb656811c47e2c502137c85b0c23f1"
+        "2ff389427402d811df80a9aa7007fd34d25ed712272a15854df59e2b09fdb527"
     );
 }
 

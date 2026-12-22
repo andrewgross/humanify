@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
-    BindingPattern, Class, Declaration, ExportDefaultDeclarationKind, Expression,
-    ImportDeclarationSpecifier, ModuleExportName, Statement,
+    ArrowFunctionBody, BindingPattern, Class, Declaration, ExportDefaultDeclarationKind,
+    Expression, ImportDeclarationSpecifier, ModuleExportName, Statement,
 };
 use oxc_parser::Parser;
 use oxc_semantic::{AstNodes, Scoping, SemanticBuilder, SymbolId};
@@ -151,6 +151,12 @@ pub(super) struct Stmt {
     /// The statement's code with names, bunfs paths and comments masked
     /// (as [`Chunk::content_key`]): equal for one statement of two builds.
     pub key: [u8; 32],
+    /// The keys of what the statement holds of its module's own code
+    /// ([`own_code`]).
+    pub code: Vec<[u8; 32]>,
+    /// The same of the statements inside `var x = h(() => { … })`, which
+    /// are the module's code when `h` is Bun's `__esm`.
+    pub wrapped: Option<Vec<[u8; 32]>>,
     pub boundary: Boundary,
 }
 
@@ -316,6 +322,8 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
             span: st.span(),
             kind,
             key: [0; 32],
+            code: Vec::new(),
+            wrapped: None,
             boundary,
         });
     }
@@ -342,12 +350,17 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         .map_or(text.len(), |s| s.span().start as usize);
     let masked = masked_spans(ctx.nodes, &program.comments);
     chunk.content_key = masked_hash(&text, &masked, (0, text.len()));
-    for st in &mut chunk.stmts {
-        st.key = masked_hash(
-            &text,
-            &masked,
-            (st.span.start as usize, st.span.end as usize),
-        );
+    let key_of = |s: Span| masked_hash(&text, &masked, (s.start as usize, s.end as usize));
+    // A block's last statement is written without its semicolon.
+    let code_key = |s: Span| {
+        let end = (s.source_text(&text).trim_end_matches(';').len() as u32) + s.start;
+        key_of(Span::new(s.start, end))
+    };
+    for (st, node) in chunk.stmts.iter_mut().zip(&program.body) {
+        st.key = key_of(st.span);
+        st.code = own_code(node).into_iter().map(code_key).collect();
+        st.wrapped = wrapped_statements(node)
+            .map(|inner| inner.iter().flat_map(own_code).map(code_key).collect());
     }
     chunk.leading_comments = program
         .comments
@@ -358,6 +371,54 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
     drop(semantic);
     chunk.text = text;
     Ok(chunk)
+}
+
+/// The parts of a statement that are its module's own code, whichever
+/// build wrote it: the statement, but nothing of a start-up call (`x();`),
+/// which is how a build orders its modules.
+fn own_code(st: &Statement<'_>) -> Vec<Span> {
+    match st {
+        Statement::ImportDeclaration(_)
+        | Statement::ExportNamedDeclaration(_)
+        | Statement::ExportFromDeclaration(_)
+        | Statement::ExportAllDeclaration(_) => Vec::new(),
+        _ if is_start_up_call(st) => Vec::new(),
+        _ => vec![st.span()],
+    }
+}
+
+/// `x();` with `x` a plain name.
+fn is_start_up_call(st: &Statement<'_>) -> bool {
+    let Statement::ExpressionStatement(e) = st else {
+        return false;
+    };
+    matches!(e.expression.without_parentheses(), Expression::CallExpression(c)
+        if c.arguments.is_empty()
+            && matches!(c.callee.without_parentheses(), Expression::Identifier(_)))
+}
+
+/// The statements inside `var x = h(() => { … })`, the form of a module
+/// Bun wrapped in its own init.
+fn wrapped_statements<'b, 'a>(st: &'b Statement<'a>) -> Option<&'b [Statement<'a>]> {
+    let Statement::VariableDeclaration(v) = st else {
+        return None;
+    };
+    let [d] = v.declarations.as_slice() else {
+        return None;
+    };
+    let Some(Expression::CallExpression(call)) = &d.init else {
+        return None;
+    };
+    let [arg] = call.arguments.as_slice() else {
+        return None;
+    };
+    match arg.as_expression()? {
+        Expression::ArrowFunctionExpression(f) if f.params.items.is_empty() => match &f.body {
+            ArrowFunctionBody::FunctionBody(b) => Some(b.statements.as_slice()),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// What the chunk's and each statement's key ([`masked_hash`]) mask:

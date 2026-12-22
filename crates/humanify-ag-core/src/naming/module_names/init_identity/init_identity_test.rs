@@ -72,6 +72,7 @@ fn ledger_module(file: &str, hashes: &[&str], declared: &[&str]) -> FossilLedger
     FossilLedgerModule {
         file: file.to_string(),
         hashes: hashes.iter().map(|h| h.to_string()).collect(),
+        code: hashes.iter().map(|h| h.to_string()).collect(),
         declared: declared.iter().map(|d| d.to_string()).collect(),
         ..Default::default()
     }
@@ -97,6 +98,7 @@ fn the_ledger_lends_each_modules_last_declared_name_as_its_init() {
         vec![
             PriorModuleInit {
                 hashes: hs(&["h1", "h2"]),
+                code: vec!["h2".to_string(), "h1".to_string()],
                 init_name: "initColorUtils".to_string(),
                 app: true,
                 file: "src/color.js".to_string(),
@@ -105,6 +107,7 @@ fn the_ledger_lends_each_modules_last_declared_name_as_its_init() {
             },
             PriorModuleInit {
                 hashes: hs(&["h3"]),
+                code: hs(&["h3"]),
                 init_name: "initMs".to_string(),
                 app: false,
                 file: "vendor/ms/index.js".to_string(),
@@ -126,6 +129,14 @@ fn a_stale_era_ledger_lends_nothing() {
     assert!(prior_module_inits(&ledger).is_empty());
 }
 
+/// The code of a module of these statements, the last one its init.
+fn code_of(hashes: &[&str]) -> Vec<String> {
+    match hashes {
+        [own @ .., _init] if !own.is_empty() => hs(own),
+        _ => hs(hashes),
+    }
+}
+
 /// A fresh module over the statements `at`, the last one its init.
 fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
     let mut hashes: Vec<String> = at.iter().map(|&s| body[s].clone()).collect();
@@ -135,6 +146,7 @@ fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
         init_name: "Gq".to_string(),
         statements: at.to_vec(),
         hashes,
+        code: code_of(&at.iter().map(|&s| body[s].as_str()).collect::<Vec<_>>()),
         imports: Vec::new(),
         declared: Vec::new(),
         source_path: None,
@@ -144,6 +156,7 @@ fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
 fn prior_module(name: &str, hashes: &[&str]) -> PriorModuleInit {
     PriorModuleInit {
         hashes: hs(hashes),
+        code: code_of(hashes),
         init_name: name.to_string(),
         app: true,
         file: format!("src/{name}.js"),

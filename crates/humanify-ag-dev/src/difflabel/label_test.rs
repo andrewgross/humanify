@@ -644,7 +644,7 @@ fn tree_with_modules(
         of_file.iter().map(unit).collect()
     };
     let module = |n: usize| {
-        json!({"file": paths[n], "hashes": [], "imports": [], "declared": modules[n],
+        json!({"file": paths[n], "hashes": [], "code": [], "imports": [], "declared": modules[n],
             "tokens": [], "mechanicalStem": "m"})
     };
     let layout = json!({

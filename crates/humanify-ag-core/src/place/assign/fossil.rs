@@ -42,7 +42,7 @@ use crate::place::stems::{module_stem_of_wrapper, stem_of};
 use crate::place::trail::{PlacementTrail, TrailEntry};
 use crate::twins::fossil::{
     FossilExtract, FossilMapError, FossilModule, declared_names, export_registration_target,
-    extract_fossil_modules,
+    extract_fossil_modules, is_init_call_statement,
 };
 use crate::twins::init_pair::{InitClaim, init_evidence, same_module};
 
@@ -249,23 +249,6 @@ fn babel_block_statements(block: &Value) -> Vec<&Value> {
         .and_then(Value::as_array)
         .map(|b| b.iter().filter(|s| s.get("directive").is_none()).collect())
         .unwrap_or_default()
-}
-
-/// A zero-arg call of a plain identifier, as an expression statement.
-fn is_init_call_statement(s: &Value) -> bool {
-    if node_type(s) != "ExpressionStatement" {
-        return false;
-    }
-    let Some(e) = s.get("expression").map(unparen_json) else {
-        return false;
-    };
-    node_type(e) == "CallExpression"
-        && e.get("arguments")
-            .and_then(Value::as_array)
-            .is_some_and(Vec::is_empty)
-        && e.get("callee")
-            .map(unparen_json)
-            .is_some_and(|c| node_type(c) == "Identifier")
 }
 
 /// Is the init body only init calls? The first declarator whose
@@ -715,7 +698,7 @@ fn fresh_signatures(
         .iter()
         .enumerate()
         .map(|(i, m)| FossilSignature {
-            hashes: m.hashes.clone(),
+            hashes: m.code.clone(),
             imports: m.imports.clone(),
             stem: stems[i].clone(),
             tokens: tokens[i].clone(),
@@ -731,7 +714,7 @@ fn prior_signatures(prior_modules: &[FossilLedgerModule]) -> Vec<FossilSignature
     prior_modules
         .iter()
         .map(|m| FossilSignature {
-            hashes: m.hashes.clone(),
+            hashes: m.code.clone(),
             imports: m.imports.clone(),
             stem: m.mechanical_stem.clone(),
             tokens: m.tokens.clone(),
@@ -947,6 +930,7 @@ pub fn assign_fossil(
             .map(|(i, (m, tokens))| FossilLedgerModule {
                 file: final_file[i].clone(),
                 hashes: m.hashes.clone(),
+                code: m.code.clone(),
                 imports: m.imports.clone(),
                 declared: m.declared.clone(),
                 tokens,
@@ -1107,7 +1091,7 @@ fn prior_pairs(
             .filter(|_| by_hash);
         let module = match (fresh, prior) {
             (Some(fresh), Some(prior)) => {
-                if same_module(&fresh.hashes, &prior_modules[prior].hashes) {
+                if same_module(&fresh.code, &prior_modules[prior].code) {
                     ModuleChange::Same
                 } else {
                     ModuleChange::Regrouped
@@ -1236,12 +1220,12 @@ fn named_home<'p>(
     let s = module.init_index;
     let named = &prior_modules[by_name?];
     let by_hash = evidence.hash_is_unique(s) && evidence.by_hash(s) == Some(home);
-    if !by_hash || named.file == home || !same_module(&module.hashes, &named.hashes) {
+    if !by_hash || named.file == home || !same_module(&module.code, &named.code) {
         return None;
     }
     let shape_holder_agrees = (in_file.get(home).into_iter().flatten()).any(|&k| {
         let prior = &prior_modules[k];
-        prior.hashes.contains(&evidence.hashes[s]) && same_module(&module.hashes, &prior.hashes)
+        prior.hashes.contains(&evidence.hashes[s]) && same_module(&module.code, &prior.code)
     });
     let lived_in = |file: &str| {
         (module.statements.iter())
@@ -1300,8 +1284,8 @@ fn init_prior_module(
     };
     let claim = InitClaim {
         init_is_prior_statement: by_hash,
-        module: &module.hashes,
-        prior_module: only.map(|j| prior_modules[j].hashes.as_slice()),
+        module: &module.code,
+        prior_module: only.map(|j| prior_modules[j].code.as_slice()),
     };
     let confirmed = init_evidence(&claim, || {
         module.statements.iter().any(|&t| t != s && one_to_one(t))

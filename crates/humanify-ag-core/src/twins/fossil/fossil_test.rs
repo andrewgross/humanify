@@ -581,10 +581,10 @@ var setupInit = __esm(() => {{
         "the module is its init alone"
     );
     assert!(
-        crate::twins::init_pair::same_module(&before.modules[1].hashes, &after.modules[1].hashes),
+        crate::twins::init_pair::same_module(&before.modules[1].code, &after.modules[1].code),
         "a module changed in one statement of its init is still the same module: {:?} vs {:?}",
-        before.modules[1].hashes,
-        after.modules[1].hashes
+        before.modules[1].code,
+        after.modules[1].code
     );
 }
 
@@ -604,4 +604,43 @@ var plain = 4;
         super::init_assigns(&values),
         vec![None, None, Some("alphaSpare,alphaValue".to_string()), None]
     );
+}
+
+#[test]
+fn a_module_that_lost_its_start_up_calls_is_the_same_module() {
+    // One build starts a module's dependencies from its init, the next
+    // orders them by chunk imports and writes no call.
+    let module = |calls: &str| {
+        let code = format!(
+            "\
+{ESM_HELPER}
+var depInit = __esm(() => {{ readConfig(0); }});
+function joinNames(names) {{ return names.join(\", \") || \"none\"; }}
+var schema, tool;
+var spawnInit = __esm(() => {{ {calls} schema = makeSchema(\"agent\"); tool = makeTool(schema, 2); }});
+"
+        );
+        let (hashes, values) = inventory_of(&code);
+        let mut ex = extract_fossil_modules(&values, &hashes).expect("extract");
+        ex.modules.pop().expect("the module")
+    };
+    let before = module("depInit(); depInit(); depInit();");
+    let after = module("");
+    assert_eq!(before.code, after.code);
+    assert_eq!(before.code.len(), 4, "a function, a var, two assignments");
+    assert_ne!(before.hashes, after.hashes, "the init statement changed");
+}
+
+#[test]
+fn a_barrels_code_is_its_init_statement() {
+    let code = format!(
+        "\
+{ESM_HELPER}
+var depInit = __esm(() => {{ readConfig(0); }});
+var barrelInit = __esm(() => {{ depInit(); }});
+"
+    );
+    let (hashes, values) = inventory_of(&code);
+    let ex = extract_fossil_modules(&values, &hashes).expect("extract");
+    assert_eq!(ex.modules[1].code, vec![hashes[2].clone()]);
 }
