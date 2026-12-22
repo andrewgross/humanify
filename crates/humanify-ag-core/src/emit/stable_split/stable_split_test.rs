@@ -670,7 +670,7 @@ fn a_moved_library_module_lands_at_its_vendor_path() {
     assert_eq!(file, "vendor/ms/module-1.js");
     assert_eq!(
         sha(&ledger_text(&outcome)),
-        "64dab3fb726a53e28f4aa06c1bda504935cb0636323b14bb27aa7058626dbafe"
+        "cc275b3997ed394e69fb811c35e5823ad9639b1b56f46fa3040df898948ad046"
     );
     // And no other file shares the name.
     assert_eq!(
@@ -888,11 +888,11 @@ fn an_unchanged_run_glued_to_another_module_keeps_its_file_in_the_runnable_tree(
     assert_eq!(file_holding(&v2, "function dimensionsOf"), image_file);
     assert_eq!(
         sha(&ledger_text(&v1)),
-        "cef334a0a2a9769dbf21664d5560c4258421b575df6bf700d03b6edaa239593f"
+        "5b1ed9ef521918cc06ccd636f4f6c17d18c17e24731335846f5e59eb4e059e6e"
     );
     assert_eq!(
         sha(&ledger_text(&v2)),
-        "3e0eb18424f52b012dfeccc1a51f5da6025fe8fea3528a63e0d823cb41e941d5"
+        "8829b6371e72f319a4230e267df06f2aed826b339f33f20b78dd4c8ffcdcf410"
     );
 }
 

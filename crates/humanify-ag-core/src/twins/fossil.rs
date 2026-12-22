@@ -9,6 +9,7 @@
 //! values — the same subtrees the statement hashes were computed from);
 //! the walk reads node types the JSON carries verbatim.
 
+use crate::hash::binding_code::{binding_code, is_start_up_call};
 use crate::ingest::{node_type, unparen_json};
 use std::collections::{HashMap, HashSet};
 
@@ -306,21 +307,9 @@ fn init_function_of(arg: Option<&Value>) -> (Option<&Value>, Option<String>) {
     }
 }
 
-/// A zero-arg call of a plain identifier, as an expression statement.
+/// A start-up call as a statement.
 pub fn is_init_call_statement(s: &Value) -> bool {
-    if node_type(s) != "ExpressionStatement" {
-        return false;
-    }
-    let Some(e) = s.get("expression").map(unparen_json) else {
-        return false;
-    };
-    node_type(e) == "CallExpression"
-        && e.get("arguments")
-            .and_then(Value::as_array)
-            .is_some_and(Vec::is_empty)
-        && e.get("callee")
-            .map(unparen_json)
-            .is_some_and(|c| node_type(c) == "Identifier")
+    node_type(s) == "ExpressionStatement" && s.get("expression").is_some_and(is_start_up_call)
 }
 
 /// Leading zero-arg identifier calls of an init body — the import edges.
@@ -484,20 +473,26 @@ fn own_statements(body: &[Value]) -> impl Iterator<Item = &Value> {
     (body.iter()).filter(|s| s.get("directive").is_none() && !is_init_call_statement(s))
 }
 
-/// A module's own code: the hashes of its statements outside the init and
-/// of the statements inside the init's body, sorted. The init's wrapper
+/// A module's own code: what each binding holds
+/// ([`crate::hash::binding_code`]) in its statements outside the init and
+/// in the statements inside the init's body, sorted. The init's wrapper
 /// and its start-up calls are how a build orders its modules, and one
 /// build writes them where the next writes none, so they are left out. A
 /// module with nothing else (a barrel) is its init statement.
-fn module_code(statements: &[usize], init: &RawInit<'_>, hashes: &[String]) -> Vec<String> {
+fn module_code(
+    body: &[Value],
+    statements: &[usize],
+    init: &RawInit<'_>,
+    hashes: &[String],
+) -> Vec<String> {
     // The caller asked for no hashes.
     if hashes[init.index].is_empty() {
         return Vec::new();
     }
     let mut code: Vec<String> = (statements.iter())
         .filter(|&&i| i != init.index)
-        .map(|&i| hashes[i].clone())
-        .chain(own_statements(init.body).map(crate::hash::statement_hash::statement_hash))
+        .flat_map(|&i| binding_code(&body[i]))
+        .chain(own_statements(init.body).flat_map(binding_code))
         .collect();
     if code.is_empty() {
         code.push(hashes[init.index].clone());
@@ -515,9 +510,7 @@ fn init_code(init: &RawInit<'_>, code: &[String], init_hash: &str) -> String {
     if matches!(code, [only] if only == init_hash) {
         return init_hash.to_string();
     }
-    let runs: Vec<String> = (own_statements(init.body))
-        .map(crate::hash::statement_hash::statement_hash)
-        .collect();
+    let runs: Vec<String> = own_statements(init.body).flat_map(binding_code).collect();
     if runs.is_empty() {
         return String::new();
     }
@@ -583,7 +576,7 @@ pub fn extract_fossil_modules(
             .collect();
         let mut hashes_of: Vec<String> = statements.iter().map(|&i| hashes[i].clone()).collect();
         hashes_of.sort();
-        let code = module_code(&statements, r, hashes);
+        let code = module_code(body, &statements, r, hashes);
         let init_code = init_code(r, &code, &hashes[r.index]);
         modules.push(FossilModule {
             init_index: r.index,

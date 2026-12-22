@@ -627,7 +627,7 @@ var spawnInit = __esm(() => {{ {calls} schema = makeSchema(\"agent\"); tool = ma
     let before = module("depInit(); depInit(); depInit();");
     let after = module("");
     assert_eq!(before.code, after.code);
-    assert_eq!(before.code.len(), 4, "a function, a var, two assignments");
+    assert_eq!(before.code.len(), 3, "a function, two values");
     assert_ne!(before.hashes, after.hashes, "the init statement changed");
 }
 

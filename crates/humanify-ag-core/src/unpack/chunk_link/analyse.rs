@@ -374,27 +374,82 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
 }
 
 /// The parts of a statement that are its module's own code, whichever
-/// build wrote it: the statement, but nothing of a start-up call (`x();`),
-/// which is how a build orders its modules.
+/// build wrote it, one per binding: a class from what it extends on, a
+/// variable's or an assignment's value, else the statement. Nothing of a
+/// start-up call (`x();`), which is how a build orders its modules, or of
+/// a name declared without a value. The rule is
+/// [`crate::hash::binding_code`]'s, read here from the chunk's text.
 fn own_code(st: &Statement<'_>) -> Vec<Span> {
+    let variables = |v: &oxc_ast::ast::VariableDeclaration<'_>| {
+        (v.declarations.iter())
+            .filter_map(|d| {
+                let init = d.init.as_ref()?;
+                Some(match d.id {
+                    BindingPattern::BindingIdentifier(_) => value_code(init),
+                    _ => d.span,
+                })
+            })
+            .collect()
+    };
     match st {
         Statement::ImportDeclaration(_)
         | Statement::ExportNamedDeclaration(_)
         | Statement::ExportFromDeclaration(_)
         | Statement::ExportAllDeclaration(_) => Vec::new(),
-        _ if is_start_up_call(st) => Vec::new(),
+        Statement::ExportDeclaration(d) => match &d.declaration {
+            Declaration::VariableDeclaration(v) => variables(v),
+            Declaration::ClassDeclaration(c) => vec![class_code(c)],
+            other => vec![other.span()],
+        },
+        Statement::VariableDeclaration(v) => variables(v),
+        Statement::ClassDeclaration(c) => vec![class_code(c)],
+        Statement::ExpressionStatement(e) => match e.expression.without_parentheses() {
+            Expression::SequenceExpression(s) => {
+                s.expressions.iter().filter_map(expression_code).collect()
+            }
+            one => expression_code(one).into_iter().collect(),
+        },
         _ => vec![st.span()],
     }
 }
 
-/// `x();` with `x` a plain name.
-fn is_start_up_call(st: &Statement<'_>) -> bool {
-    let Statement::ExpressionStatement(e) = st else {
-        return false;
-    };
-    matches!(e.expression.without_parentheses(), Expression::CallExpression(c)
-        if c.arguments.is_empty()
-            && matches!(c.callee.without_parentheses(), Expression::Identifier(_)))
+/// `x = value` holds the value, a start-up call nothing, any other
+/// expression itself.
+fn expression_code(e: &Expression<'_>) -> Option<Span> {
+    use oxc_ast::ast::AssignmentTarget;
+    use oxc_syntax::operator::AssignmentOperator;
+    match e.without_parentheses() {
+        Expression::CallExpression(c)
+            if c.arguments.is_empty()
+                && matches!(c.callee.without_parentheses(), Expression::Identifier(_)) =>
+        {
+            None
+        }
+        Expression::AssignmentExpression(a)
+            if a.operator == AssignmentOperator::Assign
+                && matches!(a.left, AssignmentTarget::AssignmentTargetIdentifier(_)) =>
+        {
+            Some(value_code(&a.right))
+        }
+        other => Some(other.span()),
+    }
+}
+
+fn value_code(value: &Expression<'_>) -> Span {
+    match value.without_parentheses() {
+        Expression::ClassExpression(c) => class_code(c),
+        other => other.span(),
+    }
+}
+
+/// A class from what it extends on: its own name and the form it is
+/// bound in left out.
+fn class_code(c: &Class<'_>) -> Span {
+    let start = c
+        .heritage
+        .as_ref()
+        .map_or(c.body.span.start, |h| h.expression.span().start);
+    Span::new(start, c.span.end)
 }
 
 /// The statements inside `var x = h(() => { … })`, the form of a module
