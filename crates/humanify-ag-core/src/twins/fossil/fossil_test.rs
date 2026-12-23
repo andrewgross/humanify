@@ -6,7 +6,7 @@
 //! ([`crate::twins::statement_inventory_with_values`]) — the same subtrees
 //! whose hashes the gate tiers read.
 
-use super::{extract_fossil_modules, module_signature};
+use super::{extract_fossil_modules, extract_known_modules, module_signature};
 use crate::twins::statement_inventory_with_values;
 
 /// Inventory + hashes for a program-body fixture (no wrapper at these
@@ -684,4 +684,39 @@ fn init_code_two_modules_share_pairs_neither() {
     let paired =
         super::pair_inits_by_code(["a", "b", "b"].into_iter(), ["b", "a", "c"].into_iter());
     assert_eq!(paired, vec![Some(1), None, None]);
+}
+
+#[test]
+fn a_module_without_an_init_is_no_part_of_the_next_ones_identity() {
+    let code = format!(
+        "\
+{ESM_HELPER}
+function formatRow(row) {{ return row.join(); }}
+const limits = [1, 2];
+var schema;
+function readPart(part) {{ return part.trim(); }}
+var readInit = __esm(() => {{ schema = readPart(\"a\"); }});
+"
+    );
+    let (hashes, values) = inventory_of(&code);
+    let known = extract_known_modules(&values, &hashes, &[0, 1, 1, 2, 2, 2]).expect("extract");
+    let [module] = known.modules.as_slice() else {
+        panic!("one init, one recorded module");
+    };
+    // Every statement is still in the segment, for the split to file.
+    assert_eq!(module.statements, vec![0, 1, 2, 3, 4, 5]);
+    assert_eq!(module.own_statements, vec![3, 4, 5]);
+    assert_eq!(module.declared, vec!["schema", "readPart", "readInit"]);
+    // Its code is that of the same module standing alone.
+    let alone = format!(
+        "\
+{ESM_HELPER}
+var schema;
+function readPart(part) {{ return part.trim(); }}
+var readInit = __esm(() => {{ schema = readPart(\"a\"); }});
+"
+    );
+    let (hashes, values) = inventory_of(&alone);
+    let alone = extract_known_modules(&values, &hashes, &[0, 1, 1, 1]).expect("extract");
+    assert_eq!(module.code, alone.modules[0].code);
 }

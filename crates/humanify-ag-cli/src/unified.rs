@@ -747,6 +747,9 @@ fn build_tree(
         renderer,
     )
     .map_err(Crash::of)?;
+    if let (Some(bridge), Some(map)) = (unpacked.era_bridge.as_mut(), input_link_map) {
+        bridge.module_starts = map.module_starts.clone();
+    }
     drop(ph);
     let ph = phase("library-detection");
     let unpacked_files = std::mem::take(&mut unpacked.files);
@@ -912,6 +915,7 @@ fn build_tree(
             // mode placed at the index's vendor paths.
             library: &outcome.library_layout.moved,
             library_statements: &outcome.library_layout.moved_statements,
+            module_of: &outcome.library_layout.module_of,
             // The app's own CommonJS modules, by raw name.
             app_modules: &app_module_vars,
         };

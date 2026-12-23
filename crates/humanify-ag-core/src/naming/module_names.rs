@@ -84,7 +84,9 @@ use crate::rename::transfer::lifecycle::Lifecycle;
 use crate::rename::validated::scopes::BindingId;
 use crate::rename::validated::{RejectionReason, RenameRequest, RenameState, TrailSpec};
 use crate::trail::{Attempt, Outcome, Tier};
-use crate::twins::fossil::{FossilExtract, FossilModule, extract_fossil_modules, marker_coverage};
+use crate::twins::fossil::{
+    FossilExtract, FossilModule, extract_fossil_modules, extract_known_modules, marker_coverage,
+};
 use evidence::EvidenceSource;
 
 #[cfg(test)]
@@ -158,6 +160,9 @@ pub struct EraBridge {
     pub restored: Vec<(u32, String)>,
     /// The neighbour runs (`libdetect::runs`), by raw statement span.
     pub runs: Vec<ClaimedRun>,
+    /// Where each source module starts in the raw bundle, sorted, when the
+    /// linker wrote it ([`crate::unpack::chunk_link::LinkMap`]).
+    pub module_starts: Vec<u32>,
 }
 
 impl EraBridge {
@@ -209,6 +214,25 @@ impl EraBridge {
             .checked_sub(1)?;
         let (raw, (_, end)) = self.container[k];
         (at < end).then_some(raw)
+    }
+
+    /// Per era body statement, the source module it came from, as a number
+    /// of the module's place in the bundle. Empty when none is known.
+    pub fn era_modules(&self, body: &[Value], origins: &[(u32, u32)]) -> Vec<usize> {
+        if self.module_starts.is_empty() {
+            return Vec::new();
+        }
+        let spans: Vec<(u32, u32)> = (body.iter())
+            .map(|s| node_span(s).unwrap_or((0, 0)))
+            .collect();
+        self.era_raw_spans(&spans, origins)
+            .into_iter()
+            .map(|raw| {
+                raw.map_or(0, |(at, _)| {
+                    self.module_starts.partition_point(|s| *s <= at)
+                })
+            })
+            .collect()
     }
 
     /// Per era body statement (its span in the formatted text), the raw
@@ -383,6 +407,8 @@ pub struct LibraryLayout {
     pub conversion: Option<RegionConversion>,
     /// Each era statement's raw bundle span (the bridge; empty without).
     pub era_raw: Vec<Option<(u32, u32)>>,
+    /// Each era statement's source module ([`EraBridge::era_modules`]).
+    pub module_of: Vec<usize>,
     /// Per moved module: its vendor path and statement spans (era
     /// coordinates) — the split pre-fills these paths, so no placement
     /// trail records them.
@@ -853,6 +879,8 @@ pub struct ModuleSource<'j> {
     pub body: &'j [Value],
     pub text: &'j str,
     pub grammar: crate::toolchain::ModuleWrapperGrammar,
+    /// Per statement, its source module ([`EraBridge::era_modules`]).
+    pub module_of: Vec<usize>,
 }
 
 /// The init statement's wrapper identifier node (the declarator whose
@@ -883,7 +911,7 @@ fn recorded_modules(source: &ModuleSource<'_>, hashes: &[String]) -> Option<Foss
     if !crate::place::method::markers_describe_bundle(&coverage) {
         return None;
     }
-    let Ok(extract) = extract_fossil_modules(body, hashes) else {
+    let Ok(extract) = extract_known_modules(body, hashes, &source.module_of) else {
         return None;
     };
     Some(extract)

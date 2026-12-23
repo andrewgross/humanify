@@ -42,7 +42,7 @@ use crate::place::stems::{module_stem_of_wrapper, stem_of};
 use crate::place::trail::{PlacementTrail, TrailEntry};
 use crate::twins::fossil::{
     FossilExtract, FossilMapError, FossilModule, declared_names, export_registration_target,
-    extract_fossil_modules, is_init_call_statement, pair_inits_by_code,
+    extract_known_modules, is_init_call_statement, pair_inits_by_code,
 };
 use crate::twins::init_pair::{InitClaim, init_evidence, same_module};
 
@@ -145,7 +145,7 @@ impl OrderedSet {
 /// the segment by construction), else the first declared var that is not
 /// the init itself (the init def is always the LAST declaration).
 pub fn module_stem(module: &FossilModule, body: &[Value]) -> String {
-    if let Some(stem) = declared_stem(&module.statements, &module.declared, body) {
+    if let Some(stem) = declared_stem(&module.own_statements, &module.declared, body) {
         return stem;
     }
     match module.hashes.first() {
@@ -189,7 +189,7 @@ fn declared_stem(statements: &[usize], declared: &[String], body: &[Value]) -> O
 /// stem skip only needs "this name came from an import".
 pub(crate) fn library_import_names(module: &FossilModule, body: &[Value]) -> HashSet<String> {
     let mut out = HashSet::new();
-    for &i in &module.statements {
+    for &i in &module.own_statements {
         collect_library_imports(&body[i], &mut out);
     }
     out
@@ -735,6 +735,8 @@ pub struct FossilOptions<'t> {
     /// The names mode's neighbour runs: `(statement index, vendor path)`
     /// per statement that leaves a module which stays.
     pub library_statements: &'t [(usize, String)],
+    /// Per statement, its source module (empty: none is known).
+    pub module_of: &'t [usize],
 }
 
 impl Default for FossilOptions<'_> {
@@ -744,6 +746,7 @@ impl Default for FossilOptions<'_> {
             trail: None,
             library: &[],
             library_statements: &[],
+            module_of: &[],
         }
     }
 }
@@ -778,7 +781,7 @@ pub fn assign_fossil(
     prior: Option<&StableSplitLedger>,
     options: FossilOptions,
 ) -> Result<FossilAssignment, FossilSplitError> {
-    let extract = extract_fossil_modules(body, hashes)?;
+    let extract = extract_known_modules(body, hashes, options.module_of)?;
     if extract.modules.is_empty() {
         return Err(FossilSplitError::NoFossils);
     }
@@ -1243,7 +1246,7 @@ fn named_home<'p>(
         return None;
     }
     let lived_in = |file: &str| {
-        (module.statements.iter())
+        (module.own_statements.iter())
             .filter(|&&t| t != module.init_index && homes[t] == Some(file))
             .count()
     };
@@ -1294,7 +1297,10 @@ fn init_prior_module(
         prior_module: only.map(|j| prior_modules[j].code.as_slice()),
     };
     let confirmed = init_evidence(&claim, || {
-        module.statements.iter().any(|&t| t != s && one_to_one(t))
+        module
+            .own_statements
+            .iter()
+            .any(|&t| t != s && one_to_one(t))
     })
     .is_some();
     match only {
@@ -1778,14 +1784,14 @@ fn kept_prior_file<'p>(
     // Prior file → carried statements naming it, in first-seen order (no
     // hash-map order reaches the decision).
     let mut votes: Vec<(&'p str, usize)> = Vec::new();
-    for &s in &module.statements {
+    for &s in &module.own_statements {
         let Some(f) = evidence.prior_file(s, false) else {
             continue;
         };
         bump(&mut votes, &f);
     }
     let carried: usize = votes.iter().map(|&(_, n)| n).sum();
-    if carried * 2 <= module.statements.len() {
+    if carried * 2 <= module.own_statements.len() {
         return None;
     }
     match votes.as_slice() {

@@ -35,7 +35,7 @@ impl TokenSet {
 /// `moduleTokens(module, body)`.
 pub fn module_tokens(module: &FossilModule, body: &[Value]) -> Vec<String> {
     let mut tokens = TokenSet::default();
-    for &i in &module.statements {
+    for &i in &module.own_statements {
         walk(&body[i], |v| {
             tokens.add(short_hash(&format!(
                 "n:{}>{}>{}",

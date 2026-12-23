@@ -1865,3 +1865,28 @@ fn a_statement_that_repeats_belongs_to_the_module_between_its_neighbours() {
     let report = bundle.link.expect("linked");
     assert_eq!(report.carried_cuts, 6, "{}", bundle.text);
 }
+
+#[test]
+fn the_link_map_says_where_each_written_module_starts() {
+    // The second module runs nothing, so it gets no init: only the map
+    // says that its code is not the third module's.
+    let entry = lazy_chunk(
+        "console.log(\"m1\");import{sep as s}from\"path\";function two(){return s}\
+         import{EOL as e}from\"os\";console.log(\"m3\",e.length);\
+         function go(){console.log(\"go\",two())}export{go};\n",
+    );
+    let bundle = read_input(&entry, &Disk).unwrap();
+    let (text, starts) = (&bundle.text, bundle.link_map.unwrap().module_starts);
+    let module_at = |needle: &str| {
+        let at = text.find(needle).expect("in the text") as u32;
+        starts.partition_point(|s| *s <= at)
+    };
+    let inits = init_names(text);
+    assert_eq!(inits.len(), 2, "{text}");
+    let first = module_at(&format!("var {}=", inits[0]));
+    assert_eq!(module_at("function two"), first + 1, "{text}");
+    assert_eq!(module_at(&format!("var {}=", inits[1])), first + 2);
+    assert_eq!(module_at("function go"), first + 2);
+    assert!(module_at("console.log(\"start\"") != first + 2);
+    assert!(starts.is_sorted());
+}

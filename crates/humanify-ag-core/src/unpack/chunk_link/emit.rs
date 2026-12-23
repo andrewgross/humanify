@@ -42,6 +42,8 @@ struct Buf {
     runs: Vec<(u32, u32, u32, bool)>,
     /// `(offset in text, length, what the linker wrote there)`.
     marks: Vec<(u32, u32, LinkerText)>,
+    /// Where a source module starts, the chunk's first left out.
+    module_starts: Vec<u32>,
 }
 
 impl Buf {
@@ -97,6 +99,8 @@ impl Buf {
             .extend(other.runs.iter().map(|r| (r.0 + base, r.1, r.2, r.3)));
         self.marks
             .extend(other.marks.iter().map(|m| (m.0 + base, m.1, m.2)));
+        self.module_starts
+            .extend(other.module_starts.iter().map(|s| s + base));
         self.text.push_str(&other.text);
     }
 }
@@ -107,6 +111,7 @@ pub(super) struct Linked {
     pub runs: Vec<LinkRun>,
     pub spans: Vec<ChunkSpan>,
     pub marks: Vec<LinkMark>,
+    pub module_starts: Vec<u32>,
 }
 
 /// The program: pragma, wrapper, the entry's header comments, the
@@ -137,6 +142,7 @@ pub(super) fn program(plan: &Plan<'_>) -> Result<Linked, LinkError> {
         ));
     }
     let (mut runs, mut spans, mut marks) = (Vec::new(), Vec::new(), Vec::new());
+    let mut module_starts = Vec::new();
     for &c in &plan.order.chunks {
         let buf = chunk(plan, c)?;
         let base = out.len() as u32;
@@ -153,6 +159,8 @@ pub(super) fn program(plan: &Plan<'_>) -> Result<Linked, LinkError> {
             chunk: c as u32,
             text: m.2,
         }));
+        module_starts.push(base);
+        module_starts.extend(buf.module_starts.iter().map(|s| s + base));
         out.push_str(&buf.text);
         spans.push(ChunkSpan {
             out: base,
@@ -167,6 +175,7 @@ pub(super) fn program(plan: &Plan<'_>) -> Result<Linked, LinkError> {
         runs,
         spans,
         marks,
+        module_starts,
     })
 }
 
@@ -388,6 +397,9 @@ fn chunk(plan: &Plan<'_>, c: usize) -> Result<Buf, LinkError> {
         let mut before: Option<(&str, u32)> = None;
         for (m, (module_top, module_init)) in module_tops.into_iter().zip(module_inits).enumerate()
         {
+            if m > 0 {
+                top.module_starts.push(top.text.len() as u32);
+            }
             top.append(module_top);
             if !split.with_init.contains(&m) {
                 continue;

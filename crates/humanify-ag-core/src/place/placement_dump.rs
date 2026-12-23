@@ -53,6 +53,9 @@ pub struct PlacementGate<'a, 'n> {
     /// The names mode's neighbour runs: `(statement index, vendor path)`
     /// per statement that leaves a module which stays (fossil regime).
     pub library_statements: &'a [(usize, String)],
+    /// Per statement, its source module when the input says it (fossil
+    /// regime; empty: none is known).
+    pub module_of: &'a [usize],
     /// The factory statements (body indexes) the unpack kept as the app's
     /// OWN modules: the cluster regime groups them with the app
     /// instead of vendoring them. Empty: none.
@@ -125,6 +128,7 @@ pub fn assign_regime(
                     trail: Some(trail),
                     library: gate.library,
                     library_statements: gate.library_statements,
+                    module_of: gate.module_of,
                 },
             )?;
             let s = &assigned.stats;
