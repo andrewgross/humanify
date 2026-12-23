@@ -202,8 +202,9 @@ pub(super) struct Chunk {
     /// the index of the statement declaring each: calling one has no
     /// effect (Bun's `__esm` / `__commonJS` shapes).
     pub thunk_factories: BTreeMap<SymbolId, usize>,
-    /// Top-level bindings of the shape of Bun's `__export`, never written:
-    /// a call sets getters on its first argument and runs nothing else.
+    /// Top-level bindings of the shape of Bun's `__export`, with no write
+    /// after the declaration: a call sets getters on its first argument and
+    /// runs nothing else.
     pub export_registrars: BTreeSet<SymbolId>,
     /// The chunk's Bun `__toESM` helper, recognised by shape (the
     /// toolchain's interop piece), when it declares one.
@@ -741,8 +742,8 @@ fn module_helper(e: &Expression<'_>) -> Option<ModuleHelper> {
     }
 }
 
-/// The never-written top-level bindings whose value has the shape of
-/// Bun's `__export`.
+/// The top-level bindings with no write after the declaration whose value
+/// has the shape of Bun's `__export`.
 fn export_registrars(body: &[Statement<'_>], scoping: &Scoping) -> BTreeSet<SymbolId> {
     body.iter()
         .filter_map(|st| match st {

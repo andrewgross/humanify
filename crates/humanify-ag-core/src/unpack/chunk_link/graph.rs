@@ -266,8 +266,9 @@ fn moves(kind: &StmtKind, stays: &[bool]) -> bool {
 }
 
 /// Is `kind`, in chunk `c`, an export table that can be filled at the top
-/// level? The filler reads bindings of its own chunk (Bun writes it over an
-/// alias of `Object.defineProperty`), so that chunk must have run whole.
+/// level? Yes when its filler sits in an eager chunk written earlier: the
+/// filler reads bindings of its own chunk (Bun writes it over an alias of
+/// `Object.defineProperty`), and an eager chunk written earlier has run whole.
 fn fills_early(chunks: &[Chunk], order: &Order, c: usize, kind: &StmtKind) -> bool {
     let StmtKind::ExportTable { filler } = kind else {
         return false;
