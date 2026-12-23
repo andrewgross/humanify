@@ -896,6 +896,7 @@ pub fn assign_fossil(
     } else {
         place_new_statements(&places, spans, &mut used, &mut assignment)
     };
+    repeats_follow_the_first(&evidence, &mut assignment);
     if let Some(trail) = options.trail {
         record_fossil_trail(
             trail,
@@ -1926,6 +1927,29 @@ fn keep_prior_places(input: &PlacesInput, assignment: &mut [String]) -> KeptPlac
         kept,
         claimed,
         held_back,
+    }
+}
+
+/// A bare declaration that only repeats names earlier statements declare
+/// goes to the file those went to. It declares nothing of its own, and in
+/// another file it would name a variable that file does not hold. One whose
+/// names were first declared in several files stays where it is.
+fn repeats_follow_the_first(evidence: &CarriedEvidence<'_, '_>, assignment: &mut [String]) {
+    let mut first: HashMap<&str, usize> = HashMap::new();
+    for (s, names) in evidence.names.iter().enumerate() {
+        if evidence.bare[s] {
+            let mut files = names
+                .iter()
+                .map(|n| first.get(n.as_str()).map(|&f| assignment[f].as_str()));
+            if let Some(Some(file)) = files.next()
+                && files.all(|other| other == Some(file))
+            {
+                assignment[s] = file.to_string();
+            }
+        }
+        for n in names {
+            first.entry(n).or_insert(s);
+        }
     }
 }
 

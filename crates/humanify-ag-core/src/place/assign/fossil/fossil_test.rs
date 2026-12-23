@@ -1669,6 +1669,25 @@ fn a_run_of_bare_declarations_alone_stays_with_the_code_that_sets_them() {
 }
 
 #[test]
+fn a_repeated_bare_declaration_goes_with_the_first() {
+    // Bun writes `var cursor;` once more for every loop that had its own.
+    let b = body_of(&[
+        ESM,
+        "var table, cursor;",
+        "function fill(rows) { return rows.map((row) => row * 2); }",
+        "var cursor;",
+        "function main() { return fill([cursor]); }",
+        "var initTable = __esm(() => { table = main(); });",
+        "console.log(initTable);",
+    ]);
+    let vendor = "vendor/fflate/module-aaaaaaaa.js".to_string();
+    let out = assign_with_runs(&b, None, &[(1, vendor.clone()), (2, vendor.clone())]);
+    assert_eq!(out.assignment[1], vendor);
+    assert_eq!(out.assignment[3], vendor);
+    assert_ne!(out.assignment[4], vendor);
+}
+
+#[test]
 fn a_run_statement_outside_the_bundle_is_refused() {
     let b = mixed(false);
     let err = assign_fossil(
