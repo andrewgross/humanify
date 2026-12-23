@@ -1739,3 +1739,78 @@ fn modules_stay_apart_when_the_next_build_declares_what_the_prior_assigned() {
     let report = bundle.link.expect("linked");
     assert_eq!(report.module_inits, 2, "{}", bundle.text);
 }
+
+/// The modules one release is cut into, given to the next as its prior.
+fn modules_of(entry: &Path) -> crate::unpack::chunk_link::InputModules {
+    (read_input(entry, &Disk).unwrap().link_map)
+        .expect("linked")
+        .modules
+}
+
+#[test]
+fn modules_that_each_load_one_document_stay_apart_by_the_documents_name() {
+    // Each document was a wrapped module; the next build writes the loads
+    // in a row. One document was edited, so its file has another hash.
+    let docs = [
+        ("alpha-11112222.md", "a"),
+        ("beta-33334444.md", "b"),
+        ("beta-55556666.md", "b2"),
+        ("gamma-77778888.md", "c"),
+    ];
+    let release = |chunk: &str| {
+        let index = format!(
+            "{HEAD}console.log(\"start\");import(\"/$bunfs/root/chunk-m.js\").then((m)=>m.go());\n"
+        );
+        let chunk = format!("{HEAD}{chunk}");
+        let mut files = vec![("index.js", index.as_str()), ("chunk-m.js", &chunk)];
+        files.extend(docs);
+        layout(&files)
+    };
+    let load = |name: &str| format!("r(\"/$bunfs/root/{name}\")");
+    let v1 = release(&format!(
+        "var r=import.meta.require;var E=(f,s)=>()=>(f&&(s=f(f=0)),s);\
+         var a;var i=E(()=>{{a={}}});var b;var j=E(()=>{{b={}}});var c;var k=E(()=>{{c={}}});\
+         function go(){{i();j();k();console.log(a,b,c)}}export{{go}};\n",
+        load(docs[0].0),
+        load(docs[1].0),
+        load(docs[3].0),
+    ));
+    let v2 = release(&format!(
+        "var r=import.meta.require;var a={};var b={};var c={};\
+         function go(){{console.log(a,b,c)}}export{{go}};\n",
+        load(docs[0].0),
+        load(docs[2].0),
+        load(docs[3].0),
+    ));
+    let bundle =
+        crate::unpack::input::read_input_after(&v2, &Disk, Some(&modules_of(&v1))).unwrap();
+    assert_eq!(run(&bundle.text), "start\na b2 c\n");
+    let report = bundle.link.expect("linked");
+    assert_eq!(report.carried_cuts, 2, "{}", bundle.text);
+}
+
+#[test]
+fn a_statement_that_repeats_belongs_to_the_module_between_its_neighbours() {
+    // Two copies of one package: the class is in both, so it names no
+    // module alone. The statements around each copy do.
+    let v1 = lazy_chunk(
+        "var E=(f,r)=>()=>(f&&(r=f(f=0)),r);\
+         var i1=E(()=>{console.log(\"m1\")});\
+         var A;var i2=E(()=>{A=class A extends Error{twin(){}}});\
+         var i3=E(()=>{console.log(\"m3\")});var i4=E(()=>{console.log(\"m4\")});\
+         var B;var i5=E(()=>{B=class B extends Error{twin(){}}});\
+         var i6=E(()=>{console.log(\"m6\")});\
+         i1();i2();i3();i4();i5();i6();function go(){console.log(\"go\")}export{go};\n",
+    );
+    let v2 = lazy_chunk(
+        "console.log(\"m1\");class A extends Error{twin(){}}console.log(\"m3\");\
+         console.log(\"m4\");class B extends Error{twin(){}}console.log(\"m6\");\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let bundle =
+        crate::unpack::input::read_input_after(&v2, &Disk, Some(&modules_of(&v1))).unwrap();
+    assert_eq!(run(&bundle.text), "start\nm1\nm3\nm4\nm6\ngo\n");
+    // Seven modules: the six and the one of `go`.
+    let report = bundle.link.expect("linked");
+    assert_eq!(report.carried_cuts, 6, "{}", bundle.text);
+}

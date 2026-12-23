@@ -348,19 +348,38 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         .body
         .first()
         .map_or(text.len(), |s| s.span().start as usize);
-    let masked = masked_spans(ctx.nodes, &program.comments);
+    let masked = masked_spans(ctx.nodes, &program.comments, FileName::Masked);
     chunk.content_key = masked_hash(&text, &masked, (0, text.len()));
     let key_of = |s: Span| masked_hash(&text, &masked, (s.start as usize, s.end as usize));
+    // Code that names an embedded file is known by the file, in two keys:
+    // the whole name, and the name without the hash an edit changes.
+    let named: Vec<u32> = (chunk.file_refs.iter())
+        .filter(|f| !is_script(&f.rest))
+        .map(|f| f.literal.start)
+        .collect();
+    let by_name = (!named.is_empty()).then(|| {
+        [FileName::Whole, FileName::Stem]
+            .map(|kept| masked_spans(ctx.nodes, &program.comments, kept))
+    });
     // A block's last statement is written without its semicolon.
-    let code_key = |s: Span| {
+    let code_keys = |s: Span| -> Vec<[u8; 32]> {
         let end = (s.source_text(&text).trim_end_matches(';').len() as u32) + s.start;
-        key_of(Span::new(s.start, end))
+        let range = (s.start as usize, end as usize);
+        match &by_name {
+            Some(masks) if named.iter().any(|at| (s.start..end).contains(at)) => {
+                masks.iter().map(|m| masked_hash(&text, m, range)).collect()
+            }
+            _ => vec![masked_hash(&text, &masked, range)],
+        }
     };
     for (st, node) in chunk.stmts.iter_mut().zip(&program.body) {
         st.key = key_of(st.span);
-        st.code = own_code(node).into_iter().map(code_key).collect();
-        st.wrapped = wrapped_statements(node)
-            .map(|inner| inner.iter().flat_map(own_code).map(code_key).collect());
+        st.code = own_code(node).into_iter().flat_map(code_keys).collect();
+        st.wrapped = wrapped_statements(node).map(|inner| {
+            (inner.iter().flat_map(own_code))
+                .flat_map(code_keys)
+                .collect()
+        });
     }
     chunk.leading_comments = program
         .comments
@@ -476,6 +495,36 @@ fn wrapped_statements<'b, 'a>(st: &'b Statement<'a>) -> Option<&'b [Statement<'a
     }
 }
 
+/// How a key spells the name of an embedded file that is no script: a
+/// document's name says which one the code loads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileName {
+    /// As every other bunfs path: masked.
+    Masked,
+    Whole,
+    /// Without the hash of its contents and the extension.
+    Stem,
+}
+
+impl FileName {
+    fn of(self, path: &str) -> &[u8] {
+        match self {
+            _ if is_script(path) => b"\x00",
+            FileName::Masked => b"\x00",
+            FileName::Whole => path.as_bytes(),
+            FileName::Stem => {
+                let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
+                stem.rsplit_once('-').map_or(stem, |(s, _)| s).as_bytes()
+            }
+        }
+    }
+}
+
+/// Is this embedded name a script's (a chunk, or a file run as code)?
+fn is_script(name: &str) -> bool {
+    name.ends_with(".js")
+}
+
 /// What the chunk's and each statement's key ([`masked_hash`]) mask:
 /// everything that varies between two builds of an unchanged module: every binding and reference (Bun
 /// re-minifies them per build), every bunfs path (a chunk's file name is
@@ -487,7 +536,11 @@ fn wrapped_statements<'b, 'a>(st: &'b Statement<'a>) -> Option<&'b [Statement<'a
 /// Comments are dropped (every chunk's header names the release).
 /// Property names, strings and code shape are kept.
 /// An unchanged module keeps its key however the chunks around it move.
-fn masked_spans<'t>(nodes: &AstNodes<'_>, comments: &[oxc_ast::Comment]) -> Vec<(Span, &'t [u8])> {
+fn masked_spans<'t>(
+    nodes: &AstNodes<'t>,
+    comments: &[oxc_ast::Comment],
+    embedded: FileName,
+) -> Vec<(Span, &'t [u8])> {
     // (span, replacement): a name becomes one marker byte, a dropped
     // piece nothing (a chunk that gains an import keeps its key).
     let mut masked: Vec<(Span, &[u8])> = nodes
@@ -496,7 +549,9 @@ fn masked_spans<'t>(nodes: &AstNodes<'_>, comments: &[oxc_ast::Comment]) -> Vec<
             AstKind::BindingIdentifier(i) => Some((i.span, &b"\x00"[..])),
             AstKind::IdentifierReference(i) => Some((i.span, &b"\x00"[..])),
             AstKind::LabelIdentifier(i) => Some((i.span, &b"\x00"[..])),
-            AstKind::StringLiteral(s) if s.value.starts_with(ROOT) => Some((s.span, &b"\x00"[..])),
+            AstKind::StringLiteral(s) if s.value.starts_with(ROOT) => {
+                Some((s.span, embedded.of(s.value.as_str())))
+            }
             AstKind::ImportDeclaration(i) => Some((i.span, &b""[..])),
             AstKind::ExportNamedDeclaration(e) => Some((e.span, &b""[..])),
             AstKind::ExportAllDeclaration(e) => Some((e.span, &b""[..])),
