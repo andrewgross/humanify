@@ -45,6 +45,9 @@ fn as_written(prior: &Value) -> Value {
             .unwrap()
             .entry("mechanicalStem")
             .or_insert(json!(stem));
+        let hashes = m["hashes"].clone();
+        m.as_object_mut().unwrap().entry("code").or_insert(hashes);
+        m["initCode"] = json!("");
     }
     prior
 }

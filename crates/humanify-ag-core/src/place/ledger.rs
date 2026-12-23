@@ -18,6 +18,13 @@ use crate::hash::forms::STATEMENT;
 pub struct FossilLedgerModule {
     pub file: String,
     pub hashes: Vec<String>,
+    /// The hashes of the module's own code, sorted
+    /// ([`crate::twins::fossil::FossilModule::code`]).
+    pub code: Vec<String>,
+    /// The hash of the code the module's init runs
+    /// ([`crate::twins::fossil::FossilModule::init_code`]).
+    #[serde(rename = "initCode")]
+    pub init_code: String,
     pub imports: Vec<usize>,
     pub declared: Vec<String>,
     pub tokens: Vec<String>,
@@ -130,6 +137,9 @@ pub enum RederiveError {
     /// The ledger records no hash per statement.
     #[error("the ledger records no per-statement hashes")]
     NoHashes,
+    /// The prior text's modules could not be read.
+    #[error(transparent)]
+    Map(#[from] crate::twins::fossil::FossilMapError),
     /// The prior text gives no split input.
     #[error(transparent)]
     Input(#[from] super::input::SplitInputError),
@@ -248,7 +258,16 @@ pub fn rederive_stale_era_hashes(
         .as_ref()
         .filter(|h| h.len() == ledger.order.len())
         .ok_or(RederiveError::NoHashes)?;
-    let current = super::input::split_input(prior_text, layout)?.hashes;
+    let input = super::input::split_input(prior_text, layout)?;
+    let current = input.hashes;
+    let codes: Vec<(Vec<String>, String)> =
+        crate::twins::fossil::extract_fossil_modules(&input.body, &current).map(|extract| {
+            extract
+                .modules
+                .into_iter()
+                .map(|m| (m.code, m.init_code))
+                .collect()
+        })?;
     if current.len() != recorded.len() {
         return Err(RederiveError::CountMismatch {
             prior: current.len(),
@@ -282,11 +301,20 @@ pub fn rederive_stale_era_hashes(
         Some(modules) => Some(
             modules
                 .iter()
-                .map(|m| {
+                .enumerate()
+                .map(|(i, m)| {
                     let mut hashes = translate(&m.hashes)?;
                     hashes.sort();
+                    // The text's modules are the ledger's when there are
+                    // as many; else a module's statements stand in.
+                    let (code, init_code) = (codes.get(i))
+                        .filter(|_| codes.len() == modules.len())
+                        .cloned()
+                        .unwrap_or_else(|| (hashes.clone(), String::new()));
                     Ok(FossilLedgerModule {
                         hashes,
+                        code,
+                        init_code,
                         ..m.clone()
                     })
                 })

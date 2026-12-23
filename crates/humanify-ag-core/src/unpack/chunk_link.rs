@@ -257,8 +257,8 @@ pub struct LinkMap {
 /// release's run to read as its prior's.
 pub const INPUT_MODULES_PATH: &str = ".humanify/input-modules.json";
 
-/// The modules a run cut its input into: per module, the keys of its
-/// statements (names, bunfs paths and comments masked), in order.
+/// The modules a run cut its input into: per module, the keys of its own
+/// code (names, bunfs paths and comments masked), in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InputModules {
     pub modules: Vec<Vec<String>>,

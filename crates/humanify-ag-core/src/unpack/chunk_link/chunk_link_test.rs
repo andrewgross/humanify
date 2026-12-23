@@ -1634,3 +1634,56 @@ fn modules_the_prior_kept_apart_stay_apart_when_the_module_between_them_is_delet
     assert!(!init_after(&bundle.text, &format!("var {}=", inits[0])).contains("\"t\""));
     assert!(init_after(&bundle.text, &format!("var {}=", inits[1])).contains("\"t\""));
 }
+
+#[test]
+fn modules_bun_wrapped_stay_apart_when_the_next_build_writes_no_wrappers() {
+    // The prior build wrapped each module in its own init; this one
+    // writes the same statements bare, with nothing between the modules.
+    let v1 = lazy_chunk(
+        "var esm=(f,r)=>()=>(f&&(r=f(f=0)),r);\
+         function one(){return\"one\"}var i1=esm(()=>{console.log(\"m1\",one())});\
+         function two(){return\"two\"}var i2=esm(()=>{i1();console.log(\"m2\",two())});\
+         i2();function go(){console.log(\"go\")}export{go};\n",
+    );
+    let prior = crate::unpack::input::read_input_after(&v1, &Disk, None)
+        .unwrap()
+        .link_map
+        .expect("linked")
+        .modules;
+    let v2 = lazy_chunk(
+        "console.log(\"m1\",one());function one(){return\"one\"}\
+         console.log(\"m2\",two());function two(){return\"two\"}\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let bundle = crate::unpack::input::read_input_after(&v2, &Disk, Some(&prior)).unwrap();
+    assert_eq!(run(&bundle.text), "start\nm1 one\nm2 two\ngo\n");
+    let report = bundle.link.expect("linked");
+    assert_eq!(report.module_inits, 2, "{}", bundle.text);
+}
+
+#[test]
+fn modules_stay_apart_when_the_next_build_declares_what_the_prior_assigned() {
+    // The prior build declared the names first and assigned the class and
+    // the values inside each module's wrapper; this one declares them in
+    // place, with no wrapper.
+    let v1 = lazy_chunk(
+        "var esm=(f,r)=>()=>(f&&(r=f(f=0)),r);\
+         var A,limit;var i1=esm(()=>{A=class A extends Error{one(){}};limit=String(2000)});\
+         var B,tool;var i2=esm(()=>{i1();B=class B extends Error{two(){}},tool=String(\"tool\")});\
+         i2();function go(){console.log(\"go\",new A().one,new B().two,limit,tool)}export{go};\n",
+    );
+    let prior = crate::unpack::input::read_input_after(&v1, &Disk, None)
+        .unwrap()
+        .link_map
+        .expect("linked")
+        .modules;
+    let v2 = lazy_chunk(
+        "class A extends Error{one(){}}var limit=String(2000);\
+         class B extends Error{two(){}}var tool=String(\"tool\");\
+         function go(){console.log(\"go\",limit,tool)}export{go};\n",
+    );
+    let bundle = crate::unpack::input::read_input_after(&v2, &Disk, Some(&prior)).unwrap();
+    assert_eq!(run(&bundle.text), "start\ngo 2000 tool\n");
+    let report = bundle.link.expect("linked");
+    assert_eq!(report.module_inits, 2, "{}", bundle.text);
+}

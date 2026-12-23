@@ -42,7 +42,7 @@ use crate::place::stems::{module_stem_of_wrapper, stem_of};
 use crate::place::trail::{PlacementTrail, TrailEntry};
 use crate::twins::fossil::{
     FossilExtract, FossilMapError, FossilModule, declared_names, export_registration_target,
-    extract_fossil_modules,
+    extract_fossil_modules, is_init_call_statement, pair_inits_by_code,
 };
 use crate::twins::init_pair::{InitClaim, init_evidence, same_module};
 
@@ -249,23 +249,6 @@ fn babel_block_statements(block: &Value) -> Vec<&Value> {
         .and_then(Value::as_array)
         .map(|b| b.iter().filter(|s| s.get("directive").is_none()).collect())
         .unwrap_or_default()
-}
-
-/// A zero-arg call of a plain identifier, as an expression statement.
-fn is_init_call_statement(s: &Value) -> bool {
-    if node_type(s) != "ExpressionStatement" {
-        return false;
-    }
-    let Some(e) = s.get("expression").map(unparen_json) else {
-        return false;
-    };
-    node_type(e) == "CallExpression"
-        && e.get("arguments")
-            .and_then(Value::as_array)
-            .is_some_and(Vec::is_empty)
-        && e.get("callee")
-            .map(unparen_json)
-            .is_some_and(|c| node_type(c) == "Identifier")
 }
 
 /// Is the init body only init calls? The first declarator whose
@@ -715,7 +698,7 @@ fn fresh_signatures(
         .iter()
         .enumerate()
         .map(|(i, m)| FossilSignature {
-            hashes: m.hashes.clone(),
+            hashes: m.code.clone(),
             imports: m.imports.clone(),
             stem: stems[i].clone(),
             tokens: tokens[i].clone(),
@@ -731,7 +714,7 @@ fn prior_signatures(prior_modules: &[FossilLedgerModule]) -> Vec<FossilSignature
     prior_modules
         .iter()
         .map(|m| FossilSignature {
-            hashes: m.hashes.clone(),
+            hashes: m.code.clone(),
             imports: m.imports.clone(),
             stem: m.mechanical_stem.clone(),
             tokens: m.tokens.clone(),
@@ -947,6 +930,8 @@ pub fn assign_fossil(
             .map(|(i, (m, tokens))| FossilLedgerModule {
                 file: final_file[i].clone(),
                 hashes: m.hashes.clone(),
+                code: m.code.clone(),
+                init_code: m.init_code.clone(),
                 imports: m.imports.clone(),
                 declared: m.declared.clone(),
                 tokens,
@@ -1107,7 +1092,7 @@ fn prior_pairs(
             .filter(|_| by_hash);
         let module = match (fresh, prior) {
             (Some(fresh), Some(prior)) => {
-                if same_module(&fresh.hashes, &prior_modules[prior].hashes) {
+                if same_module(&fresh.code, &prior_modules[prior].code) {
                     ModuleChange::Same
                 } else {
                     ModuleChange::Regrouped
@@ -1185,9 +1170,24 @@ fn prior_homes<'p>(
                 .or_insert(Some(j));
         }
     }
+    let by_code = pair_inits_by_code(
+        extract.modules.iter().map(|m| m.init_code.as_str()),
+        prior_modules.iter().map(|m| m.init_code.as_str()),
+    );
     let mut init_pairs = Vec::new();
     for (i, module) in extract.modules.iter().enumerate() {
         let s = module.init_index;
+        // The init statement itself, then the code it runs, then its
+        // name. A statement that only starts other modules is a count of
+        // calls and pairs by its name alone.
+        let same_statement = (!module.init_code.is_empty() && evidence.hash_is_unique(s))
+            .then(|| evidence.by_hash(s))
+            .flatten();
+        let by_code = by_code[i].filter(|_| same_statement.is_none());
+        homes[s] = same_statement
+            .or_else(|| by_code.map(|j| prior_modules[j].file.as_str()))
+            .or_else(|| evidence.by_name(s))
+            .filter(|file| *file != FOSSIL_BOOTSTRAP_FILE);
         let Some(mut home) = homes[s] else {
             continue;
         };
@@ -1195,20 +1195,25 @@ fn prior_homes<'p>(
             .get(module.init_name.as_str())
             .copied()
             .flatten();
-        let named = named_home(
-            evidence,
-            module,
-            (home, &homes),
-            by_name,
-            &in_file,
-            prior_modules,
-        );
-        if let Some(file) = named {
+        let in_home = |file: &str| in_file.get(file).map_or(&[][..], Vec::as_slice);
+        if same_statement.is_some() || by_code.is_some() {
+            let paired = by_code.or_else(|| {
+                let mut holders = (in_home(home).iter().copied())
+                    .filter(|&j| prior_modules[j].hashes.contains(&evidence.hashes[s]));
+                holders.next().filter(|_| holders.next().is_none())
+            });
+            let named = by_name.and_then(|j| {
+                let paired = paired.map(|k| &prior_modules[k]);
+                named_home(module, &homes, (home, paired), &prior_modules[j])
+            });
+            let Some(file) = named else {
+                init_pairs.extend(paired.map(|j| (i, j)));
+                continue;
+            };
             home = file;
             homes[s] = Some(file);
         }
-        let candidates = in_file.get(home).map_or(&[][..], Vec::as_slice);
-        match init_prior_module(evidence, module, home, candidates, prior_modules) {
+        match init_prior_module(evidence, module, home, in_home(home), prior_modules) {
             InitPair::Module(j) => init_pairs.push((i, j)),
             InitPair::Statement => {}
             InitPair::Refused => homes[s] = None,
@@ -1217,39 +1222,31 @@ fn prior_homes<'p>(
     PriorHomes { homes, init_pairs }
 }
 
-/// The file of the prior module an init's NAME pairs it with, in place of
-/// the home its unique hash gives. A setup body's hash masks every name,
-/// so a body that only starts other modules is a count of calls, and
-/// when upstream adds a call it takes another module's prior shape. The
-/// name wins when the module shares half its statements with the prior
-/// module of that name and not with the module whose shape it took, and
-/// more of its other statements lived in that module's file than in the
-/// one the hash gives.
+/// The file of the prior module an init's NAME pairs it with (`named`), in
+/// place of `home`, the one its code gives (that of `paired`). An init's code can be one
+/// assignment of a shape many modules have, and an edited init can take
+/// another module's prior shape. The name wins when the module shares half
+/// its code with the prior module of that name and not with the module
+/// whose shape it took, and more of its other statements lived in that
+/// module's file than in the other's.
 fn named_home<'p>(
-    evidence: &CarriedEvidence<'_, 'p>,
     module: &FossilModule,
-    (home, homes): (&str, &[Option<&'p str>]),
-    by_name: Option<usize>,
-    in_file: &HashMap<&str, Vec<usize>>,
-    prior_modules: &'p [FossilLedgerModule],
+    homes: &[Option<&'p str>],
+    (home, paired): (&str, Option<&FossilLedgerModule>),
+    named: &'p FossilLedgerModule,
 ) -> Option<&'p str> {
-    let s = module.init_index;
-    let named = &prior_modules[by_name?];
-    let by_hash = evidence.hash_is_unique(s) && evidence.by_hash(s) == Some(home);
-    if !by_hash || named.file == home || !same_module(&module.hashes, &named.hashes) {
+    if named.file == home
+        || !same_module(&module.code, &named.code)
+        || paired.is_some_and(|p| same_module(&module.code, &p.code))
+    {
         return None;
     }
-    let shape_holder_agrees = (in_file.get(home).into_iter().flatten()).any(|&k| {
-        let prior = &prior_modules[k];
-        prior.hashes.contains(&evidence.hashes[s]) && same_module(&module.hashes, &prior.hashes)
-    });
     let lived_in = |file: &str| {
         (module.statements.iter())
-            .filter(|&&t| t != s && homes[t] == Some(file))
+            .filter(|&&t| t != module.init_index && homes[t] == Some(file))
             .count()
     };
-    let file = named.file.as_str();
-    (!shape_holder_agrees && lived_in(file) > lived_in(home)).then_some(file)
+    (lived_in(&named.file) > lived_in(home)).then_some(named.file.as_str())
 }
 
 /// What an init's prior home says about its module.
@@ -1265,9 +1262,8 @@ enum InitPair {
 }
 
 /// The prior module an init with the home `home` continues, among the
-/// prior modules filed there (`candidates`). An init whose hash this
-/// bundle and the prior each hold once is the prior's statement whatever
-/// its module became. Any other init is paired by its name, and the
+/// prior modules filed there (`candidates`), when its code pairs it with
+/// none ([`pair_inits_by_code`]). It is paired by its name, and the
 /// naming stage names an init from its setup body's shape, which
 /// look-alike modules share. Such a name says which module this is only
 /// when something of the module itself agrees: the module and the prior
@@ -1285,23 +1281,16 @@ fn init_prior_module(
 ) -> InitPair {
     let s = module.init_index;
     let one_to_one = |t: usize| evidence.hash_is_unique(t) && evidence.by_hash(t) == Some(home);
-    let by_hash = one_to_one(s);
-    let mut holders = candidates.iter().copied().filter(|&j| {
-        let prior = &prior_modules[j];
-        if by_hash {
-            prior.hashes.iter().any(|h| *h == evidence.hashes[s])
-        } else {
-            prior.declared.last() == Some(&module.init_name)
-        }
-    });
+    let mut holders = (candidates.iter().copied())
+        .filter(|&j| prior_modules[j].declared.last() == Some(&module.init_name));
     let only = match (holders.next(), holders.next()) {
         (Some(j), None) => Some(j),
         _ => None,
     };
     let claim = InitClaim {
-        init_is_prior_statement: by_hash,
-        module: &module.hashes,
-        prior_module: only.map(|j| prior_modules[j].hashes.as_slice()),
+        init_is_prior_statement: false,
+        module: &module.code,
+        prior_module: only.map(|j| prior_modules[j].code.as_slice()),
     };
     let confirmed = init_evidence(&claim, || {
         module.statements.iter().any(|&t| t != s && one_to_one(t))

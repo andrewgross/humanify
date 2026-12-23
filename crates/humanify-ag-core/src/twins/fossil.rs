@@ -9,6 +9,7 @@
 //! values — the same subtrees the statement hashes were computed from);
 //! the walk reads node types the JSON carries verbatim.
 
+use crate::hash::binding_code::{binding_code, is_start_up_call};
 use crate::ingest::{node_type, unparen_json};
 use std::collections::{HashMap, HashSet};
 
@@ -25,12 +26,16 @@ pub struct FossilModule {
     pub init_name: String,
     /// Wrapper indexes of the segment, contiguous, init included.
     pub statements: Vec<usize>,
-    /// Rename-blind statement hashes of the segment, SORTED (the
-    /// cross-version signature). When the init's body holds more
-    /// statements than the segment outside the init, those are in it too:
-    /// Bun moves a lazy module's code into its init, so a module can be
-    /// its init alone, and one edit in it would leave no hash in common.
+    /// Rename-blind statement hashes of the segment, SORTED: which
+    /// statements it holds, the init included.
     pub hashes: Vec<String>,
+    /// What the module is across versions, SORTED: the hashes of its own
+    /// code ([`module_code`]).
+    pub code: Vec<String>,
+    /// What the init is across versions: one hash of the code its body
+    /// runs, start-up calls left out. Empty when it only starts other
+    /// modules, unless the module is that init alone.
+    pub init_code: String,
     /// Module indexes of leading init calls — the import edges.
     pub imports: Vec<usize>,
     /// Names the segment declares (post-rename; same-version use only).
@@ -302,6 +307,11 @@ fn init_function_of(arg: Option<&Value>) -> (Option<&Value>, Option<String>) {
     }
 }
 
+/// A start-up call as a statement.
+pub fn is_init_call_statement(s: &Value) -> bool {
+    node_type(s) == "ExpressionStatement" && s.get("expression").is_some_and(is_start_up_call)
+}
+
 /// Leading zero-arg identifier calls of an init body — the import edges.
 /// esbuild heads every wrapped module body with `"use strict";`
 /// (the Directive Prologue), which the scan reads through — the init
@@ -457,6 +467,83 @@ pub struct FossilMapError {
     pub statements: usize,
 }
 
+/// The statements of an init's body that are its module's code: not its
+/// directives and not its start-up calls.
+fn own_statements(body: &[Value]) -> impl Iterator<Item = &Value> {
+    (body.iter()).filter(|s| s.get("directive").is_none() && !is_init_call_statement(s))
+}
+
+/// A module's own code: what each binding holds
+/// ([`crate::hash::binding_code`]) in its statements outside the init and
+/// in the statements inside the init's body, sorted. The init's wrapper
+/// and its start-up calls are how a build orders its modules, and one
+/// build writes them where the next writes none, so they are left out. A
+/// module with nothing else (a barrel) is its init statement.
+fn module_code(
+    body: &[Value],
+    statements: &[usize],
+    init: &RawInit<'_>,
+    hashes: &[String],
+) -> Vec<String> {
+    // The caller asked for no hashes.
+    if hashes[init.index].is_empty() {
+        return Vec::new();
+    }
+    let mut code: Vec<String> = (statements.iter())
+        .filter(|&&i| i != init.index)
+        .flat_map(|&i| binding_code(&body[i]))
+        .chain(own_statements(init.body).flat_map(binding_code))
+        .collect();
+    if code.is_empty() {
+        code.push(hashes[init.index].clone());
+    }
+    code.sort();
+    code
+}
+
+/// The init's own code ([`FossilModule::init_code`]). `code` is the
+/// module's, `init_hash` the init statement's.
+fn init_code(init: &RawInit<'_>, code: &[String], init_hash: &str) -> String {
+    if init_hash.is_empty() {
+        return String::new();
+    }
+    if matches!(code, [only] if only == init_hash) {
+        return init_hash.to_string();
+    }
+    let runs: Vec<String> = own_statements(init.body).flat_map(binding_code).collect();
+    if runs.is_empty() {
+        return String::new();
+    }
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(runs.join("|"));
+    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Per fresh module, the prior module whose init runs the same code, when
+/// that code stands once on both sides.
+pub fn pair_inits_by_code<'a>(
+    fresh: impl Iterator<Item = &'a str>,
+    prior: impl Iterator<Item = &'a str>,
+) -> Vec<Option<usize>> {
+    fn once<'a>(codes: &[&'a str]) -> HashMap<&'a str, Option<usize>> {
+        let mut at: HashMap<&str, Option<usize>> = HashMap::new();
+        for (i, code) in codes.iter().enumerate().filter(|(_, c)| !c.is_empty()) {
+            at.entry(code)
+                .and_modify(|held| *held = None)
+                .or_insert(Some(i));
+        }
+        at
+    }
+    let fresh: Vec<&str> = fresh.collect();
+    let (here, there) = (once(&fresh), once(&prior.collect::<Vec<_>>()));
+    (fresh.iter())
+        .map(|code| {
+            here.get(code).copied().flatten()?;
+            there.get(code).copied().flatten()
+        })
+        .collect()
+}
+
 /// Extract the fossil modules of a wrapper body. `hashes` is the
 /// rename-blind statement hash per statement, SAME ORDER AS `body` — the
 /// caller computes them once for everything (the inventory's own).
@@ -488,19 +575,16 @@ pub fn extract_fossil_modules(
             .flat_map(|&i| declared_names(&body[i]))
             .collect();
         let mut hashes_of: Vec<String> = statements.iter().map(|&i| hashes[i].clone()).collect();
-        if !hashes[r.index].is_empty() && r.body.len() >= statements.len() {
-            hashes_of.extend(
-                r.body
-                    .iter()
-                    .map(crate::hash::statement_hash::statement_hash),
-            );
-        }
         hashes_of.sort();
+        let code = module_code(body, &statements, r, hashes);
+        let init_code = init_code(r, &code, &hashes[r.index]);
         modules.push(FossilModule {
             init_index: r.index,
             init_name: r.name.clone(),
             statements,
             hashes: hashes_of,
+            code,
+            init_code,
             imports: r
                 .leading
                 .iter()

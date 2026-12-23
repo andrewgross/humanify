@@ -6,6 +6,7 @@
 //! close tier's align forms — and [`forms::FORMS`] lists them with their
 //! versions.
 
+pub mod binding_code;
 pub mod forms;
 pub mod identity_transforms;
 pub mod serialize;

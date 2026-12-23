@@ -581,10 +581,10 @@ var setupInit = __esm(() => {{
         "the module is its init alone"
     );
     assert!(
-        crate::twins::init_pair::same_module(&before.modules[1].hashes, &after.modules[1].hashes),
+        crate::twins::init_pair::same_module(&before.modules[1].code, &after.modules[1].code),
         "a module changed in one statement of its init is still the same module: {:?} vs {:?}",
-        before.modules[1].hashes,
-        after.modules[1].hashes
+        before.modules[1].code,
+        after.modules[1].code
     );
 }
 
@@ -604,4 +604,84 @@ var plain = 4;
         super::init_assigns(&values),
         vec![None, None, Some("alphaSpare,alphaValue".to_string()), None]
     );
+}
+
+#[test]
+fn a_module_that_lost_its_start_up_calls_is_the_same_module() {
+    // One build starts a module's dependencies from its init, the next
+    // orders them by chunk imports and writes no call.
+    let module = |calls: &str| {
+        let code = format!(
+            "\
+{ESM_HELPER}
+var depInit = __esm(() => {{ readConfig(0); }});
+function joinNames(names) {{ return names.join(\", \") || \"none\"; }}
+var schema, tool;
+var spawnInit = __esm(() => {{ {calls} schema = makeSchema(\"agent\"); tool = makeTool(schema, 2); }});
+"
+        );
+        let (hashes, values) = inventory_of(&code);
+        let mut ex = extract_fossil_modules(&values, &hashes).expect("extract");
+        ex.modules.pop().expect("the module")
+    };
+    let before = module("depInit(); depInit(); depInit();");
+    let after = module("");
+    assert_eq!(before.code, after.code);
+    assert_eq!(before.code.len(), 3, "a function, two values");
+    assert_ne!(before.hashes, after.hashes, "the init statement changed");
+}
+
+#[test]
+fn a_barrels_code_is_its_init_statement() {
+    let code = format!(
+        "\
+{ESM_HELPER}
+var depInit = __esm(() => {{ readConfig(0); }});
+var barrelInit = __esm(() => {{ depInit(); }});
+"
+    );
+    let (hashes, values) = inventory_of(&code);
+    let ex = extract_fossil_modules(&values, &hashes).expect("extract");
+    assert_eq!(ex.modules[1].code, vec![hashes[2].clone()]);
+}
+
+#[test]
+fn an_init_is_the_code_it_runs_not_the_modules_it_starts() {
+    let inits = |calls: &str| {
+        let code = format!(
+            "\
+{ESM_HELPER}
+var depInit = __esm(() => {{ readConfig(0); }});
+function joinNames(names) {{ return names.join(\", \"); }}
+var tool;
+var toolInit = __esm(() => {{ {calls} tool = makeTool(\"agent\", 2); }});
+function keepOne(list) {{ return list[0]; }}
+var keepInit = __esm(() => {{ {calls} }});
+"
+        );
+        let (hashes, values) = inventory_of(&code);
+        let ex = extract_fossil_modules(&values, &hashes).expect("extract");
+        ex.modules
+            .into_iter()
+            .map(|m| m.init_code)
+            .collect::<Vec<_>>()
+    };
+    let (before, after) = (inits("depInit(); depInit();"), inits(""));
+    assert_eq!(before, after);
+    assert_eq!(
+        before[2], "",
+        "an init that only starts modules runs no code"
+    );
+    let paired = super::pair_inits_by_code(
+        after.iter().map(String::as_str),
+        before.iter().map(String::as_str),
+    );
+    assert_eq!(paired, vec![Some(0), Some(1), None]);
+}
+
+#[test]
+fn init_code_two_modules_share_pairs_neither() {
+    let paired =
+        super::pair_inits_by_code(["a", "b", "b"].into_iter(), ["b", "a", "c"].into_iter());
+    assert_eq!(paired, vec![Some(1), None, None]);
 }

@@ -72,6 +72,7 @@ fn ledger_module(file: &str, hashes: &[&str], declared: &[&str]) -> FossilLedger
     FossilLedgerModule {
         file: file.to_string(),
         hashes: hashes.iter().map(|h| h.to_string()).collect(),
+        code: hashes.iter().map(|h| h.to_string()).collect(),
         declared: declared.iter().map(|d| d.to_string()).collect(),
         ..Default::default()
     }
@@ -96,7 +97,8 @@ fn the_ledger_lends_each_modules_last_declared_name_as_its_init() {
         prior_module_inits(&ledger),
         vec![
             PriorModuleInit {
-                hashes: hs(&["h1", "h2"]),
+                code: vec!["h2".to_string(), "h1".to_string()],
+                init_code: String::new(),
                 init_name: "initColorUtils".to_string(),
                 app: true,
                 file: "src/color.js".to_string(),
@@ -104,7 +106,8 @@ fn the_ledger_lends_each_modules_last_declared_name_as_its_init() {
                 loads: Vec::new(),
             },
             PriorModuleInit {
-                hashes: hs(&["h3"]),
+                code: hs(&["h3"]),
+                init_code: String::new(),
                 init_name: "initMs".to_string(),
                 app: false,
                 file: "vendor/ms/index.js".to_string(),
@@ -126,6 +129,23 @@ fn a_stale_era_ledger_lends_nothing() {
     assert!(prior_module_inits(&ledger).is_empty());
 }
 
+/// The code of a module of these statements, the last one its init.
+fn code_of(hashes: &[&str]) -> Vec<String> {
+    match hashes {
+        [own @ .., _init] if !own.is_empty() => hs(own),
+        _ => hs(hashes),
+    }
+}
+
+/// What the init of a module of these statements runs. `i` is an init
+/// that only starts other modules.
+fn init_code_of(hashes: &[&str]) -> String {
+    hashes
+        .last()
+        .filter(|h| **h != "i")
+        .map_or(String::new(), |h| h.to_string())
+}
+
 /// A fresh module over the statements `at`, the last one its init.
 fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
     let mut hashes: Vec<String> = at.iter().map(|&s| body[s].clone()).collect();
@@ -135,6 +155,8 @@ fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
         init_name: "Gq".to_string(),
         statements: at.to_vec(),
         hashes,
+        code: code_of(&at.iter().map(|&s| body[s].as_str()).collect::<Vec<_>>()),
+        init_code: init_code_of(&at.iter().map(|&s| body[s].as_str()).collect::<Vec<_>>()),
         imports: Vec::new(),
         declared: Vec::new(),
         source_path: None,
@@ -143,7 +165,8 @@ fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
 
 fn prior_module(name: &str, hashes: &[&str]) -> PriorModuleInit {
     PriorModuleInit {
-        hashes: hs(hashes),
+        code: code_of(hashes),
+        init_code: init_code_of(hashes),
         init_name: name.to_string(),
         app: true,
         file: format!("src/{name}.js"),
@@ -157,7 +180,7 @@ fn prior_module(name: &str, hashes: &[&str]) -> PriorModuleInit {
 fn statement_files(prior: &[PriorModuleInit]) -> HashMap<String, Option<String>> {
     let mut out: HashMap<String, Option<String>> = HashMap::new();
     for m in prior {
-        for h in &m.hashes {
+        for h in m.code.iter().chain([&m.init_code]) {
             out.entry(h.clone())
                 .and_modify(|held| *held = held.take().filter(|f| *f == m.file))
                 .or_insert(Some(m.file.clone()));

@@ -83,13 +83,12 @@ pub fn module_votes(
     votes: &BTreeMap<usize, BTreeMap<String, CallerVotes>>,
     hold: &InitNameHold,
     module: usize,
-    hashes: &[String],
+    code: &[String],
     prior: &[PriorModuleInit],
 ) -> Option<BTreeMap<String, CallerVotes>> {
     credible_votes(votes.get(&module), |name| {
         hold.evidence(module, name).is_some()
-            || (prior.iter())
-                .any(|p| p.init_name == name && p.app && same_module(hashes, &p.hashes))
+            || (prior.iter()).any(|p| p.init_name == name && p.app && same_module(code, &p.code))
     })
 }
 
@@ -133,8 +132,8 @@ pub fn carry_by_callers(
         .filter(|(m, name, evidence)| match evidence {
             InitEvidence::UniqueHash | InitEvidence::SameExports => true,
             InitEvidence::SameModule => {
-                let hashes = &input.modules[*m].hashes;
-                let votes = module_votes(&carry.init_votes, &hold, *m, hashes, input.prior);
+                let code = &input.modules[*m].code;
+                let votes = module_votes(&carry.init_votes, &hold, *m, code, input.prior);
                 !callers_vouch_for_another(votes.as_ref(), name)
             }
             _ => false,
@@ -156,7 +155,7 @@ pub fn carry_by_callers(
         };
         if binding_state[row].is_pending()
             && prior.app
-            && same_module(&input.modules[module].hashes, &prior.hashes)
+            && same_module(&input.modules[module].code, &prior.code)
         {
             let target = prior.init_name.clone();
             let correction = Correction {
