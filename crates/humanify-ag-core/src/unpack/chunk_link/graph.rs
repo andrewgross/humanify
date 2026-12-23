@@ -187,8 +187,8 @@ pub(super) struct Placement {
 ///
 /// - function declarations (ESM hoists them when the module graph is
 ///   instantiated, before any module body runs);
-/// - a declarator whose value runs no code and reads no binding, and a
-///   class that does the same (`inert`). Bun's own bundler keeps literals
+/// - a declarator with no value (`var x;`), or whose value runs no code
+///   and reads no binding, and a class that does the same (`inert`). Bun's own bundler keeps literals
 ///   and closures at the top level of a lazily wrapped module, as Claude
 ///   Code's single-file bundles up to 2.1.241 did;
 /// - a thunk factory, `var h = (…) => () => …` never written (building a
@@ -198,7 +198,10 @@ pub(super) struct Placement {
 ///   stays, and an eager chunk's statements all do) — calling it builds a
 ///   thunk and runs nothing. These are Bun's `__commonJS` modules and
 ///   `__esm` inits, which its single-file bundles keep at the top level
-///   and where the bun adapter extracts them.
+///   and where the bun adapter extracts them;
+/// - a module's export table filled by Bun's `__export` from an eager
+///   chunk written earlier ([`fills_early`]): the call sets getters on an
+///   object of its own, and Bun's single-file bundles write it there.
 ///
 /// A `var` statement whose declarators differ is split: the order-free
 /// ones are written at the top level, the rest are assigned in the init.
@@ -239,7 +242,11 @@ pub(super) fn placement(chunks: &[Chunk], order: &Order) -> Result<Placement, Li
                 .stmts
                 .iter()
                 .zip(&per)
-                .map(|(st, s)| !order.eager[c] && moves(&st.kind, s))
+                .map(|(st, s)| {
+                    !order.eager[c]
+                        && moves(&st.kind, s)
+                        && !fills_early(chunks, order, c, &st.kind)
+                })
                 .collect(),
         );
         stays.push(per);
@@ -252,14 +259,34 @@ fn moves(kind: &StmtKind, stays: &[bool]) -> bool {
         StmtKind::Removed | StmtKind::Function => false,
         StmtKind::Var(_) => stays.iter().any(|s| !s),
         StmtKind::Class { inert, .. } => !inert,
-        StmtKind::DefaultExpr { .. } | StmtKind::Other { .. } => true,
+        StmtKind::DefaultExpr { .. } | StmtKind::ExportTable { .. } | StmtKind::Other { .. } => {
+            true
+        }
+    }
+}
+
+/// Is `kind`, in chunk `c`, an export table that can be filled at the top
+/// level? Yes when its filler sits in an eager chunk written earlier: the
+/// filler reads bindings of its own chunk (Bun writes it over an alias of
+/// `Object.defineProperty`), and an eager chunk written earlier has run whole.
+fn fills_early(chunks: &[Chunk], order: &Order, c: usize, kind: &StmtKind) -> bool {
+    let StmtKind::ExportTable { filler } = kind else {
+        return false;
+    };
+    match resolve_sym(chunks, c, *filler) {
+        Ok(Target::Sym(hc, hs)) => {
+            order.eager[hc]
+                && order.position[hc] < order.position[c]
+                && chunks[hc].export_registrars.contains(&hs)
+        }
+        _ => false,
     }
 }
 
 /// Is a lazy chunk's declarator order-free (see [`placement`])? `at` is
 /// its (chunk, statement).
 fn order_free(chunks: &[Chunk], order: &Order, at: (usize, usize), d: &Declarator) -> bool {
-    if d.thunk_factory || d.inert_value {
+    if d.init.is_none() || d.thunk_factory || d.inert_value {
         return true;
     }
     let Some(helper) = d.factory_call else {

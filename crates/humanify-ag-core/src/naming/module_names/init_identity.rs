@@ -323,7 +323,7 @@ pub fn init_name_hold(
     };
     for (i, module) in modules.iter().enumerate() {
         let s = module.init_index;
-        let lived_in: Vec<&str> = (module.statements.iter())
+        let lived_in: Vec<&str> = (module.own_statements.iter())
             .filter(|&&t| t != s)
             .filter_map(|&t| home_of(t))
             .collect();
@@ -921,7 +921,7 @@ fn claim_by_names(
     let m = &input.modules[module];
     let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
     let mut declaring = 0;
-    for &t in m.statements.iter().filter(|&&t| t != m.init_index) {
+    for &t in m.own_statements.iter().filter(|&&t| t != m.init_index) {
         declaring += usize::from(!declared.by_statement[t].is_empty());
         if let Some(prior) = module_of(t) {
             *votes.entry(prior).or_default() += 1;

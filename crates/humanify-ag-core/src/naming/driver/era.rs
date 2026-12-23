@@ -127,12 +127,14 @@ fn module_source_of<'j>(
     wrapper_body: Option<oxc_span::Span>,
     text: &'j str,
     grammar: crate::toolchain::ModuleWrapperGrammar,
+    bridge: Option<crate::naming::driver::EraBridgeInput<'_>>,
 ) -> Option<crate::naming::module_names::ModuleSource<'j>> {
     let body = crate::cut::container_statement_values(json, wrapper_body)?;
     Some(crate::naming::module_names::ModuleSource {
         body,
         text,
         grammar,
+        module_of: bridge.map_or_else(Vec::new, |b| b.bridge.era_modules(body, b.origins)),
     })
 }
 
@@ -399,6 +401,7 @@ fn prior_tables_of(
             prior.wrapper.map(|w| w.body_span),
             prior.ingest.semantic().source_text(),
             opts.module_wrappers,
+            None,
         )
     });
     source.flatten().map_or_else(Vec::new, |s| {
@@ -424,6 +427,7 @@ pub fn prior_era<P: NameProvider>(
         stage.fresh.wrapper.map(|w| w.body_span),
         semantic.source_text(),
         opts.module_wrappers,
+        opts.era_bridge,
     );
     let library_layout = plan_layout(opts, modules.as_ref(), semantic);
     let ph = crate::profiling::phase("era:transfer");
@@ -596,6 +600,7 @@ pub fn fresh_era<P: NameProvider>(
         found.as_ref().map(|w| w.body_span),
         fresh,
         opts.module_wrappers,
+        opts.era_bridge,
     );
     // Planned before the freeze for the same reason as the prior era: the
     // moved statements' spans are part of the freeze the state marking
@@ -1210,6 +1215,7 @@ fn plan_layout(
     layout.regions = regions;
     layout.conversion = Some(conversion);
     layout.era_raw = era_raw;
+    layout.module_of = source.module_of.clone();
     layout
 }
 

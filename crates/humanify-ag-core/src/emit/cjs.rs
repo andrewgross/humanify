@@ -1024,35 +1024,29 @@ impl Plan<'_, '_> {
     }
 
     /// Settle the tree's load order: while the simulated load reads a
-    /// file mid-load ([`Self::load_order_hazard`]), every file on that load
+    /// file mid-load ([`Self::load_order_hazard`]), one file of that load
     /// stack loads its lazily used files on FIRST USE instead of in its
-    /// header. Its body then runs before they load — and a function it
-    /// calls at load that does use one still finds it (the namespace
-    /// loads it then), which a require moved below the body would not.
-    /// Deferring only shortens a header, so it converges; a hazard with
-    /// nothing left to defer is a decline. A tree with no hazard is
-    /// emitted byte for byte as before.
+    /// header: the first whose require of the next file on the stack can
+    /// wait, which is the file read mid-load unless it reads the next one
+    /// at load itself. Its body then runs before they load, and a function
+    /// it calls at load that does use one still finds it (the namespace
+    /// loads it then), which a require moved below the body would not. The
+    /// other files keep their headers: the stack is broken at one place.
+    /// Deferring only shortens a header, so it converges; a hazard whose
+    /// requires all have to run at load is a decline.
     fn settle_load_order(&mut self) -> Result<(), EmitError> {
         while let Some(path) = self.load_order_hazard() {
-            let newly: Vec<usize> = path
-                .iter()
-                .copied()
-                .filter(|&f| !self.deferred.contains(&f))
-                .filter(|&f| {
-                    let load_time = self.load_time_edges.get(f);
-                    self.requires
-                        .get(&f)
-                        .is_some_and(|r| r.iter().any(|d| !load_time.contains(d)))
-                })
-                .collect();
-            if newly.is_empty() {
+            let waits = path
+                .windows(2)
+                .find(|step| !self.load_time_edges.get(step[0]).contains(&step[1]));
+            let Some(&[file, _]) = waits else {
                 let name = |i: usize| self.input.files[path[i]].clone();
                 return Err(EmitError::LoadOrderHazard {
                     reader: name(path.len() - 1),
                     read: name(0),
                 });
-            }
-            self.deferred.extend(newly);
+            };
+            self.deferred.insert(file);
         }
         Ok(())
     }

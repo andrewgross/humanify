@@ -9,7 +9,7 @@ use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
     ArrowFunctionBody, BindingPattern, Class, Declaration, ExportDefaultDeclarationKind,
-    Expression, ImportDeclarationSpecifier, ModuleExportName, Statement,
+    Expression, IdentifierReference, ImportDeclarationSpecifier, ModuleExportName, Statement,
 };
 use oxc_parser::Parser;
 use oxc_semantic::{AstNodes, Scoping, SemanticBuilder, SymbolId};
@@ -127,6 +127,11 @@ pub(super) enum StmtKind {
     DefaultExpr {
         expr: Span,
     },
+    /// `f(ns, {name: () => binding, …})` after `var ns = {}`: a module's
+    /// export table being filled by the top-level binding `f`.
+    ExportTable {
+        filler: SymbolId,
+    },
     /// `nested_decl`: declares a top-level `var` from inside a block.
     Other {
         nested_decl: bool,
@@ -197,6 +202,10 @@ pub(super) struct Chunk {
     /// the index of the statement declaring each: calling one has no
     /// effect (Bun's `__esm` / `__commonJS` shapes).
     pub thunk_factories: BTreeMap<SymbolId, usize>,
+    /// Top-level bindings of the shape of Bun's `__export`, with no write
+    /// after the declaration: a call sets getters on its first argument and
+    /// runs nothing else.
+    pub export_registrars: BTreeSet<SymbolId>,
     /// The chunk's Bun `__toESM` helper, recognised by shape (the
     /// toolchain's interop piece), when it declares one.
     pub to_esm: Option<SymbolId>,
@@ -296,6 +305,7 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         nested_names: BTreeSet::new(),
         unresolved: BTreeSet::new(),
         thunk_factories: BTreeMap::new(),
+        export_registrars: BTreeSet::new(),
         to_esm: None,
         leading_comments: Vec::new(),
         meta_edits: Vec::new(),
@@ -305,7 +315,13 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         content_key: [0; 32],
     };
     for (i, st) in program.body.iter().enumerate() {
-        let kind = ctx.statement(st, loader, &mut chunk)?;
+        let filler = (i.checked_sub(1))
+            .and_then(|before| export_table_filler(&program.body[before], Some(st)))
+            .and_then(|f| ctx.top_level(f));
+        let kind = match filler {
+            Some(filler) => StmtKind::ExportTable { filler },
+            None => ctx.statement(st, loader, &mut chunk)?,
+        };
         let boundary = if matches!(st, Statement::ImportDeclaration(_))
             && chunk
                 .imports
@@ -313,7 +329,7 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
                 .is_some_and(|d| matches!(d.spec, Spec::External(_)))
         {
             Boundary::ExternalImport
-        } else if is_export_table(st, program.body.get(i + 1)) {
+        } else if export_table_filler(st, program.body.get(i + 1)).is_some() {
             Boundary::ExportTable
         } else {
             Boundary::None
@@ -340,6 +356,7 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
             _ => Vec::new(),
         })
         .collect();
+    chunk.export_registrars = export_registrars(&program.body, ctx.scoping);
     chunk.to_esm = to_esm_helper(&text, &program.body, ctx.scoping);
     let shorthand = ctx.walk_nodes(loader, &mut chunk)?;
     ctx.bindings(&mut chunk, &shorthand);
@@ -348,19 +365,38 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         .body
         .first()
         .map_or(text.len(), |s| s.span().start as usize);
-    let masked = masked_spans(ctx.nodes, &program.comments);
+    let masked = masked_spans(ctx.nodes, &program.comments, FileName::Masked);
     chunk.content_key = masked_hash(&text, &masked, (0, text.len()));
     let key_of = |s: Span| masked_hash(&text, &masked, (s.start as usize, s.end as usize));
+    // Code that names an embedded file is known by the file, in two keys:
+    // the whole name, and the name without the hash an edit changes.
+    let named: Vec<u32> = (chunk.file_refs.iter())
+        .filter(|f| !is_script(&f.rest))
+        .map(|f| f.literal.start)
+        .collect();
+    let by_name = (!named.is_empty()).then(|| {
+        [FileName::Whole, FileName::Stem]
+            .map(|kept| masked_spans(ctx.nodes, &program.comments, kept))
+    });
     // A block's last statement is written without its semicolon.
-    let code_key = |s: Span| {
+    let code_keys = |s: Span| -> Vec<[u8; 32]> {
         let end = (s.source_text(&text).trim_end_matches(';').len() as u32) + s.start;
-        key_of(Span::new(s.start, end))
+        let range = (s.start as usize, end as usize);
+        match &by_name {
+            Some(masks) if named.iter().any(|at| (s.start..end).contains(at)) => {
+                masks.iter().map(|m| masked_hash(&text, m, range)).collect()
+            }
+            _ => vec![masked_hash(&text, &masked, range)],
+        }
     };
     for (st, node) in chunk.stmts.iter_mut().zip(&program.body) {
         st.key = key_of(st.span);
-        st.code = own_code(node).into_iter().map(code_key).collect();
-        st.wrapped = wrapped_statements(node)
-            .map(|inner| inner.iter().flat_map(own_code).map(code_key).collect());
+        st.code = own_code(node).into_iter().flat_map(code_keys).collect();
+        st.wrapped = wrapped_statements(node).map(|inner| {
+            (inner.iter().flat_map(own_code))
+                .flat_map(code_keys)
+                .collect()
+        });
     }
     chunk.leading_comments = program
         .comments
@@ -476,6 +512,36 @@ fn wrapped_statements<'b, 'a>(st: &'b Statement<'a>) -> Option<&'b [Statement<'a
     }
 }
 
+/// How a key spells the name of an embedded file that is no script: a
+/// document's name says which one the code loads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileName {
+    /// As every other bunfs path: masked.
+    Masked,
+    Whole,
+    /// Without the hash of its contents and the extension.
+    Stem,
+}
+
+impl FileName {
+    fn of(self, path: &str) -> &[u8] {
+        match self {
+            _ if is_script(path) => b"\x00",
+            FileName::Masked => b"\x00",
+            FileName::Whole => path.as_bytes(),
+            FileName::Stem => {
+                let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
+                stem.rsplit_once('-').map_or(stem, |(s, _)| s).as_bytes()
+            }
+        }
+    }
+}
+
+/// Is this embedded name a script's (a chunk, or a file run as code)?
+fn is_script(name: &str) -> bool {
+    name.ends_with(".js")
+}
+
 /// What the chunk's and each statement's key ([`masked_hash`]) mask:
 /// everything that varies between two builds of an unchanged module: every binding and reference (Bun
 /// re-minifies them per build), every bunfs path (a chunk's file name is
@@ -487,7 +553,11 @@ fn wrapped_statements<'b, 'a>(st: &'b Statement<'a>) -> Option<&'b [Statement<'a
 /// Comments are dropped (every chunk's header names the release).
 /// Property names, strings and code shape are kept.
 /// An unchanged module keeps its key however the chunks around it move.
-fn masked_spans<'t>(nodes: &AstNodes<'_>, comments: &[oxc_ast::Comment]) -> Vec<(Span, &'t [u8])> {
+fn masked_spans<'t>(
+    nodes: &AstNodes<'t>,
+    comments: &[oxc_ast::Comment],
+    embedded: FileName,
+) -> Vec<(Span, &'t [u8])> {
     // (span, replacement): a name becomes one marker byte, a dropped
     // piece nothing (a chunk that gains an import keeps its key).
     let mut masked: Vec<(Span, &[u8])> = nodes
@@ -496,7 +566,9 @@ fn masked_spans<'t>(nodes: &AstNodes<'_>, comments: &[oxc_ast::Comment]) -> Vec<
             AstKind::BindingIdentifier(i) => Some((i.span, &b"\x00"[..])),
             AstKind::IdentifierReference(i) => Some((i.span, &b"\x00"[..])),
             AstKind::LabelIdentifier(i) => Some((i.span, &b"\x00"[..])),
-            AstKind::StringLiteral(s) if s.value.starts_with(ROOT) => Some((s.span, &b"\x00"[..])),
+            AstKind::StringLiteral(s) if s.value.starts_with(ROOT) => {
+                Some((s.span, embedded.of(s.value.as_str())))
+            }
             AstKind::ImportDeclaration(i) => Some((i.span, &b""[..])),
             AstKind::ExportNamedDeclaration(e) => Some((e.span, &b""[..])),
             AstKind::ExportAllDeclaration(e) => Some((e.span, &b""[..])),
@@ -532,29 +604,36 @@ fn masked_hash(text: &str, masked: &[(Span, &[u8])], (lo, hi): (usize, usize)) -
 }
 
 /// `var ns = {}` (one name, an empty object) whose next statement is
-/// `f(ns, {name: () => …, …})`: Bun's `__export` table of a module.
-fn is_export_table(st: &Statement<'_>, next: Option<&Statement<'_>>) -> bool {
+/// `f(ns, {name: () => …, …})`: Bun's `__export` table of a module. The
+/// `f` it is filled by.
+fn export_table_filler<'b>(
+    st: &Statement<'_>,
+    next: Option<&'b Statement<'_>>,
+) -> Option<&'b IdentifierReference<'b>> {
     let Statement::VariableDeclaration(v) = st else {
-        return false;
+        return None;
     };
     let [d] = v.declarations.as_slice() else {
-        return false;
+        return None;
     };
     let (Some(name), Some(Expression::ObjectExpression(o))) = (d.id.get_identifier_name(), &d.init)
     else {
-        return false;
+        return None;
     };
     if !o.properties.is_empty() {
-        return false;
+        return None;
     }
     let Some(Statement::ExpressionStatement(e)) = next else {
-        return false;
+        return None;
     };
     let Expression::CallExpression(call) = &e.expression else {
-        return false;
+        return None;
+    };
+    let Expression::Identifier(filler) = &call.callee else {
+        return None;
     };
     let [target, table] = call.arguments.as_slice() else {
-        return false;
+        return None;
     };
     let names_ns =
         matches!(target.as_expression(), Some(Expression::Identifier(i)) if i.name == name);
@@ -568,7 +647,7 @@ fn is_export_table(st: &Statement<'_>, next: Option<&Statement<'_>>) -> bool {
         }
         _ => false,
     };
-    names_ns && getters
+    (names_ns && getters).then_some(&**filler)
 }
 
 struct Ctx<'s, 'a> {
@@ -663,6 +742,22 @@ fn module_helper(e: &Expression<'_>) -> Option<ModuleHelper> {
     }
 }
 
+/// The top-level bindings with no write after the declaration whose value
+/// has the shape of Bun's `__export`.
+fn export_registrars(body: &[Statement<'_>], scoping: &Scoping) -> BTreeSet<SymbolId> {
+    body.iter()
+        .filter_map(|st| match st {
+            Statement::VariableDeclaration(v) => Some(v),
+            _ => None,
+        })
+        .flat_map(|v| v.declarations.iter())
+        .filter(|d| crate::emit::load_order::registrar_name(d).is_some())
+        .filter_map(|d| d.id.get_binding_identifier())
+        .map(|b| b.symbol_id())
+        .filter(|s| !scoping.symbol_is_mutated(*s))
+        .collect()
+}
+
 /// The first never-written top-level binding whose value has Bun's
 /// `__toESM` shape.
 fn to_esm_helper(text: &str, body: &[Statement<'_>], scoping: &Scoping) -> Option<SymbolId> {
@@ -711,8 +806,14 @@ impl Ctx<'_, '_> {
         }
     }
 
-    fn symbol_of_ref(&self, r: &oxc_ast::ast::IdentifierReference<'_>) -> Option<SymbolId> {
+    fn symbol_of_ref(&self, r: &IdentifierReference<'_>) -> Option<SymbolId> {
         self.scoping.get_reference(r.reference_id()).symbol_id()
+    }
+
+    /// The top-level binding `r` names, when it names one.
+    fn top_level(&self, r: &IdentifierReference<'_>) -> Option<SymbolId> {
+        self.symbol_of_ref(r)
+            .filter(|s| self.scoping.symbol_scope_id(*s) == self.root)
     }
 
     /// `h(fn, …)` with `h` a top-level binding and every argument a
@@ -724,12 +825,12 @@ impl Ctx<'_, '_> {
         let Expression::Identifier(callee) = c.callee.without_parentheses() else {
             return None;
         };
-        let sym = self.symbol_of_ref(callee)?;
+        let sym = self.top_level(callee)?;
         let args_are_functions = !c.arguments.is_empty()
             && c.arguments
                 .iter()
                 .all(|a| a.as_expression().is_some_and(is_function_value));
-        (self.scoping.symbol_scope_id(sym) == self.root && args_are_functions).then_some(sym)
+        args_are_functions.then_some(sym)
     }
 
     fn statement(

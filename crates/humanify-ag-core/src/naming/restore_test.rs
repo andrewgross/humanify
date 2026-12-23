@@ -65,6 +65,7 @@ fn with_fixture<R>(
         body,
         text: code,
         grammar: crate::toolchain::ModuleWrapperGrammar::BunAndEsbuild,
+        module_of: Vec::new(),
     };
     let mut state = RenameState::new(
         ingest.semantic(),

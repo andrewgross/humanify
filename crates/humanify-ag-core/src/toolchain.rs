@@ -403,7 +403,7 @@ impl InteropHelpers {
     /// statements — a call defines its first argument (library discovery,
     /// docs/design/library-discovery.md §4): the export registrar
     /// (`__export`, by shape — the load order's owner,
-    /// `emit::load_order::identify_export_registrar`) and the re-export
+    /// `emit::load_order::identify_export_registrars`) and the re-export
     /// copier (`__reExport`, by shape) and esbuild's `__name` (it sets its
     /// first argument's `name`).
     pub fn namespace_fillers(
@@ -414,7 +414,7 @@ impl InteropHelpers {
         match self {
             InteropHelpers::Bun => {
                 let mut out: HashSet<String> =
-                    crate::emit::load_order::identify_export_registrar(statements)
+                    crate::emit::load_order::identify_export_registrars(statements)
                         .into_iter()
                         .collect();
                 for s in statements {

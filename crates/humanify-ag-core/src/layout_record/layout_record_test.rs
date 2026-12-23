@@ -238,6 +238,7 @@ fn linked_calling(calls: usize) -> (String, LinkMap) {
     ));
     let map = LinkMap {
         modules: Default::default(),
+        module_starts: Vec::new(),
         files: vec!["a.js".into(), "b.js".into()],
         runs: vec![run("x()", 0, 7), run("y()", 1, 40)],
         spans: vec![
@@ -615,6 +616,7 @@ fn linked_statements() -> (String, LinkMap) {
     };
     let map = LinkMap {
         modules: Default::default(),
+        module_starts: Vec::new(),
         files: vec!["a.js".into(), "b.js".into()],
         runs: vec![
             run("x()", 0, 7),
@@ -833,6 +835,7 @@ fn start_lists_of_two_modules_of_one_chunk_keep_apart() {
     };
     let map = LinkMap {
         modules: Default::default(),
+        module_starts: Vec::new(),
         files: vec!["a.js".into()],
         runs: vec![run("x()", 7), run("y()", 40)],
         spans: vec![ChunkSpan {

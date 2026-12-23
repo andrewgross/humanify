@@ -322,6 +322,71 @@ fn a_file_read_at_load_while_mid_load_loads_its_lazy_deps_on_first_use() {
     );
 }
 
+/// The files of `files` that load a file on first use.
+fn files_loading_on_first_use(files: &[(String, String)]) -> Vec<&str> {
+    (files.iter())
+        .filter(|(_, text)| text.contains("new Proxy"))
+        .map(|(path, _)| path.as_str())
+        .collect()
+}
+
+/// a.js, c.js, d.js and b.js each need the next one only inside a
+/// function, and b.js runs a.js's helper at load. Once a.js loads c.js on
+/// first use its body has run before b.js loads, so c.js and d.js keep
+/// their requires in the header.
+#[test]
+fn only_the_file_read_mid_load_loads_its_lazy_deps_on_first_use() {
+    let mut code = String::from("(function (exports, require, module) {\n");
+    code.push_str("  var helperH = function () { return 41; };\n");
+    code.push_str("  function useC() { return valueC + useD(); }\n");
+    code.push_str("  var valueC = 1;\n");
+    code.push_str("  function useD() { return valueD + useB(); }\n");
+    code.push_str("  var valueD = 0;\n");
+    code.push_str("  function useB() { return valueB; }\n");
+    code.push_str("  var valueB = helperH();\n");
+    code.push_str("  console.log(\"value \" + useC());\n");
+    let mut order = vec![
+        "a.js", "a.js", "c.js", "c.js", "d.js", "d.js", "b.js", "main.js",
+    ];
+    for i in 0..55 {
+        code.push_str(&format!("  var pad{i:02} = {i};\n"));
+        order.push("main.js");
+    }
+    code.push_str("});\n");
+    let (ok, stdout, stderr, files) = emit_and_run(&code, &order);
+    assert!(ok, "the tree crashed at load:\n{stderr}");
+    assert_eq!(stdout, "value 42\n");
+    assert_eq!(files_loading_on_first_use(&files), ["a.js"]);
+}
+
+/// a.js reads c.js at load, so it has to load c.js in its header; c.js
+/// needs b.js only inside a function, and b.js runs a.js's helper at
+/// load. The load of b.js is the one that can wait, and it is c.js's.
+#[test]
+fn a_file_that_must_load_the_next_one_first_passes_the_wait_on() {
+    let mut code = String::from("(function (exports, require, module) {\n");
+    code.push_str("  var helperH = function () { return 40; };\n");
+    code.push_str("  var valueC = 1;\n");
+    code.push_str("  var valueA = valueC + 1;\n");
+    code.push_str("  function useD() { return valueD; }\n");
+    code.push_str("  function useB() { return valueB; }\n");
+    code.push_str("  var valueB = helperH();\n");
+    code.push_str("  var valueD = 0;\n");
+    code.push_str("  console.log(\"value \" + (useB() + valueA + useD()));\n");
+    let mut order = vec![
+        "a.js", "c.js", "a.js", "a.js", "c.js", "b.js", "d.js", "main.js",
+    ];
+    for i in 0..55 {
+        code.push_str(&format!("  var pad{i:02} = {i};\n"));
+        order.push("main.js");
+    }
+    code.push_str("});\n");
+    let (ok, stdout, stderr, files) = emit_and_run(&code, &order);
+    assert!(ok, "the tree crashed at load:\n{stderr}");
+    assert_eq!(stdout, "value 42\n");
+    assert_eq!(files_loading_on_first_use(&files), ["c.js"]);
+}
+
 /// Three files that need each other only inside functions, and a main
 /// file: hex-id.js is first in the entry and requires session.js in its
 /// header, which requires `reader` the same way. `reader` holds

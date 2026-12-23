@@ -542,6 +542,40 @@ fn an_alias_of_import_meta_require_becomes_require_itself() {
 }
 
 #[test]
+fn the_declarators_beside_a_dropped_alias_keep_their_own_input_bytes() {
+    for list in [
+        "x=20,y=30,k=import.meta.require",
+        "k=import.meta.require,x=20,y=30",
+        "x=20,k=import.meta.require,y=30",
+    ] {
+        let chunk = format!("{HEAD}var {list};export{{k as c,x,y}};\n");
+        let entry = layout(&[
+            (
+                "index.js",
+                &format!(
+                    "{HEAD}import{{c as r,x,y}}from\"/$bunfs/root/chunk-r.js\";console.log(r(\"path\").sep,x,y);\n"
+                ),
+            ),
+            ("chunk-r.js", &chunk),
+        ]);
+        let (text, _, map) = link(&entry, &Disk, None).unwrap();
+        assert!(
+            !text.contains("=require;") && !text.contains("=require,"),
+            "{text}"
+        );
+        assert_eq!(run(&text), "/ 20 30\n", "{text}");
+        for value in ["20", "30"] {
+            let at = map.source_of(text.find(value).unwrap() as u32);
+            assert_eq!(
+                at,
+                Some((1, Some(chunk.find(value).unwrap() as u32))),
+                "{value} of {list}: {text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_alias_of_import_meta_require_read_under_a_shadowing_require_stays_a_binding() {
     let entry = layout(&[
         (
@@ -1442,6 +1476,57 @@ fn an_export_table_starts_a_module() {
     );
 }
 
+/// A lazy chunk that imports `X` from the chunk of Bun's helpers, which
+/// the entry loads before anything else.
+fn lazy_chunk_beside_helpers(helpers: &str, body: &str) -> PathBuf {
+    layout(&[
+        (
+            "index.js",
+            &format!(
+                "{HEAD}import{{X as x}}from\"/$bunfs/root/chunk-r.js\";console.log(\"start\",typeof x);\
+                 import(\"/$bunfs/root/chunk-l.js\").then((m)=>m.go());\n"
+            ),
+        ),
+        ("chunk-r.js", &format!("{HEAD}{helpers}export{{X,E}};\n")),
+        (
+            "chunk-l.js",
+            &format!("{HEAD}import{{X,E}}from\"/$bunfs/root/chunk-r.js\";{body}"),
+        ),
+    ])
+}
+
+const REGISTRAR: &str = "var p=Object.defineProperty;\
+     var X=(t,a)=>{for(var n in a)p(t,n,{get:a[n],enumerable:!0})};\
+     var E=(fn,res)=>()=>(fn&&(res=fn(fn=0)),res);";
+
+#[test]
+fn a_table_of_exports_is_filled_at_the_top_level() {
+    // Filling it runs no code of the program, and Bun's single-file
+    // bundles write it there. Bun wrapped the module in its own init: a
+    // table in another init would make two modules of it.
+    let entry = lazy_chunk_beside_helpers(
+        REGISTRAR,
+        "var N={};X(N,{f:()=>f});var i=E(()=>{v=1});var v;\
+         function f(){return v}console.log(\"m2\");\
+         function go(){i();console.log(\"go\",N.f())}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start function\nm2\ngo 1\n");
+    assert!(text.contains("var N={};X(N,{f:()=>f});"), "{text}");
+    assert_eq!(report.module_inits, 1, "{text}");
+}
+
+#[test]
+fn a_table_filled_by_another_function_runs_in_the_init() {
+    let entry = lazy_chunk_beside_helpers(
+        "var X=(t,a)=>{console.log(\"fill\",Object.keys(a).length)};var E=0;",
+        "console.log(\"m1\");var N={};X(N,{f:()=>f});function f(){return N}\
+         function go(){console.log(\"go\",E)}export{go};\n",
+    );
+    let (text, _) = linked(&entry);
+    assert_eq!(run(&text), "start function\nm1\nfill 1\ngo 0\n");
+}
+
 #[test]
 fn a_bun_module_wrapper_ends_a_module() {
     // Bun up to 2.1.247 wraps each module in its own `__esm` init; the
@@ -1455,6 +1540,24 @@ fn a_bun_module_wrapper_ends_a_module() {
     assert_eq!(run(&text), "start\nm1\nm2 1\ngo\n");
     assert_eq!(report.module_inits, 2, "{text}");
     assert_eq!(report.bun_esm_wrappers, 1, "{text}");
+}
+
+#[test]
+fn a_module_bun_wrapped_gets_no_second_init() {
+    // Bun declares a wrapped module's bindings beside its init
+    // (`var a;var i=E(()=>{a=1})`): nothing of it runs in the chunk.
+    let entry = lazy_chunk(
+        "var E=(fn,res)=>()=>(fn&&(res=fn(fn=0)),res);\
+         var a;var i=E(()=>{a=1});var b,c;var j=E(()=>{i();b=a+1});\
+         console.log(\"m3\",(j(),b),c);\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start\nm3 2 undefined\ngo\n");
+    assert_eq!(report.module_inits, 1, "{text}");
+    let inits = init_names(&text);
+    assert_eq!(inits.len(), 1, "{text}");
+    assert!(init_after(&text, &format!("var {}=", inits[0])).starts_with("console.log"));
 }
 
 #[test]
@@ -1686,4 +1789,104 @@ fn modules_stay_apart_when_the_next_build_declares_what_the_prior_assigned() {
     assert_eq!(run(&bundle.text), "start\ngo 2000 tool\n");
     let report = bundle.link.expect("linked");
     assert_eq!(report.module_inits, 2, "{}", bundle.text);
+}
+
+/// The modules one release is cut into, given to the next as its prior.
+fn modules_of(entry: &Path) -> crate::unpack::chunk_link::InputModules {
+    (read_input(entry, &Disk).unwrap().link_map)
+        .expect("linked")
+        .modules
+}
+
+#[test]
+fn modules_that_each_load_one_document_stay_apart_by_the_documents_name() {
+    // Each document was a wrapped module; the next build writes the loads
+    // in a row. One document was edited, so its file has another hash.
+    let docs = [
+        ("alpha-11112222.md", "a"),
+        ("beta-33334444.md", "b"),
+        ("beta-55556666.md", "b2"),
+        ("gamma-77778888.md", "c"),
+    ];
+    let release = |chunk: &str| {
+        let index = format!(
+            "{HEAD}console.log(\"start\");import(\"/$bunfs/root/chunk-m.js\").then((m)=>m.go());\n"
+        );
+        let chunk = format!("{HEAD}{chunk}");
+        let mut files = vec![("index.js", index.as_str()), ("chunk-m.js", &chunk)];
+        files.extend(docs);
+        layout(&files)
+    };
+    let load = |name: &str| format!("r(\"/$bunfs/root/{name}\")");
+    let v1 = release(&format!(
+        "var r=import.meta.require;var E=(f,s)=>()=>(f&&(s=f(f=0)),s);\
+         var a;var i=E(()=>{{a={}}});var b;var j=E(()=>{{b={}}});var c;var k=E(()=>{{c={}}});\
+         function go(){{i();j();k();console.log(a,b,c)}}export{{go}};\n",
+        load(docs[0].0),
+        load(docs[1].0),
+        load(docs[3].0),
+    ));
+    let v2 = release(&format!(
+        "var r=import.meta.require;var a={};var b={};var c={};\
+         function go(){{console.log(a,b,c)}}export{{go}};\n",
+        load(docs[0].0),
+        load(docs[2].0),
+        load(docs[3].0),
+    ));
+    let bundle =
+        crate::unpack::input::read_input_after(&v2, &Disk, Some(&modules_of(&v1))).unwrap();
+    assert_eq!(run(&bundle.text), "start\na b2 c\n");
+    let report = bundle.link.expect("linked");
+    assert_eq!(report.carried_cuts, 2, "{}", bundle.text);
+}
+
+#[test]
+fn a_statement_that_repeats_belongs_to_the_module_between_its_neighbours() {
+    // Two copies of one package: the class is in both, so it names no
+    // module alone. The statements around each copy do.
+    let v1 = lazy_chunk(
+        "var E=(f,r)=>()=>(f&&(r=f(f=0)),r);\
+         var i1=E(()=>{console.log(\"m1\")});\
+         var A;var i2=E(()=>{A=class A extends Error{twin(){}}});\
+         var i3=E(()=>{console.log(\"m3\")});var i4=E(()=>{console.log(\"m4\")});\
+         var B;var i5=E(()=>{B=class B extends Error{twin(){}}});\
+         var i6=E(()=>{console.log(\"m6\")});\
+         i1();i2();i3();i4();i5();i6();function go(){console.log(\"go\")}export{go};\n",
+    );
+    let v2 = lazy_chunk(
+        "console.log(\"m1\");class A extends Error{twin(){}}console.log(\"m3\");\
+         console.log(\"m4\");class B extends Error{twin(){}}console.log(\"m6\");\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let bundle =
+        crate::unpack::input::read_input_after(&v2, &Disk, Some(&modules_of(&v1))).unwrap();
+    assert_eq!(run(&bundle.text), "start\nm1\nm3\nm4\nm6\ngo\n");
+    // Seven modules: the six and the one of `go`.
+    let report = bundle.link.expect("linked");
+    assert_eq!(report.carried_cuts, 6, "{}", bundle.text);
+}
+
+#[test]
+fn the_link_map_says_where_each_written_module_starts() {
+    // The second module runs nothing, so it gets no init: only the map
+    // says that its code is not the third module's.
+    let entry = lazy_chunk(
+        "console.log(\"m1\");import{sep as s}from\"path\";function two(){return s}\
+         import{EOL as e}from\"os\";console.log(\"m3\",e.length);\
+         function go(){console.log(\"go\",two())}export{go};\n",
+    );
+    let bundle = read_input(&entry, &Disk).unwrap();
+    let (text, starts) = (&bundle.text, bundle.link_map.unwrap().module_starts);
+    let module_at = |needle: &str| {
+        let at = text.find(needle).expect("in the text") as u32;
+        starts.partition_point(|s| *s <= at)
+    };
+    let inits = init_names(text);
+    assert_eq!(inits.len(), 2, "{text}");
+    let first = module_at(&format!("var {}=", inits[0]));
+    assert_eq!(module_at("function two"), first + 1, "{text}");
+    assert_eq!(module_at(&format!("var {}=", inits[1])), first + 2);
+    assert_eq!(module_at("function go"), first + 2);
+    assert!(module_at("console.log(\"start\"") != first + 2);
+    assert!(starts.is_sorted());
 }

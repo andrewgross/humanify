@@ -775,6 +775,8 @@ pub fn unpack_bun(
                     .collect(),
                 factories: factory_files,
                 runtime_file: RUNTIME_FILE.to_string(),
+                // The shell holds the linker's map and fills this in.
+                module_starts: Vec::new(),
                 runs: library_discovery
                     .as_ref()
                     .map(|report| {

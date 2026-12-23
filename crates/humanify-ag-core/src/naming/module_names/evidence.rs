@@ -152,7 +152,7 @@ impl<'a, 's> EvidenceSource<'a, 's> {
     fn statements(&self, m: usize, with_init: bool) -> Vec<usize> {
         let module = &self.modules[m];
         module
-            .statements
+            .own_statements
             .iter()
             .copied()
             .filter(|&i| with_init || i != module.init_index)
@@ -430,7 +430,7 @@ impl<'a, 's> EvidenceSource<'a, 's> {
     /// target (`register(ns, { name: () => name })`).
     fn namespace(&self, m: usize) -> Option<String> {
         self.modules[m]
-            .statements
+            .own_statements
             .iter()
             .map(|&i| &self.body[i])
             .find(|s| is_export_registration(s))

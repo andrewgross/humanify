@@ -251,6 +251,9 @@ pub struct LinkMap {
     pub marks: Vec<LinkMark>,
     /// The modules the chunks were cut into.
     pub modules: InputModules,
+    /// Where each written module starts, sorted: every chunk, and every
+    /// later module of a chunk that is written module by module.
+    pub module_starts: Vec<u32>,
 }
 
 /// Where a run records the modules it cut its input into, for the next
@@ -357,6 +360,7 @@ pub fn link(
         runs,
         spans,
         marks,
+        module_starts,
     } = emit::program(&emit::Plan {
         chunks: &chunks,
         order: &order,
@@ -412,6 +416,7 @@ pub fn link(
             spans,
             marks,
             modules: input_modules,
+            module_starts,
         },
     ))
 }

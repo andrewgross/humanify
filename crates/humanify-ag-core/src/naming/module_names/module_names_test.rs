@@ -683,6 +683,7 @@ fn bridged(raw: &str, restored: &[(&str, &str)]) -> (String, EraBridge, Vec<(u32
         runtime_file: "runtime.js".into(),
         restored,
         runs: Vec::new(),
+        module_starts: Vec::new(),
     };
     (formatted.text, bridge, formatted.statement_origins)
 }
@@ -936,6 +937,7 @@ fn era_layout_with_prior(
             body: &body,
             text: source,
             grammar: crate::toolchain::ModuleWrapperGrammar::BunAndEsbuild,
+            module_of: Vec::new(),
         },
         regions,
         &[],
@@ -2141,6 +2143,7 @@ fn era_layout_with_runs(
             body: &body,
             text: source,
             grammar: crate::toolchain::ModuleWrapperGrammar::BunAndEsbuild,
+            module_of: Vec::new(),
         },
         regions,
         runs,

@@ -1650,6 +1650,44 @@ fn the_trail_records_a_run_s_statements_with_their_own_tier() {
 }
 
 #[test]
+fn a_run_of_bare_declarations_alone_stays_with_the_code_that_sets_them() {
+    // The run's rule takes a declaration from its library neighbours; one
+    // that comes with no library code of its own is the module's.
+    let b = body_of(&[
+        ESM,
+        "var table, cursor;",
+        "function fill(rows) { return rows.map((row) => row * 2); }",
+        "var initTable = __esm(() => { for (cursor = 0; cursor < 9; cursor++) table = fill([cursor]); });",
+        "function main() { return initTable(); }",
+    ]);
+    let vendor = "vendor/fflate/module-aaaaaaaa.js".to_string();
+    let alone = assign_with_runs(&b, None, &[(1, vendor.clone())]);
+    assert_eq!(alone.assignment[1], alone.assignment[3]);
+    let with_code = assign_with_runs(&b, None, &[(1, vendor.clone()), (2, vendor.clone())]);
+    assert_eq!(with_code.assignment[1], vendor);
+    assert_eq!(with_code.assignment[2], vendor);
+}
+
+#[test]
+fn a_repeated_bare_declaration_goes_with_the_first() {
+    // Bun writes `var cursor;` once more for every loop that had its own.
+    let b = body_of(&[
+        ESM,
+        "var table, cursor;",
+        "function fill(rows) { return rows.map((row) => row * 2); }",
+        "var cursor;",
+        "function main() { return fill([cursor]); }",
+        "var initTable = __esm(() => { table = main(); });",
+        "console.log(initTable);",
+    ]);
+    let vendor = "vendor/fflate/module-aaaaaaaa.js".to_string();
+    let out = assign_with_runs(&b, None, &[(1, vendor.clone()), (2, vendor.clone())]);
+    assert_eq!(out.assignment[1], vendor);
+    assert_eq!(out.assignment[3], vendor);
+    assert_ne!(out.assignment[4], vendor);
+}
+
+#[test]
 fn a_run_statement_outside_the_bundle_is_refused() {
     let b = mixed(false);
     let err = assign_fossil(
@@ -2526,4 +2564,62 @@ fn a_long_run_in_the_place_of_a_vanished_prior_statement_stays_in_its_file() {
         out.assignment
     );
     assert_eq!(out.new_code.new_files, 0, "{:?}", out.new_code);
+}
+
+#[test]
+fn an_init_does_not_follow_the_code_of_a_module_that_lost_its_init() {
+    let fixture = [
+        "function openFixture(name) { return name + \".json\"; }",
+        "function cleanFixture(text) { return text.trim().toLowerCase(); }",
+        "function storeFixture(name, text) { return [openFixture(name), cleanFixture(text)]; }",
+        "function dropFixture(list, name) { return list.filter((n) => n !== name); }",
+    ];
+    let read = "function readPart(part, size) { return part.slice(0, size); }";
+    let v1 = body_of(
+        &[
+            &[ESM],
+            fixture.as_slice(),
+            &[
+                "var kinds;",
+                "var init_fixture = __esm(() => { kinds = storeFixture(\"a\", \"b\"); });",
+                read,
+                "var limit;",
+                "var init_read = __esm(() => { limit = readPart(\"abc\", 2); });",
+                "console.log(init_read, init_fixture);",
+            ],
+        ]
+        .concat(),
+    );
+    let first = assign(&v1, None);
+    let prior = written_ledger(&v1, &first, &[]);
+    // The next build evaluates `kinds` in place, and the reader's setup
+    // code was edited, so its init has a new name and new code.
+    let v2 = body_of(
+        &[
+            &[ESM],
+            fixture.as_slice(),
+            &[
+                "var kinds = [\"a.json\", \"b\"];",
+                read,
+                "var limit;",
+                "var init_part = __esm(() => { limit = readPart(\"abcd\", 3) + dropFixture([], 1); });",
+                "console.log(init_part);",
+            ],
+        ]
+        .concat(),
+    );
+    let module_of = [0, 1, 1, 1, 1, 1, 2, 2, 2, 3];
+    let second = assign_fossil(
+        &v2.values,
+        &v2.spans,
+        &v2.hashes,
+        Some(&prior),
+        FossilOptions {
+            module_of: &module_of,
+            ..FossilOptions::default()
+        },
+    )
+    .expect("assign");
+    assert_eq!(second.assignment[8], first.assignment[9]);
+    assert_eq!(second.assignment[1], first.assignment[1]);
 }

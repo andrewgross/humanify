@@ -12,9 +12,9 @@
 //!
 //! A module with none of these marks stays joined to the one before it,
 //! unless the previous release's run kept the two apart: a statement
-//! whose code stands once in both releases is cut from the statements
-//! before it when the prior put it in another module than the nearest
-//! such statement before it ([`Carry`]). A start-up call and Bun's own
+//! whose prior module is certain is cut from the statements before it when
+//! the prior put it in another module than the nearest such statement
+//! before it ([`Carry`]). A start-up call and Bun's own
 //! module wrapper are not a module's code: one build writes them, the
 //! next does not. The glue between modules is only
 //! their order in the chunk, so without that, deleting a marked module
@@ -23,7 +23,7 @@
 //! A cut is made only on a mark or a prior's cut: two modules kept as
 //! one cost nothing as long as they stay together, a wrong cut does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::InputModules;
 use super::analyse::{Boundary, Chunk, ModuleHelper, Stmt, StmtKind};
@@ -36,18 +36,19 @@ pub(super) fn record_key(key: &[u8; 32]) -> String {
 
 /// The previous release's modules, read by statement key.
 pub(super) struct Carry {
-    /// The prior module of each key that stands once in the prior and
-    /// once in this input.
-    module_of: BTreeMap<String, usize>,
+    /// The prior modules that hold each key.
+    holders: BTreeMap<String, BTreeSet<usize>>,
+    /// The keys that stand once in the prior and once in this input.
+    once: BTreeSet<String>,
 }
 
 impl Carry {
     /// `prior`'s modules over `chunks`' statements (none without a prior).
     pub(super) fn new(chunks: &[Chunk], prior: Option<&InputModules>) -> Carry {
+        let mut holders: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+        let mut once = BTreeSet::new();
         let Some(prior) = prior else {
-            return Carry {
-                module_of: BTreeMap::new(),
-            };
+            return Carry { holders, once };
         };
         let mut here: BTreeMap<String, usize> = BTreeMap::new();
         for (c, chunk) in chunks.iter().enumerate() {
@@ -55,29 +56,82 @@ impl Carry {
                 *here.entry(record_key(key)).or_default() += 1;
             }
         }
-        let mut seen: BTreeMap<&str, Option<usize>> = BTreeMap::new();
         for (m, keys) in prior.modules.iter().enumerate() {
-            for k in keys {
-                seen.entry(k).and_modify(|e| *e = None).or_insert(Some(m));
+            for k in keys.iter().filter(|k| here.contains_key(*k)) {
+                let first = !holders.contains_key(k);
+                holders.entry(k.clone()).or_default().insert(m);
+                if first && here[k] == 1 {
+                    once.insert(k.clone());
+                } else {
+                    once.remove(k);
+                }
             }
         }
-        let module_of = seen
-            .into_iter()
-            .filter_map(|(k, m)| Some((k.to_string(), m?)))
-            .filter(|(k, _)| here.get(k) == Some(&1))
-            .collect();
-        Carry { module_of }
+        Carry { holders, once }
     }
 
-    /// The one prior module a statement's code was in: that of every key
-    /// of it the prior knows.
-    fn prior_module(&self, code: &[[u8; 32]]) -> Option<usize> {
-        let mut known = code
-            .iter()
-            .filter_map(|k| self.module_of.get(&record_key(k)).copied());
+    /// Per statement of chunk `c`, the prior module its code was in, when
+    /// that is certain. Code that stands once in both releases names its
+    /// module: that of every such key of the statement. Code that repeats
+    /// names several; it was in the one of them that stands, in the
+    /// prior's order, between the modules of the nearest settled
+    /// statements before and after it, when only one does.
+    fn prior_modules(&self, chunks: &[Chunk], c: usize) -> Vec<Option<usize>> {
+        let keys: Vec<Vec<String>> = (chunks[c].stmts.iter())
+            .map(|st| code_of(chunks, c, st).iter().map(record_key).collect())
+            .collect();
+        let mut settled: Vec<Option<usize>> = keys.iter().map(|k| self.by_unique_code(k)).collect();
+        loop {
+            let after = nearest(settled.iter().rev());
+            let mut found = Vec::new();
+            for (i, before) in nearest(settled.iter()).into_iter().enumerate() {
+                if settled[i].is_none()
+                    && let (Some(lo), Some(hi)) = (before, after[settled.len() - 1 - i])
+                    && let Some(m) = self.only_holder_within(&keys[i], lo, hi)
+                {
+                    found.push((i, m));
+                }
+            }
+            if found.is_empty() {
+                return settled;
+            }
+            for (i, m) in found {
+                settled[i] = Some(m);
+            }
+        }
+    }
+
+    fn by_unique_code(&self, keys: &[String]) -> Option<usize> {
+        let mut known = (keys.iter())
+            .filter(|k| self.once.contains(*k))
+            .filter_map(|k| self.holders[k].first().copied());
         let first = known.next()?;
         known.all(|m| m == first).then_some(first)
     }
+
+    /// The one prior module of `lo..=hi` that holds every key of `keys`
+    /// the prior knows.
+    fn only_holder_within(&self, keys: &[String], lo: usize, hi: usize) -> Option<usize> {
+        if lo > hi {
+            return None;
+        }
+        let mut known = keys.iter().filter_map(|k| self.holders.get(k));
+        let first = known.next()?;
+        let rest: Vec<&BTreeSet<usize>> = known.collect();
+        let mut fits = (first.range(lo..=hi)).filter(|m| rest.iter().all(|held| held.contains(m)));
+        let only = fits.next()?;
+        fits.next().is_none().then_some(*only)
+    }
+}
+
+/// Per statement, the nearest settled one's module up to and with it.
+fn nearest<'s>(settled: impl Iterator<Item = &'s Option<usize>>) -> Vec<Option<usize>> {
+    settled
+        .scan(None, |last, now| {
+            *last = now.or(*last);
+            Some(*last)
+        })
+        .collect()
 }
 
 /// The keys of a statement's own code: of the statements inside a module
@@ -172,7 +226,8 @@ fn cut(chunks: &[Chunk], c: usize, carry: &Carry) -> Modules {
     // that the prior knows.
     let mut last_prior: Option<usize> = None;
     let mut carried = 0usize;
-    for st in &chunk.stmts {
+    let priors = carry.prior_modules(chunks, c);
+    for (st, prior) in chunk.stmts.iter().zip(priors) {
         let removed = matches!(st.kind, StmtKind::Removed);
         let marked = code > 0
             && match st.boundary {
@@ -180,7 +235,6 @@ fn cut(chunks: &[Chunk], c: usize, carry: &Carry) -> Modules {
                 Boundary::ExternalImport => !prev_removed && !only_table,
                 Boundary::None => after_wrapper && !removed,
             };
-        let prior = carry.prior_module(code_of(chunks, c, st));
         let kept_apart = code > 0 && matches!((last_prior, prior), (Some(a), Some(b)) if a != b);
         if marked || kept_apart {
             carried += usize::from(!marked);

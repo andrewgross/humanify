@@ -71,6 +71,7 @@ fn split_vector(name: &str, placed: &[(&str, &[&str])]) -> (super::SplitOutcome,
             input_gate: InputGate::TextAtHand,
             library: &[],
             library_statements: &[],
+            module_of: &[],
             app_modules: &[],
         },
     )
@@ -219,6 +220,7 @@ fn bridge_options<'a>(
         input_gate: InputGate::TextAtHand,
         library: &[],
         library_statements: &[],
+        module_of: &[],
         app_modules: &[],
     }
 }
@@ -366,6 +368,7 @@ fn gated_options<'a>(original_bundle: Option<&'a str>) -> SplitOptions<'a, 'a> {
         input_gate: original_bundle.map_or(InputGate::TextAtHand, InputGate::Original),
         library: &[],
         library_statements: &[],
+        module_of: &[],
         app_modules: &[],
     }
 }
@@ -642,6 +645,7 @@ fn a_moved_library_module_lands_at_its_vendor_path() {
         SplitOptions {
             library: &[(1, "vendor/ms/module-1.js".to_string())],
             library_statements: &[],
+            module_of: &[],
             app_modules: &[],
             ..offered_options()
         },
@@ -695,6 +699,7 @@ fn a_non_fossil_bundle_with_a_library_layout_fails_loud() {
         SplitOptions {
             library: &[(1, "vendor/ms/module-1.js".to_string())],
             library_statements: &[],
+            module_of: &[],
             app_modules: &[],
             ..offered_options()
         },
@@ -967,6 +972,7 @@ fn a_run_inside_a_mixed_module_lands_under_vendor_and_the_tree_runs_the_same() {
         &code,
         SplitOptions {
             library_statements: &run,
+            module_of: &[],
             ..offered_options()
         },
     )
@@ -1018,6 +1024,7 @@ fn a_run_with_a_non_fossil_bundle_fails_loud() {
         &code,
         SplitOptions {
             library_statements: &[(1, "vendor/ms/module-0a1b2c3d.js".to_string())],
+            module_of: &[],
             ..offered_options()
         },
     ) {

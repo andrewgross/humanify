@@ -154,6 +154,7 @@ fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
         init_index: *at.last().expect("an init"),
         init_name: "Gq".to_string(),
         statements: at.to_vec(),
+        own_statements: at.to_vec(),
         hashes,
         code: code_of(&at.iter().map(|&s| body[s].as_str()).collect::<Vec<_>>()),
         init_code: init_code_of(&at.iter().map(|&s| body[s].as_str()).collect::<Vec<_>>()),

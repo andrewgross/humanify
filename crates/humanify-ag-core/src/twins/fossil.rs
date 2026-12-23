@@ -26,6 +26,12 @@ pub struct FossilModule {
     pub init_name: String,
     /// Wrapper indexes of the segment, contiguous, init included.
     pub statements: Vec<usize>,
+    /// The statements of the segment that are the init's own module's,
+    /// init included. A module that runs no code has no init, so its
+    /// statements stand in the segment of the next module that has one:
+    /// they are filed there when nothing better is known, and say nothing
+    /// about which module the init's is.
+    pub own_statements: Vec<usize>,
     /// Rename-blind statement hashes of the segment, SORTED: which
     /// statements it holds, the init included.
     pub hashes: Vec<String>,
@@ -38,7 +44,7 @@ pub struct FossilModule {
     pub init_code: String,
     /// Module indexes of leading init calls — the import edges.
     pub imports: Vec<usize>,
-    /// Names the segment declares (post-rename; same-version use only).
+    /// Names its own statements declare (post-rename; same-version use only).
     pub declared: Vec<String>,
     /// The module's ORIGINAL source path, when the bundler kept it —
     /// esbuild's unminified form uses it as the init object's key.
@@ -551,6 +557,17 @@ pub fn extract_fossil_modules(
     body: &[Value],
     hashes: &[String],
 ) -> Result<FossilExtract, FossilMapError> {
+    extract_known_modules(body, hashes, &[])
+}
+
+/// [`extract_fossil_modules`] of a text whose source modules are known:
+/// `module_of` is each statement's, a number of the caller's own (empty:
+/// none is known, and a segment is its init's module).
+pub fn extract_known_modules(
+    body: &[Value],
+    hashes: &[String],
+    module_of: &[usize],
+) -> Result<FossilExtract, FossilMapError> {
     if hashes.len() != body.len() {
         return Err(FossilMapError {
             hashes: hashes.len(),
@@ -570,18 +587,22 @@ pub fn extract_fossil_modules(
     let mut prev: isize = -1;
     for r in &raw {
         let statements: Vec<usize> = ((prev + 1) as usize..=r.index).collect();
-        let declared: Vec<String> = statements
+        let own_statements: Vec<usize> = (statements.iter().copied())
+            .filter(|&i| module_of.get(i) == module_of.get(r.index))
+            .collect();
+        let declared: Vec<String> = own_statements
             .iter()
             .flat_map(|&i| declared_names(&body[i]))
             .collect();
         let mut hashes_of: Vec<String> = statements.iter().map(|&i| hashes[i].clone()).collect();
         hashes_of.sort();
-        let code = module_code(body, &statements, r, hashes);
+        let code = module_code(body, &own_statements, r, hashes);
         let init_code = init_code(r, &code, &hashes[r.index]);
         modules.push(FossilModule {
             init_index: r.index,
             init_name: r.name.clone(),
             statements,
+            own_statements,
             hashes: hashes_of,
             code,
             init_code,

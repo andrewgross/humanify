@@ -102,6 +102,8 @@ pub struct SplitStageInput<'a> {
     /// The names mode's neighbour runs: `(statement index, vendor path)`
     /// from the same layout.
     pub library_statements: &'a [(usize, String)],
+    /// Per statement, its source module, from the same layout.
+    pub module_of: &'a [usize],
 }
 
 /// `loadPriorSplitLedger`: the ledger the shell read (`--split-ledger`
@@ -414,6 +416,7 @@ fn split_before_commit(
             module_wrappers: input.toolchain.module_wrappers.piece,
             library: input.library,
             library_statements: input.library_statements,
+            module_of: input.module_of,
             app_modules: input.app_modules,
         },
     )?;

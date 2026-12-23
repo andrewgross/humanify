@@ -99,6 +99,9 @@ pub struct SplitOptions<'a, 'n> {
     /// per statement the naming stage's layout moved out of a module that
     /// stays. Refused with a non-fossil regime, like `library`.
     pub library_statements: &'a [(usize, String)],
+    /// Per statement, its source module as the naming stage read it from
+    /// the linker's map (empty: none is known).
+    pub module_of: &'a [usize],
     /// The factories the unpack kept in the app as the app's OWN CommonJS
     /// modules (`modules::app_factories`), by RAW name: resolved
     /// against the FRESH text like the capture records, their statements
@@ -373,6 +376,7 @@ pub fn stable_split(
             module_ends,
             library: options.library,
             library_statements: options.library_statements,
+            module_of: options.module_of,
             app_factories: app_factory_statements(
                 options.app_modules,
                 options.vendor_fresh,
