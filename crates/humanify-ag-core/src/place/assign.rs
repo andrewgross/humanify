@@ -3,7 +3,9 @@
 //! seam-clustered fresh grouping ([`cluster`]), and the LLM namer both use
 //! for NEW names ([`namer`]).
 
+mod bundler_helpers;
 pub mod cluster;
+mod cold_files;
 pub mod fossil;
 pub mod fossil_match;
 pub mod namer;

@@ -795,6 +795,28 @@ pub(crate) fn export_registration_target(stmt: &Value) -> Option<&str> {
     ident_name(call.get("arguments")?.as_array()?.first())
 }
 
+/// The registrar an export registration calls, or None for any other
+/// statement.
+pub(crate) fn export_registrar(stmt: &Value) -> Option<&str> {
+    if !is_export_registration(stmt) {
+        return None;
+    }
+    let call = stmt.get("expression").map(unparen_json)?;
+    ident_name(call.get("callee"))
+}
+
+/// The getters of an export registration's table; none for any other
+/// statement.
+pub(crate) fn export_registration_getters(stmt: &Value) -> Vec<&Value> {
+    if !is_export_registration(stmt) {
+        return Vec::new();
+    }
+    let call = stmt.get("expression").map(unparen_json);
+    (call.and_then(|c| c.get("arguments")?.get(1)?.get("properties")?.as_array()))
+        .map(|properties| properties.iter().filter_map(|p| p.get("value")).collect())
+        .unwrap_or_default()
+}
+
 /// An export registration's namespace identifier and the keys of its
 /// table, sorted; `None` for any other statement or a table with a key
 /// that is not a plain name or string.
