@@ -994,7 +994,8 @@ struct PriorPlaces {
 /// Each module's file from the prior, in this order: where its own init
 /// was ([`prior_homes`]); a claimed module's region file; the matched
 /// prior module's file (the match starts from the init pairs, so a prior
-/// module whose init lives on elsewhere is in no tier's pool); the file its
+/// module whose init lives on elsewhere is in no tier's pool); the file the
+/// code its init runs was in ([`kept_init_file`]); the file its
 /// carried statements name ([`kept_prior_file`]). `None` is left for a
 /// fresh name.
 fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
@@ -1031,6 +1032,19 @@ fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
         }
     }
     place_matched(input, &mut out);
+    // An init broken off another stays with the code it runs: its module's
+    // statements have places of their own, that code has only the init's.
+    let run_files = prior_run_files(input.prior_modules);
+    for (i, module) in modules.iter().enumerate() {
+        if out.file_of_module[i].is_none()
+            && let Some(file) = kept_init_file(module, &run_files)
+        {
+            out.used.add(file);
+            out.file_of_module[i] = Some(file.to_string());
+            out.kept_tiers.insert(i, KEPT_BY_CONTENT);
+            out.kept_files += 1;
+        }
+    }
     // A module the matcher left unpaired whose carried statements all
     // lived in ONE prior file keeps that file: upstream split a
     // prior module in two (an init-less group, glued to the next module,
@@ -1799,6 +1813,43 @@ fn layout_is_usable(prior: &StableSplitLedger, prior_modules: &[FossilLedgerModu
     prior_modules
         .iter()
         .all(|m| written.contains(m.file.as_str()))
+}
+
+/// Per piece of code, the files of the inits of the prior modules that
+/// held it, in module order.
+fn prior_run_files(prior_modules: &[FossilLedgerModule]) -> HashMap<&str, Vec<&str>> {
+    let mut files: HashMap<&str, Vec<&str>> = HashMap::new();
+    for m in prior_modules {
+        for run in &m.code {
+            let held = files.entry(run.as_str()).or_default();
+            if !held.contains(&m.file.as_str()) {
+                held.push(&m.file);
+            }
+        }
+    }
+    files
+}
+
+/// The prior app file most of what the module's init runs was in: it held
+/// more than half of all of it, and more than half of what only one file
+/// held. Code of a shape several files hold names none of them.
+fn kept_init_file<'p>(
+    module: &FossilModule,
+    run_files: &HashMap<&'p str, Vec<&'p str>>,
+) -> Option<&'p str> {
+    let held: Vec<&[&'p str]> = (module.init_runs.iter())
+        .map(|run| run_files.get(run.as_str()).map_or(&[][..], Vec::as_slice))
+        .collect();
+    let mut votes: Vec<(&'p str, usize)> = Vec::new();
+    for files in &held {
+        if let [only] = files {
+            bump(&mut votes, only);
+        }
+    }
+    let decided: usize = votes.iter().map(|&(_, n)| n).sum();
+    let (file, _) = *votes.iter().find(|&&(_, n)| n * 2 > decided)?;
+    let in_file = held.iter().filter(|files| files.contains(&file)).count();
+    (in_file * 2 > held.len() && app_module_file(file)).then_some(file)
 }
 
 /// The prior file an unmatched module keeps. Its carried statements (those

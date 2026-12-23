@@ -158,6 +158,7 @@ fn fresh_module(at: &[usize], body: &[String]) -> FossilModule {
         hashes,
         code: code_of(&at.iter().map(|&s| body[s].as_str()).collect::<Vec<_>>()),
         init_code: init_code_of(&at.iter().map(|&s| body[s].as_str()).collect::<Vec<_>>()),
+        init_runs: Vec::new(),
         imports: Vec::new(),
         declared: Vec::new(),
         source_path: None,

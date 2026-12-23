@@ -2859,3 +2859,108 @@ fn new_code_beside_the_helpers_does_not_join_their_file() {
     assert_eq!([&a[0], &a[1]], ["src/bundler-helpers.js"; 2], "{a:?}");
     assert_eq!([&a[2], &a[3]], ["src/paths/cut-piece.js"; 2], "{a:?}");
 }
+
+/// Two functions the prior holds in a file of their own, then the module's
+/// other code and its init. With `split`, upstream gave the two functions
+/// an init that runs `first` of what the one init ran.
+fn one_init_or_two(split: bool) -> Body {
+    let first = "limits = { rows: 40, columns: 120 }; labels = [\"open\", \"closed\", \"held\"];";
+    let rest = "modes = new Set([\"read\", \"write\"]); shapes = { box: \"#\", line: \"-\" };";
+    let (piece, whole) = match split {
+        true => (
+            format!("var init_piece = __esm(() => {{ {first} }});"),
+            format!("var init_chunk = __esm(() => {{ {rest} }});"),
+        ),
+        false => (
+            String::new(),
+            format!("var init_chunk = __esm(() => {{ {first} {rest} }});"),
+        ),
+    };
+    let lines = [
+        ESM,
+        "var limits, labels, modes, shapes;",
+        "function readConfig(path) { return path + \".json\"; }",
+        "function parseConfig(text) { return text.trim().split(\",\"); }",
+        &piece,
+        "function drawBox(width) { return shapes.box.repeat(width); }",
+        "function drawLine(width) { return shapes.line.repeat(width); }",
+        "function canRead(mode) { return modes.has(mode) || mode === \"all\"; }",
+        "function frame(text) { return [drawLine(text.length), text, drawLine(text.length)]; }",
+        "function banner(text) { return frame(text).join(\"\\n\") + drawBox(1); }",
+        &whole,
+        "console.log(init_chunk);",
+    ];
+    body_of(
+        &lines
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>(),
+    )
+}
+
+#[test]
+fn an_init_broken_off_another_stays_where_the_code_it_runs_was() {
+    let v1 = one_init_or_two(false);
+    let first = assign(&v1, None);
+    let own = file_of(&v1, &first, "init_chunk").to_string();
+    let mut prior = written_ledger(&v1, &first, &[]);
+    for (s, name) in [(2, "readConfig"), (3, "parseConfig")] {
+        prior.order[s] = CONFIG.into();
+        (prior.name_to_files).insert(name.into(), vec![CONFIG.into()]);
+    }
+    let v2 = one_init_or_two(true);
+    let out = assign(&v2, Some(&prior));
+    assert_eq!(
+        file_of(&v2, &out, "readConfig"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(
+        file_of(&v2, &out, "init_chunk"),
+        own,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(
+        file_of(&v2, &out, "init_piece"),
+        own,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn an_init_broken_off_another_stays_though_other_files_hold_code_of_the_same_shape() {
+    let v1 = one_init_or_two(false);
+    let first = assign(&v1, None);
+    let own = file_of(&v1, &first, "init_chunk").to_string();
+    let mut prior = written_ledger(&v1, &first, &[]);
+    for (s, name) in [(2, "readConfig"), (3, "parseConfig")] {
+        prior.order[s] = CONFIG.into();
+        (prior.name_to_files).insert(name.into(), vec![CONFIG.into()]);
+    }
+    let v2 = one_init_or_two(true);
+    // One of the two things the new init runs has a shape that a module of
+    // a third file runs too.
+    let modules = prior.fossil_modules.as_mut().expect("modules");
+    let mut other = modules[0].clone();
+    other.file = RENDER.into();
+    other.code = (0..12).map(|k| format!("other{k}")).collect();
+    other.code.push(init_runs_of(&v2, 0)[0].clone());
+    other.tokens = other.code.clone();
+    other.hashes = vec!["other".into()];
+    other.init_code = "other".into();
+    other.declared = vec!["init_other".into()];
+    modules.push(other);
+    prior.order.push(RENDER.into());
+    (prior.hashes.as_mut().expect("hashes")).push("other".into());
+    let out = assign(&v2, Some(&prior));
+    let file = file_of(&v2, &out, "init_piece");
+    assert_eq!(file, own, "{:?}", out.assignment);
+}
+
+fn init_runs_of(b: &Body, module: usize) -> Vec<String> {
+    let extract = crate::twins::fossil::extract_fossil_modules(&b.values, &b.hashes);
+    extract.expect("modules").modules[module].init_runs.clone()
+}
