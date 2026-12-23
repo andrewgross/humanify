@@ -6,7 +6,8 @@
 //! bucket by the statement hash of their declaring statement; within a
 //! bucket, a fresh member takes the prior name whose MASKED usage contexts
 //! (reference lines with the member's own name blanked) it shares most —
-//! only when that strictly beats staying on its own name's counterpart.
+//! only when that strictly beats staying on its own name's counterpart,
+//! whichever bucket the prior's declaration of that name is in.
 //! Greedy by (support desc, fresh index asc, prior index asc) over members
 //! in declaration order: deterministic, so the pass is self-hop stable.
 //!
@@ -66,11 +67,14 @@ fn is_restorable_target(profile: NameProfile, name: &str) -> bool {
             .any(|w| w[0].is_ascii_uppercase() && w[1].is_ascii_lowercase())
 }
 
-/// `assignBucket`. `may_take(fresh name, prior name)` says whether the
-/// fresh member may carry that prior name at all.
-pub fn assign_bucket(
+/// `assignBucket`. `counterpart(name)` is the prior member of that name
+/// in any bucket: a build can declare the same variable alone or beside
+/// others, which is another bucket. `may_take(fresh name, prior name)`
+/// says whether the fresh member may carry that prior name at all.
+pub fn assign_bucket<'p>(
     fresh: &[BucketMember],
     prior: &[BucketMember],
+    counterpart: &dyn Fn(&str) -> Option<&'p BucketMember>,
     is_eligible: &dyn Fn(&str) -> bool,
     may_take: &dyn Fn(&str, &str) -> bool,
     profile: NameProfile,
@@ -89,19 +93,15 @@ pub fn assign_bucket(
             .filter(|c| prior_ctx[pi].contains(*c))
             .count()
     };
-    // `new Map(prior.map((m, i) => [m.name, i]))` — the LAST index wins.
-    let mut prior_index: HashMap<&str, usize> = HashMap::new();
-    for (i, m) in prior.iter().enumerate() {
-        prior_index.insert(m.name.as_str(), i);
-    }
     let mut candidates: Vec<(usize, usize, usize)> = Vec::new();
     for (fi, f) in fresh.iter().enumerate() {
         if !is_eligible(&f.name) {
             continue;
         }
-        let bar = prior_index
-            .get(f.name.as_str())
-            .map_or(0, |&own| support(fi, own));
+        let bar = counterpart(&f.name).map_or(0, |own| {
+            let own: HashSet<&str> = own.contexts.iter().map(String::as_str).collect();
+            fresh_ctx[fi].intersection(&own).count()
+        });
         for (pi, p) in prior.iter().enumerate() {
             if !is_restorable_target(profile, &p.name) || !may_take(&f.name, &p.name) {
                 continue;
@@ -366,6 +366,19 @@ fn plan_bucket_moves(
 ) -> (Vec<PlannedMove>, usize) {
     let mut to_apply = Vec::new();
     let mut buckets = 0;
+    let mut by_prior_name: HashMap<&str, &MemberInfo> = HashMap::new();
+    for m in prior.values().flatten() {
+        // Of two scopes' bindings with one name, the later declaration.
+        by_prior_name
+            .entry(m.member.name.as_str())
+            .and_modify(|held| {
+                if m.decl_start > held.decl_start {
+                    *held = m;
+                }
+            })
+            .or_insert(m);
+    }
+    let counterpart = |n: &str| by_prior_name.get(n).map(|m| &m.member);
     let is_eligible = |n: &str| eligible.is_eligible(n);
     // A lazy-init wrapper takes a prior init name only when its module
     // vouches for it: two empty setup bodies are one bucket, and every
@@ -383,6 +396,7 @@ fn plan_bucket_moves(
         let moves = assign_bucket(
             &by_decl_order(fresh_members),
             &by_decl_order(prior_members),
+            &counterpart,
             &is_eligible,
             &may_take,
             profile,
@@ -611,3 +625,6 @@ pub fn run_family_permute_with(
         moves,
     })
 }
+
+#[cfg(test)]
+mod family_permute_test;
