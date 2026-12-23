@@ -1650,6 +1650,25 @@ fn the_trail_records_a_run_s_statements_with_their_own_tier() {
 }
 
 #[test]
+fn a_run_of_bare_declarations_alone_stays_with_the_code_that_sets_them() {
+    // The run's rule takes a declaration from its library neighbours; one
+    // that comes with no library code of its own is the module's.
+    let b = body_of(&[
+        ESM,
+        "var table, cursor;",
+        "function fill(rows) { return rows.map((row) => row * 2); }",
+        "var initTable = __esm(() => { for (cursor = 0; cursor < 9; cursor++) table = fill([cursor]); });",
+        "function main() { return initTable(); }",
+    ]);
+    let vendor = "vendor/fflate/module-aaaaaaaa.js".to_string();
+    let alone = assign_with_runs(&b, None, &[(1, vendor.clone())]);
+    assert_eq!(alone.assignment[1], alone.assignment[3]);
+    let with_code = assign_with_runs(&b, None, &[(1, vendor.clone()), (2, vendor.clone())]);
+    assert_eq!(with_code.assignment[1], vendor);
+    assert_eq!(with_code.assignment[2], vendor);
+}
+
+#[test]
 fn a_run_statement_outside_the_bundle_is_refused() {
     let b = mixed(false);
     let err = assign_fossil(

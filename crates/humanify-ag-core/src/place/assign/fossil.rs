@@ -1313,7 +1313,8 @@ struct Region<'a> {
 }
 
 /// The run's regions: the placed modules in `library` order, then the
-/// neighbour runs by path.
+/// neighbour runs by path. A run of bare declarations alone is no region:
+/// it holds no library code, and what sets them is elsewhere.
 fn library_regions<'a>(
     extract: &FossilExtract,
     library: &'a [(usize, String)],
@@ -1339,6 +1340,9 @@ fn library_regions<'a>(
         by_path.entry(path.as_str()).or_default().push(*s);
     }
     for (path, mut members) in by_path {
+        if members.iter().all(|&s| is_bare_declaration(&body[s])) {
+            continue;
+        }
         members.sort_unstable();
         regions.push(Region { path, members });
     }
