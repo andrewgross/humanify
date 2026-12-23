@@ -4,7 +4,7 @@
 //! extends E { … }` outside it; `var a, b;` with the values assigned later,
 //! `var a = 1, b = 2;` with them in place. What the binding holds is the
 //! same code either way, so the key is the class, the value or the
-//! function, and never the form around it. A name declared without a
+//! function, whatever form is around it. A name declared without a
 //! value holds nothing.
 
 use serde_json::Value;
