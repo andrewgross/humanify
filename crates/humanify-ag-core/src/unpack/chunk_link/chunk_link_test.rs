@@ -1476,6 +1476,57 @@ fn an_export_table_starts_a_module() {
     );
 }
 
+/// A lazy chunk that imports `X` from the chunk of Bun's helpers, which
+/// the entry loads before anything else.
+fn lazy_chunk_beside_helpers(helpers: &str, body: &str) -> PathBuf {
+    layout(&[
+        (
+            "index.js",
+            &format!(
+                "{HEAD}import{{X as x}}from\"/$bunfs/root/chunk-r.js\";console.log(\"start\",typeof x);\
+                 import(\"/$bunfs/root/chunk-l.js\").then((m)=>m.go());\n"
+            ),
+        ),
+        ("chunk-r.js", &format!("{HEAD}{helpers}export{{X,E}};\n")),
+        (
+            "chunk-l.js",
+            &format!("{HEAD}import{{X,E}}from\"/$bunfs/root/chunk-r.js\";{body}"),
+        ),
+    ])
+}
+
+const REGISTRAR: &str = "var p=Object.defineProperty;\
+     var X=(t,a)=>{for(var n in a)p(t,n,{get:a[n],enumerable:!0})};\
+     var E=(fn,res)=>()=>(fn&&(res=fn(fn=0)),res);";
+
+#[test]
+fn a_table_of_exports_is_filled_at_the_top_level() {
+    // Filling it runs no code of the program, and Bun's single-file
+    // bundles write it there. Bun wrapped the module in its own init: a
+    // table in another init would make two modules of it.
+    let entry = lazy_chunk_beside_helpers(
+        REGISTRAR,
+        "var N={};X(N,{f:()=>f});var i=E(()=>{v=1});var v;\
+         function f(){return v}console.log(\"m2\");\
+         function go(){i();console.log(\"go\",N.f())}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start function\nm2\ngo 1\n");
+    assert!(text.contains("var N={};X(N,{f:()=>f});"), "{text}");
+    assert_eq!(report.module_inits, 1, "{text}");
+}
+
+#[test]
+fn a_table_filled_by_another_function_runs_in_the_init() {
+    let entry = lazy_chunk_beside_helpers(
+        "var X=(t,a)=>{console.log(\"fill\",Object.keys(a).length)};var E=0;",
+        "console.log(\"m1\");var N={};X(N,{f:()=>f});function f(){return N}\
+         function go(){console.log(\"go\",E)}export{go};\n",
+    );
+    let (text, _) = linked(&entry);
+    assert_eq!(run(&text), "start function\nm1\nfill 1\ngo 0\n");
+}
+
 #[test]
 fn a_bun_module_wrapper_ends_a_module() {
     // Bun up to 2.1.247 wraps each module in its own `__esm` init; the

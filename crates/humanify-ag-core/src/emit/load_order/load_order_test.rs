@@ -208,6 +208,16 @@ fn the_export_registrar_writes_its_target_and_is_not_a_barrier() {
 }
 
 #[test]
+fn every_registrar_of_the_bundle_writes_only_its_target() {
+    // A linked program holds the linker's registrar and Bun's own.
+    let src = format!(
+        "var first = (t, a) => {{ for (var n in a) Object.defineProperty(t, n, {{ get: a[n] }}); }};\n\
+         {REGISTRAR}\nvar exportsObj = {{}};\ndefineModuleExports(exportsObj, {{ foo: () => 1 }});"
+    );
+    assert!(!bundle_facts(&src)[3].effects);
+}
+
+#[test]
 fn a_load_time_reader_of_the_registrar_target_stays_after_it() {
     let src = format!(
         "{REGISTRAR}\nvar exportsObj = {{}};\ndefineModuleExports(exportsObj, {{ foo: () => 1 }});\nvar copy = exportsObj.foo;"

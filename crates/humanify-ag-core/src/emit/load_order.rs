@@ -713,8 +713,9 @@ pub fn analyze_load_order(stmts: &[Statement<'_>], opts: &LoadOrderOptions) -> V
 // The export registrar, identified by SHAPE
 // ---------------------------------------------------------------------------
 
-/// The two identifier params of a `(a, b) => …` arrow.
-fn registrar_name(d: &VariableDeclarator<'_>) -> Option<String> {
+/// The name a declarator binds the export registrar to, when its value has
+/// that shape: `(a, b) => { for (var k in b) f(a, k, { get: b[k], … }) }`.
+pub(crate) fn registrar_name(d: &VariableDeclarator<'_>) -> Option<String> {
     let BindingPattern::BindingIdentifier(id) = &d.id else {
         return None;
     };
@@ -817,20 +818,25 @@ fn installs_lazy_getter(descriptor: &Argument<'_>, source: &str, key: &str) -> b
     })
 }
 
-/// `identifyExportRegistrar`: the first top-level declarator with the
-/// registrar's shape.
-pub fn identify_export_registrar(stmts: &[Statement<'_>]) -> Option<String> {
-    stmts.iter().find_map(|s| match s {
-        Statement::VariableDeclaration(decl) => decl.declarations.iter().find_map(registrar_name),
-        _ => None,
-    })
+/// The top-level declarators with the registrar's shape: a linked program
+/// holds the linker's and Bun's own.
+pub fn identify_export_registrars(stmts: &[Statement<'_>]) -> Vec<String> {
+    stmts
+        .iter()
+        .filter_map(|s| match s {
+            Statement::VariableDeclaration(decl) => Some(&decl.declarations),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(registrar_name)
+        .collect()
 }
 
 /// `bundleLoadOrderFacts`: facts for the bundle's statements, admitting the
 /// structurally-verified lazy-init helpers as pure (`lazy_init_helpers`:
 /// the run's module grammar's answer,
 /// `toolchain::ModuleWrapperGrammar::lazy_init_helpers`) and the export
-/// registrar as target-writing. `registrar_exemption_disabled` is the
+/// registrars as target-writing. `registrar_exemption_disabled` is the
 /// `--disable registrar-exemption` kill switch (the pre-049 behaviour).
 pub fn bundle_load_order_facts(
     stmts: &[Statement<'_>],
@@ -841,8 +847,9 @@ pub fn bundle_load_order_facts(
     let mut opts = LoadOrderOptions::default();
     opts.pure_call_names
         .extend(lazy_init_helpers.iter().cloned());
-    if !registrar_exemption_disabled && let Some(reg) = identify_export_registrar(stmts) {
-        opts.target_writing_call_names.insert(reg);
+    if !registrar_exemption_disabled {
+        opts.target_writing_call_names
+            .extend(identify_export_registrars(stmts));
     }
     let inert = Inert {
         scoping: semantic.scoping(),

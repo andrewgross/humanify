@@ -9,7 +9,7 @@ use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
     ArrowFunctionBody, BindingPattern, Class, Declaration, ExportDefaultDeclarationKind,
-    Expression, ImportDeclarationSpecifier, ModuleExportName, Statement,
+    Expression, IdentifierReference, ImportDeclarationSpecifier, ModuleExportName, Statement,
 };
 use oxc_parser::Parser;
 use oxc_semantic::{AstNodes, Scoping, SemanticBuilder, SymbolId};
@@ -127,6 +127,11 @@ pub(super) enum StmtKind {
     DefaultExpr {
         expr: Span,
     },
+    /// `f(ns, {name: () => binding, …})` after `var ns = {}`: a module's
+    /// export table being filled by the top-level binding `f`.
+    ExportTable {
+        filler: SymbolId,
+    },
     /// `nested_decl`: declares a top-level `var` from inside a block.
     Other {
         nested_decl: bool,
@@ -197,6 +202,9 @@ pub(super) struct Chunk {
     /// the index of the statement declaring each: calling one has no
     /// effect (Bun's `__esm` / `__commonJS` shapes).
     pub thunk_factories: BTreeMap<SymbolId, usize>,
+    /// Top-level bindings of the shape of Bun's `__export`, never written:
+    /// a call sets getters on its first argument and runs nothing else.
+    pub export_registrars: BTreeSet<SymbolId>,
     /// The chunk's Bun `__toESM` helper, recognised by shape (the
     /// toolchain's interop piece), when it declares one.
     pub to_esm: Option<SymbolId>,
@@ -296,6 +304,7 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         nested_names: BTreeSet::new(),
         unresolved: BTreeSet::new(),
         thunk_factories: BTreeMap::new(),
+        export_registrars: BTreeSet::new(),
         to_esm: None,
         leading_comments: Vec::new(),
         meta_edits: Vec::new(),
@@ -305,7 +314,13 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
         content_key: [0; 32],
     };
     for (i, st) in program.body.iter().enumerate() {
-        let kind = ctx.statement(st, loader, &mut chunk)?;
+        let filler = (i.checked_sub(1))
+            .and_then(|before| export_table_filler(&program.body[before], Some(st)))
+            .and_then(|f| ctx.top_level(f));
+        let kind = match filler {
+            Some(filler) => StmtKind::ExportTable { filler },
+            None => ctx.statement(st, loader, &mut chunk)?,
+        };
         let boundary = if matches!(st, Statement::ImportDeclaration(_))
             && chunk
                 .imports
@@ -313,7 +328,7 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
                 .is_some_and(|d| matches!(d.spec, Spec::External(_)))
         {
             Boundary::ExternalImport
-        } else if is_export_table(st, program.body.get(i + 1)) {
+        } else if export_table_filler(st, program.body.get(i + 1)).is_some() {
             Boundary::ExportTable
         } else {
             Boundary::None
@@ -340,6 +355,7 @@ pub(super) fn analyse(path: &Path, loader: &mut Loader<'_>) -> Result<Chunk, Lin
             _ => Vec::new(),
         })
         .collect();
+    chunk.export_registrars = export_registrars(&program.body, ctx.scoping);
     chunk.to_esm = to_esm_helper(&text, &program.body, ctx.scoping);
     let shorthand = ctx.walk_nodes(loader, &mut chunk)?;
     ctx.bindings(&mut chunk, &shorthand);
@@ -587,29 +603,36 @@ fn masked_hash(text: &str, masked: &[(Span, &[u8])], (lo, hi): (usize, usize)) -
 }
 
 /// `var ns = {}` (one name, an empty object) whose next statement is
-/// `f(ns, {name: () => …, …})`: Bun's `__export` table of a module.
-fn is_export_table(st: &Statement<'_>, next: Option<&Statement<'_>>) -> bool {
+/// `f(ns, {name: () => …, …})`: Bun's `__export` table of a module. The
+/// `f` it is filled by.
+fn export_table_filler<'b>(
+    st: &Statement<'_>,
+    next: Option<&'b Statement<'_>>,
+) -> Option<&'b IdentifierReference<'b>> {
     let Statement::VariableDeclaration(v) = st else {
-        return false;
+        return None;
     };
     let [d] = v.declarations.as_slice() else {
-        return false;
+        return None;
     };
     let (Some(name), Some(Expression::ObjectExpression(o))) = (d.id.get_identifier_name(), &d.init)
     else {
-        return false;
+        return None;
     };
     if !o.properties.is_empty() {
-        return false;
+        return None;
     }
     let Some(Statement::ExpressionStatement(e)) = next else {
-        return false;
+        return None;
     };
     let Expression::CallExpression(call) = &e.expression else {
-        return false;
+        return None;
+    };
+    let Expression::Identifier(filler) = &call.callee else {
+        return None;
     };
     let [target, table] = call.arguments.as_slice() else {
-        return false;
+        return None;
     };
     let names_ns =
         matches!(target.as_expression(), Some(Expression::Identifier(i)) if i.name == name);
@@ -623,7 +646,7 @@ fn is_export_table(st: &Statement<'_>, next: Option<&Statement<'_>>) -> bool {
         }
         _ => false,
     };
-    names_ns && getters
+    (names_ns && getters).then_some(&**filler)
 }
 
 struct Ctx<'s, 'a> {
@@ -718,6 +741,22 @@ fn module_helper(e: &Expression<'_>) -> Option<ModuleHelper> {
     }
 }
 
+/// The never-written top-level bindings whose value has the shape of
+/// Bun's `__export`.
+fn export_registrars(body: &[Statement<'_>], scoping: &Scoping) -> BTreeSet<SymbolId> {
+    body.iter()
+        .filter_map(|st| match st {
+            Statement::VariableDeclaration(v) => Some(v),
+            _ => None,
+        })
+        .flat_map(|v| v.declarations.iter())
+        .filter(|d| crate::emit::load_order::registrar_name(d).is_some())
+        .filter_map(|d| d.id.get_binding_identifier())
+        .map(|b| b.symbol_id())
+        .filter(|s| !scoping.symbol_is_mutated(*s))
+        .collect()
+}
+
 /// The first never-written top-level binding whose value has Bun's
 /// `__toESM` shape.
 fn to_esm_helper(text: &str, body: &[Statement<'_>], scoping: &Scoping) -> Option<SymbolId> {
@@ -766,8 +805,14 @@ impl Ctx<'_, '_> {
         }
     }
 
-    fn symbol_of_ref(&self, r: &oxc_ast::ast::IdentifierReference<'_>) -> Option<SymbolId> {
+    fn symbol_of_ref(&self, r: &IdentifierReference<'_>) -> Option<SymbolId> {
         self.scoping.get_reference(r.reference_id()).symbol_id()
+    }
+
+    /// The top-level binding `r` names, when it names one.
+    fn top_level(&self, r: &IdentifierReference<'_>) -> Option<SymbolId> {
+        self.symbol_of_ref(r)
+            .filter(|s| self.scoping.symbol_scope_id(*s) == self.root)
     }
 
     /// `h(fn, …)` with `h` a top-level binding and every argument a
@@ -779,12 +824,12 @@ impl Ctx<'_, '_> {
         let Expression::Identifier(callee) = c.callee.without_parentheses() else {
             return None;
         };
-        let sym = self.symbol_of_ref(callee)?;
+        let sym = self.top_level(callee)?;
         let args_are_functions = !c.arguments.is_empty()
             && c.arguments
                 .iter()
                 .all(|a| a.as_expression().is_some_and(is_function_value));
-        (self.scoping.symbol_scope_id(sym) == self.root && args_are_functions).then_some(sym)
+        args_are_functions.then_some(sym)
     }
 
     fn statement(
