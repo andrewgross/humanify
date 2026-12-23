@@ -101,12 +101,6 @@ impl Buf {
     }
 }
 
-fn render(text: &str, range: (usize, usize), edits: &[Edit]) -> String {
-    let mut buf = Buf::default();
-    buf.src(text, range, edits);
-    buf.text
-}
-
 /// The linked program and where each part of it came from.
 pub(super) struct Linked {
     pub text: String,
@@ -250,41 +244,53 @@ fn is_dropped(plan: &Plan<'_>, c: usize, d: &Declarator) -> bool {
             .is_some_and(|s| plan.names.require_aliases.contains(&(c, *s)))
 }
 
-/// A kept `var` statement with dropped `import.meta.require` aliases is
-/// rewritten to its other declarators (or removed when none is left).
-/// Moved statements drop theirs in [`statement`].
+/// Cuts the dropped `import.meta.require` aliases out of the kept `var`
+/// statements that declare them (the whole statement when it declares
+/// nothing else), so the other declarators are still copied from their
+/// own bytes. Moved statements drop theirs in [`statement`].
 fn drop_require_aliases(plan: &Plan<'_>, c: usize, mut edits: Vec<Edit>) -> Vec<Edit> {
     let chunk = &plan.chunks[c];
     for (i, st) in chunk.stmts.iter().enumerate() {
         let StmtKind::Var(ds) = &st.kind else {
             continue;
         };
-        if plan.placement.moved[c][i] || !ds.iter().any(|d| is_dropped(plan, c, d)) {
+        if plan.placement.moved[c][i] {
             continue;
         }
-        let (Some(first), Some(last)) = (ds.first(), ds.last()) else {
-            continue;
-        };
-        let end_of = |d: &Declarator| d.init.map_or(d.pattern.end, |s| s.end) as usize;
-        let kept: Vec<String> = ds
-            .iter()
-            .filter(|d| !is_dropped(plan, c, d))
-            .map(|d| render(&chunk.text, (d.pattern.start as usize, end_of(d)), &edits))
-            .collect();
-        let (lo, hi, text) = if kept.is_empty() {
-            (st.span.start as usize, st.span.end as usize, String::new())
-        } else {
-            (first.pattern.start as usize, end_of(last), kept.join(","))
-        };
-        edits.retain(|e| e.end <= lo || e.start >= hi);
-        edits.push(Edit {
-            start: lo,
-            end: hi,
-            text,
-        });
+        for (start, end) in dropped_ranges(ds, st.span, |d| is_dropped(plan, c, d)) {
+            edits.retain(|e| e.end <= start || e.start >= end);
+            edits.push(Edit {
+                start,
+                end,
+                text: String::new(),
+            });
+        }
     }
     edits.sort();
     edits
+}
+
+/// The bytes to cut from a `var` statement so that its dropped
+/// declarators go: each up to the declarator after it, those behind the
+/// last kept one from that one's end.
+fn dropped_ranges(
+    ds: &[Declarator],
+    whole: oxc_span::Span,
+    dropped: impl Fn(&Declarator) -> bool,
+) -> Vec<(usize, usize)> {
+    let end_of = |d: &Declarator| d.init.map_or(d.pattern.end, |s| s.end) as usize;
+    let Some(last_kept) = ds.iter().rposition(|d| !dropped(d)) else {
+        return vec![(whole.start as usize, whole.end as usize)];
+    };
+    let mut out: Vec<(usize, usize)> = ds[..=last_kept]
+        .windows(2)
+        .filter(|w| dropped(&w[0]))
+        .map(|w| (w[0].pattern.start as usize, w[1].pattern.start as usize))
+        .collect();
+    if last_kept + 1 < ds.len() {
+        out.push((end_of(&ds[last_kept]), end_of(&ds[ds.len() - 1])));
+    }
+    out
 }
 
 /// `import(<chunk>)` → `Promise.resolve().then(() => (init(), ns))`, what

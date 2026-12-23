@@ -542,6 +542,40 @@ fn an_alias_of_import_meta_require_becomes_require_itself() {
 }
 
 #[test]
+fn the_declarators_beside_a_dropped_alias_keep_their_own_input_bytes() {
+    for list in [
+        "x=20,y=30,k=import.meta.require",
+        "k=import.meta.require,x=20,y=30",
+        "x=20,k=import.meta.require,y=30",
+    ] {
+        let chunk = format!("{HEAD}var {list};export{{k as c,x,y}};\n");
+        let entry = layout(&[
+            (
+                "index.js",
+                &format!(
+                    "{HEAD}import{{c as r,x,y}}from\"/$bunfs/root/chunk-r.js\";console.log(r(\"path\").sep,x,y);\n"
+                ),
+            ),
+            ("chunk-r.js", &chunk),
+        ]);
+        let (text, _, map) = link(&entry, &Disk, None).unwrap();
+        assert!(
+            !text.contains("=require;") && !text.contains("=require,"),
+            "{text}"
+        );
+        assert_eq!(run(&text), "/ 20 30\n", "{text}");
+        for value in ["20", "30"] {
+            let at = map.source_of(text.find(value).unwrap() as u32);
+            assert_eq!(
+                at,
+                Some((1, Some(chunk.find(value).unwrap() as u32))),
+                "{value} of {list}: {text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_alias_of_import_meta_require_read_under_a_shadowing_require_stays_a_binding() {
     let entry = layout(&[
         (
