@@ -1492,6 +1492,24 @@ fn a_bun_module_wrapper_ends_a_module() {
 }
 
 #[test]
+fn a_module_bun_wrapped_gets_no_second_init() {
+    // Bun declares a wrapped module's bindings beside its init
+    // (`var a;var i=E(()=>{a=1})`): nothing of it runs in the chunk.
+    let entry = lazy_chunk(
+        "var E=(fn,res)=>()=>(fn&&(res=fn(fn=0)),res);\
+         var a;var i=E(()=>{a=1});var b,c;var j=E(()=>{i();b=a+1});\
+         console.log(\"m3\",(j(),b),c);\
+         function go(){console.log(\"go\")}export{go};\n",
+    );
+    let (text, report) = linked(&entry);
+    assert_eq!(run(&text), "start\nm3 2 undefined\ngo\n");
+    assert_eq!(report.module_inits, 1, "{text}");
+    let inits = init_names(&text);
+    assert_eq!(inits.len(), 1, "{text}");
+    assert!(init_after(&text, &format!("var {}=", inits[0])).starts_with("console.log"));
+}
+
+#[test]
 fn a_chunk_of_one_module_keeps_one_init() {
     let entry = lazy_chunk(
         "console.log(\"m1\");console.log(\"m1 again\");function go(){console.log(\"go\")}export{go};\n",

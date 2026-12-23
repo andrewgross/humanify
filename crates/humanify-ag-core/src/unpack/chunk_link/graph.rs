@@ -187,8 +187,8 @@ pub(super) struct Placement {
 ///
 /// - function declarations (ESM hoists them when the module graph is
 ///   instantiated, before any module body runs);
-/// - a declarator whose value runs no code and reads no binding, and a
-///   class that does the same (`inert`). Bun's own bundler keeps literals
+/// - a declarator with no value (`var x;`), or whose value runs no code
+///   and reads no binding, and a class that does the same (`inert`). Bun's own bundler keeps literals
 ///   and closures at the top level of a lazily wrapped module, as Claude
 ///   Code's single-file bundles up to 2.1.241 did;
 /// - a thunk factory, `var h = (…) => () => …` never written (building a
@@ -259,7 +259,7 @@ fn moves(kind: &StmtKind, stays: &[bool]) -> bool {
 /// Is a lazy chunk's declarator order-free (see [`placement`])? `at` is
 /// its (chunk, statement).
 fn order_free(chunks: &[Chunk], order: &Order, at: (usize, usize), d: &Declarator) -> bool {
-    if d.thunk_factory || d.inert_value {
+    if d.init.is_none() || d.thunk_factory || d.inert_value {
         return true;
     }
     let Some(helper) = d.factory_call else {
