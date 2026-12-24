@@ -805,11 +805,8 @@ pub fn assign_fossil(
         .iter()
         .map(|m| named_module_stem(m, body))
         .unzip();
-    let fresh_tokens: Vec<Vec<String>> = extract
-        .modules
-        .iter()
-        .map(|m| super::tokens::module_tokens(m, body))
-        .collect();
+    let fresh_tokens: Vec<Vec<String>> =
+        crate::par::map_ordered(&extract.modules, |m| super::tokens::module_tokens(m, body));
     let prior_layout = prior.filter(|p| p.hashes_current());
     let prior_files = prior_hash_files(prior_layout, prior_modules);
     // Names are read from the same per-statement layout as the hashes:
