@@ -21,7 +21,7 @@ mod units;
 mod users;
 
 pub use label::{Label, Labeller};
-pub use report::{GROUPS, NOT_ADDING_UP, label_trees, read_input, run};
+pub use report::{GROUPS, NOT_ADDING_UP, Scope, label_trees, read_input, run, run_scope};
 #[cfg(test)]
 pub use tree::layout_of_rows;
 pub use tree::{Origin, Tree};

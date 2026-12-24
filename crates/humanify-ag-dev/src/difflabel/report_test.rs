@@ -151,7 +151,14 @@ fn a_file_changed_beyond_the_limit_is_counted_by_the_plain_diff_and_named() {
         ],
     );
     let trees = (root.join("a"), root.join("b"));
-    let labelled = super::label_trees_with((&trees.0, &trees.1), (&root, &root), 3);
+    let labelled = super::label_scope(
+        (&trees.0, &trees.1),
+        (&root, &root),
+        super::Scope {
+            plain_above: 3,
+            ..super::Scope::WHOLE
+        },
+    );
     std::fs::remove_dir_all(&root).unwrap();
     let labelled = labelled.unwrap();
     assert!(labelled.adds_up, "{}", labelled.report);
@@ -171,4 +178,35 @@ fn a_file_changed_beyond_the_limit_is_counted_by_the_plain_diff_and_named() {
         "{}",
         labelled.report
     );
+}
+
+/// Code only: `.humanify` is in neither count, whatever its files are
+/// called, and the card and the report say so.
+#[test]
+fn a_code_only_card_leaves_the_metadata_out_of_both_counts() {
+    let root = humanify_ag_io::scratch::temp_dir("difflabel-code-only").unwrap();
+    write(&root, &[("index.js", "function a(){}")]);
+    let layout = crate::difflabel::layout_of_rows(&["index.js"], "{}");
+    for (tree, text) in [("a", "one\n"), ("b", "two\n")] {
+        let files = [
+            ("src/m.js", text),
+            (".humanify/m.js", text),
+            (".humanify/humanified.js", text),
+            (".humanify/layout.json", layout.as_str()),
+        ];
+        write(&root.join(tree), &files);
+    }
+    let trees = (root.join("a"), root.join("b"));
+    let label = |scope| {
+        let labelled = super::label_scope((&trees.0, &trees.1), (&root, &root), scope).unwrap();
+        assert!(labelled.adds_up, "{}", labelled.report);
+        labelled
+    };
+    let (whole, code) = (label(super::Scope::WHOLE), label(super::Scope::CODE_ONLY));
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(whole.card["changedLines"], 6);
+    assert!(whole.card.get("leftOut").is_none());
+    assert_eq!(code.card["changedLines"], 2);
+    assert_eq!(code.card["leftOut"], serde_json::json!([".humanify"]));
+    assert!(code.report.contains("!! code only"), "{}", code.report);
 }

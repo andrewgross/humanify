@@ -19,6 +19,7 @@ use super::leg::LabelBin;
 use super::stub::{Settings, State};
 use super::tree_diff::{differing_files, differing_sidecars};
 use super::{Ctx, now_iso, write};
+use crate::difflabel::{Scope, run_scope};
 
 const STATE: &str = "state.json";
 const RECORD: &str = "record.json";
@@ -160,7 +161,7 @@ pub fn save(ctx: &Ctx, bin: &Path, dir: &Path, saved: &Saved) -> Result<(), Stri
 
 /// The checks of a tree against its previous one, side by side: the layout
 /// check's report, and the label report whose card goes to `card`.
-fn check(tree: &Path, saved: &Saved, card: &Path) -> Result<String, String> {
+fn check(tree: &Path, saved: &Saved, card: &Path, scope: Scope) -> Result<String, String> {
     let folder = |p: &Path| p.parent().map(Path::to_path_buf).unwrap_or_default();
     let previous = saved.previous.as_ref();
     let previous_tree = previous.map(Previous::tree).transpose()?;
@@ -169,7 +170,7 @@ fn check(tree: &Path, saved: &Saved, card: &Path) -> Result<String, String> {
             return Ok("no previous tree, so no diff to label\n".to_string());
         };
         let inputs = (folder(&previous.bundle), folder(&saved.bundle));
-        crate::difflabel::run((from, tree), (&inputs.0, &inputs.1), Some(card))
+        run_scope((from, tree), (&inputs.0, &inputs.1), Some(card), scope)
     };
     let (layout, labels) =
         humanify_ag_core::par::join(|| crate::layoutcheck::run(tree, previous_tree), label);
@@ -186,10 +187,9 @@ fn check(tree: &Path, saved: &Saved, card: &Path) -> Result<String, String> {
 /// (`<out>/labels.json`).
 pub fn run(
     ctx: &Ctx,
-    bin: &Path,
-    dir: &Path,
-    out: &Path,
+    (bin, dir, out): (&Path, &Path, &Path),
     disable: &[String],
+    scope: Scope,
 ) -> Result<(), String> {
     let _claim = super::claim::claim_folder(out, "replay run")?;
     let saved = Saved::read(dir)?;
@@ -198,7 +198,7 @@ pub fn run(
     let state = dir.join(STATE);
     launch(ctx, bin, out, &saved, Some(State::From(&state)), disable)?;
     let started = Instant::now();
-    let report = check(&out.join("tree"), &saved, &out.join("labels.json"))?;
+    let report = check(&out.join("tree"), &saved, &out.join("labels.json"), scope)?;
     ctx.say(report);
     ctx.say(format!(
         "layout check and labels: {:.1}s",
@@ -211,9 +211,7 @@ pub fn run(
 /// (`<out>/full`) write the same files, byte for byte.
 pub fn prove(
     ctx: &Ctx,
-    bin: &Path,
-    dir: &Path,
-    out: &Path,
+    (bin, dir, out): (&Path, &Path, &Path),
     disable: &[String],
 ) -> Result<(), String> {
     let _claim = super::claim::claim_folder(out, "replay prove")?;

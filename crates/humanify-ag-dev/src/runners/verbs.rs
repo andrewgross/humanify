@@ -8,6 +8,7 @@ use crate::json::js::JsValue;
 
 use super::Ctx;
 use crate::committed::eval::{Pairs, pairs};
+use crate::difflabel::Scope;
 use crate::launch::OWN_PACKAGES;
 use crate::settings::{Parsed, run_config};
 
@@ -146,17 +147,21 @@ pub fn replay_save(ctx: &Ctx, parsed: &Parsed) -> u8 {
     }
 }
 
-type ReplayVerb = fn(&Ctx, &Path, &Path, &Path, &[String]) -> Result<(), String>;
+type ReplayVerb = fn(&Ctx, (&Path, &Path, &Path), &[String], Scope) -> Result<(), String>;
 
-/// `replay run|prove <bin> <dir> <out>`.
-pub fn replay(ctx: &Ctx, parsed: &Parsed, verb: &str, run: ReplayVerb) -> u8 {
+/// `<verb> <bin> <dir> <out>` over a saved run.
+fn replay(ctx: &Ctx, parsed: &Parsed, verb: &str, run: ReplayVerb) -> u8 {
     let [bin, dir, out] = parsed.positionals.as_slice() else {
         return refuse(ctx, verb, &format!("usage: {verb} <bin> <dir> <out>"));
     };
     let at = |p: &String| ctx.absolute(p);
+    let scope = match parsed.settings.flag_on("replay.code_only") {
+        true => Scope::CODE_ONLY,
+        false => Scope::WHOLE,
+    };
     let sets = parsed.settings.list("run.pipeline_set").unwrap_or_default();
     let done = super::replay::switches_off(&sets)
-        .and_then(|off| run(ctx, &at(bin), &at(dir), &at(out), &off));
+        .and_then(|off| run(ctx, (&at(bin), &at(dir), &at(out)), &off, scope));
     match done {
         Ok(()) => 0,
         Err(e) => {
@@ -164,6 +169,16 @@ pub fn replay(ctx: &Ctx, parsed: &Parsed, verb: &str, run: ReplayVerb) -> u8 {
             1
         }
     }
+}
+
+pub fn replay_run(ctx: &Ctx, parsed: &Parsed) -> u8 {
+    replay(ctx, parsed, "replay run", super::replay::run)
+}
+
+pub fn replay_prove(ctx: &Ctx, parsed: &Parsed) -> u8 {
+    replay(ctx, parsed, "replay prove", |ctx, paths, off, _| {
+        super::replay::prove(ctx, paths, off)
+    })
 }
 
 pub fn index_build(ctx: &Ctx, parsed: &Parsed) -> u8 {

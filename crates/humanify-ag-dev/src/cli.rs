@@ -226,24 +226,17 @@ const VERBS: &[Verb] = &[
     },
     Verb {
         words: &["replay", "run"],
-        usage: "replay run <bin> <dir> <out> [--pipeline-set switches.disable=a,b]",
+        usage: "replay run <bin> <dir> <out> [--code-only] [--pipeline-set switches.disable=a,b]",
         proves: "what a change to placement, emission or the finish does to the saved run's tree: the split, emit and finish run from the saved state, then the layout check and the labels against the previous tree; the binary refuses a state whose input, previous tree, settings or code before the split are not its own",
         cannot_prove: "anything about the linker, vendor paths, library matching, function matching or naming: they do not run (`run stub` runs them)",
-        settings: &["run.pipeline_set"],
+        settings: &["run.pipeline_set", "replay.code_only"],
         footprint: Footprint {
             memory: "unmeasured (under one pipeline run)",
             llm: "none (the stub)",
             time: "about 1.5 min on a Claude Code hop",
             writes: "<out> (claimed while it runs)",
         },
-        run: |_, parsed| {
-            code(runners::verbs::replay(
-                &live(),
-                parsed,
-                "replay run",
-                runners::replay::run,
-            ))
-        },
+        run: |_, parsed| code(runners::verbs::replay_run(&live(), parsed)),
     },
     Verb {
         words: &["replay", "prove"],
@@ -257,14 +250,7 @@ const VERBS: &[Verb] = &[
             time: "one replay and one full stub run",
             writes: "<out> (claimed while it runs)",
         },
-        run: |_, parsed| {
-            code(runners::verbs::replay(
-                &live(),
-                parsed,
-                "replay prove",
-                runners::replay::prove,
-            ))
-        },
+        run: |_, parsed| code(runners::verbs::replay_prove(&live(), parsed)),
     },
     Verb {
         words: &["library", "score"],

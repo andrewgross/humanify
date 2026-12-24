@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use super::leg::LabelBin;
 use super::replay::{Saved, prove, run, save, switches_off};
 use super::score::Naming;
+use crate::difflabel::Scope;
 use crate::runners::recording_test::{Rec, write_exec};
 
 /// A binary that saves a state when told to and writes `src/a.js`: `full`
@@ -58,7 +59,7 @@ fn a_replay_is_proven_only_when_every_byte_is_the_full_runs() {
         std::fs::read_to_string(dir.join("state.json")).unwrap(),
         "state\n"
     );
-    prove(&ctx, &same, &dir, &out, &[]).unwrap();
+    prove(&ctx, (&same, &dir, &out), &[]).unwrap();
     let said = ctx.transcript();
     assert!(said.contains("PROVEN: the replay's 1 files"), "{said}");
     assert!(
@@ -66,7 +67,7 @@ fn a_replay_is_proven_only_when_every_byte_is_the_full_runs() {
         "{said}"
     );
     let other = binary(&rec, "other", "x", "y", 0);
-    let refused = prove(&ctx, &other, &dir, &out, &[]).unwrap_err();
+    let refused = prove(&ctx, (&other, &dir, &out), &[]).unwrap_err();
     assert!(refused.contains("1 file(s) differ"), "{refused}");
     assert!(refused.contains("a.js"), "{refused}");
 }
@@ -82,7 +83,13 @@ fn a_failed_save_leaves_nothing_to_replay() {
     let bad = binary(&rec, "bad", "x", "x", 1);
     let failed = save(&ctx, &bad, &dir, &saved(&rec)).unwrap_err();
     assert!(failed.contains("exit code 1"), "{failed}");
-    let refused = run(&ctx, &good, &dir, &rec.root.join("out"), &[]).unwrap_err();
+    let refused = run(
+        &ctx,
+        (&good, &dir, &rec.root.join("out")),
+        &[],
+        Scope::WHOLE,
+    )
+    .unwrap_err();
     assert!(refused.contains("record.json"), "{refused}");
 }
 
@@ -95,7 +102,7 @@ fn a_replayed_tree_the_layout_check_refuses_is_an_error() {
     let dir = rec.root.join("saved");
     let bin = binary(&rec, "bin", "x", "x", 0);
     save(&ctx, &bin, &dir, &saved(&rec)).unwrap();
-    assert!(run(&ctx, &bin, &dir, &rec.root.join("out"), &[]).is_err());
+    assert!(run(&ctx, (&bin, &dir, &rec.root.join("out")), &[], Scope::WHOLE).is_err());
     let said = ctx.transcript();
     assert!(said.contains("NOT run, so not tested"), "{said}");
     assert!(said.contains("replay: "), "{said}");
