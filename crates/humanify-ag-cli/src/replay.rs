@@ -71,8 +71,8 @@ fn prior_hash(prior: &PriorTree) -> String {
     hash_of(texts.into_iter().map(str::as_bytes).chain(files))
 }
 
-/// The settings that reach the stages before the split. Where files are
-/// read and written, how the model is reached and what is reported do not.
+/// The settings that reach the stages before the split: all but where files
+/// are read and written, how the model is reached and what is reported.
 fn settings(config: &Config) -> Value {
     let llm = &config.llm;
     let switches: Vec<&str> = config

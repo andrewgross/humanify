@@ -11,7 +11,7 @@ use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
 /// trail's `priorFile`, the keep-module step and the keep-statement step
 /// share it. It reads the prior's per-statement layout (`hashes` +
 /// `order`, the files the statements were actually written to).
-/// A ledger without that layout, or whose layout never wrote a file one
+/// A ledger without that layout, or whose layout lacks a file one
 /// of its modules names (the split always writes a module's init to the
 /// module's file, so only a hand-edited ledger reads so), falls back to
 /// its modules' files.

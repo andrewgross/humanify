@@ -1,5 +1,5 @@
 //! A saved state reads back as it was, only for the run it belongs to, and
-//! the list of replayed modules is what the skipped code never names.
+//! no skipped code names a module on the replayed list.
 // io: test code reads this crate's sources and writes scratch files; it is not the pipeline
 #![allow(clippy::disallowed_methods)]
 
@@ -139,8 +139,8 @@ fn a_state_of_another_run_is_refused_with_the_reason() {
     std::fs::remove_file(&at).unwrap();
 }
 
-/// A switch of the replayed stages may differ, one of the skipped stages
-/// may not; where the run writes and what it reports do not matter.
+/// A state belongs to the switches of the skipped stages, not to those of
+/// the replayed ones, nor to where the run writes and what it reports.
 #[test]
 fn only_settings_of_the_skipped_stages_belong_to_a_state() {
     let me = identity("");

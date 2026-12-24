@@ -262,7 +262,7 @@ pub fn program_edits(
 /// Source spans' coordinates in the text a list of edits renders to
 /// ([`program_edits`] over the era's source): every edit that ends at or
 /// before a position shifts it by its length delta — an identifier's edit
-/// never crosses a span boundary. Used by the names mode to carry the
+/// lies in one span or outside all of them. Used by the names mode to carry the
 /// placed modules' spans (era coordinates) into the generated text, where
 /// the passes that re-parse (the prior-diff reconcile) build their own
 /// coordinate systems.

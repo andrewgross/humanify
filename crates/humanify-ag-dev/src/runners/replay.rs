@@ -6,8 +6,8 @@
 //! byte.
 //!
 //! The binary refuses a state its own code before the split did not write
-//! (`humanify_ag_cli::replay`), so a stale state is never a silent wrong
-//! answer. A change to the linker, vendor paths, matching or naming needs
+//! (`humanify_ag_cli::replay`), so a stale state is an error.
+//! A change to the linker, vendor paths, matching or naming needs
 //! `run stub`.
 
 use std::path::{Path, PathBuf};
