@@ -279,7 +279,7 @@ eval) has OOM-killed a rebase before. A failed rebase (or any failed pair)
 fails the run: `eval score` never falls back, names every failed pair in a
 closing `!! eval score FAILED` verdict and exits 1; a missing input for a
 selected pair is refused before anything builds.
-`eval score` already runs its six pairs in five parallel lanes
+`eval score` already runs its nine pairs in five parallel lanes
 (`--parallel-pairs`, default 5) with ONE rebase at a time
 (`--parallel-rebases`, default 1): a rebase at 472 requests in flight
 saturates the 4-replica LLM server, and five at once made the run slower in
@@ -364,7 +364,7 @@ permits. The summary judges both, and says "not judged" when a leg ran on a
 cache or on another version.
 
 ```bash
-cargo dev eval score <label>    # the six pairs, cold (~95 min names mode, parallel lanes)
+cargo dev eval score <label>    # the nine pairs, cold; the four code-split pairs take most of the time (--pairs picks some)
 ```
 
 The summary prints, before the group table, the run-health banner (exit
