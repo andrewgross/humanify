@@ -20,6 +20,7 @@ pub mod leg;
 pub mod library;
 pub mod neutrality;
 pub mod records;
+pub mod replay;
 pub mod score;
 pub mod scoring;
 pub mod stub;
@@ -290,6 +291,9 @@ mod walk_test;
 #[cfg(test)]
 mod index_test;
 
+#[cfg(test)]
+#[path = "replay_test.rs"]
+mod replay_test;
 #[cfg(test)]
 mod stub_test;
 

@@ -27,7 +27,17 @@ fn stub_once(
     out: &Path,
     index: Option<&str>,
 ) -> Result<i32, String> {
-    let r = super::stub::run(ctx, bin, bundle, out, None, index, &[]);
+    let r = super::stub::run(
+        ctx,
+        bin,
+        bundle,
+        out,
+        None,
+        &super::stub::Settings {
+            names_index: index,
+            ..Default::default()
+        },
+    );
     let line = match &r {
         Ok(code) => format!("{}: exit {code}\n", out.display()),
         Err(e) => format!("{e}\n"),

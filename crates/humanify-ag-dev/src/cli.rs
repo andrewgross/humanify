@@ -211,6 +211,62 @@ const VERBS: &[Verb] = &[
         run: |_, parsed| code(runners::verbs::stub(&live(), parsed)),
     },
     Verb {
+        words: &["replay", "save"],
+        usage: "replay save <bin> <bundle> <dir> [<prior.js> <prior-bundle>] [--library-index D]",
+        proves: "nothing by itself: one full stub run in <dir>/full, with the state after the naming kept in <dir>/state.json for `replay run`",
+        cannot_prove: "anything about LLM naming quality",
+        settings: &["eval.library_index"],
+        footprint: Footprint {
+            memory: "one pipeline run (a Claude Code bundle: about 27 GB)",
+            llm: "none (the stub)",
+            time: "one full stub run (a Claude Code hop: 5 to 8 min)",
+            writes: "<dir> (claimed while it runs); the state is about 250 MB",
+        },
+        run: |_, parsed| code(runners::verbs::replay_save(&live(), parsed)),
+    },
+    Verb {
+        words: &["replay", "run"],
+        usage: "replay run <bin> <dir> <out> [--pipeline-set switches.disable=a,b]",
+        proves: "what a change to placement, emission or the finish does to the saved run's tree: the split, emit and finish run from the saved state, then the layout check and the labels against the previous tree; the binary refuses a state whose input, previous tree, settings or code before the split are not its own",
+        cannot_prove: "anything about the linker, vendor paths, library matching, function matching or naming: they do not run (`run stub` runs them)",
+        settings: &["run.pipeline_set"],
+        footprint: Footprint {
+            memory: "unmeasured (under one pipeline run)",
+            llm: "none (the stub)",
+            time: "about 1.5 min on a Claude Code hop",
+            writes: "<out> (claimed while it runs)",
+        },
+        run: |_, parsed| {
+            code(runners::verbs::replay(
+                &live(),
+                parsed,
+                "replay run",
+                runners::replay::run,
+            ))
+        },
+    },
+    Verb {
+        words: &["replay", "prove"],
+        usage: "replay prove <bin> <dir> <out> [--pipeline-set switches.disable=a,b]",
+        proves: "that <bin>'s replay of the saved state writes its own full run's tree, byte for byte",
+        cannot_prove: "that the tree is right; anything about another bundle",
+        settings: &["run.pipeline_set"],
+        footprint: Footprint {
+            memory: "one pipeline run (a Claude Code bundle: about 27 GB)",
+            llm: "none (the stub)",
+            time: "one replay and one full stub run",
+            writes: "<out> (claimed while it runs)",
+        },
+        run: |_, parsed| {
+            code(runners::verbs::replay(
+                &live(),
+                parsed,
+                "replay prove",
+                runners::replay::prove,
+            ))
+        },
+    },
+    Verb {
         words: &["library", "score"],
         usage: "library score <label> --index <dir> --rule agreement|structural [--commit REF] [--jobs N] [--cpus LIST] [--corpus NAME] [--sets a,b] [--force-mixed] [--pipeline-set library.<key>=value]...",
         proves: "precision / recall / F0.5 of library naming on a frozen corpus, and that no app code was claimed",

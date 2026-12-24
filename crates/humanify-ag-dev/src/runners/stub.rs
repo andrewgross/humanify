@@ -25,23 +25,65 @@ use super::{Ctx, remove, text, write};
 /// One stub run on the biggest bundle (minutes; no LLM wait).
 const STUB_RUN_DEADLINE: Duration = Duration::from_secs(4 * 3600);
 
+/// The state after the naming (`split.save_state`, `split.from_state`): a
+/// run saves it, or starts from it.
+#[derive(Clone, Copy, Debug)]
+pub enum State<'a> {
+    Save(&'a Path),
+    From(&'a Path),
+}
+
+/// What a stub run hands the binary beyond the bundle and the prior.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Settings<'a> {
+    pub names_index: Option<&'a str>,
+    pub own_packages: &'a [String],
+    pub state: Option<State<'a>>,
+    /// The pipeline switches turned off.
+    pub disable: &'a [String],
+}
+
+fn quoted(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|p| format!("\"{p}\"")).collect();
+    format!("[{}]", quoted.join(", "))
+}
+
 /// The run's `--config` file (no retries,
 /// split on, the log and diagnostics files, and in names mode the index
-/// with the structural rule).
-pub fn config_text(out: &Path, names_index: Option<&str>, own_packages: &[String]) -> String {
+/// with the structural rule). A run from a saved state names nothing, so
+/// it writes no diagnostics.
+pub fn config_text(out: &Path, settings: &Settings<'_>) -> String {
+    let Settings {
+        names_index,
+        own_packages,
+        state,
+        disable,
+    } = *settings;
     let o = text(out);
+    let state_line = match state {
+        Some(State::Save(at)) => format!("save_state = \"{}\"\n", text(at)),
+        Some(State::From(at)) => format!("from_state = \"{}\"\n", text(at)),
+        None => String::new(),
+    };
     let mut t = format!(
-        "[llm]\nretries = 0\n[split]\nenabled = true\n[diagnostics]\nlog_file = \"{o}/run.log\"\ndiagnostics_file = \"{o}/diag.json\"\nstats_json = \"{o}/stats.json\"\n"
+        "[llm]\nretries = 0\n[split]\nenabled = true\n{state_line}[diagnostics]\nlog_file = \"{o}/run.log\"\n"
     );
+    if !matches!(state, Some(State::From(_))) {
+        t.push_str(&format!(
+            "diagnostics_file = \"{o}/diag.json\"\nstats_json = \"{o}/stats.json\"\n"
+        ));
+    }
     if let Some(index) = names_index {
         t.push_str(&format!(
             "[library]\nmatching = \"names\"\nindex = \"{index}\"\n"
         ));
         if !own_packages.is_empty() {
-            let quoted: Vec<String> = own_packages.iter().map(|p| format!("\"{p}\"")).collect();
-            t.push_str(&format!("own_packages = [{}]\n", quoted.join(", ")));
+            t.push_str(&format!("own_packages = {}\n", quoted(own_packages)));
         }
         t.push_str("[library.lookup]\nagreement = false\n");
+    }
+    if !disable.is_empty() {
+        t.push_str(&format!("[switches]\ndisable = {}\n", quoted(disable)));
     }
     t
 }
@@ -54,13 +96,12 @@ pub fn run(
     bundle: &Path,
     out: &Path,
     prior: Option<&Path>,
-    names_index: Option<&str>,
-    own_packages: &[String],
+    settings: &Settings<'_>,
 ) -> Result<i32, String> {
     remove(out);
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let toml = out.join("run.toml");
-    write(&toml, &config_text(out, names_index, own_packages))?;
+    write(&toml, &config_text(out, settings))?;
     let stub = StubServer::answering(renamed);
     let mut args: Vec<String> = vec![
         text(bundle),
