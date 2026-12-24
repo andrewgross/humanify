@@ -162,14 +162,14 @@ pub fn prior_module_inits(ledger: &StableSplitLedger) -> Vec<PriorModuleInit> {
 
 /// Statement hash to the one file the prior split wrote it to (`None`:
 /// several files), as the split reads its prior
-/// (`place::assign::fossil::prior_hash_files`). Empty for a ledger of
+/// (`place::prior_statements::prior_hash_files`). Empty for a ledger of
 /// another hash era.
 pub fn prior_statement_files(ledger: &StableSplitLedger) -> HashMap<String, Option<String>> {
     if !ledger.hashes_current() {
         return HashMap::new();
     }
     let modules = ledger.fossil_modules.as_deref().unwrap_or(&[]);
-    crate::place::assign::fossil::prior_hash_files(Some(ledger), modules)
+    crate::place::prior_statements::prior_hash_files(Some(ledger), modules)
         .into_iter()
         .map(|(hash, file)| (hash.to_string(), file.map(str::to_string)))
         .collect()
@@ -762,7 +762,7 @@ pub fn prior_declared_names(ledger: &StableSplitLedger) -> PriorDeclared {
     if !ledger.hashes_current() {
         return PriorDeclared::new();
     }
-    crate::place::assign::fossil::prior_name_hashes(Some(ledger))
+    crate::place::prior_statements::prior_name_hashes(Some(ledger))
         .into_iter()
         .filter_map(|(name, hash)| {
             let [file] = ledger.name_to_files.get(name)?.as_slice() else {

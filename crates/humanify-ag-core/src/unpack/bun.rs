@@ -267,6 +267,7 @@ impl Default for BunUnpackOptions<'_> {
 }
 
 /// Where the unpacked files' bytes sit in the text the adapter read.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct UnpackOrigins {
     /// Runtime-file offsets back to that text.
     pub runtime: EditMap,
@@ -728,7 +729,7 @@ pub fn unpack_bun(
         entries.push(ManifestEntry {
             file_name: rel_path,
             name: module_plan.naming.name.clone(),
-            name_source: module_plan.naming.name_origin.as_str(),
+            name_source: module_plan.naming.name_origin.as_str().into(),
             structural_hash: module_plan.naming.structural_hash.clone(),
             runtime_identifier: module_plan.identifier.clone(),
             // The module's original source path, when the bundler kept it
@@ -810,7 +811,8 @@ pub fn unpack_bun(
         adapter: options
             .adapter
             .vendor_record_stamp()
-            .ok_or(BunError::Refused("this adapter writes no vendor record"))?,
+            .ok_or(BunError::Refused("this adapter writes no vendor record"))?
+            .into(),
         hash_version: MATCH_KEY.version,
         runtime_file,
         legal_comments: {
@@ -1644,6 +1646,7 @@ pub fn slice_with_edits(
 /// ascending, end descending, an edit inside a consumed range dropped),
 /// with the byte delta each accumulates. A statement's raw span maps to
 /// its span in the runtime text the naming stage formats.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct EditMap {
     /// (start, end, replacement length) per applied edit, start order.
     applied: Vec<(usize, usize, usize)>,

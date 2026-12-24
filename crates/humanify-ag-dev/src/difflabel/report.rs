@@ -10,7 +10,8 @@ use serde_json::json;
 
 use super::kept::{ChangedLine, refine};
 use super::{InputFile, Label, Labeller, Tree, Truth};
-use crate::runners::tree_diff::{DIAGNOSTIC_ONLY, changed_lines_in_trees_apart};
+use crate::runners::tree_diff::{DIAGNOSTIC_ONLY, LINE_DIFF_FLAGS, changed_lines_in_trees_apart};
+use humanify_ag_core::place::layout::METADATA_DIR;
 
 const SURFACES: [&str; 4] = ["src", "vendor", "metadata", "other"];
 const EXAMPLES_PER_LABEL: usize = 20;
@@ -96,43 +97,89 @@ type Changed<'a> = (u32, bool, &'a str, u32);
 struct Diffed<'a> {
     /// Hunks numbered over the whole diff.
     lines: Vec<Changed<'a>>,
-    /// The files the plain diff counted.
-    plain: Vec<&'a str>,
     /// Files that are not text, not compared.
     not_text: u64,
 }
 
-/// The paths of both trees that the diff counts.
-fn counted_paths<'a>(from: &'a Tree, to: &'a Tree) -> BTreeSet<&'a str> {
-    let paths = from.paths().chain(to.paths());
-    paths.filter(|p| counted(p)).collect()
+/// What a run labels.
+#[derive(Clone, Copy, Debug)]
+pub struct Scope {
+    /// A file pair that may differ by more lines is counted by the plain
+    /// diff.
+    plain_above: u64,
+    /// Leave the `.humanify` folder out of both counts. Its lines also bear
+    /// on the labels of a few others, so such a card compares only with
+    /// another one.
+    code_only: bool,
 }
 
-/// Every changed line. A file pair that may differ by more than
-/// `plain_above` lines is counted by the plain diff.
-fn changed<'a>(from: &'a Tree, to: &'a Tree, plain_above: u64) -> Result<Diffed<'a>, String> {
+impl Scope {
+    pub const WHOLE: Scope = Scope {
+        plain_above: super::linediff::PLAIN_ABOVE,
+        code_only: false,
+    };
+    pub const CODE_ONLY: Scope = Scope {
+        code_only: true,
+        ..Scope::WHOLE
+    };
+}
+
+/// The paths of both trees that the diff counts.
+fn counted_paths<'a>(from: &'a Tree, to: &'a Tree, scope: Scope) -> Vec<&'a str> {
+    let paths = from.paths().chain(to.paths());
+    let in_scope = |p: &&str| counted(p) && !(scope.code_only && surface(p) == "metadata");
+    let paths: BTreeSet<&str> = paths.filter(in_scope).collect();
+    paths.into_iter().collect()
+}
+
+/// The files the plain diff counts: the two versions may differ by more
+/// than `plain_above` lines.
+fn plain_files<'a>(from: &Tree, to: &Tree, paths: &[&'a str], plain_above: u64) -> Vec<&'a str> {
+    let too_far = |path: &&str| match (from.text(path), to.text(path)) {
+        (Some(a), Some(b)) => a != b && super::linediff::flags(a, b, plain_above).is_none(),
+        _ => false,
+    };
+    let plain = humanify_ag_core::par::map_ordered(paths, too_far);
+    let paths = paths.iter().zip(plain);
+    paths.filter(|(_, plain)| *plain).map(|(p, _)| *p).collect()
+}
+
+/// The hunks of one path; None when a side is not text.
+fn hunks_of(from: &Tree, to: &Tree, path: &str, plain: bool) -> Result<Option<Vec<Hunk>>, String> {
+    let (a, b) = (from.text(path), to.text(path));
+    if (from.has(path) && a.is_none()) || (to.has(path) && b.is_none()) {
+        return Ok(None);
+    }
+    let (Some(a), Some(b)) = (a, b) else {
+        return Ok(Some(vec![(
+            (1..=from.line_count(path).unwrap_or(0)).collect(),
+            (1..=to.line_count(path).unwrap_or(0)).collect(),
+        )]));
+    };
+    if a == b {
+        return Ok(Some(Vec::new()));
+    }
+    let flags = if plain { &[] } else { LINE_DIFF_FLAGS };
+    let diff = humanify_ag_io::diff::normal_diff(a, b, flags);
+    hunks(&diff.map_err(|e| format!("{path}: {e}"))?).map(Some)
+}
+
+/// Every changed line, the files in `plain` by the plain diff.
+fn changed<'a>(
+    from: &Tree,
+    to: &Tree,
+    paths: &[&'a str],
+    plain: &[&str],
+) -> Result<Diffed<'a>, String> {
+    let of_paths = humanify_ag_core::par::map_ordered(paths, |path| {
+        hunks_of(from, to, path, plain.contains(path))
+    });
     let mut out = Diffed::default();
     let mut hunk = 0;
-    for path in counted_paths(from, to) {
-        let (a, b) = (from.text(path), to.text(path));
-        if (from.has(path) && a.is_none()) || (to.has(path) && b.is_none()) {
+    for (&path, of_file) in paths.iter().zip(of_paths) {
+        let Some(of_file) = of_file? else {
             out.not_text += 1;
             continue;
-        }
-        let of_file = match (a, b) {
-            (Some(a), Some(b)) if a == b => continue,
-            (Some(a), Some(b)) => {
-                let flags = super::linediff::flags(a, b, plain_above);
-                if flags.is_none() {
-                    out.plain.push(path);
-                }
-                let diff = humanify_ag_io::diff::normal_diff(a, b, flags.unwrap_or(&[]));
-                hunks(&diff.map_err(|e| format!("{path}: {e}"))?)?
-            }
-            _ => vec![(
-                (1..=from.line_count(path).unwrap_or(0)).collect(),
-                (1..=to.line_count(path).unwrap_or(0)).collect(),
-            )],
         };
         for (lines_from, lines_to) in of_file {
             let lines = &mut out.lines;
@@ -148,8 +195,9 @@ fn changed<'a>(from: &'a Tree, to: &'a Tree, plain_above: u64) -> Result<Diffed<
 /// the diff that gave its hunks.
 fn diff_total(
     trees: (&Path, &Path),
-    paths: &BTreeSet<&str>,
+    paths: &[&str],
     plain: &[&str],
+    scope: Scope,
 ) -> Result<u64, String> {
     let name = |path: &str| -> String { path.rsplit('/').next().unwrap_or(path).to_string() };
     let names: BTreeSet<String> = plain.iter().map(|p| name(p)).collect();
@@ -158,7 +206,12 @@ fn diff_total(
         .filter(|p| names.contains(&name(p)))
         .map(|p| (*p, plain.contains(p)))
         .collect();
-    changed_lines_in_trees_apart(trees.0, trees.1, &apart)
+    let left_out: &[&str] = if scope.code_only {
+        &[METADATA_DIR]
+    } else {
+        &[]
+    };
+    changed_lines_in_trees_apart(trees.0, trees.1, &apart, left_out)
 }
 
 #[derive(Default)]
@@ -295,37 +348,29 @@ pub struct Labelled {
 
 /// Label every changed line between two trees.
 pub fn label_trees(trees: (&Path, &Path), inputs: (&Path, &Path)) -> Result<Labelled, String> {
-    label_trees_with(trees, inputs, super::linediff::PLAIN_ABOVE)
+    label_scope(trees, inputs, Scope::WHOLE)
 }
 
-/// [`label_trees`] with the changed lines above which a file is counted
-/// by the plain diff.
-fn label_trees_with(
-    trees: (&Path, &Path),
-    inputs: (&Path, &Path),
-    plain_above: u64,
-) -> Result<Labelled, String> {
-    let started = Instant::now();
-    let (from, to) = humanify_ag_core::par::join(|| Tree::read(trees.0), || Tree::read(trees.1));
-    let (from, to) = (from?, to?);
-    let truth = Truth::compare(
-        read_input(inputs.0, from.inputs())?,
-        read_input(inputs.1, to.inputs())?,
-    );
-    let read_seconds = started.elapsed().as_secs_f64();
+/// A label for every changed line: the counts, one row per line, and how
+/// many files are not text.
+fn label_changed(
+    truth: &Truth,
+    (from, to): (&Tree, &Tree),
+    paths: &[&str],
+    plain: &[&str],
+) -> Result<(Tally, String, u64), String> {
     let mut tally = Tally::default();
     let mut lines = String::new();
     let Diffed {
         lines: changed,
-        plain,
         not_text,
-    } = changed(&from, &to, plain_above)?;
+    } = changed(from, to, paths, plain)?;
     let held = changed
         .iter()
         .map(|(_, to_side, path, line)| (*to_side, *path, *line));
-    let labeller = Labeller::new(&truth, &from, &to).charging(held);
+    let labeller = Labeller::new(truth, from, to).charging(held);
     let text = |to_side: bool, path: &str, line: u32| -> &str {
-        let tree = if to_side { &to } else { &from };
+        let tree = if to_side { to } else { from };
         tree.line(path, line).unwrap_or("")
     };
     let mut labelled: Vec<ChangedLine<'_>> = changed
@@ -340,15 +385,42 @@ fn label_trees_with(
         })
         .collect();
     refine(&mut labelled);
-    super::users::refine(&from, &to, &mut labelled);
+    super::users::refine(from, to, &mut labelled);
     for ((_, to_side, path, line), row) in changed.iter().zip(&labelled) {
         let side = if *to_side { '+' } else { '-' };
         let name = row.label.describe().0;
         lines.push_str(&format!("{side}\t{path}\t{line}\t{name}\n"));
         tally.add(row.label, *to_side, path, *line, row.text);
     }
+    Ok((tally, lines, not_text))
+}
+
+/// [`label_trees`] over a scope.
+fn label_scope(
+    trees: (&Path, &Path),
+    inputs: (&Path, &Path),
+    scope: Scope,
+) -> Result<Labelled, String> {
+    let plain_above = scope.plain_above;
+    let started = Instant::now();
+    let (from, to) = humanify_ag_core::par::join(|| Tree::read(trees.0), || Tree::read(trees.1));
+    let (from, to) = (from?, to?);
+    let truth = Truth::compare(
+        read_input(inputs.0, from.inputs())?,
+        read_input(inputs.1, to.inputs())?,
+    );
+    let read_seconds = started.elapsed().as_secs_f64();
+    let paths = counted_paths(&from, &to, scope);
+    let plain = plain_files(&from, &to, &paths, plain_above);
+    // The two halves of the check that the labels add up: each runs its
+    // own diffs.
+    let (labels, diff_total) = humanify_ag_core::par::join(
+        || label_changed(&truth, (&from, &to), &paths, &plain),
+        || diff_total(trees, &paths, &plain, scope),
+    );
+    let (tally, lines, not_text) = labels?;
+    let diff_total = diff_total?;
     let label_seconds = started.elapsed().as_secs_f64() - read_seconds;
-    let diff_total = diff_total(trees, &counted_paths(&from, &to), &plain)?;
     let (paired, files_from, files_to) = truth.file_counts();
     let mut report = format!(
         "diff label: {} -> {}\nchanged lines: {} (diff -rN counts {diff_total})\n\
@@ -369,9 +441,18 @@ fn label_trees_with(
             plain.join(", ")
         );
     }
+    if scope.code_only {
+        report.push_str(
+            "!! code only: .humanify is left out of every count; compare this card only with \
+             another code-only card\n\n",
+        );
+    }
     report.push_str(&table(&tally));
     let mut card = as_json(&tally, diff_total, &truth);
     card["lineDiff"] = line_diff_json(plain_above, &plain);
+    if scope.code_only {
+        card["leftOut"] = json!([METADATA_DIR]);
+    }
     Ok(Labelled {
         report,
         card,
@@ -388,7 +469,17 @@ pub fn run(
     inputs: (&Path, &Path),
     out: Option<&Path>,
 ) -> Result<String, String> {
-    let labelled = label_trees(trees, inputs)?;
+    run_scope(trees, inputs, out, Scope::WHOLE)
+}
+
+/// [`run`] over a scope.
+pub fn run_scope(
+    trees: (&Path, &Path),
+    inputs: (&Path, &Path),
+    out: Option<&Path>,
+    scope: Scope,
+) -> Result<String, String> {
+    let labelled = label_scope(trees, inputs, scope)?;
     if let Some(out) = out {
         std::fs::write(out, format!("{:#}\n", labelled.card))
             .map_err(|e| format!("{}: {e}", out.display()))?;

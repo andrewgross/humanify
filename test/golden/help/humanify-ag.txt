@@ -164,6 +164,14 @@ Split [split]:
           Emit the byte-exact review tree instead of the runnable module graph (needs enabled).
           [default: off; --no-split-pure turns it off] [config: split.pure]
 
+      --split-save-state <path>
+          Save what the split starts from (the state after the naming) to this file, for from_state.
+          [unset: not written] [config: split.save_state]
+
+      --split-from-state <path>
+          Start at the split from a state save_state wrote, to test placement, emission and finish changes. The stages before it do not run; a state of another input, prior, setting or version of their code is refused.
+          [unset: the whole pipeline runs] [config: split.from_state]
+
 Switches [switches]:
       --switches-disable <a,b,...>
           Ablation: pass switches to turn OFF (unknown names are refused, listing the valid set).

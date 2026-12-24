@@ -14,9 +14,10 @@
 //! any `humanify_ag_model::llm::NameProvider`. Without a namer the pass is
 //! skipped.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use humanify_ag_model::llm::{BatchRenameRequest, LlmCall, NameProvider};
 
@@ -401,7 +402,7 @@ impl FileNameChooser {
 
 /// One written manifest entry. The serialized field order is the
 /// declaration order; `None` fields are omitted.
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ManifestEntry {
     /// Path of the extracted factory file, relative to the output root
     /// (`vendor/<name>.js`).
@@ -413,7 +414,7 @@ pub struct ManifestEntry {
     /// manifest's label, so an unchanged library's entry is byte-identical
     /// across hops.
     #[serde(rename = "nameSource")]
-    pub name_source: &'static str,
+    pub name_source: Cow<'static, str>,
     /// Structural hash — stable across builds. The cross-version join key.
     /// (The bundle's obfuscated factory variable is DELIBERATELY absent:
     /// Bun rerolls the token every build — a persisted field measured
@@ -458,19 +459,19 @@ pub struct ManifestEntry {
 /// and the finish rewrites the read to `require(<owner file>).<accessor>` —
 /// a LIVE getter read, so the reference stays the binding the bundle had,
 /// lazily required like the original `(init(), ns)` was.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ManifestCapture {
     pub name: String,
 }
 
 /// The manifest (`BunModulesManifest`).
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct BunModulesManifest {
     /// The stamp of the adapter that wrote the record
     /// (`UnpackAdapter::vendor_record_stamp`: "bun" or "esbuild") — the
     /// finish re-links only records a registered vendor-record adapter
     /// wrote.
-    pub adapter: &'static str,
+    pub adapter: Cow<'static, str>,
     /// Which function wrote the `structuralHash` bytes
     /// (`hash::forms::MATCH_KEY`'s version). A prior stamped with another
     /// version is re-keyed by content, not joined by hash; a prior with no
@@ -484,7 +485,11 @@ pub struct BunModulesManifest {
     /// `package/file` they are keyed with (esbuild's end-of-file block)
     /// — a minified build's are not attributable to a module,
     /// so they are recorded here. Absent when none.
-    #[serde(rename = "legalComments", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "legalComments",
+        skip_serializing_if = "Vec::is_empty",
+        default
+    )]
     pub legal_comments: Vec<String>,
     /// One entry per extracted CJS factory file.
     pub factories: Vec<ManifestEntry>,

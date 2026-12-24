@@ -132,6 +132,12 @@
 # Emit the byte-exact review tree instead of the runnable module graph (needs enabled).
 # flag: --split-pure
 # pure = false
+# Save what the split starts from (the state after the naming) to this file, for from_state.
+# flag: --split-save-state
+# save_state =   (unset: not written)
+# Start at the split from a state save_state wrote, to test placement, emission and finish changes. The stages before it do not run; a state of another input, prior, setting or version of their code is refused.
+# flag: --split-from-state
+# from_state =   (unset: the whole pipeline runs)
 
 [switches]
 # Ablation: pass switches to turn OFF (unknown names are refused, listing the valid set).

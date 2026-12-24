@@ -460,6 +460,10 @@ pub struct Unpack {
 pub struct Split {
     pub enabled: bool,
     pub pure: bool,
+    /// Where to save the state the split starts from (`crate::replay`).
+    pub save_state: Option<String>,
+    /// The saved state to start the split from.
+    pub from_state: Option<String>,
 }
 
 /// What the run reports, and where.
@@ -550,6 +554,33 @@ fn library_violations(r: &Resolved) -> Vec<String> {
     out
 }
 
+/// The rules of a saved state (`crate::replay`): a replayed run has no
+/// naming to report on, and a state is saved by a full run.
+fn replay_violations(r: &Resolved) -> Vec<String> {
+    let given = |k: &&str| r.text(k).is_some();
+    let mut out = Vec::new();
+    for key in ["split.save_state", "split.from_state"] {
+        if given(&key) && !r.flag_on("split.enabled") {
+            out.push(format!("{key} requires split.enabled"));
+        }
+    }
+    if given(&"split.from_state") {
+        let not_written = [
+            "split.save_state",
+            "diagnostics.diagnostics_file",
+            "diagnostics.stats_json",
+            "diagnostics.dump_artifacts",
+            "diagnostics.dump_asks",
+        ];
+        for key in not_written.iter().filter(|k| given(k)) {
+            out.push(format!(
+                "{key} given with split.from_state: the naming it reports on does not run"
+            ));
+        }
+    }
+    out
+}
+
 /// The rules between settings, after each value is accepted on its own:
 /// one message per violation.
 pub fn cross_key_violations(r: &Resolved) -> Vec<String> {
@@ -558,6 +589,7 @@ pub fn cross_key_violations(r: &Resolved) -> Vec<String> {
     if r.flag_on("split.pure") && !split {
         out.push("split.pure requires split.enabled".to_string());
     }
+    out.extend(replay_violations(r));
     let context = r
         .int("llm.context_tokens")
         .unwrap_or(DEFAULT_CONTEXT_TOKENS);
@@ -632,6 +664,8 @@ impl Config {
             split: Split {
                 enabled: r.flag_on("split.enabled"),
                 pure: r.flag_on("split.pure"),
+                save_state: r.text("split.save_state"),
+                from_state: r.text("split.from_state"),
             },
             switches: switches.expect("checked above"),
             diagnostics: Diagnostics {

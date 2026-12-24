@@ -109,6 +109,39 @@ pub fn js_assign<V>(entries: &mut Vec<(String, V)>, key: String, value: V) {
     entries.insert(pos, (key, value));
 }
 
+/// Builds a record as repeated [`js_assign`] does, with an index over the
+/// keys so that a large record is read in linear time.
+struct RecordBuilder<V> {
+    entries: Vec<(String, V)>,
+    slot_of: std::collections::HashMap<String, usize>,
+    /// An array-index key moved entries: the index no longer holds.
+    shifted: bool,
+}
+
+impl<V> RecordBuilder<V> {
+    fn new() -> Self {
+        RecordBuilder {
+            entries: Vec::new(),
+            slot_of: std::collections::HashMap::new(),
+            shifted: false,
+        }
+    }
+
+    fn assign(&mut self, key: String, value: V) {
+        self.shifted |= array_index(&key).is_some();
+        if self.shifted {
+            return js_assign(&mut self.entries, key, value);
+        }
+        match self.slot_of.get(&key) {
+            Some(&slot) => self.entries[slot].1 = value,
+            None => {
+                self.slot_of.insert(key.clone(), self.entries.len());
+                self.entries.push((key, value));
+            }
+        }
+    }
+}
+
 /// A JSON object in JS record order: read with [`js_assign`] per entry (so
 /// `JSON.parse`'s order and duplicate-key rule), written in entry order.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,11 +155,11 @@ impl<V> Default for JsRecord<V> {
 
 impl<V> FromIterator<(String, V)> for JsRecord<V> {
     fn from_iter<I: IntoIterator<Item = (String, V)>>(iter: I) -> Self {
-        let mut entries = Vec::new();
+        let mut record = RecordBuilder::new();
         for (k, v) in iter {
-            js_assign(&mut entries, k, v);
+            record.assign(k, v);
         }
-        JsRecord(entries)
+        JsRecord(record.entries)
     }
 }
 
@@ -160,11 +193,11 @@ impl<'de, V: Deserialize<'de>> Deserialize<'de> for JsRecord<V> {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
-                let mut entries = Vec::new();
+                let mut record = RecordBuilder::new();
                 while let Some((k, v)) = map.next_entry::<String, V>()? {
-                    js_assign(&mut entries, k, v);
+                    record.assign(k, v);
                 }
-                Ok(JsRecord(entries))
+                Ok(JsRecord(record.entries))
             }
         }
         deserializer.deserialize_map(Visitor(std::marker::PhantomData))

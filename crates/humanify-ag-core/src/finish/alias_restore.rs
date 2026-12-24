@@ -41,7 +41,7 @@ use super::reconcile::{
     rewrite_renamed_text,
 };
 use super::relink::parse_or_err;
-use super::vendor_inherit::file_signature;
+use super::vendor_inherit::{SignedText, file_signature};
 
 #[cfg(test)]
 mod alias_restore_test;
@@ -233,7 +233,7 @@ struct NamedSide {
     ledger_path: PathBuf,
     ledger: SplitLedger,
     bundle_path: PathBuf,
-    bundle: String,
+    bundle: SignedText,
     layout: crate::toolchain::BundleLayout,
 }
 
@@ -243,12 +243,18 @@ impl NamedSide {
     // default: a tree without a readable ledger and bundle is one where
     // no binding may make way
     #[allow(clippy::disallowed_methods)]
-    fn of(tree: &OutputTree, layout: crate::toolchain::BundleLayout) -> Option<NamedSide> {
+    fn of(
+        tree: &OutputTree,
+        layout: crate::toolchain::BundleLayout,
+        signed: Option<&SignedText>,
+    ) -> Option<NamedSide> {
         let ledger_path = tree.root().join(METADATA_DIR).join("split-ledger.json");
         let bundle_path = tree.root().join(METADATA_DIR).join("humanified.js");
         let ledger = serde_json::from_str(&tree.read_lossy(&ledger_path).ok()?).ok()?;
+        let text = tree.read_lossy(&bundle_path).ok()?;
+        let signed = signed.filter(|s| s.text() == text).cloned();
         Some(NamedSide {
-            bundle: tree.read_lossy(&bundle_path).ok()?,
+            bundle: signed.unwrap_or_else(|| SignedText::new(text)),
             ledger_path,
             ledger,
             bundle_path,
@@ -260,7 +266,7 @@ impl NamedSide {
     /// bundle with the others carried (None: nothing to carry).
     // default: a bundle that fails to parse takes no rename
     #[allow(clippy::disallowed_methods)]
-    fn carry(&self, renames: &[PostSplitRename]) -> (BTreeSet<String>, Option<String>) {
+    fn carry(&self, renames: &[PostSplitRename]) -> (BTreeSet<String>, Option<SignedText>) {
         let all = || renames.iter().map(|r| r.file.clone()).collect();
         match carry_renames_into_bundle(&self.bundle, &self.ledger, renames, self.layout) {
             Err(_) => (all(), None),
@@ -301,20 +307,22 @@ impl AliasesRestored {
 /// is renamed in the bundle and the ledger as well; a file whose
 /// binding the bundle refuses is done again with nothing making way.
 /// `pieces`: per file that holds a startup function in pieces, its
-/// written statements.
+/// written statements. `signed`: the bundle as the previous step wrote it,
+/// used when the tree still holds that text.
 pub fn restore_import_aliases(
     tree: &mut OutputTree,
     files: &[&str],
     prior: &PriorFiles,
     (never_rename, profile): (NeverRename, NameProfile),
-    layout: crate::toolchain::BundleLayout,
+    (layout, signed): (crate::toolchain::BundleLayout, Option<&SignedText>),
     pieces: &HashMap<String, Vec<WrittenStatement>>,
 ) -> Result<AliasesRestored, FileError> {
     let eligible = Eligibility::new(never_rename);
     let files = split_js_files(files);
-    let mut named = NamedSide::of(tree, layout);
+    let mut named = NamedSide::of(tree, layout, signed);
+    let ledger = named.as_ref().map(|side| &side.ledger);
     let written = |file: &str| {
-        let ledger = &named.as_ref()?.ledger;
+        let ledger = ledger?;
         Some(Written {
             ledger_statements: ledger.order.iter().filter(|f| *f == file).count(),
             pieces: pieces.get(file).map(Vec::as_slice),
@@ -372,7 +380,7 @@ pub fn restore_import_aliases(
         done.made_way += work.made_way.len();
     }
     if let (Some(side), Some(code)) = (named, carried) {
-        tree.put(side.bundle_path, code);
+        tree.put(side.bundle_path, code.text());
         tree.put(side.ledger_path, side.ledger.to_json());
     }
     Ok(done)

@@ -8,6 +8,7 @@ use crate::json::js::JsValue;
 
 use super::Ctx;
 use crate::committed::eval::{Pairs, pairs};
+use crate::difflabel::Scope;
 use crate::launch::OWN_PACKAGES;
 use crate::settings::{Parsed, run_config};
 
@@ -103,12 +104,81 @@ pub fn stub(ctx: &Ctx, parsed: &Parsed) -> u8 {
         Path::new(bundle),
         Path::new(out),
         prior.as_deref(),
-        naming.index.as_deref(),
-        &naming.own_packages,
+        &super::stub::Settings {
+            names_index: naming.index.as_deref(),
+            own_packages: &naming.own_packages,
+            ..Default::default()
+        },
     ) {
         Ok(code) => u8::try_from(code).unwrap_or(1),
         Err(e) => refuse(ctx, "run stub", &e),
     }
+}
+
+/// `replay save <bin> <bundle> <dir> [<prior.js> <prior-bundle>]`.
+pub fn replay_save(ctx: &Ctx, parsed: &Parsed) -> u8 {
+    let Ok(pairs) = load_pairs(ctx) else { return 2 };
+    let at = |p: &String| ctx.absolute(p);
+    let (bin, bundle, dir, previous) = match parsed.positionals.as_slice() {
+        [b, i, d] => (at(b), at(i), at(d), None),
+        [b, i, d, named, bundle] => {
+            let previous = super::replay::Previous {
+                named: at(named),
+                bundle: at(bundle),
+            };
+            (at(b), at(i), at(d), Some(previous))
+        }
+        _ => {
+            let usage = "usage: replay save <bin> <bundle> <dir> [<prior.js> <prior-bundle>]";
+            return refuse(ctx, "replay save", usage);
+        }
+    };
+    let index = parsed.settings.text("eval.library_index");
+    let index = index.map(|p| ctx.absolute(&p));
+    let saved = super::score::naming_mode_of(&[], index.as_deref(), &pairs).and_then(|naming| {
+        let described = super::bin::describe(&bin)?;
+        let run = (bundle, previous);
+        let saved = super::replay::Saved::of(run, &naming, &described);
+        super::replay::save(ctx, &bin, &dir, &saved)
+    });
+    match saved {
+        Ok(()) => 0,
+        Err(e) => refuse(ctx, "replay save", &e),
+    }
+}
+
+type ReplayVerb = fn(&Ctx, (&Path, &Path, &Path), &[String], Scope) -> Result<(), String>;
+
+/// `<verb> <bin> <dir> <out>` over a saved run.
+fn replay(ctx: &Ctx, parsed: &Parsed, verb: &str, run: ReplayVerb) -> u8 {
+    let [bin, dir, out] = parsed.positionals.as_slice() else {
+        return refuse(ctx, verb, &format!("usage: {verb} <bin> <dir> <out>"));
+    };
+    let at = |p: &String| ctx.absolute(p);
+    let scope = match parsed.settings.flag_on("replay.code_only") {
+        true => Scope::CODE_ONLY,
+        false => Scope::WHOLE,
+    };
+    let sets = parsed.settings.list("run.pipeline_set").unwrap_or_default();
+    let done = super::replay::switches_off(&sets)
+        .and_then(|off| run(ctx, (&at(bin), &at(dir), &at(out)), &off, scope));
+    match done {
+        Ok(()) => 0,
+        Err(e) => {
+            ctx.say(format!("{verb}: {e}"));
+            1
+        }
+    }
+}
+
+pub fn replay_run(ctx: &Ctx, parsed: &Parsed) -> u8 {
+    replay(ctx, parsed, "replay run", super::replay::run)
+}
+
+pub fn replay_prove(ctx: &Ctx, parsed: &Parsed) -> u8 {
+    replay(ctx, parsed, "replay prove", |ctx, paths, off, _| {
+        super::replay::prove(ctx, paths, off)
+    })
 }
 
 pub fn index_build(ctx: &Ctx, parsed: &Parsed) -> u8 {

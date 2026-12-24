@@ -150,7 +150,7 @@ fn reconcile_and_carry_match_the_ts() {
 
     let bundle = fx["bundle"].as_str().unwrap();
     let carry = carry_renames_into_bundle(
-        bundle,
+        &signed(bundle),
         &ledger,
         &result.renames,
         crate::toolchain::BundleLayout::SingleWrapperFunction,
@@ -161,7 +161,7 @@ fn reconcile_and_carry_match_the_ts() {
     // every rename whose export key is not stuck, so the two agree.
     let recorded = fx["carry"]["code"].as_str().unwrap();
     assert_eq!(
-        carry.code.as_deref(),
+        carry.text(),
         Some(recorded.replace("alphaNew", "alpha").as_str())
     );
     assert_eq!(
@@ -519,7 +519,7 @@ fn a_rename_chain_carries_the_binding_the_tree_renamed() {
     // X is the only `Rb`; Y is the FIRST of the fresh `value`s.
     assert_eq!(locators, vec![Some((0, 0)), Some((0, 0))]);
     let carry = carry_renames_into_bundle(
-        &bundle,
+        &signed(&bundle),
         &ledger,
         &result.renames,
         crate::toolchain::BundleLayout::SingleWrapperFunction,
@@ -527,7 +527,7 @@ fn a_rename_chain_carries_the_binding_the_tree_renamed() {
     .unwrap();
     assert_eq!(carry.carried, 2);
     assert_eq!(
-        carry.code.as_deref(),
+        carry.text(),
         Some(format!("(function () {{\n{}\n}})();\n", indent(prior)).as_str())
     );
 }
@@ -637,7 +637,7 @@ fn a_rename_in_a_piece_of_a_startup_function_is_carried_to_its_statement() {
     };
     let bundle = format!("(function () {{\n{}}})();\n", body("Rb", "value"));
     let carry = carry_renames_into_bundle(
-        &bundle,
+        &signed(&bundle),
         &ledger,
         &result.renames,
         crate::toolchain::BundleLayout::SingleWrapperFunction,
@@ -645,7 +645,7 @@ fn a_rename_in_a_piece_of_a_startup_function_is_carried_to_its_statement() {
     .unwrap();
     assert_eq!(carry.carried, 2);
     assert_eq!(
-        carry.code.as_deref(),
+        carry.text(),
         Some(format!("(function () {{\n{}}})();\n", body("count", "total")).as_str())
     );
 }
@@ -844,4 +844,8 @@ fn a_restored_using_context_number_is_the_files_own_name() {
         ("_usingCtx4", "_usingCtx3")
     );
     assert!(renames[0].per_file, "{renames:?}");
+}
+
+fn signed(text: &str) -> crate::finish::vendor_inherit::SignedText {
+    crate::finish::vendor_inherit::SignedText::new(text.to_string())
 }

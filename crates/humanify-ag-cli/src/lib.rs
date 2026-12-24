@@ -19,6 +19,7 @@ pub mod prior_tree;
 pub mod progress;
 pub mod provider_failures;
 pub mod registry;
+pub mod replay;
 pub mod report;
 pub mod runtime_index;
 pub mod split_stage;

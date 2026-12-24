@@ -40,7 +40,7 @@ use crate::naming::waves::processor::{
     CloseContext, DispatchRecord, NameRecord, WaveGauges, WaveInputs, WaveOutcome, run_waves,
 };
 use crate::naming::waves::render::{
-    FnPrinter, Occurrences, program_edits, render_program_with, span_in_generated_text,
+    FnPrinter, GeneratedPositions, Occurrences, program_edits, render_program_with,
 };
 use crate::prior::MatchStage;
 use crate::rename::eligibility::Eligibility;
@@ -1018,12 +1018,9 @@ fn run_era<P: NameProvider>(
     // re-parse it (the prior-diff reconcile arm the same library hold
     // there). Zero work for every run that placed nothing.
     if !library_layout.spans.is_empty() || !library_layout.restored_spans.is_empty() {
-        let edits = program_edits(semantic, &state, &[]);
+        let positions = GeneratedPositions::of(&program_edits(semantic, &state, &[]));
         let fold = |spans: &[(u32, u32)]| -> Vec<(u32, u32)> {
-            spans
-                .iter()
-                .map(|&(s, e)| span_in_generated_text(&edits, s, e))
-                .collect()
+            spans.iter().map(|&(s, e)| positions.span(s, e)).collect()
         };
         library_layout.generated_spans = fold(&library_layout.spans);
         library_layout.restored_generated_spans = fold(&library_layout.restored_spans);

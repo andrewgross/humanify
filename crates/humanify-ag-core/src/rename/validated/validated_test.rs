@@ -1031,3 +1031,28 @@ fn a_scopes_variable_list_leaves_private_members_out() {
         assert_eq!(private, ["#a", "#b"]);
     });
 }
+
+/// Holding a stretch is the same question asked of each span: nested,
+/// overlapping, touching, repeated and unsorted spans, and none at all.
+#[test]
+fn a_coverage_holds_what_one_of_its_spans_holds() {
+    let lists: [&[(u32, u32)]; 4] = [
+        &[],
+        &[(5, 9)],
+        &[(8, 12), (0, 6), (2, 4), (6, 8), (8, 12)],
+        &[(3, 3), (1, 10), (4, 11)],
+    ];
+    for spans in lists {
+        let coverage = super::Coverage::of(spans);
+        for start in 0..14 {
+            for end in start..14 {
+                let by_scan = spans.iter().any(|&(s, e)| start >= s && end <= e);
+                assert_eq!(
+                    coverage.holds(start, end),
+                    by_scan,
+                    "{spans:?} {start}..{end}"
+                );
+            }
+        }
+    }
+}

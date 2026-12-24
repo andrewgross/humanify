@@ -16,7 +16,10 @@ use crate::hash::forms::ALIGN_EXACT;
 use crate::hash::serialize::SymbolTables;
 use crate::ingest::Ingest;
 
-use super::{AlignSide, BodyAlignment, Tokenizer, compute_body_local_transfers};
+use super::{
+    AlignSide, BindingEvidence, BodyAlignment, Evidence, Tokenizer, bindings_naming,
+    compute_body_local_transfers,
+};
 
 /// Minified name → the prior name its binding inherits.
 fn transfer_map(a: &BodyAlignment) -> HashMap<String, String> {
@@ -2275,4 +2278,63 @@ fn does_not_transfer_the_variable_of_a_loop_whose_head_changed() {
             assert_eq!(transfers.get("e"), None);
         },
     );
+}
+
+/// A prior name counts once per binding whose evidence names it, whether
+/// as a transfer, a hint or both: over one exactly when the scan over all
+/// other bindings finds it.
+#[test]
+fn a_prior_name_is_contested_when_another_binding_names_it() {
+    use oxc_syntax::symbol::SymbolId;
+    let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let sides: [(&[&str], &[&str]); 6] = [
+        (&["a"], &["a"]),
+        (&[], &["b"]),
+        (&["b", "c"], &["b"]),
+        (&["d"], &["e"]),
+        (&[], &["d", "f"]),
+        (&[], &[]),
+    ];
+    let entries: Vec<BindingEvidence> = sides
+        .iter()
+        .enumerate()
+        .map(|(i, (transfers, hints))| BindingEvidence {
+            binding: SymbolId::from_usize(i),
+            new_name: format!("n{i}"),
+            transfer_prior_names: names(transfers),
+            hint_prior_names: names(hints),
+            prior_symbol: None,
+        })
+        .collect();
+    let counts = bindings_naming(&entries);
+    for entry in &entries {
+        for name in &entry.hint_prior_names {
+            let by_scan = entries.iter().any(|other| {
+                other.binding != entry.binding
+                    && (other.transfer_prior_names.contains(name)
+                        || other.hint_prior_names.contains(name))
+            });
+            assert_eq!(counts[name.as_str()] > 1, by_scan, "{name}");
+        }
+    }
+    assert_eq!(counts.len(), 6);
+}
+
+/// One entry per binding, in first-slot order; its new name is the first
+/// slot's, its prior symbol the first slot's that has one.
+#[test]
+fn a_binding_has_one_entry_where_it_first_came() {
+    use oxc_syntax::symbol::SymbolId;
+    let id = SymbolId::from_usize;
+    let mut evidence = Evidence::default();
+    evidence.entry(id(9), "x", None);
+    evidence.entry(id(2), "y", Some(id(5)));
+    evidence.entry(id(9), "later", Some(id(7)));
+    evidence.entry(id(9), "last", Some(id(8)));
+    let seen: Vec<_> = evidence
+        .entries
+        .iter()
+        .map(|e| (e.binding, e.new_name.as_str(), e.prior_symbol))
+        .collect();
+    assert_eq!(seen, [(id(9), "x", Some(id(7))), (id(2), "y", Some(id(5)))]);
 }

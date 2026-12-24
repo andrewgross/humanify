@@ -70,66 +70,48 @@ fn in_window(binding: Option<&ProximityBinding>, min_line: f64, max_line: f64) -
 
 /// The windowed usedNames, in insertion order, each name once
 /// (well-known names first, then the preserved
-/// names in `all_used_names` order).
+/// names in `all_used_names` order). `all_used_names` holds each name
+/// once, as [`crate::naming::waves::used_set::UsedSet::order`] gives them.
 ///
-/// `is_droppable` reads as "eligible for renaming" — a name the ask
+/// `droppable[i]` reads as "`all_used_names[i]` is eligible for renaming"
+/// — a name the ask
 /// could itself rename is not worth the model's avoid-attention — with ONE
 /// extension (the collision fix): the caller KEEPS a
 /// name this run already APPLIED to a binding of the covered scopes
 /// (the caller combines eligibility with `RenameState::renamed_names_in`).
 /// An eligible-looking word that is taken is not "about to be renamed";
 /// dropping it is how the model was never told a natural name was in use.
-pub fn get_proximate_used_names<'a, S: AsRef<str>>(
-    all_used_names: &'a [S],
+pub fn get_proximate_used_names<S: AsRef<str>>(
+    all_used_names: &[S],
+    droppable: &[bool],
     batch_lines: &[u32],
     scope_binding: impl Fn(&str) -> Option<ProximityBinding>,
     total_bindings: usize,
-    is_droppable: impl Fn(&str) -> bool,
 ) -> Vec<String> {
-    // The Set: insertion-ordered result + a membership index (the waves
-    // call this per request over ~25k names — a linear `has` is quadratic).
     let mut result: Vec<String> = Vec::new();
-    let mut members: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    let names = all_used_names.iter().map(AsRef::as_ref);
-    let mut push = |result: &mut Vec<String>, name: &'a str| {
-        if members.insert(name) {
-            result.push(name.to_string());
-        }
-    };
-    for name in names.clone() {
+    // Every name the ask may not silently reuse.
+    let mut preserved: Vec<&str> = Vec::new();
+    for (name, droppable) in all_used_names.iter().zip(droppable) {
+        let name = name.as_ref();
         if is_well_known_name(name) {
-            push(&mut result, name);
+            result.push(name.to_string());
+        } else if !droppable {
+            preserved.push(name);
         }
     }
-    // (Renamed.) `preserved`: every name the ask may not silently reuse.
-    let preserved: Vec<&str> = names.filter(|n| !is_droppable(n)).collect();
     if total_bindings < WINDOWING_THRESHOLD {
-        for name in preserved {
-            push(&mut result, name);
-        }
+        result.extend(preserved.into_iter().map(str::to_string));
         return result;
     }
     // Math.min(...[]) is Infinity and Math.max(...[]) -Infinity: an empty
     // batch windows nothing in.
-    let min_line = batch_lines
-        .iter()
-        .map(|&l| f64::from(l))
-        .fold(f64::INFINITY, f64::min)
-        - PROXIMITY_RADIUS;
-    let max_line = batch_lines
-        .iter()
-        .map(|&l| f64::from(l))
-        .fold(f64::NEG_INFINITY, f64::max)
-        + PROXIMITY_RADIUS;
-    for name in preserved {
-        // (a member already in the result is skipped)
-        // An absent name — including one named after an Object.prototype
-        // member — is absent, so it is included "to be safe".
-        let binding = scope_binding(name);
-        if in_window(binding.as_ref(), min_line, max_line) {
-            push(&mut result, name);
-        }
-    }
+    let lines = batch_lines.iter().map(|&l| f64::from(l));
+    let min_line = lines.clone().fold(f64::INFINITY, f64::min) - PROXIMITY_RADIUS;
+    let max_line = lines.fold(f64::NEG_INFINITY, f64::max) + PROXIMITY_RADIUS;
+    // An absent name — including one named after an Object.prototype
+    // member — is absent, so it is included "to be safe".
+    let near = |name: &&str| in_window(scope_binding(name).as_ref(), min_line, max_line);
+    result.extend(preserved.into_iter().filter(near).map(str::to_string));
     result
 }
 

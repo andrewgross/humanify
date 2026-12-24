@@ -1774,8 +1774,13 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
         let scope = self.inp.rows.fns[f].scope;
         let total = self.state.bindings_in(scope).len();
         let order: Vec<&str> = set.order().collect();
+        // Two set lookups per name, over every name in scope, per ask.
+        let eligible = self.inp.eligible;
+        let droppable =
+            crate::par::map_ordered(&order, |n| eligible.is_eligible(n) && !taken.contains(n));
         get_proximate_used_names(
             &order,
+            &droppable,
             &batch_lines,
             |name| {
                 self.state
@@ -1783,7 +1788,6 @@ impl<'a, 's, 'p, 'l, P: NameProvider> Run<'a, 's, 'p, 'l, P> {
                     .map(|b| self.proximity_binding(b))
             },
             total,
-            |n| self.is_eligible(n) && !taken.contains(n),
         )
     }
 

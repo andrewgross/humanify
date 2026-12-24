@@ -74,8 +74,10 @@ Unpack [unpack]:
       --minifier <terser|esbuild|swc|bun|none>  Force the minifier verdict
 
 Split [split]:
-      --split       Split the output into a multi-file tree (src/ + vendor/ + run scaffold); off writes one...
-      --split-pure  Emit the byte-exact review tree instead of the runnable module graph (needs enabled)
+      --split                    Split the output into a multi-file tree (src/ + vendor/ + run scaffold); off writes one...
+      --split-pure               Emit the byte-exact review tree instead of the runnable module graph (needs enabled)
+      --split-save-state <path>  Save what the split starts from (the state after the naming) to this file, for from_state
+      --split-from-state <path>  Start at the split from a state save_state wrote, to test placement, emission and finish changes
 
 Switches [switches]:
       --switches-disable <a,b,...>  Ablation: pass switches to turn OFF (unknown names are refused, listing the valid set)

@@ -23,6 +23,7 @@
 //! Every stage runs natively.
 
 use humanify_ag_core::place::assign::namer::SplitNamerBudget;
+use std::borrow::Cow;
 use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -42,6 +43,7 @@ use crate::kill_switches::Switch;
 use crate::log::{debug_reset_output, debug_set_output, verbose};
 use crate::pipeline_config::enum_name;
 use crate::progress::{ProgressRenderer, create_progress_renderer};
+use crate::replay::{Identity, NamedRun};
 use crate::unminify::{filter_libraries, report_vendor_naming, unpack_bundle};
 use crate::util::node_fs_error;
 
@@ -306,6 +308,26 @@ fn pipeline_body(
     }
     let bundled_code = input_bundle.text;
     let (toolchain, markers) = detect_stage(&bundled_code, config, profiler);
+    if let Some(state) = &config.split.from_state {
+        let prior = load_prior_inputs(config, renderer)?;
+        let params = naming_config(config, &toolchain).params;
+        drop(ph);
+        let inputs = BuildInputs {
+            config,
+            input,
+            bundled_code: &bundled_code,
+            input_link: input_link.as_ref(),
+            input_link_map: input_link_map.as_ref(),
+            toolchain,
+            markers,
+            prior: &prior,
+            library: &LibraryLoad::default(),
+            provider,
+            profiler,
+        };
+        let mut log = humanify_ag_core::artifact_dump::DispatchLog::off(params);
+        return replay_split(state, &inputs, &mut log, renderer);
+    }
     // The run-time index machinery (`runtime_index`): the moment
     // detection resolves the bundler the store search — and, on a miss, the
     // build — starts on its own thread. The prior load, the dispatch setup
@@ -704,14 +726,13 @@ fn build_tree(
         config,
         input,
         bundled_code,
-        input_link,
         input_link_map,
         toolchain,
-        markers,
         prior,
         library,
         provider,
         profiler,
+        ..
     } = *inputs;
     let switches = &config.switches;
     // Stages 3-5: unpack (the Bun adapter names its vendor files inside),
@@ -836,6 +857,7 @@ fn build_tree(
     let mut split_sections = None;
     let mut post_split = crate::split_stage::PostSplitRecords::default();
     let mut split_method = None;
+    let mut state_saved = false;
     let mut failed_calls = naming.failed_calls;
     failed_calls.vendor = unpacked.vendor_naming.batches_failed;
     let input_names = last
@@ -883,56 +905,33 @@ fn build_tree(
             .iter()
             .map(|r| r.factory_var.clone())
             .collect();
-        let working_dir = config.io.working_dir.as_deref().ok_or_else(|| {
-            Crash("no working directory: the config was not read from a process".into())
-        })?;
-        let mut split = crate::split_stage::SplitStageInput {
-            layout,
-            embedded_files: input_link.as_ref().map_or(&[], |l| l.embedded.as_slice()),
-            input_file: Path::new(input),
-            working_dir,
-            processed_source: Some(source),
-            toolchain,
-            vendor_record: unpacked.vendor_record.as_ref(),
-            prior: prior.tree.as_ref(),
-            ledger: prior.ledger.as_ref(),
-            split_pure: config.split.pure,
-            markers,
-            switches,
-            provider,
-            log: &mut *dispatch_log,
-            namer_budget: split_namer_budget(&config.llm),
-            prompt_window,
-            // The vendor bridge resolves the manifest's raw
-            // capture names against this PRE-RENAME text.
-            fresh: Some(fresh),
-            // The ≥50 wrapper-binding gate reads the run's ORIGINAL input
-            // (what the unpack stage saw), never the post-extraction
-            // runtime the split is handed — being a bundled app is a
-            // property of the input.
-            input_bundle: Some(bundled_code),
+        let named_run = NamedRun {
+            code: code.into(),
+            carry: outcome.prior_carry.as_ref().map(Cow::Borrowed),
+            fresh: fresh.into(),
+            source: source.into(),
+            marks: Cow::Borrowed(layout.marks),
+            origins: layout.unpack.map(Cow::Borrowed),
+            input_names: layout.input_names.map(Cow::Borrowed),
+            vendor_record: unpacked.vendor_record.as_ref().map(Cow::Borrowed),
             // The naming stage's layout — which modules the names
             // mode placed at the index's vendor paths.
-            library: &outcome.library_layout.moved,
-            library_statements: &outcome.library_layout.moved_statements,
-            module_of: &outcome.library_layout.module_of,
+            library: outcome.library_layout.moved.as_slice().into(),
+            library_statements: outcome.library_layout.moved_statements.as_slice().into(),
+            module_of: outcome.library_layout.module_of.as_slice().into(),
             // The app's own CommonJS modules, by raw name.
-            app_modules: &app_module_vars,
+            app_modules: app_module_vars.into(),
+            prompt_window,
         };
-        let _ph = phase("split");
-        let span = profiler.pipeline_span("split");
-        let records = crate::split_stage::run_split(
-            code,
-            outcome.prior_carry.as_ref(),
-            &mut split,
-            tree,
-            renderer,
-        )
-        .map_err(Crash::of)?;
-        span.end(Some(humanify_ag_model::profiling::Fields::new().with(
-            "stable",
-            matches!(records.ended, crate::split_stage::SplitEnded::Complete),
-        )));
+        if let Some(path) = &config.split.save_state {
+            failures.refuse_to_save()?;
+            let identity = Identity::of(config, bundled_code, prior.tree.as_ref());
+            crate::replay::save(Path::new(path), &identity, named_run.clone(), tree)
+                .map_err(Crash::of)?;
+            renderer.message(&format!("State after the naming saved to {path}"));
+            state_saved = true;
+        }
+        let records = split_named_run(inputs, &named_run, dispatch_log, tree, renderer)?;
         placement = records.trail;
         split_sections = records.dump;
         split_method = Some(records.method);
@@ -940,6 +939,11 @@ fn build_tree(
         failed_calls.split = records.failed_calls.namer;
         failed_calls.tree_reviser = records.failed_calls.tree_reviser;
         failures.runnable_declined = records.declined;
+    }
+    if config.split.save_state.is_some() && !state_saved {
+        return Err(Crash(
+            "no state saved: the run named no text to split".into(),
+        ));
     }
     Ok(Built {
         unpacked,
@@ -955,6 +959,93 @@ fn build_tree(
         vendor_bodies,
         prior_rule: prior_names.label(),
     })
+}
+
+/// Stages 10-12 over a named run: this run's own, or one read back from a
+/// saved state.
+fn split_named_run(
+    inputs: &BuildInputs<'_>,
+    named: &NamedRun<'_>,
+    log: &mut humanify_ag_core::artifact_dump::DispatchLog,
+    tree: &mut humanify_ag_core::output_tree::OutputTree,
+    renderer: &mut dyn ProgressRenderer,
+) -> Result<crate::split_stage::SplitRecords, Crash> {
+    let config = inputs.config;
+    let working_dir = config.io.working_dir.as_deref().ok_or_else(|| {
+        Crash("no working directory: the config was not read from a process".into())
+    })?;
+    let mut split = crate::split_stage::SplitStageInput {
+        layout: crate::layout_stage::LayoutInput {
+            input_names: named.input_names.as_deref(),
+            link: inputs.input_link_map,
+            unpack: named.origins.as_deref(),
+            marks: &named.marks,
+            fresh: &named.fresh,
+            input_file: Path::new(inputs.input),
+            prior: inputs.prior.tree.as_ref(),
+        },
+        embedded_files: inputs.input_link.map_or(&[], |l| l.embedded.as_slice()),
+        input_file: Path::new(inputs.input),
+        working_dir,
+        processed_source: Some(&named.source),
+        toolchain: inputs.toolchain,
+        vendor_record: named.vendor_record.as_deref(),
+        prior: inputs.prior.tree.as_ref(),
+        ledger: inputs.prior.ledger.as_ref(),
+        split_pure: config.split.pure,
+        markers: inputs.markers,
+        switches: &config.switches,
+        provider: inputs.provider,
+        log,
+        namer_budget: split_namer_budget(&config.llm),
+        prompt_window: named.prompt_window,
+        // The vendor bridge resolves the manifest's raw
+        // capture names against this PRE-RENAME text.
+        fresh: Some(&named.fresh),
+        // The ≥50 wrapper-binding gate reads the run's ORIGINAL input
+        // (what the unpack stage saw), never the post-extraction
+        // runtime the split is handed — being a bundled app is a
+        // property of the input.
+        input_bundle: Some(inputs.bundled_code),
+        library: &named.library,
+        library_statements: &named.library_statements,
+        module_of: &named.module_of,
+        app_modules: &named.app_modules,
+    };
+    let _ph = humanify_ag_core::profiling::phase("split");
+    let span = inputs.profiler.pipeline_span("split");
+    let carry = named.carry.as_deref();
+    let records = crate::split_stage::run_split(&named.code, carry, &mut split, tree, renderer)
+        .map_err(Crash::of)?;
+    span.end(Some(humanify_ag_model::profiling::Fields::new().with(
+        "stable",
+        matches!(records.ended, crate::split_stage::SplitEnded::Complete),
+    )));
+    Ok(records)
+}
+
+/// The run of a saved state (`split.from_state`): the split, emit and
+/// finish, then the tree on disk. Returns the exit code.
+fn replay_split(
+    state: &str,
+    inputs: &BuildInputs<'_>,
+    log: &mut humanify_ag_core::artifact_dump::DispatchLog,
+    renderer: &mut dyn ProgressRenderer,
+) -> Result<i32, Crash> {
+    let config = inputs.config;
+    renderer.message(crate::replay::NOT_COVERED);
+    let identity = Identity::of(config, inputs.bundled_code, inputs.prior.tree.as_ref());
+    // A refused state writes nothing.
+    let mut tree = crate::output_tree::tree_for(Path::new(&config.io.output_dir));
+    let named = crate::replay::load(Path::new(state), &identity, &mut tree).map_err(Crash::of)?;
+    let records = crate::output_tree::build_then_write(tree, |tree| {
+        split_named_run(inputs, &named, log, tree, renderer)
+    })?;
+    let failures = Failures {
+        runnable_declined: records.declined,
+        ..Failures::default()
+    };
+    Ok(failures.close(renderer))
 }
 
 /// The run's recorded reports, written after the split in a fixed order
@@ -1850,6 +1941,14 @@ impl Failures {
             self.preserved.len(),
             crate::report::FAILED_OUTPUT_DIR
         ));
+    }
+
+    /// A naming that failed is no state to start later runs from.
+    fn refuse_to_save(&self) -> Result<(), Crash> {
+        if self.parse.is_empty() && self.semantic.is_empty() && self.internal_errors == 0 {
+            return Ok(());
+        }
+        Err(Crash("no state saved: the naming failed".into()))
     }
 
     /// The closing reports (parse, semantic, internal errors), in order;

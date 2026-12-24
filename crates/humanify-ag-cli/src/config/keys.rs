@@ -500,6 +500,21 @@ pub static KEYS: &[Key] = &[
         doc: "Emit the byte-exact review tree instead of the runnable module graph (needs \
               enabled).",
     },
+    unset_text(
+        "split",
+        "save_state",
+        "not written",
+        "Save what the split starts from (the state after the naming) to this file, for \
+         from_state.",
+    ),
+    unset_text(
+        "split",
+        "from_state",
+        "the whole pipeline runs",
+        "Start at the split from a state save_state wrote, to test placement, emission and \
+         finish changes. The stages before it do not run; a state of another input, prior, \
+         setting or version of their code is refused.",
+    ),
     // [switches]
     Key {
         section: "switches",

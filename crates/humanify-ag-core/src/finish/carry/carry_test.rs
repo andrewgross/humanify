@@ -141,8 +141,8 @@ fn a_wrapper_whose_count_disagrees_with_the_ledger_abstains_instead_of_guessing(
     );
 
     let renames = [rename("x", "count")];
-    let carry = carry_renames_into_bundle(bundle, &ledger, &renames, LAYOUT).unwrap();
-    assert_eq!(carry.code, None);
+    let carry = carry_renames_into_bundle(&signed(bundle), &ledger, &renames, LAYOUT).unwrap();
+    assert_eq!(carry.text(), None);
     assert_eq!(carry.carried, 0);
     assert_eq!(
         carry.abstained,
@@ -157,8 +157,9 @@ fn a_bundle_without_a_wrapper_abstains_wrapper_body_not_found() {
     let bundle = "var a = 1;\nvar b = 2;\n";
     let ledger = two_statement_ledger();
     let carry =
-        carry_renames_into_bundle(bundle, &ledger, &[rename("a", "alpha")], LAYOUT).unwrap();
-    assert_eq!(carry.code, None);
+        carry_renames_into_bundle(&signed(bundle), &ledger, &[rename("a", "alpha")], LAYOUT)
+            .unwrap();
+    assert_eq!(carry.text(), None);
     assert_eq!(
         carry.abstained,
         vec![("wrapper-body-not-found".to_string(), 1)]
@@ -187,13 +188,14 @@ fn a_top_level_rename_is_carried_unless_its_export_key_is_stuck() {
         ..rename("a", "alpha")
     };
     let stuck =
-        carry_renames_into_bundle(bundle, &ledger, &[top(ExportKey::Stuck)], LAYOUT).unwrap();
-    assert_eq!(stuck.code, None);
+        carry_renames_into_bundle(&signed(bundle), &ledger, &[top(ExportKey::Stuck)], LAYOUT)
+            .unwrap();
+    assert_eq!(stuck.text(), None);
     assert_eq!(stuck.refused, [(0, "export-key-did-not-move".to_string())]);
     let carried = "(function () {\n  var alpha = 1;\n  var b = alpha;\n})();\n";
     for key in [ExportKey::Moved, ExportKey::NotExported] {
-        let got = carry_renames_into_bundle(bundle, &ledger, &[top(key)], LAYOUT).unwrap();
-        assert_eq!(got.code.as_deref(), Some(carried), "{key:?}");
+        let got = carry_renames_into_bundle(&signed(bundle), &ledger, &[top(key)], LAYOUT).unwrap();
+        assert_eq!(got.text(), Some(carried), "{key:?}");
         assert!(got.refused.is_empty());
     }
 }
@@ -208,9 +210,9 @@ fn a_parameter_of_a_top_level_function_is_carried() {
         top_level: true,
         ..rename("obj", "entity")
     };
-    let got = carry_renames_into_bundle(bundle, &ledger, &[param], LAYOUT).unwrap();
+    let got = carry_renames_into_bundle(&signed(bundle), &ledger, &[param], LAYOUT).unwrap();
     assert_eq!(
-        got.code.as_deref(),
+        got.text(),
         Some(
             "(function () {\n  function getId(entity) {\n    return entity.id;\n  }\n  var b = getId;\n})();\n"
         )
@@ -231,7 +233,7 @@ fn a_rename_the_bundle_cannot_take_is_refused_and_a_per_file_name_is_left_out() 
         ..rename("path", "pathModule")
     };
     let renames = [per_file, rename("a", "b"), rename("missing", "found")];
-    let got = carry_renames_into_bundle(bundle, &ledger, &renames, LAYOUT).unwrap();
+    let got = carry_renames_into_bundle(&signed(bundle), &ledger, &renames, LAYOUT).unwrap();
     assert_eq!((got.carried, got.per_file), (0, 1));
     assert_eq!(
         got.refused,
@@ -240,4 +242,23 @@ fn a_rename_the_bundle_cannot_take_is_refused_and_a_per_file_name_is_left_out() 
             (2, "binding-not-found".to_string())
         ]
     );
+}
+
+/// With one rename refused no bundle is written, though another would be
+/// taken: the caller asks again without the refused one, and then gets it.
+#[test]
+fn a_carry_with_a_refused_rename_writes_no_bundle() {
+    let bundle = signed("(function () {\n  var a = 1;\n  var b = a;\n})();\n");
+    let ledger = two_statement_ledger();
+    let renames = [rename("a", "alpha"), rename("missing", "found")];
+    let first = carry_renames_into_bundle(&bundle, &ledger, &renames, LAYOUT).unwrap();
+    assert_eq!((first.carried, first.refused.len()), (1, 1));
+    assert_eq!(first.text(), None);
+    let again = carry_renames_into_bundle(&bundle, &ledger, &renames[..1], LAYOUT).unwrap();
+    let taken = "(function () {\n  var alpha = 1;\n  var b = alpha;\n})();\n";
+    assert_eq!(again.text(), Some(taken));
+}
+
+fn signed(text: &str) -> crate::finish::vendor_inherit::SignedText {
+    crate::finish::vendor_inherit::SignedText::new(text.to_string())
 }

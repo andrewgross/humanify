@@ -34,13 +34,13 @@ fn config(argv: &[&str]) -> Config {
     with_file(argv, "")
 }
 
-fn with_file(argv: &[&str], toml: &str) -> Config {
+pub(crate) fn with_file(argv: &[&str], toml: &str) -> Config {
     let (input, o) = opts(argv);
     Config::build(&input, &o, Some(&file(toml)), key)
         .unwrap_or_else(|e| panic!("{argv:?} {toml} refused: {e:?}"))
 }
 
-fn refusals(argv: &[&str], toml: &str) -> Vec<String> {
+pub(crate) fn refusals(argv: &[&str], toml: &str) -> Vec<String> {
     let (input, o) = opts(argv);
     Config::build(&input, &o, Some(&file(toml)), key).expect_err("must be refused")
 }

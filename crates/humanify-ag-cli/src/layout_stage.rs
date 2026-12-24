@@ -15,7 +15,7 @@ use humanify_ag_core::prior_tree::PriorTree;
 use humanify_ag_core::rename::transfer::carry::PriorCarry;
 
 /// What the formatter recorded for the named file.
-#[derive(Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct FormatMarks {
     /// `(offset in the formatted text, offset in the unpacked file)`.
     pub statements: Vec<(u32, u32)>,

@@ -13,7 +13,7 @@ use oxc_allocator::Allocator;
 
 use super::{ReconcileOptions, ReconcilePass, ReconcileResult, hunks, reconcile_diff_noise};
 use crate::ingest::Ingest;
-use crate::naming::waves::render::{program_edits, render_program, span_in_generated_text};
+use crate::naming::waves::render::{GeneratedPositions, program_edits, render_program};
 use crate::rename::eligibility::Eligibility;
 use crate::rename::name_profile::NameProfile;
 use crate::rename::validated::RenameState;
@@ -99,10 +99,10 @@ pub fn run_prior_diff_reconciliation(
     // (the hold above), so the pass's renames only shift them WHOLLY —
     // fold their spans through the same edits the render applies.
     let library_spans_out = if !library_spans.is_empty() && code.is_some() {
-        let edits = program_edits(semantic, &state, &[]);
+        let positions = GeneratedPositions::of(&program_edits(semantic, &state, &[]));
         library_spans
             .iter()
-            .map(|&(s, e)| span_in_generated_text(&edits, s, e))
+            .map(|&(s, e)| positions.span(s, e))
             .collect()
     } else {
         library_spans.to_vec()

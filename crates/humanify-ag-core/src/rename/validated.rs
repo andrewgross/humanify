@@ -628,13 +628,13 @@ impl RenameState {
         if spans.is_empty() {
             return;
         }
-        let inside = |start: u32, end: u32| spans.iter().any(|&(s, e)| start >= s && end <= e);
+        let library = Coverage::of(spans);
         let held: Vec<BindingId> = self
             .view()
             .bindings
             .iter()
             .enumerate()
-            .filter(|(_, binding)| inside(binding.id_span.start, binding.id_span.end))
+            .filter(|(_, binding)| library.holds(binding.id_span.start, binding.id_span.end))
             .map(|(i, _)| BindingId(i as u32))
             .collect();
         self.library_held.extend(held);
@@ -1375,6 +1375,30 @@ impl RenameState {
             opt_outs: self.opt_outs,
             exhausted_names,
         }
+    }
+}
+
+/// A list of spans, asked whether one of them holds a stretch whole.
+struct Coverage {
+    /// By start, the furthest end of the spans that start up to there.
+    furthest: Vec<(u32, u32)>,
+}
+
+impl Coverage {
+    fn of(spans: &[(u32, u32)]) -> Coverage {
+        let mut furthest = spans.to_vec();
+        furthest.sort_unstable();
+        let mut reached = 0;
+        for (_, end) in &mut furthest {
+            reached = reached.max(*end);
+            *end = reached;
+        }
+        Coverage { furthest }
+    }
+
+    fn holds(&self, start: u32, end: u32) -> bool {
+        let started = self.furthest.partition_point(|&(s, _)| s <= start);
+        started > 0 && end <= self.furthest[started - 1].1
     }
 }
 

@@ -33,7 +33,7 @@ use super::relink::{
 };
 use super::scaffold::{detect_external_packages, write_runnable_scaffold};
 use super::using::UsingTreeError;
-use super::vendor_inherit::VendorBodyInheritor;
+use super::vendor_inherit::{SignedText, VendorBodyInheritor};
 
 #[cfg(test)]
 mod driver_test;
@@ -119,7 +119,7 @@ struct Manifest {
 /// the earlier run's vendor files (toolchain review R6).
 fn this_runs_manifest(record: Option<&BunModulesManifest>) -> Option<Manifest> {
     let record = record?;
-    crate::unpack::UnpackAdapter::of_vendor_record_stamp(record.adapter)?;
+    crate::unpack::UnpackAdapter::of_vendor_record_stamp(&record.adapter)?;
     let factories: Vec<(String, Option<String>)> = record
         .factories
         .iter()
@@ -456,12 +456,13 @@ pub fn finish_stage(
     )?;
     if let Some(prior) = input.prior {
         let _ph = crate::profiling::phase("split:finish:alias-restore");
+        let carried = reconciled.as_ref().and_then(|r| r.carry.as_ref());
         let restored = super::alias_restore::restore_import_aliases(
             tree,
             &input.split_files,
             &prior.files,
             (input.never_rename, input.name_profile),
-            input.layout,
+            (input.layout, carried.and_then(|c| c.code.as_ref())),
             &input.pieces,
         )?;
         report.messages.push(restored.message());
@@ -555,7 +556,7 @@ fn linked_files(tree: &OutputTree) -> std::collections::BTreeMap<String, String>
 fn settle(
     proposal: &mut Reconciled,
     files: &std::collections::BTreeMap<String, String>,
-    bundle: Option<&str>,
+    bundle: Option<&SignedText>,
     ledger: &crate::place::ledger::SplitLedger,
     layout: crate::toolchain::BundleLayout,
 ) -> Settling {
@@ -614,14 +615,14 @@ fn settle_with_named_text(
     layout: crate::toolchain::BundleLayout,
 ) -> (Settling, Vec<(String, usize)>) {
     let bundle_path = tree.root().join(METADATA_DIR).join("humanified.js");
-    let bundle = tree.read_lossy(&bundle_path).ok();
+    let bundle = tree.read_lossy(&bundle_path).ok().map(SignedText::new);
     let files = linked_files(tree);
     let mut denied = Denied::new();
     let mut taken_back: Vec<(String, usize)> = Vec::new();
     let mut round = 0;
     loop {
         round += 1;
-        let settling = settle(proposal, &files, bundle.as_deref(), ledger, layout);
+        let settling = settle(proposal, &files, bundle.as_ref(), ledger, layout);
         if settling.refused.is_empty() {
             return (settling, taken_back);
         }
@@ -739,7 +740,7 @@ pub fn reconcile_post_split(
             tree.put_rel(&file, text);
         }
         tree.put(ledger_path, ledger.to_json());
-        if let Some(code) = settling.carry.as_ref().and_then(|c| c.code.as_deref()) {
+        if let Some(code) = settling.carry.as_ref().and_then(CarryResult::text) {
             let bundle_path = tree.root().join(METADATA_DIR).join("humanified.js");
             tree.put(bundle_path, code);
         }

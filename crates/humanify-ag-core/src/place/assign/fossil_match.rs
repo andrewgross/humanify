@@ -58,6 +58,7 @@ struct MatchState<'a> {
     fresh_to_prior: HashMap<usize, usize>,
     p_importers: Vec<Vec<usize>>,
     f_importers: Vec<Vec<usize>>,
+    declared: SharedNames,
     out: FossilMatchResult,
 }
 
@@ -70,45 +71,12 @@ fn js_set(list: &[String]) -> Vec<&str> {
         .collect()
 }
 
-/// |A ∩ B| over the two declared SETS.
-fn declared_intersection(a: &[&str], b: &[&str]) -> usize {
-    let sb: HashSet<&str> = b.iter().copied().collect();
-    a.iter().filter(|n| sb.contains(*n)).count()
-}
-
-/// `declaredOverlap`: Jaccard over declared-name sets; 0 when either side
-/// has none.
-fn declared_overlap(a: &FossilSignature, b: &FossilSignature) -> f64 {
-    let sa = js_set(&a.declared);
-    let sb = js_set(&b.declared);
-    if sa.is_empty() || sb.is_empty() {
-        return 0.0;
-    }
-    jaccard_from_counts(declared_intersection(&sa, &sb), sa.len(), sb.len())
-}
-
-/// `declaredContainment`: |∩| / |smaller set|, 0 when either side
-/// declares fewer than two names.
-fn declared_containment(a: &FossilSignature, b: &FossilSignature) -> f64 {
-    let sa = js_set(&a.declared);
-    let sb = js_set(&b.declared);
-    if sa.len() < 2 || sb.len() < 2 {
-        return 0.0;
-    }
-    containment_from_counts(declared_intersection(&sa, &sb), sa.len(), sb.len())
-}
-
 const EXPORT_SET_FLOOR: f64 = 0.6;
 const CONTAINMENT_FLOOR: f64 = 0.75;
 const CONTAINMENT_JACCARD_FLOOR: f64 = 0.4;
 const STEM_OVERLAP_FLOOR: f64 = 0.7;
 const GRADED_FLOOR: f64 = 0.5;
 const GRADED_MARGIN: f64 = 1.5;
-
-fn containment_eligible(a: &FossilSignature, b: &FossilSignature) -> bool {
-    declared_containment(a, b) >= CONTAINMENT_FLOOR
-        && declared_overlap(a, b) >= CONTAINMENT_JACCARD_FLOOR
-}
 
 /// `overlap`: multiset Jaccard over the hash lists.
 fn overlap(a: &FossilSignature, b: &FossilSignature) -> f64 {
@@ -130,6 +98,68 @@ fn overlap(a: &FossilSignature, b: &FossilSignature) -> f64 {
         }
     }
     jaccard_from_counts(inter, a.hashes.len(), b.hashes.len())
+}
+
+/// The module pairs whose declared names overlap, with how much: every
+/// other pair scores 0.
+struct SharedNames {
+    /// Distinct declared names per module.
+    p_count: Vec<usize>,
+    f_count: Vec<usize>,
+    /// Per prior module, `(fresh module, names in both)`, by fresh module.
+    of_prior: Vec<Vec<(usize, usize)>>,
+    /// Per fresh module, `(prior module, names in both)`, by prior module.
+    of_fresh: Vec<Vec<(usize, usize)>>,
+}
+
+impl SharedNames {
+    fn of(prior: &[FossilSignature], fresh: &[FossilSignature]) -> SharedNames {
+        let mut declaring: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut f_count = Vec::with_capacity(fresh.len());
+        for (fi, m) in fresh.iter().enumerate() {
+            let names = js_set(&m.declared);
+            f_count.push(names.len());
+            for name in names {
+                declaring.entry(name).or_default().push(fi);
+            }
+        }
+        let mut p_count = Vec::with_capacity(prior.len());
+        let mut of_prior = Vec::with_capacity(prior.len());
+        let mut of_fresh = vec![Vec::new(); fresh.len()];
+        for (pi, m) in prior.iter().enumerate() {
+            let names = js_set(&m.declared);
+            p_count.push(names.len());
+            let mut shared: std::collections::BTreeMap<usize, usize> = Default::default();
+            for fi in names.iter().filter_map(|n| declaring.get(n)).flatten() {
+                *shared.entry(*fi).or_default() += 1;
+            }
+            for (&fi, &n) in &shared {
+                of_fresh[fi].push((pi, n));
+            }
+            of_prior.push(shared.into_iter().collect());
+        }
+        SharedNames {
+            p_count,
+            f_count,
+            of_prior,
+            of_fresh,
+        }
+    }
+
+    /// `declaredOverlap`: Jaccard over declared-name sets.
+    fn jaccard(&self, pi: usize, fi: usize, shared: usize) -> f64 {
+        jaccard_from_counts(shared, self.p_count[pi], self.f_count[fi])
+    }
+
+    /// `declaredContainment`: |both| / |smaller set|, 0 when either side
+    /// declares fewer than two names.
+    fn contained(&self, pi: usize, fi: usize, shared: usize) -> bool {
+        let (p, f) = (self.p_count[pi], self.f_count[fi]);
+        p >= 2
+            && f >= 2
+            && containment_from_counts(shared, p, f) >= CONTAINMENT_FLOOR
+            && self.jaccard(pi, fi, shared) >= CONTAINMENT_JACCARD_FLOOR
+    }
 }
 
 /// `importersOf`: module → the modules importing it (duplicates kept, in
@@ -183,11 +213,11 @@ impl MatchState<'_> {
     /// `bestPriorByExports`.
     fn best_prior_by_exports(&self, fi: usize) -> (isize, f64) {
         let mut best = (-1isize, 0.0f64);
-        for pi in 0..self.prior.len() {
+        for &(pi, shared) in &self.declared.of_fresh[fi] {
             if self.prior_to_fresh.contains_key(&pi) {
                 continue;
             }
-            let score = declared_overlap(&self.prior[pi], &self.fresh[fi]);
+            let score = self.declared.jaccard(pi, fi, shared);
             if score > best.1 {
                 best = (pi as isize, score);
             }
@@ -198,11 +228,11 @@ impl MatchState<'_> {
     /// `bestFreshByExports`.
     fn best_fresh_by_exports(&self, pi: usize) -> (isize, f64) {
         let mut best = (-1isize, 0.0f64);
-        for fi in 0..self.fresh.len() {
+        for &(fi, shared) in &self.declared.of_prior[pi] {
             if self.fresh_to_prior.contains_key(&fi) {
                 continue;
             }
-            let score = declared_overlap(&self.prior[pi], &self.fresh[fi]);
+            let score = self.declared.jaccard(pi, fi, shared);
             if score > best.1 {
                 best = (fi as isize, score);
             }
@@ -213,13 +243,11 @@ impl MatchState<'_> {
     /// `bestContainedPrior`.
     fn best_contained_prior(&self, fi: usize) -> (isize, f64) {
         let mut best = (-1isize, 0.0f64);
-        for pi in 0..self.prior.len() {
-            if self.prior_to_fresh.contains_key(&pi)
-                || !containment_eligible(&self.prior[pi], &self.fresh[fi])
-            {
+        for &(pi, shared) in &self.declared.of_fresh[fi] {
+            if self.prior_to_fresh.contains_key(&pi) || !self.declared.contained(pi, fi, shared) {
                 continue;
             }
-            let score = declared_overlap(&self.prior[pi], &self.fresh[fi]);
+            let score = self.declared.jaccard(pi, fi, shared);
             if score > best.1 {
                 best = (pi as isize, score);
             }
@@ -230,13 +258,11 @@ impl MatchState<'_> {
     /// `bestContainedFresh`.
     fn best_contained_fresh(&self, pi: usize) -> (isize, f64) {
         let mut best = (-1isize, 0.0f64);
-        for fi in 0..self.fresh.len() {
-            if self.fresh_to_prior.contains_key(&fi)
-                || !containment_eligible(&self.prior[pi], &self.fresh[fi])
-            {
+        for &(fi, shared) in &self.declared.of_prior[pi] {
+            if self.fresh_to_prior.contains_key(&fi) || !self.declared.contained(pi, fi, shared) {
                 continue;
             }
-            let score = declared_overlap(&self.prior[pi], &self.fresh[fi]);
+            let score = self.declared.jaccard(pi, fi, shared);
             if score > best.1 {
                 best = (fi as isize, score);
             }
@@ -255,7 +281,8 @@ impl MatchState<'_> {
         if pd.is_empty() || fd.is_empty() {
             return false;
         }
-        if declared_overlap(&self.prior[pi], &self.fresh[fi]) > 0.0 {
+        let near = &self.declared.of_prior[pi];
+        if near.binary_search_by_key(&fi, |(f, _)| *f).is_ok() {
             return false;
         }
         let (best_fi, score) = self.best_fresh_by_exports(pi);
@@ -592,6 +619,7 @@ pub fn match_fossil_modules(
         fresh_to_prior: HashMap::new(),
         p_importers: importers_of(prior),
         f_importers: importers_of(fresh),
+        declared: SharedNames::of(prior, fresh),
         out: FossilMatchResult::default(),
     };
     for &(fi, pi) in seeds {

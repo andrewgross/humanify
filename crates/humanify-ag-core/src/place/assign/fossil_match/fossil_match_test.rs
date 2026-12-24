@@ -3,8 +3,9 @@
 //! an 800-case seeded sweep — matches in RECORD order, tier counts in
 //! first-recorded order, and every pair's tier.
 
-use super::{FossilSignature, match_fossil_modules};
+use super::{FossilSignature, SharedNames, match_fossil_modules};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 const VECTORS: &str = include_str!("../../../../../../test/parity/wp51-fossil-match.json");
 
@@ -159,4 +160,54 @@ fn a_seed_for_a_taken_or_missing_module_is_skipped() {
     let fresh = vec![sig(&["a"], &[]), sig(&["b"], &[])];
     let out = match_fossil_modules(&prior, &fresh, &[(0, 0), (1, 0), (1, 7)]);
     assert_eq!(out.matches, vec![(0, 0)]);
+}
+
+/// The index holds, for every pair of modules, what comparing the two name
+/// lists gives: names given twice count once, and modules that share
+/// nothing or declare nothing are no pair.
+#[test]
+fn the_shared_name_index_is_the_pair_by_pair_count() {
+    let lists: [&[&str]; 7] = [
+        &[],
+        &["a"],
+        &["a", "a", "b"],
+        &["b", "a"],
+        &["c", "d", "e", "a"],
+        &["x", "y"],
+        &["x", "y", "x"],
+    ];
+    let side: Vec<FossilSignature> = lists.iter().map(|l| sig(&[], l)).collect();
+    let reversed: Vec<FossilSignature> = lists.iter().rev().map(|l| sig(&[], l)).collect();
+    let index = SharedNames::of(&side, &reversed);
+    let names = |m: &FossilSignature| m.declared.iter().cloned().collect::<BTreeSet<String>>();
+    let mut of_fresh = vec![Vec::new(); reversed.len()];
+    for (pi, p) in side.iter().enumerate() {
+        let mut of_prior = Vec::new();
+        for (fi, f) in reversed.iter().enumerate() {
+            let shared = names(p).intersection(&names(f)).count();
+            if shared > 0 {
+                of_prior.push((fi, shared));
+                of_fresh[fi].push((pi, shared));
+            }
+        }
+        assert_eq!(index.of_prior[pi], of_prior, "prior {pi}");
+        assert_eq!(index.p_count[pi], names(p).len());
+    }
+    assert_eq!(index.of_fresh, of_fresh);
+}
+
+/// Two modules that share the same names equally well: the first one in the
+/// bundle is the best, from either side.
+#[test]
+fn of_two_equally_good_modules_the_first_is_the_best() {
+    let twins = vec![sig(&["p1"], &["a", "b"]), sig(&["p2"], &["b", "a"])];
+    let one = vec![sig(&["f"], &["a", "b"])];
+    let first = |prior: &[FossilSignature], fresh: &[FossilSignature]| {
+        match_fossil_modules(prior, fresh, &[])
+            .matches
+            .first()
+            .copied()
+    };
+    assert_eq!(first(&twins, &one), Some((0, 0)));
+    assert_eq!(first(&one, &twins), Some((0, 0)));
 }

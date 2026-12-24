@@ -34,10 +34,16 @@ pub fn workspace_root_of(bin: &Path) -> Option<PathBuf> {
 /// Build `bin` where its workspace says (when one owns it), then describe
 /// what was built.
 pub fn build_and_describe(ctx: &Ctx, bin: &Path) -> Result<LabelBin, String> {
-    let root = workspace_root_of(bin);
-    if let Some(root) = &root {
+    if let Some(root) = &workspace_root_of(bin) {
         ctx.build(root)?;
     }
+    describe(bin)
+}
+
+/// The binary as it stands: its hash, and the commit and state of the
+/// checkout whose `target/` holds it.
+pub fn describe(bin: &Path) -> Result<LabelBin, String> {
+    let root = workspace_root_of(bin);
     let bytes = std::fs::read(bin).map_err(|_| format!("no binary at {}", bin.display()))?;
     Ok(LabelBin {
         path: text(bin),

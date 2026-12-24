@@ -39,6 +39,12 @@ impl PriorFiles {
         PriorFiles { by_path }
     }
 
+    /// Every file, by path.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        let files = self.by_path.iter();
+        files.map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+    }
+
     /// Whether the tree holds a file at `rel`.
     pub fn contains(&self, rel: &str) -> bool {
         self.by_path.contains_key(rel)

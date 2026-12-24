@@ -33,3 +33,32 @@ fn bump_counts_a_key_and_keeps_first_seen_order() {
     }
     assert_eq!(by_number, [(7, 3), (3, 1)]);
 }
+
+/// A record read through the key index is the one entry-by-entry
+/// assignment builds: a repeated key keeps its slot and takes the last
+/// value, an array-index key goes ahead of the others, wherever it comes.
+#[test]
+fn a_record_read_whole_is_the_record_assigned_entry_by_entry() {
+    use crate::ordered::{JsRecord, js_assign};
+    let cases: [&[&str]; 6] = [
+        &[],
+        &["b", "a", "b", "c", "a"],
+        &["b", "a", "10", "b", "2", "a", "10", "c"],
+        &["7", "3", "7"],
+        &["01", "1", "-1", "01", "4294967295", "4294967294"],
+        &["", "a", "", "0", ""],
+    ];
+    for keys in cases {
+        let entries = || keys.iter().enumerate().map(|(n, k)| (k.to_string(), n));
+        let mut assigned = Vec::new();
+        for (key, value) in entries() {
+            js_assign(&mut assigned, key, value);
+        }
+        let collected: JsRecord<usize> = entries().collect();
+        assert_eq!(collected.0, assigned, "{keys:?}");
+        let text: Vec<String> = entries().map(|(k, v)| format!("{k:?}:{v}")).collect();
+        let read: JsRecord<usize> =
+            serde_json::from_str(&format!("{{{}}}", text.join(","))).unwrap();
+        assert_eq!(read.0, assigned, "{keys:?}");
+    }
+}

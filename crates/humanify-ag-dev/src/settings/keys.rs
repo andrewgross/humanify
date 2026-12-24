@@ -234,6 +234,15 @@ pub static HARNESS_KEYS: &[Key] = &[
         "The library index a names-mode launch reads — never a run-time build, whose as-of \
          is the day it ran. Refused with --pipeline-set library.matching=off.",
     ),
+    // [replay]
+    switch(
+        "replay",
+        "code_only",
+        "--code-only",
+        off,
+        "Leave .humanify out of the labels: about 20 s less per replay. Such a card compares \
+         only with another code-only card.",
+    ),
     // [neutrality]
     path_key(
         "neutrality",
@@ -586,6 +595,7 @@ pub static HARNESS_KEYS: &[Key] = &[
 const SECTION_TITLES: &[(&str, &str)] = &[
     ("run", "Run"),
     ("eval", "Eval"),
+    ("replay", "Replay"),
     ("neutrality", "Neutrality"),
     ("libscore", "Library score"),
     ("llm", "LLM"),

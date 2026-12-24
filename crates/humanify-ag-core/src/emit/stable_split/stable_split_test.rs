@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::{InputGate, SplitOptions, stable_split};
 use crate::place::ledger::StableSplitLedger;
 use crate::place::method::MarkerOffer;
-use crate::place::placement_dump::Regime;
+use crate::place::method::Regime;
 
 /// One `wp53-cjs.json` vector split with a prior ledger whose names
 /// place each listed name in its file (60 pad names in pad/fill.js).

@@ -172,14 +172,14 @@ impl Drop for TempDir {
 /// run's adapter hands it down.
 fn record(adapter: &'static str) -> BunModulesManifest {
     BunModulesManifest {
-        adapter,
+        adapter: adapter.into(),
         hash_version: 3,
         runtime_file: Some("runtime.js".into()),
         legal_comments: Vec::new(),
         factories: vec![ManifestEntry {
             file_name: "vendor/lib_aaaaaaaa.js".into(),
             name: "lib_aaaaaaaa".into(),
-            name_source: "fallback",
+            name_source: "fallback".into(),
             structural_hash: "aaaaaaaaaaaaaaaa".into(),
             runtime_identifier: Some("lib_aaaaaaaa".into()),
             source_path: None,

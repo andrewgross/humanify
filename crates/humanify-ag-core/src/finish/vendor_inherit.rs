@@ -15,6 +15,8 @@
 //! Kill switch: `--disable vendor-inherit` (the caller passes no prior
 //! tree).
 
+use std::cell::OnceCell;
+
 use oxc_allocator::Allocator;
 
 use crate::hash::forms::IDENTITY_KEY;
@@ -50,6 +52,43 @@ pub(crate) fn file_signature(code: &str) -> Option<String> {
     let tables = SymbolTables::build(ingest.semantic());
     let json = program_estree_json(ingest.program);
     Some(canonical_serialize(&json, &tables, &IDENTITY_KEY).hash)
+}
+
+/// A text and its signature, worked out when first asked for. Signing a
+/// whole bundle takes seconds, so a text that several steps check is
+/// handed on with its signature.
+#[derive(Clone, Debug)]
+pub struct SignedText {
+    text: String,
+    signature: OnceCell<Option<String>>,
+}
+
+impl SignedText {
+    pub fn new(text: String) -> SignedText {
+        SignedText {
+            text,
+            signature: OnceCell::new(),
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// `rewritten`, signed, when it is this text's program; None when it
+    /// is another one or either text does not parse.
+    pub(crate) fn same_program_in(&self, rewritten: String) -> Option<SignedText> {
+        let (known, text) = (self.signature.get().cloned(), self.text.as_str());
+        let (before, after) = crate::par::join(
+            || known.unwrap_or_else(|| file_signature(text)),
+            || file_signature(&rewritten),
+        );
+        let before = self.signature.get_or_init(|| before);
+        (before.is_some() && after == *before).then(|| SignedText {
+            text: rewritten,
+            signature: OnceCell::from(after),
+        })
+    }
 }
 
 /// The text with every identifier-shaped run removed (`skeleton`): a
