@@ -244,6 +244,21 @@ fn a_rename_the_bundle_cannot_take_is_refused_and_a_per_file_name_is_left_out() 
     );
 }
 
+/// With one rename refused no bundle is written, though another would be
+/// taken: the caller asks again without the refused one, and then gets it.
+#[test]
+fn a_carry_with_a_refused_rename_writes_no_bundle() {
+    let bundle = signed("(function () {\n  var a = 1;\n  var b = a;\n})();\n");
+    let ledger = two_statement_ledger();
+    let renames = [rename("a", "alpha"), rename("missing", "found")];
+    let first = carry_renames_into_bundle(&bundle, &ledger, &renames, LAYOUT).unwrap();
+    assert_eq!((first.carried, first.refused.len()), (1, 1));
+    assert_eq!(first.text(), None);
+    let again = carry_renames_into_bundle(&bundle, &ledger, &renames[..1], LAYOUT).unwrap();
+    let taken = "(function () {\n  var alpha = 1;\n  var b = alpha;\n})();\n";
+    assert_eq!(again.text(), Some(taken));
+}
+
 fn signed(text: &str) -> crate::finish::vendor_inherit::SignedText {
     crate::finish::vendor_inherit::SignedText::new(text.to_string())
 }

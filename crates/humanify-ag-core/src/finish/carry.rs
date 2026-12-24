@@ -41,7 +41,8 @@ mod carry_test;
 /// What the carry did.
 #[derive(Clone, Debug, Default)]
 pub struct CarryResult {
-    /// The rewritten bundle, or None when nothing was carried.
+    /// The rewritten bundle, or None when nothing was carried or a rename
+    /// was refused.
     pub code: Option<SignedText>,
     pub carried: usize,
     /// Reason → count, in first-occurrence order.
@@ -319,7 +320,9 @@ pub fn carry_renames_into_bundle(
         result.carried += 1;
     }
     result.claims = state.claim_stats();
-    if result.carried == 0 {
+    // A caller takes a refused rename back and asks again: the bundle is
+    // written, and proven sound, once none is refused.
+    if result.carried == 0 || !result.refused.is_empty() {
         return Ok(result);
     }
     let owned: Vec<String> = text_lines.iter().map(|l| l.to_string()).collect();
