@@ -323,8 +323,10 @@ impl FileAssigns<'_> {
 /// statement indices ordered to match its prior emission order, within
 /// what the load-time dependencies allow. PRECISION gate: only a key with
 /// exactly one occurrence on each side may claim a prior position; a
-/// statement whose key claims nothing may then claim one through a name
-/// ([`name_claims`]).
+/// statement whose key claims nothing may then claim one through its hash,
+/// a name or what it assigns ([`hash_claims`], [`name_claims`],
+/// [`assign_claims`]). With fewer than two claims of any kind the file
+/// keeps the bundle's order.
 pub fn align_file_statements(
     slots: &[usize],
     keys: &[String],
@@ -354,9 +356,6 @@ pub fn align_file_statements(
         .filter(|&&s| unambiguous(s))
         .filter_map(|&s| rank_of.get(keys[s].as_str()).map(|&r| (s, r)))
         .collect();
-    if key_claimed.len() < 2 {
-        return slots.to_vec();
-    }
     let mut claimed = key_claimed;
     let by_hash = hash_claims(slots, keys, prior_seq, &claimed);
     claimed.extend(by_hash);
@@ -371,6 +370,9 @@ pub fn align_file_statements(
         .iter()
         .map(|s| claimed.get(s).or_else(|| by_assign.get(s)).copied())
         .collect();
+    if ranks.iter().flatten().count() < 2 {
+        return slots.to_vec(); // one claim orders nothing
+    }
     let desired = order_by_ranks(slots, &ranks, unmoved);
     order_respecting_load_order(slots, &desired, facts)
 }
