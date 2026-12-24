@@ -33,6 +33,8 @@ use std::collections::{HashMap, HashSet};
 use humanify_ag_model::js::{cmp_utf16, utf16_len};
 use serde_json::Value;
 
+use super::bundler_helpers::{BUNDLER_HELPERS_FILE, bundler_helpers};
+use super::cold_files::{LONG_FILE_BYTES, LongFile, references_among};
 use super::fossil_match::{FossilSignature, INIT_PAIR_TIER, match_fossil_modules};
 use crate::modules::vendor_names::package_of_vendor_path;
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
@@ -41,8 +43,8 @@ use crate::place::prior_moves::{HeldBack, ModuleChange, NewCode, PriorPair};
 use crate::place::stems::{module_stem_of_wrapper, stem_of};
 use crate::place::trail::{PlacementTrail, TrailEntry};
 use crate::twins::fossil::{
-    FossilExtract, FossilMapError, FossilModule, declared_names, export_registration_target,
-    extract_known_modules, is_init_call_statement, pair_inits_by_code,
+    FossilExtract, FossilMapError, FossilModule, declared_names, export_registration_getters,
+    export_registration_target, extract_known_modules, is_init_call_statement, pair_inits_by_code,
 };
 use crate::twins::init_pair::{InitClaim, init_evidence, same_module};
 
@@ -863,7 +865,7 @@ pub fn assign_fossil(
         fresh_named += 1;
         module_named_files += usize::from(module_named[i]);
     }
-    let final_file: Vec<String> = file_of_module
+    let mut final_file: Vec<String> = file_of_module
         .into_iter()
         .enumerate()
         .map(|(i, f)| f.ok_or(FossilSplitError::Unassigned { module: i }))
@@ -894,11 +896,19 @@ pub fn assign_fossil(
         .iter()
         .flat_map(|r| r.members.iter().copied())
         .collect();
-    let new_places = if evidence.prior_files.is_empty() {
-        NewPlaces::default()
+    let helpers = file_bundler_helpers(body, &mut assignment);
+    let mut new_places = if evidence.prior_files.is_empty() {
+        let mut tiers = HashMap::new();
+        cut_long_files(&places, spans, &mut used, &mut assignment, &mut tiers);
+        file_stand_ins(&places, &mut assignment, &mut final_file, &mut tiers);
+        NewPlaces {
+            tiers,
+            counts: NewCode::default(),
+        }
     } else {
         place_new_statements(&places, spans, &mut used, &mut assignment)
     };
+    (new_places.tiers).extend(helpers.into_iter().map(|s| (s, BUNDLER_HELPER)));
     repeats_follow_the_first(&evidence, &mut assignment);
     if let Some(trail) = options.trail {
         record_fossil_trail(
@@ -984,7 +994,8 @@ struct PriorPlaces {
 /// Each module's file from the prior, in this order: where its own init
 /// was ([`prior_homes`]); a claimed module's region file; the matched
 /// prior module's file (the match starts from the init pairs, so a prior
-/// module whose init lives on elsewhere is in no tier's pool); the file its
+/// module whose init lives on elsewhere is in no tier's pool); the file the
+/// code its init runs was in ([`kept_init_file`]); the file its
 /// carried statements name ([`kept_prior_file`]). `None` is left for a
 /// fresh name.
 fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
@@ -998,6 +1009,7 @@ fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
         kept_files: 0,
     };
     out.used.add(FOSSIL_BOOTSTRAP_FILE);
+    out.used.add(BUNDLER_HELPERS_FILE);
     // A module goes where its own init statement was: the init is the
     // module, so its one prior statement outranks the module match's
     // tiers (which pair small modules by weak signals) and a library
@@ -1020,6 +1032,19 @@ fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
         }
     }
     place_matched(input, &mut out);
+    // An init broken off another stays with the code it runs: its module's
+    // statements have places of their own, that code has only the init's.
+    let run_files = prior_run_files(input.prior_modules);
+    for (i, module) in modules.iter().enumerate() {
+        if out.file_of_module[i].is_none()
+            && let Some(file) = kept_init_file(module, &run_files)
+        {
+            out.used.add(file);
+            out.file_of_module[i] = Some(file.to_string());
+            out.kept_tiers.insert(i, KEPT_BY_CONTENT);
+            out.kept_files += 1;
+        }
+    }
     // A module the matcher left unpaired whose carried statements all
     // lived in ONE prior file keeps that file: upstream split a
     // prior module in two (an init-less group, glued to the next module,
@@ -1476,6 +1501,8 @@ struct CarriedEvidence<'a, 'p> {
     names: Vec<Vec<String>>,
     fresh_name_count: HashMap<String, usize>,
     prior_names: Option<&'p HashMap<String, Vec<String>>>,
+    /// Hash → every prior file that held a statement with it.
+    prior_shape_files: HashMap<&'p str, HashSet<&'p str>>,
     /// Name → the hash of the one prior statement declaring it (`None`
     /// when several did), from the prior's emitted layout.
     prior_name_hash: HashMap<&'p str, Option<&'p str>>,
@@ -1488,6 +1515,17 @@ struct CarriedEvidence<'a, 'p> {
     bare: Vec<bool>,
     /// The hashes of this bundle's bare declarations.
     bare_hashes: HashSet<&'a str>,
+}
+
+/// Hash → every prior file that held a statement with it.
+fn prior_shape_files(prior: Option<&StableSplitLedger>) -> HashMap<&str, HashSet<&str>> {
+    let mut out: HashMap<&str, HashSet<&str>> = HashMap::new();
+    if let Some((p, hashes)) = prior.and_then(|p| Some((p, p.hashes.as_ref()?))) {
+        for (hash, file) in hashes.iter().zip(&p.order) {
+            out.entry(hash).or_default().insert(file);
+        }
+    }
+    out
 }
 
 /// Name → the hash of the one prior statement that declares it, read from
@@ -1637,10 +1675,21 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
             names,
             fresh_name_count,
             prior_names: prior.map(|p| &p.name_to_files),
+            prior_shape_files: prior_shape_files(prior),
             prior_name_hash: prior_name_hashes(prior),
             prior_declarer,
             module_files: HashSet::new(),
         }
+    }
+
+    /// Every prior file that held a statement of this shape or of one of
+    /// its names.
+    fn prior_files_of(&self, s: usize) -> HashSet<&'p str> {
+        let shape = self.prior_shape_files.get(self.hashes[s].as_str());
+        let named = (self.names[s].iter()).filter_map(|n| self.prior_names?.get(n));
+        (shape.into_iter().flatten().copied())
+            .chain(named.flatten().map(String::as_str))
+            .collect()
     }
 
     /// The prior file the statement's hash names, if any.
@@ -1766,6 +1815,43 @@ fn layout_is_usable(prior: &StableSplitLedger, prior_modules: &[FossilLedgerModu
         .all(|m| written.contains(m.file.as_str()))
 }
 
+/// Per piece of code, the files of the inits of the prior modules that
+/// held it, in module order.
+fn prior_run_files(prior_modules: &[FossilLedgerModule]) -> HashMap<&str, Vec<&str>> {
+    let mut files: HashMap<&str, Vec<&str>> = HashMap::new();
+    for m in prior_modules {
+        for run in &m.code {
+            let held = files.entry(run.as_str()).or_default();
+            if !held.contains(&m.file.as_str()) {
+                held.push(&m.file);
+            }
+        }
+    }
+    files
+}
+
+/// The prior app file most of what the module's init runs was in: it held
+/// more than half of all of it, and more than half of what only one file
+/// held. Code of a shape several files hold names none of them.
+fn kept_init_file<'p>(
+    module: &FossilModule,
+    run_files: &HashMap<&'p str, Vec<&'p str>>,
+) -> Option<&'p str> {
+    let held: Vec<&[&'p str]> = (module.init_runs.iter())
+        .map(|run| run_files.get(run.as_str()).map_or(&[][..], Vec::as_slice))
+        .collect();
+    let mut votes: Vec<(&'p str, usize)> = Vec::new();
+    for files in &held {
+        if let [only] = files {
+            bump(&mut votes, only);
+        }
+    }
+    let decided: usize = votes.iter().map(|&(_, n)| n).sum();
+    let (file, _) = *votes.iter().find(|&&(_, n)| n * 2 > decided)?;
+    let in_file = held.iter().filter(|files| files.contains(&file)).count();
+    (in_file * 2 > held.len() && app_module_file(file)).then_some(file)
+}
+
 /// The prior file an unmatched module keeps. Its carried statements (those
 /// with a prior file, [`CarriedEvidence::prior_file`]) must be more than
 /// half the module, and then either all name the SAME file, or
@@ -1775,8 +1861,8 @@ fn layout_is_usable(prior: &StableSplitLedger, prior_modules: &[FossilLedgerModu
 /// either way, so the choice only decides where the module's init
 /// and its new statements go, and a fresh file there is a new file every
 /// importer of the init must require). New statements (no prior file) and
-/// ambiguous ones (several) do not vote. None otherwise — the module is
-/// named fresh.
+/// ambiguous ones (several) have no vote, nor have the bundler's helpers,
+/// which are not the module's. None otherwise — the module is named fresh.
 fn kept_prior_file<'p>(
     module: &FossilModule,
     evidence: &CarriedEvidence<'_, 'p>,
@@ -1784,14 +1870,19 @@ fn kept_prior_file<'p>(
     // Prior file → carried statements naming it, in first-seen order (no
     // hash-map order reaches the decision).
     let mut votes: Vec<(&'p str, usize)> = Vec::new();
+    let mut statements = 0;
     for &s in &module.own_statements {
-        let Some(f) = evidence.prior_file(s, false) else {
+        let file = evidence.prior_file(s, false);
+        if file == Some(BUNDLER_HELPERS_FILE) {
             continue;
-        };
-        bump(&mut votes, &f);
+        }
+        statements += 1;
+        if let Some(f) = file {
+            bump(&mut votes, &f);
+        }
     }
     let carried: usize = votes.iter().map(|&(_, n)| n).sum();
-    if carried * 2 <= module.own_statements.len() {
+    if carried * 2 <= statements {
         return None;
     }
     match votes.as_slice() {
@@ -1818,15 +1909,15 @@ struct PlacesInput<'a, 'p> {
     vanished: &'a VanishedNeighbours<'p>,
 }
 
-/// Prior statements whose neighbour in the prior bundle, in the same
-/// file, is a statement no statement of this bundle is: by hash, each
-/// hash once in the prior.
+/// What stood beside a prior statement and is gone: by the statement's
+/// hash, each hash once in the prior, the file the vanished neighbour was
+/// in.
 #[derive(Default)]
 struct VanishedNeighbours<'p> {
     /// The next statement vanished.
-    next: HashSet<&'p str>,
+    next: HashMap<&'p str, &'p str>,
     /// The previous statement vanished.
-    prev: HashSet<&'p str>,
+    prev: HashMap<&'p str, &'p str>,
 }
 
 fn vanished_neighbours<'p>(
@@ -1844,15 +1935,12 @@ fn vanished_neighbours<'p>(
     }
     let gone = |k: usize| !fresh.contains_key(hashes[k].as_str());
     for k in 1..hashes.len().min(order.len()) {
-        if order[k - 1] != order[k] {
-            continue;
-        }
         let (a, b) = (hashes[k - 1].as_str(), hashes[k].as_str());
         if gone(k) && count[a] == 1 {
-            out.next.insert(a);
+            out.next.insert(a, &order[k]);
         }
         if gone(k - 1) && count[b] == 1 {
-            out.prev.insert(b);
+            out.prev.insert(b, &order[k - 1]);
         }
     }
     out
@@ -1867,11 +1955,11 @@ struct KeptPlaces {
     held_back: HeldBack,
 }
 
-/// Is `file` a path an unmatched module may take by its statements'
-/// majority? Library paths are the library placement's to give, and the
-/// entry file is the eager zone's.
+/// Is `file` one that says where app code beside its statements belongs?
+/// Library paths are the library placement's to give, the entry file is
+/// the eager zone's, and the helpers' file holds the helpers alone.
 fn app_module_file(file: &str) -> bool {
-    !file.starts_with("vendor/") && file != FOSSIL_BOOTSTRAP_FILE
+    !file.starts_with("vendor/") && file != FOSSIL_BOOTSTRAP_FILE && file != BUNDLER_HELPERS_FILE
 }
 
 /// The per-statement half of the placement, over an `assignment` that
@@ -1998,6 +2086,15 @@ const BESIDE_NEIGHBOURS: &str = "fossil:beside-neighbours";
 /// The trail tier of a new statement filed in its run's own file.
 const NEW_RUN_FILE: &str = "fossil:new-run-file";
 
+/// The trail tier of a statement of the bundler's helpers.
+const BUNDLER_HELPER: &str = "fossil:bundler-helper";
+
+/// The trail tier of a statement in a file cut off a long one.
+const CUT_FILE: &str = "fossil:cut-file";
+
+/// The trail tier of code filed with the module it stands for.
+const STAND_IN: &str = "fossil:stand-in";
+
 /// What [`place_new_statements`] did.
 #[derive(Default)]
 struct NewPlaces {
@@ -2035,8 +2132,8 @@ struct NewRun<'f> {
 ///   the file before it when that does not decide.
 ///
 /// A run is filed whole. The module's init counts as a paired statement of
-/// the module's file. A paired statement under `vendor/` is no evidence:
-/// only the library index puts code there. Statements a library region
+/// the module's file. A paired statement under `vendor/` or in the
+/// helpers' file is no evidence ([`app_module_file`]). Statements a library region
 /// holds, export registrations and paired statements are left as they are
 /// ([`prior_home`] answered for a paired one).
 fn place_new_statements(
@@ -2070,15 +2167,10 @@ fn place_new_statements(
         let mut filed: Vec<(usize, String, &'static str)> = Vec::new();
         for run in new_runs(module, &is_new, &paired, assignment) {
             out.counts.statements += run.members.len() as u64;
-            let (file, tier) = match run_target(&run) {
+            let target = continued(&run, input).map_or_else(|| run_target(&run), RunTarget::Join);
+            let (file, tier) = match target {
                 RunTarget::Stay => (own.clone(), None),
                 RunTarget::Join(file) => (file.to_string(), Some(BESIDE_NEIGHBOURS)),
-                RunTarget::Between(first, second)
-                    if continued(&run, input, first, second).is_some() =>
-                {
-                    let file = continued(&run, input, first, second).unwrap_or(&own);
-                    (file.to_string(), Some(BESIDE_NEIGHBOURS))
-                }
                 RunTarget::Between(first, second) => {
                     let bytes: u32 = run.members.iter().map(|&s| spans[s].1 - spans[s].0).sum();
                     let fresh = (bytes >= NEW_FILE_MIN_BYTES)
@@ -2110,6 +2202,27 @@ fn place_new_statements(
                 }
             }
         }
+        // No pair, and no new code: the prior held it, or one just like it,
+        // in more than one file.
+        let is_ambiguous = |s: usize| {
+            !paired(s)
+                && !input.evidence.is_new(input.body, s)
+                && !in_region[s]
+                && assignment[s] == own
+                && export_registration_target(&input.body[s]).is_none()
+        };
+        for run in new_runs(module, &is_ambiguous, &paired, assignment) {
+            for &s in &run.members {
+                let held_it = input.evidence.prior_files_of(s);
+                let beside = [run.before, run.after].into_iter().flatten();
+                if let Some(file) = (beside.filter(|f| app_module_file(f)))
+                    .find(|f| held_it.contains(f))
+                    .filter(|_| !held_it.contains(own.as_str()))
+                {
+                    filed.push((s, file.to_string(), BESIDE_NEIGHBOURS));
+                }
+            }
+        }
         for (s, file, tier) in filed {
             assignment[s] = file;
             out.tiers.insert(s, tier);
@@ -2118,18 +2231,171 @@ fn place_new_statements(
     out
 }
 
-/// The neighbour file a run continues: it stands where a prior statement
-/// of that file vanished, so it is that statement edited.
-fn continued<'f>(
-    run: &NewRun<'f>,
+/// The bundler's helpers go in a file of their own ([`bundler_helpers`]).
+/// Returns the statements filed there.
+fn file_bundler_helpers(body: &[Value], assignment: &mut [String]) -> Vec<usize> {
+    let helpers: Vec<usize> = (bundler_helpers(body).into_iter())
+        .filter(|&s| assignment[s].starts_with("src/"))
+        .collect();
+    for &s in &helpers {
+        assignment[s] = BUNDLER_HELPERS_FILE.to_string();
+    }
+    helpers
+}
+
+/// Without a previous tree: code that only stands for one other module
+/// goes in that module's file. An export table and its namespace object go
+/// where everything the table exports is declared (a dynamic `import()` of
+/// a module leaves such a table alone in a chunk); a module left with an
+/// init that only starts others follows its table, and with no table goes
+/// to the one module it starts.
+fn file_stand_ins(
     input: &PlacesInput,
-    first: Option<&'f str>,
-    second: Option<&'f str>,
-) -> Option<&'f str> {
+    assignment: &mut [String],
+    final_file: &mut [String],
+    tiers: &mut HashMap<usize, &'static str>,
+) {
+    let declared_in = declaring_statements(input.evidence);
+    let app_file = app_module_file;
+    let modules = &input.extract.modules;
+    for (i, module) in modules.iter().enumerate() {
+        let own = final_file[i].clone();
+        if !app_file(&own) {
+            continue;
+        }
+        let mut homes: Vec<String> = Vec::new();
+        for &s in &module.statements {
+            let Some((namespace, home)) = table_home(input, s, &declared_in, assignment) else {
+                continue;
+            };
+            if home != own && app_file(&home) {
+                assignment[s].clone_from(&home);
+                assignment[namespace].clone_from(&home);
+                tiers.extend([(s, STAND_IN), (namespace, STAND_IN)]);
+                homes.push(home);
+            }
+        }
+        let rest = (module.statements.iter()).filter(|&&s| assignment[s] == own);
+        if rest.count() != 1 || !init_body_is_only_init_calls(&input.body[module.init_index]) {
+            continue;
+        }
+        if homes.is_empty() {
+            homes.extend(
+                dedup_usize(&module.imports)
+                    .into_iter()
+                    .filter(|&m| m != i)
+                    .map(|m| assignment[modules[m].init_index].clone()),
+            );
+        } else {
+            homes.dedup();
+        }
+        if let [home] = homes.as_slice()
+            && app_file(home)
+        {
+            assignment[module.init_index].clone_from(home);
+            final_file[i].clone_from(home);
+            tiers.insert(module.init_index, STAND_IN);
+        }
+    }
+}
+
+/// For an export registration: the statement declaring its namespace
+/// object, and the one file that declares everything it exports.
+fn table_home(
+    input: &PlacesInput,
+    s: usize,
+    declared_in: &HashMap<&str, usize>,
+    assignment: &[String],
+) -> Option<(usize, String)> {
+    let table = export_registration_target(&input.body[s])?;
+    let namespace = *declared_in.get(table)?;
+    if input.evidence.names[namespace].len() != 1 {
+        return None;
+    }
+    let mut exported = Vec::new();
+    for getter in export_registration_getters(&input.body[s]) {
+        identifier_names(getter, &mut exported);
+    }
+    let mut files =
+        (exported.iter()).map(|name| declared_in.get(name).map(|&d| assignment[d].as_str()));
+    let home = files.next()??;
+    files
+        .all(|file| file == Some(home))
+        .then(|| (namespace, home.to_string()))
+}
+
+/// Without a previous tree: a module whose file is too long to read is
+/// written as several, each a run of its statements ([`LongFile`]), in a
+/// folder named as the file. The run that holds the init keeps the
+/// module's file; the others are named by what they declare first.
+fn cut_long_files(
+    input: &PlacesInput,
+    spans: &[(u32, u32)],
+    used: &mut OrderedSet,
+    assignment: &mut [String],
+    tiers: &mut HashMap<usize, &'static str>,
+) {
+    let declared_in = declaring_statements(input.evidence);
+    let mentioned = |s: usize| {
+        let mut names = Vec::new();
+        identifier_names(&input.body[s], &mut names);
+        names
+    };
+    for module in &input.extract.modules {
+        let own = assignment[module.init_index].clone();
+        if !own.starts_with("src/") {
+            continue;
+        }
+        let members: Vec<usize> = (module.statements.iter().copied())
+            .filter(|&s| assignment[s] == own)
+            .collect();
+        let sizes: Vec<u32> = members.iter().map(|&s| spans[s].1 - spans[s].0).collect();
+        if sizes.iter().sum::<u32>() <= LONG_FILE_BYTES {
+            continue;
+        }
+        // An export table is filled where its namespace object stands.
+        let joined = (members.iter().enumerate())
+            .filter_map(|(k, &s)| {
+                let table = export_registration_target(&input.body[s])?;
+                let declared = declared_in.get(table)?;
+                let at = members.iter().position(|m| m == declared)?;
+                Some((at, k))
+            })
+            .collect();
+        let file = LongFile {
+            sizes,
+            references: references_among(&members, mentioned, &declared_in),
+            joined,
+        };
+        let cuts = file.cuts();
+        let folder = own.strip_suffix(".js").unwrap_or(&own);
+        let starts = std::iter::once(0).chain(cuts.iter().copied());
+        for (start, end) in starts.zip(cuts.iter().copied()) {
+            let run = &members[start..end];
+            let Some(stem) = readable_stem(run, input) else {
+                continue;
+            };
+            let path = claim_path(&format!("{folder}/{stem}.js"), used);
+            for &s in run {
+                assignment[s].clone_from(&path);
+                tiers.insert(s, CUT_FILE);
+            }
+        }
+    }
+}
+
+/// The file a run continues: it stands where prior statements vanished,
+/// so it is those statements edited. That is the neighbour's file when the
+/// vanished one was in it, else the file all that vanished between the two
+/// neighbours stood in.
+fn continued<'p>(run: &NewRun<'_>, input: &PlacesInput<'_, 'p>) -> Option<&'p str> {
     let hash = |s: usize| input.evidence.hashes[s].as_str();
-    let next = (run.before_at).is_some_and(|s| input.vanished.next.contains(hash(s)));
-    let prev = (run.after_at).is_some_and(|s| input.vanished.prev.contains(hash(s)));
-    first.filter(|_| next).or(second.filter(|_| prev))
+    let next = (run.before_at).and_then(|s| input.vanished.next.get(hash(s)).copied());
+    let prev = (run.after_at).and_then(|s| input.vanished.prev.get(hash(s)).copied());
+    (next.filter(|f| run.before == Some(*f)))
+        .or(prev.filter(|f| run.after == Some(*f)))
+        .or(next.filter(|f| prev == Some(*f)))
+        .filter(|f| app_module_file(f))
 }
 
 /// What the files on a run's two sides say.
@@ -2143,7 +2409,7 @@ enum RunTarget<'f> {
 }
 
 fn run_target<'f>(run: &NewRun<'f>) -> RunTarget<'f> {
-    let app = |file: Option<&'f str>| file.filter(|f| !f.starts_with("vendor/"));
+    let app = |file: Option<&'f str>| file.filter(|f| app_module_file(f));
     match (app(run.before), app(run.after)) {
         (None, None) => RunTarget::Stay,
         (Some(a), Some(b)) if a == b => RunTarget::Join(a),
@@ -2197,21 +2463,23 @@ fn new_runs<'f>(
 /// ([`declared_stem`]). None when the run declares nothing, or only names
 /// the minifier made: a file is not named by a leftover.
 fn run_file(run: &NewRun<'_>, input: &PlacesInput, used: &mut OrderedSet) -> Option<String> {
+    let stem = readable_stem(&run.members, input)?;
+    Some(claim_path(&format!("src/{stem}.js"), used))
+}
+
+/// The stem `statements` get from what they declare ([`declared_stem`]),
+/// names the minifier made left out.
+fn readable_stem(statements: &[usize], input: &PlacesInput) -> Option<String> {
     let readable = |s: usize| input.evidence.names[s].iter().any(|n| !is_leftover_name(n));
-    let members: Vec<usize> = run
-        .members
-        .iter()
-        .copied()
+    let members: Vec<usize> = (statements.iter().copied())
         .filter(|&s| readable(s))
         .collect();
-    let declared: Vec<String> = members
-        .iter()
+    let declared: Vec<String> = (members.iter())
         .flat_map(|&s| input.evidence.names[s].iter())
         .filter(|n| !is_leftover_name(n))
         .cloned()
         .collect();
-    let stem = declared_stem(&members, &declared, input.body)?;
-    Some(claim_path(&format!("src/{stem}.js"), used))
+    declared_stem(&members, &declared, input.body)
 }
 
 /// A name the minifier made, with or without the `$<number>` the chunk
@@ -2273,7 +2541,7 @@ fn file_read_more<'f>(
 
 /// Every identifier a statement mentions, property names and object keys
 /// that are not computed left out.
-fn identifier_names<'v>(v: &'v Value, out: &mut Vec<&'v str>) {
+pub(super) fn identifier_names<'v>(v: &'v Value, out: &mut Vec<&'v str>) {
     match v {
         Value::Array(items) => items.iter().for_each(|i| identifier_names(i, out)),
         Value::Object(o) => {
@@ -2317,7 +2585,7 @@ struct FossilTrailInput<'a> {
     runs: &'a HashSet<usize>,
     /// Per statement: the claimed file it was kept out of, if any.
     held: &'a [Option<String>],
-    /// The tier of each statement [`place_new_statements`] filed.
+    /// The tier of each statement filed by a rule of its own.
     new_tiers: &'a HashMap<usize, &'static str>,
     final_file: &'a [String],
     /// The per-statement files, kept statements included.

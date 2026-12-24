@@ -42,6 +42,9 @@ pub struct FossilModule {
     /// runs, start-up calls left out. Empty when it only starts other
     /// modules, unless the module is that init alone.
     pub init_code: String,
+    /// The same code, one hash per binding it sets, in order. Unlike
+    /// `init_code` it still says something when another init runs the rest.
+    pub init_runs: Vec<String>,
     /// Module indexes of leading init calls — the import edges.
     pub imports: Vec<usize>,
     /// Names its own statements declare (post-rename; same-version use only).
@@ -479,6 +482,15 @@ fn own_statements(body: &[Value]) -> impl Iterator<Item = &Value> {
     (body.iter()).filter(|s| s.get("directive").is_none() && !is_init_call_statement(s))
 }
 
+/// What an init's body runs ([`FossilModule::init_runs`]). None when the
+/// caller asked for no hashes (`init_hash` empty).
+fn init_runs(init: &RawInit<'_>, init_hash: &str) -> Vec<String> {
+    if init_hash.is_empty() {
+        return Vec::new();
+    }
+    own_statements(init.body).flat_map(binding_code).collect()
+}
+
 /// A module's own code: what each binding holds
 /// ([`crate::hash::binding_code`]) in its statements outside the init and
 /// in the statements inside the init's body, sorted. The init's wrapper
@@ -489,6 +501,7 @@ fn module_code(
     body: &[Value],
     statements: &[usize],
     init: &RawInit<'_>,
+    init_runs: &[String],
     hashes: &[String],
 ) -> Vec<String> {
     // The caller asked for no hashes.
@@ -498,7 +511,7 @@ fn module_code(
     let mut code: Vec<String> = (statements.iter())
         .filter(|&&i| i != init.index)
         .flat_map(|&i| binding_code(&body[i]))
-        .chain(own_statements(init.body).flat_map(binding_code))
+        .chain(init_runs.iter().cloned())
         .collect();
     if code.is_empty() {
         code.push(hashes[init.index].clone());
@@ -508,15 +521,15 @@ fn module_code(
 }
 
 /// The init's own code ([`FossilModule::init_code`]). `code` is the
-/// module's, `init_hash` the init statement's.
-fn init_code(init: &RawInit<'_>, code: &[String], init_hash: &str) -> String {
+/// module's, `init_hash` the init statement's, `runs` the hashes of what
+/// its body runs.
+fn init_code(runs: &[String], code: &[String], init_hash: &str) -> String {
     if init_hash.is_empty() {
         return String::new();
     }
     if matches!(code, [only] if only == init_hash) {
         return init_hash.to_string();
     }
-    let runs: Vec<String> = own_statements(init.body).flat_map(binding_code).collect();
     if runs.is_empty() {
         return String::new();
     }
@@ -596,8 +609,9 @@ pub fn extract_known_modules(
             .collect();
         let mut hashes_of: Vec<String> = statements.iter().map(|&i| hashes[i].clone()).collect();
         hashes_of.sort();
-        let code = module_code(body, &own_statements, r, hashes);
-        let init_code = init_code(r, &code, &hashes[r.index]);
+        let init_runs = init_runs(r, &hashes[r.index]);
+        let code = module_code(body, &own_statements, r, &init_runs, hashes);
+        let init_code = init_code(&init_runs, &code, &hashes[r.index]);
         modules.push(FossilModule {
             init_index: r.index,
             init_name: r.name.clone(),
@@ -606,6 +620,7 @@ pub fn extract_known_modules(
             hashes: hashes_of,
             code,
             init_code,
+            init_runs,
             imports: r
                 .leading
                 .iter()
@@ -793,6 +808,28 @@ pub(crate) fn export_registration_target(stmt: &Value) -> Option<&str> {
     }
     let call = stmt.get("expression").map(unparen_json)?;
     ident_name(call.get("arguments")?.as_array()?.first())
+}
+
+/// The registrar an export registration calls, or None for any other
+/// statement.
+pub(crate) fn export_registrar(stmt: &Value) -> Option<&str> {
+    if !is_export_registration(stmt) {
+        return None;
+    }
+    let call = stmt.get("expression").map(unparen_json)?;
+    ident_name(call.get("callee"))
+}
+
+/// The getters of an export registration's table; none for any other
+/// statement.
+pub(crate) fn export_registration_getters(stmt: &Value) -> Vec<&Value> {
+    if !is_export_registration(stmt) {
+        return Vec::new();
+    }
+    let call = stmt.get("expression").map(unparen_json);
+    (call.and_then(|c| c.get("arguments")?.get(1)?.get("properties")?.as_array()))
+        .map(|properties| properties.iter().filter_map(|p| p.get("value")).collect())
+        .unwrap_or_default()
 }
 
 /// An export registration's namespace identifier and the keys of its

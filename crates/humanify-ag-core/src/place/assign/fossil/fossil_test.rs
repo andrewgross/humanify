@@ -738,7 +738,8 @@ fn an_unchanged_run_glued_to_another_module_stays_in_its_prior_file() {
     for i in [6, 7, 8] {
         assert_eq!(a[i], "src/media/resize.js", "statement {i}: {a:?}");
     }
-    assert_eq!(out.stats.kept_statements, 2, "{:?}", out.stats);
+    // The two, and the init helper in its own file.
+    assert_eq!(out.stats.kept_statements, 3, "{:?}", out.stats);
 }
 
 #[test]
@@ -747,7 +748,8 @@ fn a_kept_statement_holds_on_the_next_hop() {
     let second = assign(&b, Some(&image_prior()));
     let third = assign(&b, Some(&written_ledger(&b, &second, &[])));
     assert_eq!(third.assignment, second.assignment);
-    assert_eq!(third.stats.kept_statements, 2, "{:?}", third.stats);
+    // The two, and the init helper in its own file.
+    assert_eq!(third.stats.kept_statements, 3, "{:?}", third.stats);
 }
 
 #[test]
@@ -780,7 +782,8 @@ fn an_unchanged_statement_stays_in_its_prior_vendor_file() {
             out.assignment
         );
     }
-    assert_eq!(out.stats.kept_statements, 2, "{:?}", out.stats);
+    // The two, and the init helper in its own file.
+    assert_eq!(out.stats.kept_statements, 3, "{:?}", out.stats);
     assert_eq!(out.held_back.vendor_unclaimed, 2, "{:?}", out.held_back);
 }
 
@@ -1054,11 +1057,12 @@ fn a_statement_whose_shape_this_bundle_holds_twice_is_refiled_by_its_name() {
     assert_eq!(a[1], "src/media/resize.js", "{a:?}");
     assert_eq!(a[4], "src/media/limits.js", "{a:?}");
     assert_eq!(a[2], "src/media/resize.js", "{a:?}");
-    assert_eq!(out.stats.kept_statements, 2, "{:?}", out.stats);
+    // The two, and the init helper in its own file.
+    assert_eq!(out.stats.kept_statements, 3, "{:?}", out.stats);
 }
 
 #[test]
-fn a_name_two_statements_of_this_bundle_declare_files_nothing() {
+fn a_name_two_statements_of_this_bundle_declare_pairs_nothing() {
     // `var` lists can repeat a name; a name declared twice says nothing.
     let b = body_of(&[
         ESM,
@@ -1074,8 +1078,11 @@ fn a_name_two_statements_of_this_bundle_declare_files_nothing() {
         "console.log(init_resize);",
     ]);
     let out = assign(&b, Some(&image_prior()));
+    assert!(out.prior_pairs[1].is_none(), "{:?}", out.prior_pairs[1]);
+    // The statement after it says where it goes: the prior held this shape
+    // in that file.
     assert_eq!(
-        out.assignment[1], "src/media/limits.js",
+        out.assignment[1], "src/media/resize.js",
         "{:?}",
         out.assignment
     );
@@ -2220,9 +2227,9 @@ fn the_trail_names_the_tier_that_placed_a_new_statement() {
 }
 
 #[test]
-fn a_statement_the_prior_names_in_two_files_is_not_new_and_stays() {
-    // `drawBox` is known to the prior under two files, so it has no pair;
-    // it is still no new code.
+fn a_statement_the_prior_names_in_two_files_goes_to_the_one_beside_it() {
+    // `drawBox` is known to the prior under two files, so it has no pair
+    // and is no new code; one of the two files is its neighbour's.
     let b = spread(&[]);
     let mut prior = spread_prior(CONFIG, RENDER);
     prior.name_to_files.insert(
@@ -2237,8 +2244,48 @@ fn a_statement_the_prior_names_in_two_files_is_not_new_and_stays() {
         .push(b.hashes[3].clone());
     prior.order.push(RENDER.into());
     let out = assign(&b, Some(&prior));
-    assert_eq!(file_of(&b, &out, "drawBox"), CHUNK, "{:?}", out.assignment);
+    assert_eq!(file_of(&b, &out, "drawBox"), RENDER, "{:?}", out.assignment);
     assert_eq!(out.new_code.statements, 0, "{:?}", out.new_code);
+}
+
+#[test]
+fn a_statement_whose_prior_files_are_not_beside_it_stays_with_its_module() {
+    let b = spread(&[]);
+    let mut prior = spread_prior(CONFIG, RENDER);
+    let others = ["src/other.js", "src/third.js"];
+    (prior.name_to_files).insert("drawBox".into(), others.map(String::from).to_vec());
+    prior.order[3] = others[0].into();
+    (prior.hashes.as_mut().expect("hashes")).push(b.hashes[3].clone());
+    prior.order.push(others[1].into());
+    let out = assign(&b, Some(&prior));
+    assert_eq!(file_of(&b, &out, "drawBox"), CHUNK, "{:?}", out.assignment);
+}
+
+#[test]
+fn an_edited_statement_that_was_a_whole_file_keeps_that_file() {
+    let mut prior = spread_prior(CONFIG, RENDER);
+    prior.order[2] = "src/parse-config.js".into();
+    (prior.name_to_files).insert("parseConfig".into(), vec!["src/parse-config.js".into()]);
+    // Edited past recognition, under another name, and long enough to be
+    // a new file by itself.
+    let edited = format!(
+        "function readPairs(text) {{ return [text, \"{}\"]; }}",
+        "x".repeat(3_000)
+    );
+    let b = body_of(&[
+        ESM,
+        "function readConfig(path) { return path + \".json\"; }",
+        &edited,
+        "function drawBox(width) { return \"#\".repeat(width); }",
+        "function drawLine(width) { return \"-\".repeat(width); }",
+        "function chunkMain() { return drawBox(2) + readConfig(\"a\"); }",
+        "var chunkState;",
+        "var init_chunk = __esm(() => { chunkState = chunkMain(); });",
+        "console.log(init_chunk);",
+    ]);
+    let out = assign(&b, Some(&prior));
+    let file = file_of(&b, &out, "readPairs");
+    assert_eq!(file, "src/parse-config.js", "{:?}", out.assignment);
 }
 
 #[test]
@@ -2252,7 +2299,8 @@ fn a_statement_whose_shape_the_prior_holds_is_not_new() {
     prior
         .name_to_files
         .insert("parseOld".into(), vec![CONFIG.to_string()]);
-    // Two prior files held the shape, so the hash pairs nothing.
+    // Two prior files held the shape, so the hash pairs nothing; both are
+    // beside it, and the one before it is taken.
     prior
         .hashes
         .as_mut()
@@ -2262,7 +2310,7 @@ fn a_statement_whose_shape_the_prior_holds_is_not_new() {
     let out = assign(&b, Some(&prior));
     assert_eq!(
         file_of(&b, &out, "parseConfig"),
-        CHUNK,
+        CONFIG,
         "{:?}",
         out.assignment
     );
@@ -2622,4 +2670,297 @@ fn an_init_does_not_follow_the_code_of_a_module_that_lost_its_init() {
     .expect("assign");
     assert_eq!(second.assignment[8], first.assignment[9]);
     assert_eq!(second.assignment[1], first.assignment[1]);
+}
+
+/// A module of `groups` runs of six functions, about 24,000 bytes a run;
+/// the functions of a run call each other. Then the module's init.
+fn long_module(groups: usize) -> Body {
+    let mut lines = vec![ESM.to_string()];
+    for g in 0..groups {
+        for f in 0..6 {
+            let calls: String = (0..6)
+                .map(|o| format!("group{g}Function{o}(input);"))
+                .collect();
+            let filler = format!("text = text + \"{}\";", "x".repeat(3_700));
+            lines.push(format!(
+                "function group{g}Function{f}(input) {{ let text = \"\"; {calls} {filler} return text; }}"
+            ));
+        }
+    }
+    lines.push("var init_long = __esm(() => { group0Function0(1); });".into());
+    body_of(&lines.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+#[test]
+fn a_long_module_without_a_prior_is_laid_out_in_files_of_related_code() {
+    let b = long_module(4);
+    let a = assign(&b, None).assignment;
+    let files: Vec<&str> = (0..4).map(|g| a[1 + 6 * g].as_str()).collect();
+    for g in 0..4 {
+        for f in 0..6 {
+            assert_eq!(a[1 + 6 * g + f], files[g], "group {g}, function {f}");
+        }
+    }
+    let own = a[25].as_str();
+    assert_eq!(files[3], own, "the init's run keeps the module's file");
+    let folder = own.strip_suffix(".js").expect("a script");
+    assert_eq!(files[1], format!("{folder}/group1-function0.js"));
+    assert_eq!(files[2], format!("{folder}/group2-function0.js"));
+}
+
+#[test]
+fn a_long_module_with_a_prior_keeps_the_prior_s_file() {
+    let b = long_module(4);
+    let mut first = assign(&b, None);
+    first.fossil_modules[0].file = "src/kept.js".into();
+    let second = assign(&b, Some(&ledger(first.fossil_modules.clone())));
+    assert!(second.assignment[1..26].iter().all(|f| f == "src/kept.js"));
+}
+
+const REGISTER: &str = "var reg = (ns, all) => { for (var k in all) ns[k] = all[k]; };";
+
+/// Two modules with code, then a module that holds only an export table of
+/// the first, one that only starts the second, and one that starts both.
+fn stand_ins() -> Body {
+    body_of(&[
+        ESM,
+        REGISTER,
+        "function alphaCore(x) { return x + 1; }",
+        "function alphaMore(x) { return alphaCore(x) + 2; }",
+        "var init_alpha = __esm(() => { alphaMore(1); });",
+        "function betaRender(y) { return y * 3; }",
+        "var init_beta = __esm(() => { betaRender(2); });",
+        "var alphaNs = {};",
+        "reg(alphaNs, { core: () => alphaCore, more: () => alphaMore });",
+        "var init_alpha_entry = __esm(() => { init_alpha(); });",
+        "var init_beta_entry = __esm(() => { init_beta(); });",
+        "var init_both = __esm(() => { init_alpha(); init_beta(); });",
+        "console.log(init_alpha_entry, init_beta_entry, init_both, alphaNs);",
+    ])
+}
+
+#[test]
+fn without_a_prior_an_export_table_stands_with_the_code_it_exports() {
+    let out = assign(&stand_ins(), None);
+    let a = &out.assignment;
+    assert_eq!([&a[7], &a[8], &a[9]], [&a[2]; 3], "{a:?}");
+    assert_eq!(
+        out.fossil_modules[2].file, a[2],
+        "the record names the file"
+    );
+}
+
+#[test]
+fn without_a_prior_a_module_that_only_starts_one_other_stands_with_it() {
+    let out = assign(&stand_ins(), None);
+    let a = &out.assignment;
+    assert_eq!(a[10], a[5], "{a:?}");
+    assert_eq!(out.fossil_modules[3].file, a[5]);
+    assert!(
+        a[11] != a[2] && a[11] != a[5],
+        "it stands for no one module"
+    );
+}
+
+#[test]
+fn an_export_table_of_code_in_two_files_stays_with_its_module() {
+    let b = body_of(&[
+        ESM,
+        REGISTER,
+        "function alphaCore(x) { return x + 1; }",
+        "var init_alpha = __esm(() => { alphaCore(1); });",
+        "function betaRender(y) { return y * 3; }",
+        "var init_beta = __esm(() => { betaRender(2); });",
+        "var bothNs = {};",
+        "reg(bothNs, { core: () => alphaCore, render: () => betaRender });",
+        "var init_both = __esm(() => { init_alpha(); init_beta(); });",
+        "console.log(init_both, bothNs);",
+    ]);
+    let a = assign(&b, None).assignment;
+    assert_eq!([&a[6], &a[7]], [&a[8]; 2], "{a:?}");
+    assert!(a[8] != a[2] && a[8] != a[4]);
+}
+
+#[test]
+fn with_a_prior_a_module_of_its_own_export_table_keeps_its_file() {
+    let b = stand_ins();
+    let mut first = assign(&b, None);
+    first.fossil_modules[2].file = "src/alpha-entry.js".into();
+    let a = assign(&b, Some(&ledger(first.fossil_modules.clone()))).assignment;
+    assert_eq!(a[9], "src/alpha-entry.js", "{a:?}");
+}
+
+#[test]
+fn without_a_prior_the_bundler_s_helpers_have_a_file_of_their_own() {
+    let b = stand_ins();
+    let first = assign(&b, None);
+    let a = &first.assignment;
+    assert_eq!([&a[0], &a[1]], ["src/bundler-helpers.js"; 2], "{a:?}");
+    assert!(a[2..].iter().all(|f| f != "src/bundler-helpers.js"));
+}
+
+#[test]
+fn what_the_helpers_are_made_of_goes_with_them() {
+    let b = body_of(&[
+        "function pathOf(name) { return name + \"/\"; }",
+        "var create = Object.create;",
+        "var { defineProperty: define, getOwnPropertyNames: ownNames } = Object;",
+        "var seen, unrelated;",
+        "var has = Object.prototype.hasOwnProperty;",
+        "var toModule = (define, target) => { seen ??= new WeakMap(); return ownNames(target).filter((n) => has.call(target, n)); };",
+        "var reg = (ns, pathOf) => { for (var k in pathOf) define(ns, k, { get: pathOf[k] }); };",
+        ESM,
+        "var made = create(null);",
+        "var pathNs = {};",
+        "reg(pathNs, { of: () => pathOf, join: () => joinPaths });",
+        "function joinPaths(a, b) { return pathOf(a) + b; }",
+        "var fs = toModule(null, {});",
+        "var init_paths = __esm(() => { fs = pathOf(\"x\"); });",
+        "console.log(init_paths, made, pathNs, fs);",
+    ]);
+    let a = assign(&b, None).assignment;
+    let helpers: Vec<usize> = (0..a.len())
+        .filter(|&s| a[s] == "src/bundler-helpers.js")
+        .collect();
+    // Not `create`: no helper of this bundle uses it. Not `pathOf`: the
+    // registrar's parameter has its name.
+    assert_eq!(helpers, [2, 3, 4, 5, 6, 7], "{a:?}");
+}
+
+#[test]
+fn new_code_beside_the_helpers_does_not_join_their_file() {
+    let v1 = body_of(&[
+        ESM,
+        REGISTER,
+        "function pathOf(name) { return name + \"/\"; }",
+        "var pathNs = {};",
+        "reg(pathNs, { of: () => pathOf });",
+        "var pathState;",
+        "var init_paths = __esm(() => { pathState = pathOf(\"x\"); });",
+        "console.log(init_paths, pathNs);",
+    ]);
+    let first = assign(&v1, None);
+    let v2 = body_of(&[
+        ESM,
+        REGISTER,
+        "function readSettings(file) { return file.trim().split(\",\"); }",
+        "function pathOf(name) { return name + \"/\"; }",
+        "var pathNs = {};",
+        "reg(pathNs, { of: () => pathOf });",
+        "var pathState;",
+        "var init_paths = __esm(() => { pathState = pathOf(readSettings(\"x\")[0]) + 1; });",
+        "console.log(init_paths, pathNs);",
+    ]);
+    // The function after the new code has a file of its own.
+    let mut prior = written_ledger(&v1, &first, &[]);
+    prior.order[2] = "src/paths/cut-piece.js".into();
+    (prior.name_to_files).insert("pathOf".into(), vec!["src/paths/cut-piece.js".into()]);
+    let a = assign(&v2, Some(&prior)).assignment;
+    assert_eq!([&a[0], &a[1]], ["src/bundler-helpers.js"; 2], "{a:?}");
+    assert_eq!([&a[2], &a[3]], ["src/paths/cut-piece.js"; 2], "{a:?}");
+}
+
+/// Two functions the prior holds in a file of their own, then the module's
+/// other code and its init. With `split`, upstream gave the two functions
+/// an init that runs `first` of what the one init ran.
+fn one_init_or_two(split: bool) -> Body {
+    let first = "limits = { rows: 40, columns: 120 }; labels = [\"open\", \"closed\", \"held\"];";
+    let rest = "modes = new Set([\"read\", \"write\"]); shapes = { box: \"#\", line: \"-\" };";
+    let (piece, whole) = match split {
+        true => (
+            format!("var init_piece = __esm(() => {{ {first} }});"),
+            format!("var init_chunk = __esm(() => {{ {rest} }});"),
+        ),
+        false => (
+            String::new(),
+            format!("var init_chunk = __esm(() => {{ {first} {rest} }});"),
+        ),
+    };
+    let lines = [
+        ESM,
+        "var limits, labels, modes, shapes;",
+        "function readConfig(path) { return path + \".json\"; }",
+        "function parseConfig(text) { return text.trim().split(\",\"); }",
+        &piece,
+        "function drawBox(width) { return shapes.box.repeat(width); }",
+        "function drawLine(width) { return shapes.line.repeat(width); }",
+        "function canRead(mode) { return modes.has(mode) || mode === \"all\"; }",
+        "function frame(text) { return [drawLine(text.length), text, drawLine(text.length)]; }",
+        "function banner(text) { return frame(text).join(\"\\n\") + drawBox(1); }",
+        &whole,
+        "console.log(init_chunk);",
+    ];
+    body_of(
+        &lines
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>(),
+    )
+}
+
+#[test]
+fn an_init_broken_off_another_stays_where_the_code_it_runs_was() {
+    let v1 = one_init_or_two(false);
+    let first = assign(&v1, None);
+    let own = file_of(&v1, &first, "init_chunk").to_string();
+    let mut prior = written_ledger(&v1, &first, &[]);
+    for (s, name) in [(2, "readConfig"), (3, "parseConfig")] {
+        prior.order[s] = CONFIG.into();
+        (prior.name_to_files).insert(name.into(), vec![CONFIG.into()]);
+    }
+    let v2 = one_init_or_two(true);
+    let out = assign(&v2, Some(&prior));
+    assert_eq!(
+        file_of(&v2, &out, "readConfig"),
+        CONFIG,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(
+        file_of(&v2, &out, "init_chunk"),
+        own,
+        "{:?}",
+        out.assignment
+    );
+    assert_eq!(
+        file_of(&v2, &out, "init_piece"),
+        own,
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
+fn an_init_broken_off_another_stays_though_other_files_hold_code_of_the_same_shape() {
+    let v1 = one_init_or_two(false);
+    let first = assign(&v1, None);
+    let own = file_of(&v1, &first, "init_chunk").to_string();
+    let mut prior = written_ledger(&v1, &first, &[]);
+    for (s, name) in [(2, "readConfig"), (3, "parseConfig")] {
+        prior.order[s] = CONFIG.into();
+        (prior.name_to_files).insert(name.into(), vec![CONFIG.into()]);
+    }
+    let v2 = one_init_or_two(true);
+    // One of the two things the new init runs has a shape that a module of
+    // a third file runs too.
+    let modules = prior.fossil_modules.as_mut().expect("modules");
+    let mut other = modules[0].clone();
+    other.file = RENDER.into();
+    other.code = (0..12).map(|k| format!("other{k}")).collect();
+    other.code.push(init_runs_of(&v2, 0)[0].clone());
+    other.tokens = other.code.clone();
+    other.hashes = vec!["other".into()];
+    other.init_code = "other".into();
+    other.declared = vec!["init_other".into()];
+    modules.push(other);
+    prior.order.push(RENDER.into());
+    (prior.hashes.as_mut().expect("hashes")).push("other".into());
+    let out = assign(&v2, Some(&prior));
+    let file = file_of(&v2, &out, "init_piece");
+    assert_eq!(file, own, "{:?}", out.assignment);
+}
+
+fn init_runs_of(b: &Body, module: usize) -> Vec<String> {
+    let extract = crate::twins::fossil::extract_fossil_modules(&b.values, &b.hashes);
+    extract.expect("modules").modules[module].init_runs.clone()
 }

@@ -674,7 +674,7 @@ fn a_moved_library_module_lands_at_its_vendor_path() {
     assert_eq!(file, "vendor/ms/module-1.js");
     assert_eq!(
         sha(&ledger_text(&outcome)),
-        "cc275b3997ed394e69fb811c35e5823ad9639b1b56f46fa3040df898948ad046"
+        "e806e78443ca23e884d4deb0b01524dd051f4d10246577a530782ef17d214215"
     );
     // And no other file shares the name.
     assert_eq!(
@@ -769,6 +769,7 @@ fn split_module_bundle(group_init: bool) -> String {
     let mut decls = String::from(LAZY_HELPER);
     decls.push_str("  function groupRead(a) { return a.read(); }\n");
     decls.push_str("  function groupWrite(a, b) { return a.write(b); }\n");
+    decls.push_str("  function groupClose(a) { a.close(); return null; }\n");
     if group_init {
         decls.push_str("  function groupQuery(q) { return Object.keys(q).join(\"&\"); }\n");
         decls.push_str("  var initGroup = __esm(() => { groupQuery({}); });\n");
@@ -893,11 +894,11 @@ fn an_unchanged_run_glued_to_another_module_keeps_its_file_in_the_runnable_tree(
     assert_eq!(file_holding(&v2, "function dimensionsOf"), image_file);
     assert_eq!(
         sha(&ledger_text(&v1)),
-        "5b1ed9ef521918cc06ccd636f4f6c17d18c17e24731335846f5e59eb4e059e6e"
+        "1edf133cc20351416c30a03bc10bd3c648038d1797417b47e7b484041d92e992"
     );
     assert_eq!(
         sha(&ledger_text(&v2)),
-        "8829b6371e72f319a4230e267df06f2aed826b339f33f20b78dd4c8ffcdcf410"
+        "80662ce645b7f609d1044ef522e5612600c5e67df5ad60051de364bc551e31c6"
     );
 }
 

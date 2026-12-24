@@ -369,3 +369,32 @@ fn bindings_assigned_by_two_prior_inits_claim_nothing() {
         vec![0, 1, 2]
     );
 }
+
+/// Every statement but one was edited, so one exact key is left; the
+/// names still say where each of them stood.
+#[test]
+fn edited_statements_keep_their_places_by_name_in_a_short_file() {
+    let key = |h: &str, n: &str| alignment_key(h, Some(n));
+    let prior = vec![
+        key("decl", "schema"),
+        key("old1", "initFormatter"),
+        key("old2", "initManager"),
+        key("old3", "initTool"),
+    ];
+    let keys = vec![
+        key("new2", "initManager"),
+        key("decl", "schema"),
+        key("new3", "initTool"),
+        key("new1", "initFormatter"),
+    ];
+    assert_eq!(
+        align_file_statements(
+            &[0, 1, 2, 3],
+            &keys,
+            Some(&prior),
+            &FileAssigns::NONE,
+            &pure(4)
+        ),
+        vec![1, 3, 0, 2]
+    );
+}

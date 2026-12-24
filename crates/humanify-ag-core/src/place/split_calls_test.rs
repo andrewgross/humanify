@@ -3,7 +3,8 @@
 //! all three regimes, the kill-switch ablations, the namer/reviser
 //! exchanges (requests compared field for field, answers replayed), and
 //! the result compared EXACTLY — the per-statement assignment and every
-//! placement-trail row. The recorded statement hashes ride along: each
+//! placement-trail row, the bundler's helpers apart
+//! ([`with_helpers_apart`]). The recorded statement hashes ride along: each
 //! call runs on the hashes it was recorded with.
 
 use std::collections::HashMap;
@@ -312,6 +313,22 @@ fn run(row: &Value, replay: &Replay) -> Result<(Vec<String>, Vec<Value>), String
     Ok((assignment, trail_json(&trail)))
 }
 
+/// A call's recorded assignment and trail, with the bundler's helpers in
+/// the file they have now: the recordings hold them in a module's file.
+fn with_helpers_apart(row: &Value, assignment: &[String]) -> (Value, Value) {
+    const HELPERS: &str = "src/bundler-helpers.js";
+    let (mut files, mut trail) = (row["assignment"].clone(), row["trail"].clone());
+    for s in (0..assignment.len()).filter(|&s| assignment[s] == HELPERS) {
+        files[s] = json!(HELPERS);
+        let rows = trail.as_array_mut().expect("the trail");
+        for entry in rows.iter_mut().filter(|e| e["index"] == json!(s)) {
+            entry["file"] = json!(HELPERS);
+            entry["placedBy"] = json!("fossil:bundler-helper");
+        }
+    }
+    (files, trail)
+}
+
 #[test]
 fn every_captured_ts_split_call_replays_exactly() {
     let rows: Vec<Value> = CALLS
@@ -349,10 +366,11 @@ fn every_captured_ts_split_call_replays_exactly() {
                     failures.push(format!("call {k}: TS threw {}, Rust did not", row["error"]));
                     continue;
                 }
-                if json!(assignment) != row["assignment"] {
+                let (files, rows) = with_helpers_apart(row, &assignment);
+                if json!(assignment) != files {
                     failures.push(format!("call {k}: assignment differs"));
                 }
-                if Value::Array(trail) != row["trail"] {
+                if Value::Array(trail) != rows {
                     failures.push(format!("call {k}: trail differs"));
                 }
             }
