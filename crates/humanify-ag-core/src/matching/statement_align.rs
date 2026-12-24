@@ -1188,13 +1188,63 @@ struct BindingEvidence {
     prior_symbol: Option<SymbolId>,
 }
 
+/// The evidence of every binding, in the order the bindings came, with a
+/// lookup by binding.
+#[derive(Default)]
+struct Evidence {
+    entries: Vec<BindingEvidence>,
+    index_of: HashMap<SymbolId, usize>,
+}
+
+impl Evidence {
+    /// The binding's entry, made when this is its first slot. The first
+    /// prior symbol seen stays.
+    fn entry(
+        &mut self,
+        binding: SymbolId,
+        new_name: &str,
+        prior_symbol: Option<SymbolId>,
+    ) -> &mut BindingEvidence {
+        let next = self.entries.len();
+        let index = *self.index_of.entry(binding).or_insert(next);
+        if index == next {
+            self.entries.push(BindingEvidence {
+                binding,
+                new_name: new_name.to_string(),
+                transfer_prior_names: Vec::new(),
+                hint_prior_names: Vec::new(),
+                prior_symbol,
+            });
+        }
+        let entry = &mut self.entries[index];
+        if entry.prior_symbol.is_none() {
+            entry.prior_symbol = prior_symbol;
+        }
+        entry
+    }
+}
+
+/// How many bindings' evidence names each prior name, as a transfer or as
+/// a hint.
+fn bindings_naming(entries: &[BindingEvidence]) -> HashMap<&str, usize> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for entry in entries {
+        let hints = entry.hint_prior_names.iter();
+        let only_hints = hints.filter(|n| !entry.transfer_prior_names.contains(n));
+        for name in entry.transfer_prior_names.iter().chain(only_hints) {
+            *counts.entry(name).or_default() += 1;
+        }
+    }
+    counts
+}
+
 /// Record one slot pair's evidence. The
 /// transfer and hint prior-name sets are kept separate so a use-site
 /// (hint-only) occurrence never pollutes the auto-transfer unanimity
 /// check — transfers stay exactly as strict as before this hint channel
 /// was added.
 fn record_slot_evidence(
-    evidence: &mut Vec<BindingEvidence>,
+    evidence: &mut Evidence,
     pair: &AlignedUnitPair,
     slot: &str,
     binding: SymbolId,
@@ -1218,25 +1268,7 @@ fn record_slot_evidence(
         return;
     }
 
-    let entry_index = match evidence.iter().position(|e| e.binding == binding) {
-        Some(index) => {
-            if evidence[index].prior_symbol.is_none() {
-                evidence[index].prior_symbol = prior_symbol;
-            }
-            index
-        }
-        None => {
-            evidence.push(BindingEvidence {
-                binding,
-                new_name: new_name.to_string(),
-                transfer_prior_names: Vec::new(),
-                hint_prior_names: Vec::new(),
-                prior_symbol,
-            });
-            evidence.len() - 1
-        }
-    };
-    let entry = &mut evidence[entry_index];
+    let entry = evidence.entry(binding, new_name, prior_symbol);
     if matches!(kind, OccurrenceKind::Anchored | OccurrenceKind::Outer)
         && !entry.transfer_prior_names.iter().any(|n| n == prior_name)
     {
@@ -1322,7 +1354,7 @@ pub fn compute_body_local_transfers(
         return result;
     }
 
-    let mut evidence: Vec<BindingEvidence> = Vec::new();
+    let mut evidence = Evidence::default();
     for pair in &pairs {
         // Equal statement hashes guarantee aligned slot sets — same
         // serialization walk, ordinals by first occurrence.
@@ -1333,6 +1365,7 @@ pub fn compute_body_local_transfers(
             record_slot_evidence(&mut evidence, pair, slot, *binding, name, fresh);
         }
     }
+    let evidence = evidence.entries;
 
     for entry in &evidence {
         // Transfers: anchored/outer, unanimous — auto-applied downstream.
@@ -1359,6 +1392,7 @@ pub fn compute_body_local_transfers(
     let snaps = crate::par::map_ordered(&contents, |&(prior_content, fresh_content)| {
         contents_agree(prior_content, prior.tables, fresh_content, fresh.tables)
     });
+    let naming = bindings_naming(&evidence);
     for (entry, snap_eligible) in hint_entries.into_iter().zip(snaps) {
         // A snap-eligible hint with no conflicting anchored
         // evidence is carried mechanically — its use sites say which
@@ -1371,11 +1405,7 @@ pub fn compute_body_local_transfers(
         // take — the aligned use sites were paired by a statement whose
         // other slots already contradict it.
         let prior_name = &entry.hint_prior_names[0];
-        let contested = evidence.iter().any(|other| {
-            other.binding != entry.binding
-                && (other.transfer_prior_names.contains(prior_name)
-                    || other.hint_prior_names.contains(prior_name))
-        });
+        let contested = naming.get(prior_name.as_str()).is_some_and(|&n| n > 1);
         if snap_eligible && entry.transfer_prior_names.is_empty() && !contested {
             result.transfers.push(TransferPair {
                 old_name: entry.new_name.clone(),
