@@ -22,12 +22,13 @@ fn run(
     total: usize,
     eligible: impl Fn(&str) -> bool,
 ) -> Vec<String> {
+    let droppable: Vec<bool> = all.iter().map(|n| eligible(n)).collect();
     get_proximate_used_names(
         &strings(all),
+        &droppable,
         lines,
         |n| bindings.get(n).cloned(),
         total,
-        eligible,
     )
 }
 
@@ -121,12 +122,13 @@ fn serial_windowed(
     total: usize,
     droppable: impl Fn(&str) -> bool + Clone,
 ) -> Vec<String> {
+    let droppable: Vec<bool> = all.iter().map(|n| droppable(n)).collect();
     get_proximate_used_names(
         &strings(all),
+        &droppable,
         lines,
         |n| bindings.get(n).cloned(),
         total,
-        droppable,
     )
 }
 
@@ -272,4 +274,20 @@ fn parallel_group_windowing_rejoins_in_the_serial_plan_order() {
         .collect();
     let parallel = crate::par::map_ordered(&group_lines, |l| w.windowed(l));
     assert_eq!(parallel, serial);
+}
+
+/// A well-known name is written once and first, whether or not the ask
+/// could rename it, on both sides of the windowing threshold; no names at
+/// all are no names.
+#[test]
+fn a_well_known_name_comes_once_and_first() {
+    let far = binding(9000, &[]);
+    let b = HashMap::from([("console", far.clone()), ("far", far)]);
+    let all = ["kept", "console", "a", "far", "Map"];
+    let eligible = |n: &str| n.len() == 1 || n == "Map";
+    let below = run(&all, &[50], &b, 99, eligible);
+    assert_eq!(below, strings(&["console", "Map", "kept", "far"]));
+    let windowed = run(&all, &[50], &b, 100, eligible);
+    assert_eq!(windowed, strings(&["console", "Map", "kept"]));
+    assert_eq!(run(&[], &[50], &b, 100, eligible), Vec::<String>::new());
 }
