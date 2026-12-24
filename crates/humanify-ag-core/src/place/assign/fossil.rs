@@ -1410,8 +1410,6 @@ struct CarriedEvidence<'a, 'p> {
     module_files: HashSet<&'p str>,
     /// Per statement: it is a bare declaration.
     bare: Vec<bool>,
-    /// The hashes of this bundle's bare declarations.
-    bare_hashes: HashSet<&'a str>,
 }
 
 /// Hash → every prior file that held a statement with it.
@@ -1537,7 +1535,6 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         let prior_declarer = prior_declarers(prior, &fresh_names, &bare_hashes);
         CarriedEvidence {
             bare,
-            bare_hashes,
             hashes,
             prior_files,
             fresh_hash_count,
@@ -1573,14 +1570,11 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         self.fresh_hash_count[self.hashes[s].as_str()] == 1
     }
 
-    /// The prior file the statement's names name, if any. A name is
-    /// evidence only when the prior statement that declared it is not
-    /// still in this bundle as ANOTHER statement: before the per-file
-    /// reconcile, a new statement can wear a name the prior gave code
-    /// this bundle still holds under a new name. For a bare declaration
-    /// the prior's bare declarations are no such statement (their shape
-    /// is every declaration's), and a name the prior does not know is
-    /// passed over.
+    /// The prior file the statement's names name, if any. A name says
+    /// nothing when the prior statement that declared it is still in this
+    /// bundle under a new name ([`prior_declarers`]): before the per-file
+    /// reconcile, a new statement can wear it. For a bare declaration a
+    /// name the prior does not know is passed over.
     fn by_name(&self, s: usize) -> Option<&'p str> {
         let prior_names = self.prior_names?;
         let mut file: Option<&'p str> = None;
@@ -1597,7 +1591,7 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
                 .flatten();
             let f = match declaration {
                 Some(f) => f,
-                None => self.file_by_name(s, n, prior_names)?,
+                None => self.file_by_name(n, prior_names)?,
             };
             if file.is_some_and(|g| g != f) {
                 return None;
@@ -1620,7 +1614,7 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         };
         // A prior name on this statement says nothing when the prior
         // statement that declared it is still in this bundle as another
-        // statement (the rule `by_name` reads a name by).
+        // statement.
         let is_priors = |n: &String| match self.prior_name_hash.get(n.as_str()) {
             Some(Some(h)) => *h == self.hashes[s] || !self.fresh_hash_count.contains_key(h),
             Some(None) => true,
@@ -1633,20 +1627,14 @@ impl<'a, 'p> CarriedEvidence<'a, 'p> {
         is_bare_declaration(&body[s]) || !self.prior_files.contains_key(self.hashes[s].as_str())
     }
 
-    /// The prior file of the one prior statement declaring `n`, when
-    /// that statement is gone from this bundle, is this one, or is a
-    /// declaration of a bare shape.
+    /// The prior file of the one prior statement declaring `n`.
     fn file_by_name(
         &self,
-        s: usize,
         n: &str,
         prior_names: &'p HashMap<String, Vec<String>>,
     ) -> Option<&'p str> {
-        let prior_hash = self.prior_declarer.one.get(n).copied().flatten()?;
-        let f = (self.prior_declarer).file_of(n, prior_names.get(n)?)?;
-        let any_declaration = self.bare[s] && self.bare_hashes.contains(prior_hash);
-        let elsewhere = self.fresh_hash_count.contains_key(prior_hash) && !any_declaration;
-        (prior_hash == self.hashes[s] || !elsewhere).then_some(f)
+        self.prior_declarer.one.get(n).copied().flatten()?;
+        self.prior_declarer.file_of(n, prior_names.get(n)?)
     }
 
     /// The statement's prior file: its hash when the prior held it in one
