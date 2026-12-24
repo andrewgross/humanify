@@ -221,15 +221,26 @@ fn exact_transfers(
     fresh_state: &RenameState,
 ) -> Result<Vec<ExactTransfer>, TransferError> {
     let matches = &stage.function_result.matches;
-    let mut exact = Vec::with_capacity(matches.len());
-    for (prior_id, new_id) in matches.iter_ordered() {
-        let (Some(prior_fn), Some(new_fn)) =
-            (prior.fn_of_session(prior_id), fresh.fn_of_session(new_id))
-        else {
-            continue;
-        };
-        let translated = translate_prior_names(prior, prior_fn, fresh, new_fn, fresh_state)?;
-        exact.push((new_fn, translated));
+    let pairs: Vec<(usize, usize)> = matches
+        .iter_ordered()
+        .filter_map(|(prior_id, new_id)| {
+            Some((prior.fn_of_session(prior_id)?, fresh.fn_of_session(new_id)?))
+        })
+        .collect();
+    // Reading the slots off each pair's JSON is pure and runs on the
+    // pool; the rename state is read here, in match order.
+    let rows: Vec<_> = pairs
+        .iter()
+        .map(|&(p, n)| (prior.row_json(p), fresh.row_json(n)))
+        .collect();
+    let (prior_symbols, fresh_symbols) = (prior.tables, fresh.tables);
+    let slots = crate::par::map_ordered(&rows, |&(p, n)| {
+        Some(slot_renames((p?, prior_symbols), (n?, fresh_symbols)))
+    });
+    let mut exact = Vec::with_capacity(pairs.len());
+    for ((prior_fn, new_fn), slots) in pairs.into_iter().zip(slots) {
+        let of_pair = ((prior, prior_fn), (fresh, new_fn));
+        exact.push((new_fn, transfer_pairs(of_pair, fresh_state, slots)?));
     }
     Ok(exact)
 }
@@ -534,43 +545,68 @@ fn translate_prior_names(
     new_fn: usize,
     fresh_state: &RenameState,
 ) -> Result<Option<Vec<TransferPair>>, TransferError> {
-    let (Some(prior_json), Some(new_json)) = (prior.row_json(prior_fn), fresh.row_json(new_fn))
-    else {
-        return Err(TransferError::RowJsonUnavailable {
-            prior: prior.graph.functions[prior_fn].session_id.clone(),
-            fresh: fresh.graph.functions[new_fn].session_id.clone(),
-        });
-    };
-    let prior_table = placeholder_table(prior_json, prior.tables);
-    let new_table = placeholder_table(new_json, fresh.tables);
+    let rows = prior.row_json(prior_fn).zip(fresh.row_json(new_fn));
+    let slots = rows.map(|(p, n)| slot_renames((p, prior.tables), (n, fresh.tables)));
+    transfer_pairs(((prior, prior_fn), (fresh, new_fn)), fresh_state, slots)
+}
+
+/// One slot whose name changes: the new side's symbol, its minified name
+/// and the prior name.
+type SlotRename = (Option<SymbolId>, String, String);
+
+/// The slots of a function pair that carry another name on each side, in
+/// the prior's slot order; the two slot counts when the slots differ.
+fn slot_renames(
+    (prior_json, prior_symbols): (&Value, &SymbolTables),
+    (new_json, new_symbols): (&Value, &SymbolTables),
+) -> Result<Vec<SlotRename>, (usize, usize)> {
+    let prior_table = placeholder_table(prior_json, prior_symbols);
+    let new_table = placeholder_table(new_json, new_symbols);
     let new_by_slot: HashMap<&str, (Option<SymbolId>, &str)> = new_table
         .iter()
         .map(|(slot, sym, name)| (slot.as_str(), (*sym, name.as_str())))
         .collect();
-    let aligned = prior_table.len() == new_table.len()
-        && prior_table
-            .iter()
-            .all(|(slot, _, _)| new_by_slot.contains_key(slot.as_str()));
-    if !aligned {
-        return Err(TransferError::PlaceholdersMisaligned {
-            at: fresh.graph.functions[new_fn].session_id.clone(),
-            prior: prior_table.len(),
-            new: new_table.len(),
-        });
+    let misaligned = (prior_table.len(), new_table.len());
+    if prior_table.len() != new_table.len() {
+        return Err(misaligned);
     }
-    let mut pairs = Vec::new();
+    let mut renames = Vec::new();
     for (slot, _, prior_name) in &prior_table {
-        let Some(&(symbol, new_name)) = new_by_slot.get(slot.as_str()) else {
-            continue;
-        };
+        let &(symbol, new_name) = new_by_slot.get(slot.as_str()).ok_or(misaligned)?;
         if new_name != prior_name {
-            pairs.push(TransferPair {
-                old_name: new_name.to_string(),
-                new_name: prior_name.clone(),
-                binding: symbol.and_then(|s| fresh_state.view().binding_of_symbol(s)),
-            });
+            renames.push((symbol, new_name.to_string(), prior_name.clone()));
         }
     }
+    Ok(renames)
+}
+
+/// One side of a function pair: its rows and the function's row.
+type FnRow<'r, 'a, 's> = (&'r SideRows<'a, 's>, usize);
+
+/// The slot renames of one function pair, each on the new side's binding.
+fn transfer_pairs(
+    ((prior, prior_fn), (fresh, new_fn)): (FnRow<'_, '_, '_>, FnRow<'_, '_, '_>),
+    fresh_state: &RenameState,
+    slots: Option<Result<Vec<SlotRename>, (usize, usize)>>,
+) -> Result<Option<Vec<TransferPair>>, TransferError> {
+    let at = || fresh.graph.functions[new_fn].session_id.clone();
+    let slots = slots.ok_or_else(|| TransferError::RowJsonUnavailable {
+        prior: prior.graph.functions[prior_fn].session_id.clone(),
+        fresh: at(),
+    })?;
+    let slots = slots.map_err(|(prior, new)| TransferError::PlaceholdersMisaligned {
+        at: at(),
+        prior,
+        new,
+    })?;
+    let pairs: Vec<TransferPair> = slots
+        .into_iter()
+        .map(|(symbol, old_name, new_name)| TransferPair {
+            old_name,
+            new_name,
+            binding: symbol.and_then(|s| fresh_state.view().binding_of_symbol(s)),
+        })
+        .collect();
     Ok((!pairs.is_empty()).then_some(pairs))
 }
 
@@ -734,3 +770,6 @@ fn module_scope_refs(
     }
     out
 }
+
+#[cfg(test)]
+mod evidence_test;
