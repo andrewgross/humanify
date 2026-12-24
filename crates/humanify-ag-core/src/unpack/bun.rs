@@ -615,15 +615,13 @@ pub fn unpack_bun(
         let fresh_text =
             |f: &FactoryRecord| factory_text(code, f, &helper_edits, require_var.as_deref());
         content_carry = carry_by_content(&mut c.factories, &prior, &taken, fresh_text);
-        if let Some(r) = &content_carry {
-            let whole = r
-                .carries
-                .iter()
-                .filter(|x| x.carried == Carried::Identity)
-                .count();
-            counts.content_pair = whole;
-            counts.fallback -= whole;
-        }
+        let named_by = |source| {
+            let sources = c.factories.iter().map(|f| f.name_source);
+            sources.filter(|s| *s == Some(source)).count()
+        };
+        counts.content_pair = named_by(NameSource::ContentPair);
+        counts.fallback = named_by(NameSource::Fallback);
+        counts.index = named_by(NameSource::Index);
         declared_carry = carries;
         // A module nothing carried is named from what it declares before
         // the model is asked.

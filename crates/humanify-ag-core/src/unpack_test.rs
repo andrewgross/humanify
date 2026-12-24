@@ -2703,6 +2703,85 @@ fn a_changed_module_keeps_its_file_when_the_prior_named_its_bodies() {
     );
 }
 
+/// Two `ms` modules the index knows by package only; `edited` takes a line
+/// out of the first.
+fn package_only_bundle(edited: bool) -> String {
+    let removed = if edited {
+        ""
+    } else {
+        "  pkg.unit=\"hours\";\n"
+    };
+    let module = |var: &str, member: &str, body: &str| {
+        format!(
+            "var {var}=x((exports,module)=>{{\n  var pkg={{name:\"ms\",version:\"1.0.0\",main:\"{member}\",license:\"MIT\",probe:()=>1}};\n{body}  module.exports=pkg;\n}});\n"
+        )
+    };
+    let parse = format!(
+        "  pkg.parse=(text)=>{{if(typeof text!==\"string\")throw new TypeError(\"a duration is written as text\");return text.split(\"unitSeparator\").map((part)=>part.trim()).filter(Boolean)}};\n{removed}"
+    );
+    let format = "  pkg.format=(amount)=>{var rounded=Math.round(amount/1000);if(!isFinite(rounded))throw new RangeError(\"cannot print an endless interval\");return rounded.toFixed(2)+\"seconds\"};\n";
+    format!(
+        "var x=(I,A)=>()=>(A||I((A={{exports:{{}}}}).exports,A),A.exports);\n{}{}var main=mod_a()&&mod_b();",
+        module("mod_a", "parse.js", &parse),
+        module("mod_b", "format.js", format),
+    )
+}
+
+fn unpack_package_only(bundle: &str, dir: &Path, prior: Option<&Path>, rows: &[String]) {
+    let answers_files = answers_files(rows);
+    let options = BunUnpackOptions {
+        library_discovery: Some(names_request(answers_of(&answers_files))),
+        prior: prior.and_then(|p| load_prior_vendor(&p.join("humanified.js")).unwrap()),
+        ..Default::default()
+    };
+    unpack_bun(bundle, dir, options).unwrap();
+}
+
+/// The file of the entry whose body holds `text`.
+fn file_holding(dir: &Path, text: &str) -> String {
+    s(
+        entry_with(&factories(&read_manifest(dir)), text, dir),
+        "fileName",
+    )
+    .to_string()
+}
+
+#[test]
+fn an_edited_module_the_index_knows_by_package_only_keeps_its_file() {
+    let (first, second) = (TempDir::new("package-only1"), TempDir::new("package-only2"));
+    unpack_package_only(&package_only_bundle(false), &first.0, None, &[]);
+    unpack_package_only(&package_only_bundle(true), &second.0, Some(&first.0), &[]);
+    let (parse, format) = ("written as text", "endless interval");
+    assert_ne!(
+        file_holding(&first.0, parse),
+        file_holding(&first.0, format)
+    );
+    for text in [parse, format] {
+        assert_eq!(file_holding(&second.0, text), file_holding(&first.0, text));
+    }
+    let entry = |dir: &Path| entry_with(&factories(&read_manifest(dir)), parse, dir).clone();
+    let (before, after) = (entry(&first.0), entry(&second.0));
+    for field in ["name", "nameSource", "runtimeIdentifier"] {
+        assert_eq!(s(&after, field), s(&before, field), "{field}");
+    }
+}
+
+#[test]
+fn an_edited_module_the_index_knows_by_file_goes_to_that_file() {
+    let (first, second) = (TempDir::new("exact-file1"), TempDir::new("exact-file2"));
+    unpack_package_only(&package_only_bundle(false), &first.0, None, &[]);
+    let edited = package_only_bundle(true);
+    let row = format!(
+        "{{\"key\":\"{}\",\"owner\":\"ms\",\"files\":[\"parse.js\"],\"versions\":[]}}",
+        content_keys(&edited)[0]
+    );
+    unpack_package_only(&edited, &second.0, Some(&first.0), &[row]);
+    assert_eq!(
+        file_holding(&second.0, "written as text"),
+        "vendor/ms/parse.js"
+    );
+}
+
 /// A CommonJS app — its entry is a wrapped module the app text
 /// only runs (`module.exports={};main();`), and it reads its own
 /// `package.json`. One library declares itself by banner; `util` is

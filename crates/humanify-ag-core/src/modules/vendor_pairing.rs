@@ -34,7 +34,9 @@
 use std::collections::HashMap;
 
 use super::lex::{is_string_token, lex, unquoted};
+use super::vendor_names::package_of_vendor_path;
 use super::{FactoryRecord, NameSource};
+use crate::place::library_layout::is_synthetic_vendor_path;
 use crate::similarity::{jaccard_from_counts, weighted_jaccard};
 
 /// The minimum score a pair must reach.
@@ -442,14 +444,32 @@ pub struct ContentCarry {
 }
 
 /// The fresh records the content carry may pair: named by nothing
-/// deterministic (the cascade's fallbacks, which would go to the model) or
-/// app text assets (named from their own text, but their identifier is
-/// worth keeping).
+/// deterministic (the cascade's fallbacks, which would go to the model),
+/// placed by the index in a package but in no file of it, or app text
+/// assets (named from their own text, but their identifier is worth
+/// keeping).
 pub fn is_content_candidate(record: &FactoryRecord) -> bool {
     matches!(
         record.name_source,
         Some(NameSource::Fallback | NameSource::Asset)
-    )
+    ) || package_without_file(record).is_some()
+}
+
+/// The package of a module the index placed without knowing its file: the
+/// path it gave is made from the module's content, so an edit changes it.
+fn package_without_file(record: &FactoryRecord) -> Option<String> {
+    let path = record.index_path.as_deref()?;
+    (record.name_source == Some(NameSource::Index) && is_synthetic_vendor_path(path))
+        .then(|| package_of_vendor_path(path))
+        .flatten()
+}
+
+/// Whether a module may take a prior vendor file as its own: nothing names
+/// it, or the index knows only its package and the file is of that package.
+fn may_take_file(factory: &FactoryRecord, prior_file: &str) -> bool {
+    factory.name_source == Some(NameSource::Fallback)
+        || package_without_file(factory)
+            .is_some_and(|package| package_of_vendor_path(prior_file) == Some(package))
 }
 
 /// A prior entry nothing carried into: its hash is no fresh factory's.
@@ -539,17 +559,18 @@ pub fn apply_content_pairs(
         .collect()
 }
 
-/// THE carry of one pair (content or declared): a fallback vendor module
-/// takes the prior's name, its label, its file and its identifier, under
-/// run source `via` (never re-asked); an app text asset, or a pair whose
-/// prior was an asset, takes the identifier only.
+/// THE carry of one pair (content or declared): a vendor module that
+/// [`may_take_file`] takes the prior's name, its label, its file and its
+/// identifier, under run source `via` (never re-asked); an app text asset,
+/// a pair whose prior was an asset, or one across two packages takes the
+/// identifier only.
 pub fn carry_from_prior(
     factory: &mut FactoryRecord,
     prior: &PriorModule,
     via: NameSource,
     vendor_dir: &str,
 ) -> Carried {
-    let whole = factory.name_source == Some(NameSource::Fallback)
+    let whole = may_take_file(factory, &prior.file_name)
         && prior.origin != NameSource::Asset
         && reusable_vendor_path(&prior.file_name, vendor_dir);
     if whole {

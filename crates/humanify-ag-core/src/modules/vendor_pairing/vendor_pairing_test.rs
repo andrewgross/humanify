@@ -1,4 +1,5 @@
 use super::*;
+use crate::modules::vendor_names_test::rec as record;
 
 fn idf_of(prior: &[ModuleFeatures]) -> HashMap<String, f64> {
     literal_idf(prior.iter())
@@ -192,4 +193,44 @@ fn blind_text_masks_every_binding_and_keeps_free_names_and_properties() {
             "function(exportsObject,req){var templateText=lib_0123abcd,loader=1;exportsObject.exports={render:templateText,load:loader}}"
         )
     );
+}
+
+/// A module the index placed takes a prior file only when the index knew
+/// its package and no more, and the file is of that package.
+#[test]
+fn a_module_placed_by_package_takes_a_file_of_that_package_only() {
+    let kept = "vendor/@scope/ms/lib/parse.js";
+    let cases = [
+        ("vendor/@scope/ms/module-0581b523.js", kept, true, true),
+        ("vendor/@scope/ms/module-0581b523-2.js", kept, true, true),
+        ("vendor/@scope/other/module-0581b523.js", kept, true, false),
+        (
+            "vendor/@scope/ms/module-0581b523.js",
+            "vendor/ms.js",
+            true,
+            false,
+        ),
+        ("vendor/@scope/ms/parse.js", kept, false, false),
+    ];
+    for (index_path, prior_file, candidate, takes) in cases {
+        let mut fresh = record("aaaa", "ms", NameSource::Index);
+        fresh.index_path = Some(index_path.to_string());
+        assert_eq!(is_content_candidate(&fresh), candidate, "{index_path}");
+        let prior = PriorModule {
+            file_name: prior_file.to_string(),
+            name: "@scope/ms".to_string(),
+            origin: NameSource::Index,
+            structural_hash: "bbbb".to_string(),
+            runtime_identifier: Some("lib_bbbb".to_string()),
+            identity: None,
+        };
+        let carried = carry_from_prior(&mut fresh, &prior, NameSource::ContentPair, "vendor");
+        assert_eq!(
+            carried == Carried::Identity,
+            takes,
+            "{index_path} {prior_file}"
+        );
+        let file = fresh.carried.unwrap().file_name;
+        assert_eq!(file.is_some(), takes, "{index_path} {prior_file}");
+    }
 }

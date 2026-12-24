@@ -23,7 +23,7 @@ fn names_of(carried: &[CarriedName]) -> Vec<&str> {
 }
 
 /// A synthetic classified factory.
-fn rec(structural_hash: &str, name: &str, source: NameSource) -> FactoryRecord {
+pub(crate) fn rec(structural_hash: &str, name: &str, source: NameSource) -> FactoryRecord {
     FactoryRecord {
         factory_var: format!("q_{}", structural_hash),
         span: Span::new(0, 10),
