@@ -19,7 +19,7 @@ pub struct Decided<'a> {
 /// `fresh` holds the byte each fresh function starts at, in text order;
 /// `prior` counts the prior text's functions. Every other field holds
 /// positions in text order, pairs as (prior, fresh).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MatchDecisions {
     pub fresh: Vec<u32>,
     pub prior: u32,

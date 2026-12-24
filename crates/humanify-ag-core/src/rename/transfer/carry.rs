@@ -12,13 +12,13 @@ use std::collections::HashMap;
 /// The source text of every prior TOP-LEVEL statement,
 /// in bundle order (the prior split ledger's `order` indexes it). Empty ⇒
 /// the content-anchor tier abstains.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MatcherCarry {
     pub statement_texts: Vec<String>,
 }
 
 /// The matcher's carry plus the binding-identity map.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PriorCarry {
     pub matcher: MatcherCarry,
     /// new final name → the matched prior counterpart's name.

@@ -119,7 +119,7 @@ struct Manifest {
 /// the earlier run's vendor files (toolchain review R6).
 fn this_runs_manifest(record: Option<&BunModulesManifest>) -> Option<Manifest> {
     let record = record?;
-    crate::unpack::UnpackAdapter::of_vendor_record_stamp(record.adapter)?;
+    crate::unpack::UnpackAdapter::of_vendor_record_stamp(&record.adapter)?;
     let factories: Vec<(String, Option<String>)> = record
         .factories
         .iter()

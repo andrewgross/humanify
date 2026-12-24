@@ -330,7 +330,7 @@ fn entry(name: &str, hash: &str, ordinal: Option<usize>) -> ManifestEntry {
     ManifestEntry {
         file_name: format!("vendor/{name}.js"),
         name: name.to_string(),
-        name_source: "carry-over",
+        name_source: "carry-over".into(),
         structural_hash: hash.to_string(),
         runtime_identifier: None,
         hash_ordinal: ordinal,

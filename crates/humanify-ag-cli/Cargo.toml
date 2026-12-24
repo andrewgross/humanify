@@ -29,6 +29,9 @@ clap.workspace = true
 mimalloc.workspace = true
 toml.workspace = true
 
+[build-dependencies]
+sha2.workspace = true
+
 [dev-dependencies]
 # the ONE stub LLM server and the shuffled fake (docs/dev-harness.md §6)
 humanify-ag-testkit = { path = "../humanify-ag-testkit" }

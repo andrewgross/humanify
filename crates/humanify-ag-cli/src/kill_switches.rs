@@ -123,6 +123,27 @@ impl Switch {
         Switch::ALL.iter().find(|s| s.name() == name).copied()
     }
 
+    /// Whether the switch reaches nothing before the split: a run entered
+    /// there from a saved state may set it (`crate::replay`).
+    pub fn acts_after_naming(&self) -> bool {
+        match self {
+            Switch::FamilyPermute
+            | Switch::ShingleProbe
+            | Switch::ManifestPriorOrder
+            | Switch::FossilSplit => false,
+            Switch::ContentAnchor
+            | Switch::AnchorPreempt
+            | Switch::AnchorNearIdent
+            | Switch::AllSameVote
+            | Switch::EmptyDeclHashGuard
+            | Switch::RegistrarExemption
+            | Switch::EmitAlign
+            | Switch::NameAlign
+            | Switch::VendorInherit
+            | Switch::PostSplitReconcile => true,
+        }
+    }
+
     /// A `disable`-kind switch; the one probe switch is the complement.
     pub fn is_disable(&self) -> bool {
         !matches!(self, Switch::ShingleProbe)
