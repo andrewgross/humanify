@@ -21,9 +21,19 @@
 //! into a lazy module's file and piled the rest into `src/index.js`.
 
 use crate::place::input::{SplitInput, split_input};
-use crate::place::placement_dump::Regime;
 use crate::toolchain::{ModuleWrapperGrammar, Toolchain};
 use crate::twins::fossil::{MarkerCoverage, marker_coverage};
+
+/// Which placement regime to run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Regime {
+    /// The bundle's module fossils.
+    Fossil,
+    /// The prior-carried `PLACEMENT_TIERS` (a prior, no fossils).
+    Tiers,
+    /// The fresh seam-clustered grouping (no prior, no fossils).
+    Cluster,
+}
 
 /// The share of the app code the markers must describe for the marker
 /// method. Measured with this module's own measure on the

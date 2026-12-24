@@ -38,8 +38,10 @@ use super::cold_files::{LONG_FILE_BYTES, LongFile, references_among};
 use super::fossil_match::{FossilSignature, INIT_PAIR_TIER, match_fossil_modules};
 use crate::modules::vendor_names::package_of_vendor_path;
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
+use crate::place::library_imports::collect_library_imports;
 use crate::place::library_layout::is_synthetic_vendor_path;
 use crate::place::prior_moves::{HeldBack, ModuleChange, NewCode, PriorPair};
+use crate::place::prior_statements::{layout_is_usable, prior_hash_files, prior_name_hashes};
 use crate::place::stems::{module_stem_of_wrapper, stem_of};
 use crate::place::trail::{PlacementTrail, TrailEntry};
 use crate::twins::fossil::{
@@ -183,64 +185,6 @@ fn declared_stem(statements: &[usize], declared: &[String], body: &[Value]) -> O
         .iter()
         .find(|n| !imports.contains(*n))
         .map(|first| stem_of(first))
-}
-
-/// The names the module's statements bind to a library import — a
-/// declarator or plain `=` assignment whose value is `require("<package>")`
-/// (`naming::plumbing::is_library_specifier`). Any such write counts: a
-/// stem skip only needs "this name came from an import".
-pub(crate) fn library_import_names(module: &FossilModule, body: &[Value]) -> HashSet<String> {
-    let mut out = HashSet::new();
-    for &i in &module.own_statements {
-        collect_library_imports(&body[i], &mut out);
-    }
-    out
-}
-
-fn collect_library_imports(v: &Value, out: &mut HashSet<String>) {
-    match v {
-        Value::Array(items) => items.iter().for_each(|i| collect_library_imports(i, out)),
-        Value::Object(o) => {
-            let target = match node_type(v) {
-                "VariableDeclarator" => o.get("id").zip(o.get("init")),
-                "AssignmentExpression"
-                    if o.get("operator").and_then(Value::as_str) == Some("=") =>
-                {
-                    o.get("left").zip(o.get("right"))
-                }
-                _ => None,
-            };
-            if let Some((id, value)) = target
-                && node_type(id) == "Identifier"
-                && is_library_require(value)
-                && let Some(name) = id.get("name").and_then(Value::as_str)
-            {
-                out.insert(name.to_string());
-            }
-            o.values().for_each(|c| collect_library_imports(c, out));
-        }
-        _ => {}
-    }
-}
-
-/// `require("<package>")` in the ESTree JSON.
-fn is_library_require(v: &Value) -> bool {
-    let v = unparen_json(v);
-    let callee_is_require = v
-        .get("callee")
-        .map(unparen_json)
-        .is_some_and(|c| node_type(c) == "Identifier" && c.get("name") == Some(&"require".into()));
-    let spec = match v
-        .get("arguments")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-    {
-        Some([arg]) if node_type(arg) == "Literal" => arg.get("value").and_then(Value::as_str),
-        _ => None,
-    };
-    node_type(v) == "CallExpression"
-        && callee_is_require
-        && spec.is_some_and(crate::naming::plumbing::is_library_specifier)
 }
 
 /// Statements of a Babel block body: the ESTree JSON puts directive
@@ -1434,50 +1378,6 @@ fn predecessor<'p>(region: &Region<'_>, homes: &[Option<&'p str>]) -> Option<(&'
 /// The trail tier of a module placed by [`kept_prior_file`].
 const KEPT_BY_CONTENT: &str = "kept-by-content";
 
-/// Statement hash → `Some(the one prior file holding it)`, or `None` when
-/// the prior held it in different files (no evidence). The ONE reading of
-/// "which prior file did this statement live in" in the marker split: the
-/// trail's `priorFile`, the keep-module step and the keep-statement step
-/// share it. It reads the prior's per-statement layout (`hashes` +
-/// `order`, the files the statements were actually written to).
-/// A ledger without that layout, or whose layout never wrote a file one
-/// of its modules names (the split always writes a module's init to the
-/// module's file, so only a hand-edited ledger reads so), falls back to
-/// its modules' files.
-pub(crate) fn prior_hash_files<'p>(
-    prior: Option<&'p StableSplitLedger>,
-    prior_modules: &'p [FossilLedgerModule],
-) -> HashMap<&'p str, Option<&'p str>> {
-    let mut out: HashMap<&str, Option<&str>> = HashMap::new();
-    let mut note = |h: &'p str, file: &'p str| match out.get(h) {
-        None => {
-            out.insert(h, Some(file));
-        }
-        Some(Some(cur)) if *cur != file => {
-            out.insert(h, None);
-        }
-        Some(_) => {}
-    };
-    let layout = prior
-        .filter(|p| layout_is_usable(p, prior_modules))
-        .and_then(|p| p.hashes.as_deref().map(|h| (h, p.order.as_slice())));
-    match layout {
-        Some((hashes, order)) => {
-            for (h, file) in hashes.iter().zip(order) {
-                note(h, file);
-            }
-        }
-        None => {
-            for m in prior_modules {
-                for h in &m.hashes {
-                    note(h, &m.file);
-                }
-            }
-        }
-    }
-    out
-}
-
 /// Which prior file a fresh statement came from, read two ways:
 /// its HASH (the prior held that exact statement in one file) or,
 /// when the hash gives no evidence, its NAMES (every name it declares is
@@ -1520,34 +1420,6 @@ fn prior_shape_files(prior: Option<&StableSplitLedger>) -> HashMap<&str, HashSet
     if let Some((p, hashes)) = prior.and_then(|p| Some((p, p.hashes.as_ref()?))) {
         for (hash, file) in hashes.iter().zip(&p.order) {
             out.entry(hash).or_default().insert(file);
-        }
-    }
-    out
-}
-
-/// Name → the hash of the one prior statement that declares it, read from
-/// the prior ledger's emitted layout (`emitNames` + `emitHashes`, the
-/// names as shipped).
-pub(crate) fn prior_name_hashes(prior: Option<&StableSplitLedger>) -> HashMap<&str, Option<&str>> {
-    let mut out: HashMap<&str, Option<&str>> = HashMap::new();
-    let Some((names, hashes)) =
-        prior.and_then(|p| p.emit_names.as_ref().zip(p.emit_hashes.as_ref()))
-    else {
-        return out;
-    };
-    if names.len() != hashes.len() {
-        return out;
-    }
-    for (slot, h) in names.iter().zip(hashes) {
-        for n in slot
-            .as_deref()
-            .unwrap_or("")
-            .split(',')
-            .filter(|n| !n.is_empty())
-        {
-            out.entry(n)
-                .and_modify(|cur| *cur = None)
-                .or_insert(Some(h.as_str()));
         }
     }
     out
@@ -1795,21 +1667,6 @@ fn is_bare_declaration(stmt: &Value) -> bool {
             .get("declarations")
             .and_then(Value::as_array)
             .is_some_and(|ds| ds.iter().all(|d| d.get("init").is_none_or(Value::is_null)))
-}
-
-/// Does the prior ledger carry a per-statement layout this run can read:
-/// a hash per statement, and every file its modules name actually written?
-fn layout_is_usable(prior: &StableSplitLedger, prior_modules: &[FossilLedgerModule]) -> bool {
-    let Some(hashes) = prior.hashes.as_deref() else {
-        return false;
-    };
-    if hashes.is_empty() || hashes.len() != prior.order.len() {
-        return false;
-    }
-    let written: HashSet<&str> = prior.order.iter().map(String::as_str).collect();
-    prior_modules
-        .iter()
-        .all(|m| written.contains(m.file.as_str()))
 }
 
 /// Per piece of code, the files of the inits of the prior modules that

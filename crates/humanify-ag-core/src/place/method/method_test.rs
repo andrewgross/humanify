@@ -3,7 +3,7 @@
 //! bundle CONTAINS — never from which bundler wrote it.
 
 use super::{MARKER_COVERAGE_THRESHOLD, MarkerOffer, choose_split_method};
-use crate::place::placement_dump::Regime;
+use crate::place::method::Regime;
 use crate::twins::fossil::MarkerCoverage;
 
 fn coverage(modules: usize, covered: u64, app: u64) -> MarkerCoverage {

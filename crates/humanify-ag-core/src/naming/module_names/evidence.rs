@@ -178,7 +178,7 @@ impl<'a, 's> EvidenceSource<'a, 's> {
     /// usable one wins.
     pub fn declared_in_stem_order(&self, m: usize) -> Vec<String> {
         let module = &self.modules[m];
-        let imports = crate::place::assign::fossil::library_import_names(module, self.body);
+        let imports = crate::place::library_imports::library_import_names(module, self.body);
         let (mut hoisted, mut rest) = (Vec::new(), Vec::new());
         for i in self.statements(m, true) {
             let stmt = &self.body[i];

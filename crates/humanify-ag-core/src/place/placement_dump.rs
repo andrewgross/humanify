@@ -8,22 +8,12 @@ use super::assign::namer::{SplitNamer, TreeReviser};
 use super::input::SplitInput;
 use super::ledger::FossilLedgerModule;
 use super::ledger::StableSplitLedger;
+use super::method::Regime;
 use super::tiers::{
     PlacementSwitches, PriorCarry, TierInput, TierStats, Unclaimed, assign_with_prior,
     placement_summary,
 };
 use super::trail::{PlacementTrail, TrailEntry};
-
-/// Which placement regime to run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Regime {
-    /// The bundle's module fossils.
-    Fossil,
-    /// The prior-carried `PLACEMENT_TIERS` (a prior, no fossils).
-    Tiers,
-    /// The fresh seam-clustered grouping (no prior, no fossils).
-    Cluster,
-}
 
 /// What placement is asked to do. The namers take their own lifetime: the
 /// mutable references are invariant, and the gate otherwise mixes the

@@ -15,8 +15,10 @@ use crate::place::assign::namer::{SplitNamer, TreeReviser};
 use crate::place::declared::declared_names;
 use crate::place::input::{SplitInput, SplitInputError, split_input_with_original_bundle};
 use crate::place::ledger::{SplitLedger, StableSplitLedger};
-use crate::place::method::{MarkerOffer, SplitChoice, bundle_marker_coverage, choose_split_method};
-use crate::place::placement_dump::{PlaceError, Placed, PlacementGate, Regime, assign_regime};
+use crate::place::method::{
+    MarkerOffer, Regime, SplitChoice, bundle_marker_coverage, choose_split_method,
+};
+use crate::place::placement_dump::{PlaceError, Placed, PlacementGate, assign_regime};
 use crate::place::prior_moves::{PriorMoves, count_prior_moves};
 use crate::place::tiers::{PlacementSwitches, PriorCarry, TierStats};
 use crate::place::trail::PlacementTrail;
