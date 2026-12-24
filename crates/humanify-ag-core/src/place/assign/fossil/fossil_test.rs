@@ -1062,6 +1062,38 @@ fn a_statement_whose_shape_this_bundle_holds_twice_is_refiled_by_its_name() {
 }
 
 #[test]
+fn an_edited_statement_keeps_its_file_when_others_have_the_shape_it_had() {
+    // `mimeOf` was edited. Two new functions have the shape it had, which
+    // does not make either of them the prior's `mimeOf`.
+    let b = body_of(&[
+        ESM,
+        "function limitTiles(n) { return n * 4; }",
+        "function mimeOf(bytes) { return bytes[1] === 80 ? \"png\" : bytes[2]; }",
+        "function tileKind(t) { return t[0] === 137 ? \"png\" : \"jpeg\"; }",
+        "function tileName(t) { return t[0] === 137 ? \"png\" : \"jpeg\"; }",
+        "var limitMax;",
+        "var init_limits = __esm(() => { limitMax = limitTiles(8); });",
+        "function dimensionsOf(bytes) { return { w: bytes[16], h: bytes[20] }; }",
+        "function resizeImage(img) { return mimeOf(img) + dimensionsOf(img).w; }",
+        "var resizeState;",
+        "var init_resize = __esm(() => { init_limits(); resizeState = resizeImage([137]); });",
+        "console.log(init_resize);",
+    ]);
+    assert_eq!(b.hashes[3], b.hashes[4], "the two functions share a shape");
+    assert_eq!(
+        b.hashes[3],
+        image_v1().hashes[4],
+        "it is the shape mimeOf had"
+    );
+    let out = assign(&b, Some(&image_prior()));
+    assert_eq!(
+        out.assignment[2], "src/media/resize.js",
+        "{:?}",
+        out.assignment
+    );
+}
+
+#[test]
 fn a_name_two_statements_of_this_bundle_declare_pairs_nothing() {
     // `var` lists can repeat a name; a name declared twice says nothing.
     let b = body_of(&[
