@@ -132,7 +132,9 @@ cargo dev e2e                      # needs rust:build
 
 Dev tools beside the gate (each a `cargo dev` verb; `cargo dev` with no
 arguments prints every verb with what it proves and what it CANNOT prove):
-`stub-llm serve [--port N]`, `build-bin <ref>`, `run stub`.
+`stub-llm serve [--port N]`, `build-bin <ref>`, `run stub`, and
+`replay save|run|prove` — the short loop for placement, emission and finish
+changes (use `run stub` for anything earlier).
 
 ## Validating cross-version changes
 
