@@ -259,27 +259,40 @@ pub fn program_edits(
     edits
 }
 
-/// One source span's coordinates in the text the edits render to
-/// ([`program_edits`] over the era's source): every edit wholly before
-/// the span shifts both ends by its length delta, every edit wholly
-/// inside it shifts only its end — an identifier's edit never crosses a
-/// span boundary. Used by the names mode to carry the placed modules'
-/// spans (era coordinates) into the generated text, where the passes
-/// that re-parse (the prior-diff reconcile) build their own coordinate
-/// systems.
-pub fn span_in_generated_text(edits: &[Replacement], start: u32, end: u32) -> (u32, u32) {
-    let mut s = start as i64;
-    let mut e = end as i64;
-    for r in edits {
-        let delta = r.text.len() as i64 - (r.span.end - r.span.start) as i64;
-        if r.span.end <= start {
-            s += delta;
-            e += delta;
-        } else if r.span.end <= end {
-            e += delta;
+/// Source spans' coordinates in the text a list of edits renders to
+/// ([`program_edits`] over the era's source): every edit that ends at or
+/// before a position shifts it by its length delta — an identifier's edit
+/// never crosses a span boundary. Used by the names mode to carry the
+/// placed modules' spans (era coordinates) into the generated text, where
+/// the passes that re-parse (the prior-diff reconcile) build their own
+/// coordinate systems.
+pub struct GeneratedPositions {
+    /// `(end of an edit, the summed length delta of the edits ending up to there)`.
+    shifts: Vec<(u32, i64)>,
+}
+
+impl GeneratedPositions {
+    pub fn of(edits: &[Replacement]) -> GeneratedPositions {
+        let delta = |r: &Replacement| r.text.len() as i64 - (r.span.end - r.span.start) as i64;
+        let mut shifts: Vec<(u32, i64)> = edits.iter().map(|r| (r.span.end, delta(r))).collect();
+        shifts.sort_by_key(|(end, _)| *end);
+        let mut sum = 0;
+        for (_, shift) in &mut shifts {
+            sum += *shift;
+            *shift = sum;
         }
+        GeneratedPositions { shifts }
     }
-    (s.max(0) as u32, e.max(0) as u32)
+
+    fn at(&self, position: u32) -> u32 {
+        let n = self.shifts.partition_point(|(end, _)| *end <= position);
+        let shift = n.checked_sub(1).map_or(0, |i| self.shifts[i].1);
+        (i64::from(position) + shift).max(0) as u32
+    }
+
+    pub fn span(&self, start: u32, end: u32) -> (u32, u32) {
+        (self.at(start), self.at(end))
+    }
 }
 
 /// The statement-twin tier's private-name rewrites as edits of `text`
@@ -559,3 +572,6 @@ impl<'a, 's> FnPrinter<'a, 's> {
         }
     }
 }
+
+#[cfg(test)]
+mod render_test;
