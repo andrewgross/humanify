@@ -203,12 +203,17 @@ fn restored_tree_and_counts(
             .collect(),
     );
     let mut tree = crate::output_tree::disk_test::tree_on_disk(root);
+    // Another text than the tree's bundle: its signature is not taken.
+    let stale = super::SignedText::new("(function () {})();".to_string());
     let counts = super::restore_import_aliases(
         &mut tree,
         &["src/a.js"],
         &prior,
         (NeverRename::default(), NameProfile::Bun),
-        crate::toolchain::BundleLayout::SingleWrapperFunction,
+        (
+            crate::toolchain::BundleLayout::SingleWrapperFunction,
+            Some(&stale),
+        ),
         pieces,
     )
     .unwrap();

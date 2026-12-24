@@ -1,5 +1,5 @@
 //! The vendor body inheritor's cases.
-use super::{VendorBodyInheritor, same_program, skeleton};
+use super::{SignedText, VendorBodyInheritor, file_signature, same_program, skeleton};
 use crate::prior_tree::PriorFiles;
 use crate::rename::prior_names::PriorNameRule;
 
@@ -135,4 +135,42 @@ fn declared_names(code: &str) -> Vec<String> {
         .symbol_names()
         .map(str::to_string)
         .collect()
+}
+
+/// A text handed on through two renames carries the signature a fresh
+/// reading gives; another program and a text that does not parse are
+/// refused, before and after the text was signed.
+#[test]
+fn a_signed_text_hands_its_signature_to_its_renamings_only() {
+    let start = SignedText::new("var a = 1; use(a, a);".to_string());
+    for refused in [
+        "var a = 2; use(a, a);",
+        "var a = 1; use(a);",
+        "var a = ;",
+        "",
+    ] {
+        assert!(
+            start.same_program_in(refused.to_string()).is_none(),
+            "{refused}"
+        );
+    }
+    let mut text = start;
+    for renamed in ["var beta = 1; use(beta, beta);", "var c = 1; use(c, c);"] {
+        text = text.same_program_in(renamed.to_string()).expect(renamed);
+        assert_eq!(text.text(), renamed);
+        assert_eq!(text.signature.get(), Some(&file_signature(renamed)));
+    }
+    assert!(
+        text.same_program_in("var c = 1; use(c, 1);".to_string())
+            .is_none()
+    );
+}
+
+/// A text that does not parse is the same program as nothing, itself
+/// included.
+#[test]
+fn an_unreadable_text_has_no_renamings() {
+    let broken = SignedText::new("var a = ;".to_string());
+    assert!(broken.same_program_in("var a = ;".to_string()).is_none());
+    assert!(broken.same_program_in("var a = 1;".to_string()).is_none());
 }

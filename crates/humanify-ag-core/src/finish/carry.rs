@@ -33,7 +33,7 @@ use crate::trail::Anchor;
 
 use super::reconcile::{ExportKey, PostSplitRename, ident_at, statement_of, substitution_text};
 use super::relink::parse_or_err;
-use super::vendor_inherit::file_signature;
+use super::vendor_inherit::SignedText;
 
 #[cfg(test)]
 mod carry_test;
@@ -42,7 +42,7 @@ mod carry_test;
 #[derive(Clone, Debug, Default)]
 pub struct CarryResult {
     /// The rewritten bundle, or None when nothing was carried.
-    pub code: Option<String>,
+    pub code: Option<SignedText>,
     pub carried: usize,
     /// Reason → count, in first-occurrence order.
     pub abstained: Vec<(String, usize)>,
@@ -106,6 +106,11 @@ struct Target<'r> {
 }
 
 impl CarryResult {
+    /// The rewritten bundle's text.
+    pub fn text(&self) -> Option<&str> {
+        self.code.as_ref().map(SignedText::text)
+    }
+
     fn refuse(&mut self, index: usize, reason: &str) {
         bump(&mut self.abstained, reason);
         self.refused.push((index, reason.to_string()));
@@ -239,11 +244,12 @@ fn occurrences_of(
 /// run's bundle layout (the toolchain's P9 piece): it says where the
 /// bundle's top-level statements are.
 pub fn carry_renames_into_bundle(
-    bundle: &str,
+    signed: &SignedText,
     ledger: &SplitLedger,
     renames: &[PostSplitRename],
     layout: crate::toolchain::BundleLayout,
 ) -> Result<CarryResult, crate::ingest::ParseError> {
+    let bundle = signed.text();
     let mut result = CarryResult::default();
     if renames.is_empty() {
         return Ok(result);
@@ -318,12 +324,10 @@ pub fn carry_renames_into_bundle(
     }
     let owned: Vec<String> = text_lines.iter().map(|l| l.to_string()).collect();
     let code = apply_substitutions(&owned, &subs);
-    let baseline = file_signature(bundle);
-    if baseline.is_none() || file_signature(&code) != baseline {
+    result.code = signed.same_program_in(code);
+    if result.code.is_none() {
         result.abstained.clear();
         result.refuse_all(renames, "rewrite-unsound");
-        return Ok(result);
     }
-    result.code = Some(code);
     Ok(result)
 }
