@@ -121,3 +121,15 @@ fn the_shell_reads_the_metadata_folder_and_skips_other_hidden_and_installed_fold
     assert!(!enters_folder(".git"));
     assert!(!enters_folder("node_modules"));
 }
+
+#[test]
+fn a_prior_file_is_read_with_its_cache_slots_by_number() {
+    let by_number = "function A(p) {\n  let x, c = m(2);\n  if (c[0] !== p) {\n    x = f(p);\n    c[0] = p;\n    c[1] = x;\n  } else {\n    x = c[1];\n  }\n  return x;\n}\n";
+    let named = crate::emit::cache_slots::name_slots(by_number).expect("a component");
+    let files = PriorFiles::new(BTreeMap::from([
+        ("src/a.js".to_string(), named.clone().into_bytes()),
+        (".humanify/b.js".to_string(), named.clone().into_bytes()),
+    ]));
+    assert_eq!(files.text("src/a.js"), Some(by_number));
+    assert_eq!(files.text(".humanify/b.js"), Some(named.as_str()));
+}

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
+use humanify_ag_core::emit::cache_slots::number_slots;
 use humanify_ag_core::layout_record::agree::{Between, Disagreement, name_agreement};
 use humanify_ag_core::layout_record::ledger_view::ledger_of;
 use humanify_ag_core::layout_record::{
@@ -287,7 +288,11 @@ fn text_files(tree: &Path) -> Result<Files, String> {
 fn check_names(tree: &Path, layout: &Layout) -> Vec<Failure> {
     // default: a file that cannot be read is absent, and the check lists it
     #[allow(clippy::disallowed_methods)]
-    let text_of = |path: &str| std::fs::read_to_string(tree.join(path)).ok();
+    let text_of = |path: &str| {
+        let text = std::fs::read_to_string(tree.join(path)).ok()?;
+        // The named text has the React cache slots by number.
+        Some(number_slots(&text).unwrap_or(text))
+    };
     let agreement = name_agreement(layout, &text_of);
     let place = |d: &Disagreement| match d.between {
         Between::FileAndNamedText => format!(

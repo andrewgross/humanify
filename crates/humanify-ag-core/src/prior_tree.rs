@@ -12,6 +12,7 @@
 //! release did not write it); a manifest or named-bodies source that is
 //! there but cannot be read is an error, not "absent".
 
+use crate::emit::cache_slots::{holds_program_text, numbered_bytes};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -35,7 +36,20 @@ pub struct PriorFiles {
 }
 
 impl PriorFiles {
-    pub fn new(by_path: BTreeMap<String, Vec<u8>>) -> PriorFiles {
+    /// The files as every step before the last writes them: the React
+    /// cache slots by number ([`crate::emit::cache_slots`]).
+    pub fn new(mut by_path: BTreeMap<String, Vec<u8>>) -> PriorFiles {
+        let mut files: Vec<(&String, &mut Vec<u8>)> = by_path.iter_mut().collect();
+        let numbered = crate::par::map_ordered(&files, |(path, bytes)| {
+            holds_program_text(path)
+                .then(|| numbered_bytes(bytes))
+                .flatten()
+        });
+        for ((_, bytes), numbered) in files.iter_mut().zip(numbered) {
+            if let Some(numbered) = numbered {
+                **bytes = numbered;
+            }
+        }
         PriorFiles { by_path }
     }
 

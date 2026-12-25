@@ -18,11 +18,13 @@
 //! - [`cjs`] — the runnable live-binding CommonJS module graph;
 //! - [`startup_place`] — where a file's startup statements are written
 //!   (where the previous tree had them);
+//! - [`cache_slots`] — the React compiler's cache slots, printed by name;
 //! - [`import_alias`] — which alias each file binds a module it imports to;
 //! - [`paths`] / [`substitutions`] — the relative-import and positional
 //!   text-splice owners the post-split passes share.
 
 pub mod align;
+pub mod cache_slots;
 pub mod cjs;
 pub mod cycle_guard;
 pub mod entry_order;
