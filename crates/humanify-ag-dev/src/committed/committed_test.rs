@@ -23,10 +23,13 @@ fn pairs_json_loads_typed() {
             "2.1.179->2.1.181",
             "2.1.197->2.1.198",
             "2.1.215->2.1.216",
-            "2.1.260->2.1.261"
+            "2.1.252->2.1.257",
+            "2.1.260->2.1.261",
+            "2.1.268->2.1.269",
+            "2.1.284->2.1.285"
         ],
         "version order; the five single-file pairs come first, unchanged, \
-         and the code-split pair after them"
+         and the code-split pairs after them"
     );
     assert_eq!(
         p.value.llm.concurrency, 472,

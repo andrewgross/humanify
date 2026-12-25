@@ -78,6 +78,18 @@ humanify-config| enabled = true
 humanify-config| [library]
 humanify-config| index = "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84"
 humanify-config| own_packages = ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"]
+humanify NODE_OPTIONS= HUMANIFY_API_KEY=local :: <TMP>/inputs/claude-code-2.1.252/binary-decompiled/index.js --config <TMP>/work/<LABEL>/2.1.252-rebased.toml --endpoint http://127.0.0.1:9/v1 --model openai/gpt-oss-20b -o <TMP>/work/<LABEL>/2.1.252-rebased -vv 
+humanify-config| [llm]
+humanify-config| reasoning_effort = "low"
+humanify-config| concurrency = 472
+humanify-config| [split]
+humanify-config| enabled = true
+humanify-config| [diagnostics]
+humanify-config| stats_json = "<REPO>/dev/eval/results/<LABEL>/2.1.252-rebase.stats.json"
+humanify-config| log_file = "<REPO>/dev/eval/results/<LABEL>/2.1.252-rebase.log"
+humanify-config| [library]
+humanify-config| index = "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84"
+humanify-config| own_packages = ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"]
 humanify NODE_OPTIONS= HUMANIFY_API_KEY=local :: <TMP>/inputs/claude-code-2.1.260/binary-decompiled/index.js --config <TMP>/work/<LABEL>/2.1.260-rebased.toml --endpoint http://127.0.0.1:9/v1 --model openai/gpt-oss-20b -o <TMP>/work/<LABEL>/2.1.260-rebased -vv 
 humanify-config| [llm]
 humanify-config| reasoning_effort = "low"
@@ -87,6 +99,30 @@ humanify-config| enabled = true
 humanify-config| [diagnostics]
 humanify-config| stats_json = "<REPO>/dev/eval/results/<LABEL>/2.1.260-rebase.stats.json"
 humanify-config| log_file = "<REPO>/dev/eval/results/<LABEL>/2.1.260-rebase.log"
+humanify-config| [library]
+humanify-config| index = "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84"
+humanify-config| own_packages = ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"]
+humanify NODE_OPTIONS= HUMANIFY_API_KEY=local :: <TMP>/inputs/claude-code-2.1.268/binary-decompiled/index.js --config <TMP>/work/<LABEL>/2.1.268-rebased.toml --endpoint http://127.0.0.1:9/v1 --model openai/gpt-oss-20b -o <TMP>/work/<LABEL>/2.1.268-rebased -vv 
+humanify-config| [llm]
+humanify-config| reasoning_effort = "low"
+humanify-config| concurrency = 472
+humanify-config| [split]
+humanify-config| enabled = true
+humanify-config| [diagnostics]
+humanify-config| stats_json = "<REPO>/dev/eval/results/<LABEL>/2.1.268-rebase.stats.json"
+humanify-config| log_file = "<REPO>/dev/eval/results/<LABEL>/2.1.268-rebase.log"
+humanify-config| [library]
+humanify-config| index = "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84"
+humanify-config| own_packages = ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"]
+humanify NODE_OPTIONS= HUMANIFY_API_KEY=local :: <TMP>/inputs/claude-code-2.1.284/binary-decompiled/index.js --config <TMP>/work/<LABEL>/2.1.284-rebased.toml --endpoint http://127.0.0.1:9/v1 --model openai/gpt-oss-20b -o <TMP>/work/<LABEL>/2.1.284-rebased -vv 
+humanify-config| [llm]
+humanify-config| reasoning_effort = "low"
+humanify-config| concurrency = 472
+humanify-config| [split]
+humanify-config| enabled = true
+humanify-config| [diagnostics]
+humanify-config| stats_json = "<REPO>/dev/eval/results/<LABEL>/2.1.284-rebase.stats.json"
+humanify-config| log_file = "<REPO>/dev/eval/results/<LABEL>/2.1.284-rebase.log"
 humanify-config| [library]
 humanify-config| index = "/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84"
 humanify-config| own_packages = ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"]
@@ -278,6 +314,53 @@ runcfg-2.1.216.json: {
   }
 }
 
+runcfg-2.1.257.json: {
+  "pair": "2.1.252->2.1.257",
+  "version": "2.1.257",
+  "label": "<LABEL>",
+  "resultsDir": "<REPO>/dev/eval/results/<LABEL>",
+  "input": "<TMP>/inputs/claude-code-2.1.257/binary-decompiled/index.js",
+  "prior": "<TMP>/work/<LABEL>/2.1.252-rebased/.humanify/humanified.js",
+  "baseMode": "scratch",
+  "outputDir": "<TMP>/work/<LABEL>/2.1.257",
+  "repo": "<REPO>",
+  "args": [
+    "<TMP>/inputs/claude-code-2.1.257/binary-decompiled/index.js",
+    "--config",
+    "<TMP>/work/<LABEL>/2.1.257.toml",
+    "--endpoint",
+    "http://127.0.0.1:9/v1",
+    "--model",
+    "openai/gpt-oss-20b",
+    "-o",
+    "<TMP>/work/<LABEL>/2.1.257",
+    "--prior-version",
+    "<TMP>/work/<LABEL>/2.1.252-rebased/.humanify/humanified.js",
+    "-vv"
+  ],
+  "configToml": "[llm]\nreasoning_effort = \"low\"\nconcurrency = 472\n[split]\nenabled = true\n[diagnostics]\nstats_json = \"<REPO>/dev/eval/results/<LABEL>/2.1.257.stats.json\"\nlog_file = \"<REPO>/dev/eval/results/<LABEL>/2.1.257.log\"\ndiagnostics_file = \"<TMP>/work/<LABEL>/2.1.257.diag.json\"\n[library]\nindex = \"/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84\"\nown_packages = [\"@anthropic-ai/claude-agent-sdk\", \"@anthropic-ai/claude-code\"]\n",
+  "stdoutPath": "<REPO>/dev/eval/results/<LABEL>/2.1.257.stdout",
+  "endpoint": "http://127.0.0.1:9/v1",
+  "model": "openai/gpt-oss-20b",
+  "reasoningEffort": "low",
+  "concurrency": 472,
+  "artifacts": [
+    "<TMP>/work/<LABEL>/2.1.257/.humanify/humanified.js",
+    "<TMP>/work/<LABEL>/2.1.257/.humanify/layout.json",
+    "<REPO>/dev/eval/results/<LABEL>/2.1.257.stats.json"
+  ],
+  "command": [
+    "<TMP>/shims/humanify"
+  ],
+  "bin": {
+    "path": "<TMP>/shims/humanify",
+    "sha256": "ad31a43f19f04999a5a520f4c861b42bb238c3aee9903e63d3f3e828c1c80069",
+    "commit": "",
+    "dirty": false,
+    "built": false
+  }
+}
+
 runcfg-2.1.261.json: {
   "pair": "2.1.260->2.1.261",
   "version": "2.1.261",
@@ -312,6 +395,100 @@ runcfg-2.1.261.json: {
     "<TMP>/work/<LABEL>/2.1.261/.humanify/humanified.js",
     "<TMP>/work/<LABEL>/2.1.261/.humanify/layout.json",
     "<REPO>/dev/eval/results/<LABEL>/2.1.261.stats.json"
+  ],
+  "command": [
+    "<TMP>/shims/humanify"
+  ],
+  "bin": {
+    "path": "<TMP>/shims/humanify",
+    "sha256": "ad31a43f19f04999a5a520f4c861b42bb238c3aee9903e63d3f3e828c1c80069",
+    "commit": "",
+    "dirty": false,
+    "built": false
+  }
+}
+
+runcfg-2.1.269.json: {
+  "pair": "2.1.268->2.1.269",
+  "version": "2.1.269",
+  "label": "<LABEL>",
+  "resultsDir": "<REPO>/dev/eval/results/<LABEL>",
+  "input": "<TMP>/inputs/claude-code-2.1.269/binary-decompiled/index.js",
+  "prior": "<TMP>/work/<LABEL>/2.1.268-rebased/.humanify/humanified.js",
+  "baseMode": "scratch",
+  "outputDir": "<TMP>/work/<LABEL>/2.1.269",
+  "repo": "<REPO>",
+  "args": [
+    "<TMP>/inputs/claude-code-2.1.269/binary-decompiled/index.js",
+    "--config",
+    "<TMP>/work/<LABEL>/2.1.269.toml",
+    "--endpoint",
+    "http://127.0.0.1:9/v1",
+    "--model",
+    "openai/gpt-oss-20b",
+    "-o",
+    "<TMP>/work/<LABEL>/2.1.269",
+    "--prior-version",
+    "<TMP>/work/<LABEL>/2.1.268-rebased/.humanify/humanified.js",
+    "-vv"
+  ],
+  "configToml": "[llm]\nreasoning_effort = \"low\"\nconcurrency = 472\n[split]\nenabled = true\n[diagnostics]\nstats_json = \"<REPO>/dev/eval/results/<LABEL>/2.1.269.stats.json\"\nlog_file = \"<REPO>/dev/eval/results/<LABEL>/2.1.269.log\"\ndiagnostics_file = \"<TMP>/work/<LABEL>/2.1.269.diag.json\"\n[library]\nindex = \"/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84\"\nown_packages = [\"@anthropic-ai/claude-agent-sdk\", \"@anthropic-ai/claude-code\"]\n",
+  "stdoutPath": "<REPO>/dev/eval/results/<LABEL>/2.1.269.stdout",
+  "endpoint": "http://127.0.0.1:9/v1",
+  "model": "openai/gpt-oss-20b",
+  "reasoningEffort": "low",
+  "concurrency": 472,
+  "artifacts": [
+    "<TMP>/work/<LABEL>/2.1.269/.humanify/humanified.js",
+    "<TMP>/work/<LABEL>/2.1.269/.humanify/layout.json",
+    "<REPO>/dev/eval/results/<LABEL>/2.1.269.stats.json"
+  ],
+  "command": [
+    "<TMP>/shims/humanify"
+  ],
+  "bin": {
+    "path": "<TMP>/shims/humanify",
+    "sha256": "ad31a43f19f04999a5a520f4c861b42bb238c3aee9903e63d3f3e828c1c80069",
+    "commit": "",
+    "dirty": false,
+    "built": false
+  }
+}
+
+runcfg-2.1.285.json: {
+  "pair": "2.1.284->2.1.285",
+  "version": "2.1.285",
+  "label": "<LABEL>",
+  "resultsDir": "<REPO>/dev/eval/results/<LABEL>",
+  "input": "<TMP>/inputs/claude-code-2.1.285/binary-decompiled/index.js",
+  "prior": "<TMP>/work/<LABEL>/2.1.284-rebased/.humanify/humanified.js",
+  "baseMode": "scratch",
+  "outputDir": "<TMP>/work/<LABEL>/2.1.285",
+  "repo": "<REPO>",
+  "args": [
+    "<TMP>/inputs/claude-code-2.1.285/binary-decompiled/index.js",
+    "--config",
+    "<TMP>/work/<LABEL>/2.1.285.toml",
+    "--endpoint",
+    "http://127.0.0.1:9/v1",
+    "--model",
+    "openai/gpt-oss-20b",
+    "-o",
+    "<TMP>/work/<LABEL>/2.1.285",
+    "--prior-version",
+    "<TMP>/work/<LABEL>/2.1.284-rebased/.humanify/humanified.js",
+    "-vv"
+  ],
+  "configToml": "[llm]\nreasoning_effort = \"low\"\nconcurrency = 472\n[split]\nenabled = true\n[diagnostics]\nstats_json = \"<REPO>/dev/eval/results/<LABEL>/2.1.285.stats.json\"\nlog_file = \"<REPO>/dev/eval/results/<LABEL>/2.1.285.log\"\ndiagnostics_file = \"<TMP>/work/<LABEL>/2.1.285.diag.json\"\n[library]\nindex = \"/work/library-index/4736dcfadff79ee2dd921d1d778fd7d92f604a708f3ad5b652c146ed89d67c84\"\nown_packages = [\"@anthropic-ai/claude-agent-sdk\", \"@anthropic-ai/claude-code\"]\n",
+  "stdoutPath": "<REPO>/dev/eval/results/<LABEL>/2.1.285.stdout",
+  "endpoint": "http://127.0.0.1:9/v1",
+  "model": "openai/gpt-oss-20b",
+  "reasoningEffort": "low",
+  "concurrency": 472,
+  "artifacts": [
+    "<TMP>/work/<LABEL>/2.1.285/.humanify/humanified.js",
+    "<TMP>/work/<LABEL>/2.1.285/.humanify/layout.json",
+    "<REPO>/dev/eval/results/<LABEL>/2.1.285.stats.json"
   ],
   "command": [
     "<TMP>/shims/humanify"

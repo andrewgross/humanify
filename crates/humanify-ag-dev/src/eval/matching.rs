@@ -43,7 +43,7 @@ pub const MATCHING: Spec = Spec {
             IDENTIFIERS,
         ),
     ],
-    caption: "MATCHING. EXACT columns (fnTotal fnClose fnAsked fnUnmatched fnAmbiguous) must be EQUAL across same-commit repeats: a difference is a harness or determinism problem, not the LLM. The other columns follow the cold-built base's names and the model's draws. '-' = not in this run's stats.",
+    caption: "MATCHING. EXACT columns (fnTotal fnClose fnUnmatched fnAmbiguous) must be EQUAL across same-commit repeats: a difference is a harness or determinism problem, not the LLM. The other columns follow the cold-built base's names and the model's draws: fnAsked too, because a function with several look-alikes in the prior takes their names only when they all have the same ones. '-' = not in this run's stats.",
 };
 
 #[cfg(test)]

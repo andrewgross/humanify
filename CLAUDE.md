@@ -279,7 +279,7 @@ eval) has OOM-killed a rebase before. A failed rebase (or any failed pair)
 fails the run: `eval score` never falls back, names every failed pair in a
 closing `!! eval score FAILED` verdict and exits 1; a missing input for a
 selected pair is refused before anything builds.
-`eval score` already runs its six pairs in five parallel lanes
+`eval score` already runs its nine pairs in five parallel lanes
 (`--parallel-pairs`, default 5) with ONE rebase at a time
 (`--parallel-rebases`, default 1): a rebase at 472 requests in flight
 saturates the 4-replica LLM server, and five at once made the run slower in
@@ -349,8 +349,9 @@ lines than the minimal one.
 
 `eval score` writes one label card per pair (`<v>.json`) and a summary table
 of the groups; the walk report shows the same groups per hop. There are no
-bands yet: nobody has measured how far the labels move between two cold runs
-of one commit, so a small move between two labels proves nothing.
+bands yet. Two cold runs of one commit over the four code-split pairs differed
+by up to 250 changed lines and 100 noise lines on a pair (exp312); two runs
+are a lower bound of the spread, so a move of that size proves nothing.
 
 **The self-hop gate has two halves (00-control §3, 2026-09-25).** The COLD
 self-hop rarely reads 0, because the LLM re-rolls: on the scratch-base
@@ -364,15 +365,17 @@ permits. The summary judges both, and says "not judged" when a leg ran on a
 cache or on another version.
 
 ```bash
-cargo dev eval score <label>    # the six pairs, cold (~95 min names mode, parallel lanes)
+cargo dev eval score <label>    # the nine pairs, cold; the four code-split pairs take most of the time (--pairs picks some)
 ```
 
 The summary prints, before the group table, the run-health banner (exit
 codes, boot, self-hop), and after it the LLM call diagnostics and the MATCHING
-block read from each scored run's stats. Five matching counts (functions
-total, close-matched, sent to the LLM, unmatched, still ambiguous) are decided
-before any model answer, so they are equal between same-commit repeats; a
-difference is a harness or determinism bug, not the LLM.
+block read from each scored run's stats. Four matching counts (functions
+total, close-matched, unmatched, still ambiguous) are decided before any
+model answer, so they are equal between same-commit repeats; a difference is
+a harness or determinism bug, not the LLM. The count sent to the LLM is not
+one of them: a function with several look-alikes in the prior takes their
+names only when they all have the same ones, and the model named the prior.
 
 **Names mode is the DEFAULT since exp171 (2026-10-31).** Library code the index
 recognises goes under `vendor/<package>/` with its names restored, and the rest
