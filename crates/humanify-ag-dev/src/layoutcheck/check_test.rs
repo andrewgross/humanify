@@ -218,3 +218,18 @@ fn a_recorded_name_the_named_text_does_not_declare_fails() {
         ]
     );
 }
+
+#[test]
+fn a_file_with_named_cache_slots_agrees_with_the_numbered_named_text() {
+    let root = split_tree("slots", "obj", "obj", "obj");
+    let body =
+        "function getId(obj) {\n  let c = m(1);\n  if (c[0] !== obj) {\n    c[0] = obj;\n  }\n}\n";
+    let named = humanify_ag_core::emit::cache_slots::name_slots(body).expect("a component");
+    std::fs::write(root.join("src/a.js"), format!("\"use strict\";\n{named}")).unwrap();
+    std::fs::write(
+        root.join(".humanify/humanified.js"),
+        format!("(function () {{\n{body}}})();\n"),
+    )
+    .unwrap();
+    assert_eq!(tree_failures(&root), [] as [&str; 0]);
+}

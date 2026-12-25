@@ -68,6 +68,12 @@ From 2.1.246 the app also carries EMBEDDED FILES beside its chunks
 points at the output tree's copy, `embedded/<name>`, which the finish
 stage places beside the scaffold (`finish::scaffold::write_embedded_files`).
 
+The last step before the tree is written gives the React compiler's numbered
+cache slots names (`emit::cache_slots`), in the written files only: a new slot
+then changes the table of its component and not every line below it. The named
+text (`.humanify/humanified.js`) has the numbers, and a tree read as the
+previous release gets them back.
+
 Every stage builds the output tree in memory (`core::output_tree`); the
 shell writes it once, after the finish (cli `output_tree::write_tree`).
 

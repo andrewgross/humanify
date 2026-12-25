@@ -565,6 +565,12 @@ fn commit_and_finish(
         tree,
     )
     .map_err(|e| PostCommit(format!("no layout record written: {e}")))?;
+    let ph = humanify_ag_core::profiling::phase("split:cache-slots");
+    let slot_files = humanify_ag_core::emit::cache_slots::name_tree_slots(tree);
+    drop(ph);
+    if slot_files > 0 {
+        renderer.message(&format!("React cache slots named in {slot_files} file(s)"));
+    }
     if let Some(names) = report.library_names.take() {
         post_split.trail = names.trail;
     }
