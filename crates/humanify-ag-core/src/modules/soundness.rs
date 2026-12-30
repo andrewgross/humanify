@@ -11,6 +11,11 @@
 //! the module-level bindings too. Functions off the scope chain keep
 //! renaming — eval'd code cannot see their locals.
 //!
+//! The scope a bundler joined its modules in is apart ([`bundle_scope`]): it
+//! gave every name there itself, so no evaluated text is written against
+//! them, and an `eval` freezes only what is inside that scope. A `with`
+//! still freezes everything, since the identifiers in it are the bundle's.
+//!
 //! The taint set is the functions' SPANS (the dump's identity). Runs once
 //! per file at graph-build time; the rename passes freeze tainted
 //! functions — and, when any site exists, module bindings — so neither the
@@ -21,11 +26,13 @@ use oxc_ast::ast::Expression;
 use oxc_semantic::{AstNodes, NodeId, Semantic};
 use oxc_span::{GetSpan, Span};
 
+use crate::modules::helper_shape::find_module_helper;
+
 /// The eval/with taint for an AST (EvalWithTaint).
 pub struct EvalWithTaint {
     /// Functions (by span) on some taint site's scope chain.
     pub tainted_functions: Vec<Span>,
-    /// True when any site exists — module-level bindings are always visible.
+    /// True when a site sees module-level bindings that are not a bundler's.
     pub module_tainted: bool,
     /// Number of with/direct-eval sites found.
     pub site_count: usize,
@@ -36,22 +43,31 @@ pub fn collect_eval_with_taint(semantic: &Semantic<'_>) -> EvalWithTaint {
     let nodes = semantic.nodes();
     let mut tainted: Vec<Span> = Vec::new();
     let mut site_count = 0usize;
+    let mut module_tainted = false;
+    let mut bundle: Option<Option<BundleScope>> = None;
 
     for node in nodes.iter() {
-        let is_site = match node.kind() {
-            AstKind::WithStatement(_) => true,
-            AstKind::CallExpression(call) => is_direct_eval(call, node.id(), nodes, semantic),
-            _ => false,
-        };
-        if !is_site {
+        let is_with = matches!(node.kind(), AstKind::WithStatement(_));
+        let is_eval = matches!(node.kind(), AstKind::CallExpression(call)
+            if is_direct_eval(call, node.id(), nodes, semantic));
+        if !is_with && !is_eval {
             continue;
         }
         site_count += 1;
+        let bundle = if is_eval {
+            *bundle.get_or_insert_with(|| bundle_scope(semantic))
+        } else {
+            None
+        };
+        module_tainted |= !bundle.is_some_and(|scope| scope.holds(node.span()));
         // Walk up from the site, collecting every enclosing function's span
         // (the function-parent chain) — via the one
         // owner of the enclosing-functions question.
         for id in crate::cut::enclosing_function_node_ids(node.id(), nodes) {
             let span = nodes.get_node(id).span();
+            if bundle.is_some_and(|scope| scope == BundleScope::Function(span)) {
+                break;
+            }
             if !tainted.contains(&span) {
                 tainted.push(span);
             }
@@ -60,9 +76,50 @@ pub fn collect_eval_with_taint(semantic: &Semantic<'_>) -> EvalWithTaint {
 
     EvalWithTaint {
         tainted_functions: tainted,
-        module_tainted: site_count > 0,
+        module_tainted,
         site_count,
     }
+}
+
+/// The scope a bundler joined its modules in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BundleScope {
+    TopLevel,
+    /// The function around the whole bundle.
+    Function(Span),
+}
+
+impl BundleScope {
+    fn holds(self, site: Span) -> bool {
+        match self {
+            BundleScope::TopLevel => true,
+            BundleScope::Function(span) => span.contains_inclusive(site),
+        }
+    }
+}
+
+/// Where the bundler's module helper is declared ([`find_module_helper`]);
+/// None when the code has none.
+fn bundle_scope(semantic: &Semantic<'_>) -> Option<BundleScope> {
+    let helper = find_module_helper(semantic.source_text())?;
+    let nodes = semantic.nodes();
+    let declarator = nodes.iter().find(|node| {
+        let AstKind::VariableDeclarator(d) = node.kind() else {
+            return false;
+        };
+        let name = d.id.get_identifier_name();
+        name.is_some_and(|n| n.as_str() == helper.helper.name)
+            && (d.span.start as usize..d.span.end as usize).contains(&helper.marker)
+    })?;
+    let around = crate::cut::enclosing_function_node_ids(declarator.id(), nodes);
+    Some(
+        around
+            .into_iter()
+            .next()
+            .map_or(BundleScope::TopLevel, |id| {
+                BundleScope::Function(nodes.get_node(id).span())
+            }),
+    )
 }
 
 /// True for `eval(...)` where eval is NOT a local binding (direct eval).
