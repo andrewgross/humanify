@@ -18,25 +18,24 @@
 //!   single record of it ([`module_stem_of_wrapper`]). A wrapper that does
 //!   not carry one (a barrel's, a refused answer's) falls back to the
 //!   mechanical [`module_stem`] — never a guess and never a position. The
-//!   same stems name the inferred folders.
+//!   same stems name the folders.
 //! - the eager zone (entry tail, no fossil) goes to `src/index.js`.
 //!
-//! Folder hierarchy is INFERRED from the import DAG ([`infer_fossil_placements`]):
-//! barrels, dominant-importer nesting, co-importer groups, importer
-//! consensus, then small-folder collapse — each pass sequential in module
-//! order, mutating the one placement array.
+//! A file no previous tree has gets its folder last, from which files
+//! mention what the others declare ([`settle_folders`]).
 
 use crate::ingest::{node_type, unparen_json};
 use humanify_ag_model::ordered::bump;
 use std::collections::{HashMap, HashSet};
 
-use humanify_ag_model::js::{cmp_utf16, utf16_len};
 use serde_json::Value;
 
 use super::bundler_helpers::{BUNDLER_HELPERS_FILE, bundler_helpers};
 use super::cold_files::{LONG_FILE_BYTES, LongFile, references_among};
+use super::folders::{FileLinks, FolderPlan, SMALLEST_FOLDER, plan_folders};
 use super::fossil_match::{FossilSignature, INIT_PAIR_TIER, match_fossil_modules};
 use crate::modules::vendor_names::package_of_vendor_path;
+use crate::place::layout::CODE_DIR;
 use crate::place::ledger::{FossilLedgerModule, StableSplitLedger};
 use crate::place::library_imports::collect_library_imports;
 use crate::place::library_layout::is_synthetic_vendor_path;
@@ -52,32 +51,6 @@ use crate::twins::init_pair::{InitClaim, init_evidence, same_module};
 
 /// The eager zone's file: the program's entry file.
 pub const FOSSIL_BOOTSTRAP_FILE: &str = "src/index.js";
-
-/// Files-per-folder below which a folder dissolves into its parent.
-pub const MIN_FOLDER_FILES: usize = 2;
-/// Share of a file's importers that must agree on a folder to move it.
-const CONSENSUS: f64 = 0.5;
-/// Consensus passes: a moved file becomes evidence for its own importers.
-const CONSENSUS_PASSES: usize = 3;
-
-/// `FossilFolderSignal`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FossilFolderSignal {
-    Barrel,
-    Anchor,
-    DominantImporter,
-    CoImporter,
-    Flat,
-}
-
-/// `FossilPlacement`: a module's proposed folder + file before collision
-/// resolution.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FossilPlacement {
-    pub folder: String,
-    pub file: String,
-    pub signal: FossilFolderSignal,
-}
 
 /// `FossilAssignment.stats` (the counters the run log prints).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -101,7 +74,6 @@ pub struct FossilStats {
     pub module_named_files: usize,
     pub eager_statements: usize,
     pub match_tiers: Vec<(String, usize)>,
-    pub hoisted_singletons: usize,
 }
 
 /// `FossilAssignment`.
@@ -126,22 +98,18 @@ pub struct FossilAssignment {
     pub new_code: NewCode,
 }
 
-/// A set of strings that also records insertion order (the `used` path
-/// set, which decides `claim_path` collisions).
+/// The paths this run's files take.
 #[derive(Default)]
-struct OrderedSet {
-    order: Vec<String>,
-    set: HashSet<String>,
+struct Paths {
+    taken: HashSet<String>,
+    /// A path no previous tree gave: the path that was asked for, before a
+    /// number was added to keep two apart.
+    fresh: HashMap<String, String>,
 }
 
-impl OrderedSet {
-    fn has(&self, s: &str) -> bool {
-        self.set.contains(s)
-    }
-    fn add(&mut self, s: &str) {
-        if self.set.insert(s.to_string()) {
-            self.order.push(s.to_string());
-        }
+impl Paths {
+    fn add(&mut self, path: &str) {
+        self.taken.insert(path.to_string());
     }
 }
 
@@ -249,286 +217,6 @@ fn dedup_usize(list: &[usize]) -> Vec<usize> {
     list.iter().copied().filter(|x| seen.insert(*x)).collect()
 }
 
-/// `computeImporters`: module → the (deduplicated) modules importing it,
-/// self-imports skipped, in module order.
-fn compute_importers(modules: &[FossilModule]) -> Vec<Vec<usize>> {
-    let mut rev: Vec<Vec<usize>> = vec![Vec::new(); modules.len()];
-    for (i, m) in modules.iter().enumerate() {
-        for &imp in &m.imports {
-            if imp == i {
-                continue;
-            }
-            if let Some(list) = rev.get_mut(imp)
-                && list.last() != Some(&i)
-            {
-                list.push(i);
-            }
-        }
-    }
-    rev
-}
-
-fn placed(folder: String, file: String, signal: FossilFolderSignal) -> Option<FossilPlacement> {
-    Some(FossilPlacement {
-        folder,
-        file,
-        signal,
-    })
-}
-
-/// Signal 1 (`placeBarrels`): barrels anchor folders; fan-out members
-/// whose importers all sit inside the barrel's reach join them.
-fn place_barrels(
-    modules: &[FossilModule],
-    body: &[Value],
-    stems: &[String],
-    importers: &[Vec<usize>],
-    placements: &mut [Option<FossilPlacement>],
-) {
-    for (b, m) in modules.iter().enumerate() {
-        let fan_out: Vec<usize> = dedup_usize(&m.imports)
-            .into_iter()
-            .filter(|&x| x != b)
-            .collect();
-        if fan_out.len() < 2
-            || m.declared.len() > 2
-            || !init_body_is_only_init_calls(&body[m.init_index])
-            || placements[b].is_some()
-        {
-            continue;
-        }
-        let folder = format!("src/{}", stems[b]);
-        placements[b] = placed(
-            folder.clone(),
-            format!("{}.js", stems[b]),
-            FossilFolderSignal::Barrel,
-        );
-        let mut reach: HashSet<usize> = fan_out.iter().copied().collect();
-        reach.insert(b);
-        for &member in &fan_out {
-            if placements[member].is_some() {
-                continue;
-            }
-            let contained = importers[member].iter().all(|imp| reach.contains(imp));
-            if contained {
-                placements[member] = placed(
-                    folder.clone(),
-                    format!("{}.js", stems[member]),
-                    FossilFolderSignal::Barrel,
-                );
-            }
-        }
-    }
-}
-
-/// `dominantImporterParents`: `parent[i]` = the unique importer of i (else
-/// none), cycles broken in module order.
-fn dominant_importer_parents(modules: &[FossilModule]) -> Vec<Option<usize>> {
-    let n = modules.len();
-    let mut importers: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for (i, m) in modules.iter().enumerate() {
-        for &imp in &m.imports {
-            if let Some(list) = importers.get_mut(imp) {
-                list.push(i);
-            }
-        }
-    }
-    let mut parent: Vec<Option<usize>> = (0..n)
-        .map(|i| {
-            let imps: Vec<usize> = dedup_usize(&importers[i])
-                .into_iter()
-                .filter(|&x| x != i)
-                .collect();
-            (imps.len() == 1).then(|| imps[0])
-        })
-        .collect();
-    for i in 0..n {
-        let mut seen: HashSet<usize> = HashSet::from([i]);
-        let mut p = parent[i];
-        while let Some(cur) = p {
-            if !seen.insert(cur) {
-                parent[i] = None;
-                break;
-            }
-            p = parent[cur];
-        }
-    }
-    parent
-}
-
-/// Signal 2 (`placeByDominantImporter`): unique-importer nesting under
-/// stem-named anchor folders.
-fn place_by_dominant_importer(
-    modules: &[FossilModule],
-    stems: &[String],
-    placements: &mut [Option<FossilPlacement>],
-) {
-    let parent = dominant_importer_parents(modules);
-    let has_children: HashSet<usize> = parent.iter().flatten().copied().collect();
-    let anchor_of = |i: usize| {
-        let mut cur = i;
-        while let Some(p) = parent[cur] {
-            cur = p;
-        }
-        cur
-    };
-    for i in 0..modules.len() {
-        if placements[i].is_some() {
-            continue;
-        }
-        let anchor = anchor_of(i);
-        if !(has_children.contains(&anchor) || anchor != i) {
-            continue;
-        }
-        let file = format!("{}.js", stems[i]);
-        placements[i] = if anchor == i {
-            placed(
-                format!("src/{}", stems[anchor]),
-                file,
-                FossilFolderSignal::Anchor,
-            )
-        } else {
-            let p = parent[i].expect("a non-anchor has a parent");
-            let sub = if p == anchor {
-                String::new()
-            } else {
-                format!("/{}", stems[p])
-            };
-            placed(
-                format!("src/{}{sub}", stems[anchor]),
-                file,
-                FossilFolderSignal::DominantImporter,
-            )
-        };
-    }
-}
-
-/// Signal 3 (`placeCoImporterGroups`): identical importer sets group; the
-/// folder is named by the first member in stem order.
-fn place_co_importer_groups(
-    stems: &[String],
-    importers: &[Vec<usize>],
-    placements: &mut [Option<FossilPlacement>],
-) {
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut at: HashMap<Vec<usize>, usize> = HashMap::new();
-    for i in 0..stems.len() {
-        if placements[i].is_some() {
-            continue;
-        }
-        let mut set = importers[i].clone();
-        set.sort_unstable();
-        if set.len() < 2 {
-            continue;
-        }
-        match at.get(&set) {
-            Some(&slot) => groups[slot].push(i),
-            None => {
-                at.insert(set, groups.len());
-                groups.push(vec![i]);
-            }
-        }
-    }
-    for members in groups.iter().filter(|m| m.len() >= 2) {
-        let lead = *members
-            .iter()
-            .min_by(|&&a, &&b| cmp_utf16(&stems[a], &stems[b]).then(a.cmp(&b)))
-            .expect("a group has members");
-        let folder = format!("src/{}-shared", stems[lead]);
-        for &i in members {
-            placements[i] = placed(
-                folder.clone(),
-                format!("{}.js", stems[i]),
-                FossilFolderSignal::CoImporter,
-            );
-        }
-    }
-}
-
-/// `consensusFolder`: the folder a flat file's importers agree on — ties
-/// break by folder name so the outcome never depends on walk order.
-fn consensus_folder(
-    i: usize,
-    placements: &[FossilPlacement],
-    importers: &[Vec<usize>],
-) -> Option<String> {
-    if placements[i].folder != "src" {
-        return None;
-    }
-    let ups = &importers[i];
-    if ups.is_empty() {
-        return None;
-    }
-    let mut votes: Vec<(&str, usize)> = Vec::new();
-    for &u in ups {
-        let f = placements[u].folder.as_str();
-        if f == "src" {
-            continue;
-        }
-        bump(&mut votes, &f);
-    }
-    // `b[1] - a[1] || (a[0] < b[0] ? -1 : 1)`: the keys are distinct, so
-    // the name order is total.
-    votes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| cmp_utf16(a.0, b.0)));
-    let (folder, count) = votes.first()?;
-    (*count as f64 / ups.len() as f64 >= CONSENSUS).then(|| folder.to_string())
-}
-
-/// Signal 4 (`placeByImporterConsensus`): a flat-root file whose importers
-/// mostly live in one folder moves in with them.
-fn place_by_importer_consensus(placements: &mut [FossilPlacement], importers: &[Vec<usize>]) {
-    for _ in 0..CONSENSUS_PASSES {
-        let mut moved = 0;
-        for i in 0..placements.len() {
-            if let Some(folder) = consensus_folder(i, placements, importers) {
-                placements[i].folder = folder;
-                placements[i].signal = FossilFolderSignal::CoImporter;
-                moved += 1;
-            }
-        }
-        if moved == 0 {
-            break;
-        }
-    }
-}
-
-/// `folder.slice(0, folder.lastIndexOf("/"))` — with JS's `-1` meaning
-/// "drop the last UTF-16 unit" when there is no slash.
-fn js_parent_slice(folder: &str) -> String {
-    match folder.rfind('/') {
-        Some(cut) => folder[..cut].to_string(),
-        None => {
-            let mut s = folder.to_string();
-            s.pop();
-            s
-        }
-    }
-}
-
-/// `collapseSmallFolders`: dissolve folders under the floor into their
-/// parent, twice, so single-child chains unwind.
-fn collapse_small_folders(placements: Vec<FossilPlacement>, min: usize) -> Vec<FossilPlacement> {
-    let mut current = placements;
-    for _ in 0..2 {
-        let mut counts: HashMap<String, usize> = HashMap::new();
-        for p in &current {
-            *counts.entry(p.folder.clone()).or_default() += 1;
-        }
-        for p in &mut current {
-            if counts.get(&p.folder).copied().unwrap_or(0) >= min {
-                continue;
-            }
-            let parent = js_parent_slice(&p.folder);
-            p.folder = if utf16_len(&parent) >= 3 {
-                parent
-            } else {
-                "src".to_string()
-            };
-        }
-    }
-    current
-}
-
 /// A module's file stem: its module name read back from its wrapper
 /// (`initColorUtils` → `color-utils`, [`module_stem_of_wrapper`]) — the
 /// flag says so — else the mechanical [`module_stem`].
@@ -539,35 +227,6 @@ pub fn named_module_stem(module: &FossilModule, body: &[Value]) -> (String, bool
     }
 }
 
-/// `inferFossilPlacements`: the folder hierarchy inferred from the import
-/// DAG, one placement per module, over each module's file stem
-/// ([`named_module_stem`]).
-fn infer_fossil_placements(
-    modules: &[FossilModule],
-    body: &[Value],
-    stems: &[String],
-    min_folder_files: usize,
-) -> Vec<FossilPlacement> {
-    let importers = compute_importers(modules);
-    let mut placements: Vec<Option<FossilPlacement>> = vec![None; modules.len()];
-    place_barrels(modules, body, stems, &importers, &mut placements);
-    place_by_dominant_importer(modules, stems, &mut placements);
-    place_co_importer_groups(stems, &importers, &mut placements);
-    let mut settled: Vec<FossilPlacement> = placements
-        .into_iter()
-        .zip(stems)
-        .map(|(p, stem)| {
-            p.unwrap_or_else(|| FossilPlacement {
-                folder: "src".to_string(),
-                file: format!("{stem}.js"),
-                signal: FossilFolderSignal::Flat,
-            })
-        })
-        .collect();
-    place_by_importer_consensus(&mut settled, &importers);
-    collapse_small_folders(settled, min_folder_files)
-}
-
 /// `folderOfPath`: `src/a/b/foo.js` → `src/a/b`; the root for a bare name.
 fn folder_of_path(file: &str) -> String {
     match file.rfind('/') {
@@ -576,61 +235,19 @@ fn folder_of_path(file: &str) -> String {
     }
 }
 
-/// `hoistSingletonFolders`: a fresh file alone in its folder —
-/// counting the FINAL tree, inherited paths included — moves up a level,
-/// unless the hoist would collide. Returns the number hoisted.
-fn hoist_singleton_folders(
-    file_of_module: &[Option<String>],
-    placements: &mut [FossilPlacement],
-    used: &OrderedSet,
-) -> usize {
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for (i, file) in file_of_module.iter().enumerate() {
-        let folder = match file {
-            Some(f) => folder_of_path(f),
-            None => placements[i].folder.clone(),
-        };
-        *counts.entry(folder).or_default() += 1;
-    }
-    let mut hoisted = 0;
-    for (i, file) in file_of_module.iter().enumerate() {
-        if file.is_some() {
-            continue;
-        }
-        let folder = placements[i].folder.clone();
-        if folder == "src" || counts.get(&folder).copied() != Some(1) {
-            continue;
-        }
-        let parent = folder_of_path(&folder);
-        let target = format!("{parent}/{}", placements[i].file);
-        if used.has(&target) {
-            continue;
-        }
-        placements[i].folder = parent.clone();
-        counts.insert(folder, 0);
-        *counts.entry(parent).or_default() += 1;
-        hoisted += 1;
-    }
-    hoisted
-}
-
-/// `claimPath`: the first free variant of a path — base, then -2, -3…
-fn claim_path(base: &str, used: &mut OrderedSet) -> String {
-    if !used.has(base) {
-        used.add(base);
-        return base.to_string();
-    }
-    // `base.lastIndexOf(".js")` — every base here ends in `.js`.
-    let stem = &base[..base.rfind(".js").unwrap_or(base.len())];
+/// The first free variant of a path — base, then -2, -3… — for a file no
+/// previous tree has.
+fn claim_path(base: &str, paths: &mut Paths) -> String {
+    // Every base here ends in `.js`.
+    let stem = base.strip_suffix(".js").unwrap_or(base);
+    let mut path = base.to_string();
     let mut n = 2;
-    loop {
-        let candidate = format!("{stem}-{n}.js");
-        if !used.has(&candidate) {
-            used.add(&candidate);
-            return candidate;
-        }
+    while !paths.taken.insert(path.clone()) {
+        path = format!("{stem}-{n}.js");
         n += 1;
     }
+    paths.fresh.insert(path.clone(), base.to_string());
+    path
 }
 
 /// The per-module inputs the matcher reads, fresh side.
@@ -670,8 +287,8 @@ fn prior_signatures(prior_modules: &[FossilLedgerModule]) -> Vec<FossilSignature
 }
 
 /// What [`assign_fossil`] needs beside the body.
+#[derive(Default)]
 pub struct FossilOptions<'t> {
-    pub min_folder_files: usize,
     /// The placement trail to record into (`--diagnostics`), if armed.
     pub trail: Option<&'t mut PlacementTrail>,
     /// The names mode's placed modules: `(module index, vendor path)`. The
@@ -683,18 +300,6 @@ pub struct FossilOptions<'t> {
     pub library_statements: &'t [(usize, String)],
     /// Per statement, its source module (empty: none is known).
     pub module_of: &'t [usize],
-}
-
-impl Default for FossilOptions<'_> {
-    fn default() -> Self {
-        FossilOptions {
-            min_folder_files: MIN_FOLDER_FILES,
-            trail: None,
-            library: &[],
-            library_statements: &[],
-            module_of: &[],
-        }
-    }
 }
 
 /// Why the fossil split could not place the bundle.
@@ -785,23 +390,13 @@ pub fn assign_fossil(
         prior_modules,
         evidence: &evidence,
     });
-    let mut placements = infer_fossil_placements(
-        &extract.modules,
-        body,
-        &file_stems,
-        options.min_folder_files,
-    );
-    let hoisted = hoist_singleton_folders(&file_of_module, &mut placements, &used);
     let mut fresh_named = 0;
     let mut module_named_files = 0;
     for i in 0..extract.modules.len() {
         if file_of_module[i].is_some() {
             continue;
         }
-        let file = claim_path(
-            &format!("{}/{}", placements[i].folder, placements[i].file),
-            &mut used,
-        );
+        let file = claim_path(&format!("{CODE_DIR}/{}.js", file_stems[i]), &mut used);
         file_of_module[i] = Some(file);
         fresh_named += 1;
         module_named_files += usize::from(module_named[i]);
@@ -851,6 +446,7 @@ pub fn assign_fossil(
     };
     (new_places.tiers).extend(helpers.into_iter().map(|s| (s, BUNDLER_HELPER)));
     repeats_follow_the_first(&evidence, &mut assignment);
+    settle_folders(&places, &mut used, &mut assignment, &mut final_file);
     if let Some(trail) = options.trail {
         record_fossil_trail(
             trail,
@@ -904,7 +500,6 @@ pub fn assign_fossil(
             module_named_files,
             eager_statements: extract.eager_zone.len(),
             match_tiers: matched.tiers,
-            hoisted_singletons: hoisted,
         },
     })
 }
@@ -923,7 +518,7 @@ struct PriorPlacesInput<'a, 'p> {
 /// The modules filed by what the prior or the library placement says,
 /// before any fresh name.
 struct PriorPlaces {
-    used: OrderedSet,
+    used: Paths,
     file_of_module: Vec<Option<String>>,
     /// Module → the trail tier that placed it.
     kept_tiers: HashMap<usize, &'static str>,
@@ -942,7 +537,7 @@ struct PriorPlaces {
 fn prior_places(input: &PriorPlacesInput) -> PriorPlaces {
     let modules = &input.extract.modules;
     let mut out = PriorPlaces {
-        used: OrderedSet::default(),
+        used: Paths::default(),
         file_of_module: vec![None; modules.len()],
         kept_tiers: input.matched.pair_tiers.clone(),
         init_kept: 0,
@@ -1981,7 +1576,7 @@ struct NewRun<'f> {
 fn place_new_statements(
     input: &PlacesInput,
     spans: &[(u32, u32)],
-    used: &mut OrderedSet,
+    used: &mut Paths,
     assignment: &mut [String],
 ) -> NewPlaces {
     let mut out = NewPlaces::default();
@@ -2173,7 +1768,7 @@ fn table_home(
 fn cut_long_files(
     input: &PlacesInput,
     spans: &[(u32, u32)],
-    used: &mut OrderedSet,
+    used: &mut Paths,
     assignment: &mut [String],
     tiers: &mut HashMap<usize, &'static str>,
 ) {
@@ -2222,6 +1817,112 @@ fn cut_long_files(
                 assignment[s].clone_from(&path);
                 tiers.insert(s, CUT_FILE);
             }
+        }
+    }
+}
+
+/// Gives every file no previous tree has its folder ([`plan_folders`]),
+/// from which files mention what the others declare. The entry file and the
+/// helpers' file serve the whole program, so they say nothing.
+fn settle_folders(
+    input: &PlacesInput,
+    paths: &mut Paths,
+    assignment: &mut [String],
+    module_files: &mut [String],
+) {
+    let mut units: Vec<Unit> = Vec::new();
+    let mut unit_of: HashMap<String, usize> = HashMap::new();
+    for file in assignment.iter().chain(module_files.iter()) {
+        if !app_module_file(file) || file == FOSSIL_BOOTSTRAP_FILE || unit_of.contains_key(file) {
+            continue;
+        }
+        let unit = Unit::of(file, paths);
+        let known = (unit_of.get(&unit.key).copied()).unwrap_or_else(|| {
+            units.push(unit.clone());
+            units.len() - 1
+        });
+        let asked = paths.fresh.get(file);
+        units[known].cut_runs +=
+            usize::from(asked.is_some_and(|path| path.matches('/').count() > 1));
+        unit_of.insert(unit.key, known);
+        unit_of.insert(file.clone(), known);
+    }
+    let declared_in = declaring_statements(input.evidence);
+    let references: Vec<(usize, usize)> = crate::par::map_ordered(input.body, |statement| {
+        let mut names = Vec::new();
+        identifier_names(statement, &mut names);
+        let declarers = names.iter().filter_map(|n| declared_in.get(n).copied());
+        declarers.collect::<Vec<usize>>()
+    })
+    .iter()
+    .enumerate()
+    .flat_map(|(s, declarers)| declarers.iter().map(move |&d| (s, d)))
+    .filter_map(|(s, d)| Some((*unit_of.get(&assignment[s])?, *unit_of.get(&assignment[d])?)))
+    .collect();
+    let stems: Vec<String> = units.iter().map(|u| u.stem.clone()).collect();
+    let fixed: Vec<Option<&str>> = units.iter().map(|u| u.folder.as_deref()).collect();
+    let folders = plan_folders(&FolderPlan {
+        links: &FileLinks::new(units.len(), &references),
+        stems: &stems,
+        fixed: &fixed,
+    });
+    let mut settled: HashMap<String, String> = HashMap::new();
+    for file in assignment.iter_mut().chain(module_files.iter_mut()) {
+        let Some(asked) = paths.fresh.get(file.as_str()).cloned() else {
+            continue;
+        };
+        let Some(&unit) = unit_of.get(file.as_str()) else {
+            continue;
+        };
+        let path = settled.entry(file.clone()).or_insert_with(|| {
+            let inside = if units[unit].cut_runs < SMALLEST_FOLDER {
+                asked.rfind('/').map_or(asked.as_str(), |at| &asked[at..])
+            } else {
+                asked.strip_prefix(CODE_DIR).unwrap_or(&asked)
+            };
+            let wanted = format!("{}{inside}", folders[unit]);
+            if wanted == asked {
+                file.clone()
+            } else {
+                claim_path(&wanted, paths)
+            }
+        });
+        file.clone_from(path);
+    }
+}
+
+/// What gets one folder: a file, or a new file and the runs cut from it,
+/// which stand beside it, or, being [`SMALLEST_FOLDER`] or more, in a folder
+/// named as it.
+#[derive(Clone)]
+struct Unit {
+    key: String,
+    stem: String,
+    /// The folder it has from the previous tree.
+    folder: Option<String>,
+    /// How many runs were cut from the file.
+    cut_runs: usize,
+}
+
+impl Unit {
+    fn of(file: &str, paths: &Paths) -> Unit {
+        let own = file.strip_suffix(".js").unwrap_or(file);
+        let (folder, name) = own.rsplit_once('/').unwrap_or((CODE_DIR, own));
+        if !paths.fresh.contains_key(file) {
+            return Unit {
+                key: own.to_string(),
+                stem: name.to_string(),
+                folder: Some(folder.to_string()),
+                cut_runs: 0,
+            };
+        }
+        let inside = own.strip_prefix("src/").unwrap_or(own);
+        let stem = inside.split('/').next().unwrap_or(inside);
+        Unit {
+            key: format!("{CODE_DIR}/{stem}"),
+            stem: stem.to_string(),
+            folder: None,
+            cut_runs: 0,
         }
     }
 }
@@ -2304,7 +2005,7 @@ fn new_runs<'f>(
 /// its first function or class, else its first declared name
 /// ([`declared_stem`]). None when the run declares nothing, or only names
 /// the minifier made: a file is not named by a leftover.
-fn run_file(run: &NewRun<'_>, input: &PlacesInput, used: &mut OrderedSet) -> Option<String> {
+fn run_file(run: &NewRun<'_>, input: &PlacesInput, used: &mut Paths) -> Option<String> {
     let stem = readable_stem(&run.members, input)?;
     Some(claim_path(&format!("src/{stem}.js"), used))
 }

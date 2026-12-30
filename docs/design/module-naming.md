@@ -462,8 +462,8 @@ Proposed:
    it cannot inherit, the file stem is the wrapper's name with `init`
    dropped, kebab-cased (`initComputerUseLock` → `computer-use-lock.js`),
    checked by `accept_proposed_name`, else `module_stem` as today. The same
-   stems feed folder naming (`infer_fossil_placements`), so a folder
-   anchored on a new module is named after what it does, not its first
+   stems feed folder naming (`folders::plan_folders`), so a folder
+   is named after what its most tied module does, not that module's first
    function. The wrapper's name is the single record of the module's name:
    no side table, and the file can never disagree with its wrapper.
 5. **The mint namer goes away for fossil bundles** — the module step does
