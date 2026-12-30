@@ -63,6 +63,19 @@ fn an_entry_file_is_of_the_package_it_hands_on() {
 }
 
 #[test]
+fn an_entry_file_stands_in_its_package_not_in_a_folder_of_it() {
+    for (folder, package) in [("react/cjs", "react"), ("@azure/core/dist", "@azure/core")] {
+        let mut factories = classify(REACT);
+        factories[0].name = Some(folder.into());
+        factories[0].name_source = Some(NameSource::Index);
+        factories[1].name = Some("lib_00000000".into());
+        factories[1].name_source = Some(NameSource::Fallback);
+        name_by_target(&mut factories);
+        assert_eq!(factories[1].name.as_deref(), Some(package));
+    }
+}
+
+#[test]
 fn the_model_s_guess_for_an_entry_file_gives_way() {
     let mut factories = classify(REACT);
     factories[0].name = Some("react".into());

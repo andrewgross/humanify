@@ -7,7 +7,9 @@
 
 use std::collections::HashMap;
 
+use super::vendor_names::package_of_vendor_path;
 use super::{FactoryRecord, NameSource, sha256_hex_prefix};
+use crate::place::layout::VENDOR_DIR;
 
 /// Per factory, the one its module hands on.
 fn targets(factories: &[FactoryRecord]) -> Vec<Option<usize>> {
@@ -77,10 +79,15 @@ pub fn name_by_target(factories: &mut [FactoryRecord]) -> usize {
         ) {
             continue;
         }
-        let name = end.name.clone();
+        // A name can be a folder inside the package.
+        let package = (end.name.as_deref())
+            .and_then(|name| package_of_vendor_path(&format!("{VENDOR_DIR}/{name}/index.js")));
+        if package.is_none() {
+            continue;
+        }
         named += usize::from(source == Some(NameSource::Fallback));
         let entry = &mut factories[i];
-        entry.name = name;
+        entry.name = package;
         entry.name_source = Some(NameSource::Declared);
         entry.name_origin = Some(NameSource::Declared);
     }
