@@ -45,7 +45,7 @@ use crate::modules::vendor_pairing::{
 };
 use crate::modules::{
     BunModuleClassification, CarriedName, FactoryNameCounts, FactoryRecord, NameSource,
-    hash_fallback_name, name_cjs_factories, text_assets,
+    forwarders::name_by_target, hash_fallback_name, name_cjs_factories, text_assets,
 };
 use crate::output_tree::OutputTree;
 
@@ -625,7 +625,8 @@ pub fn unpack_bun(
         declared_carry = carries;
         // A module nothing carried is named from what it declares before
         // the model is asked.
-        let declared = name_from_declared_identity(&mut c.factories);
+        let declared =
+            name_from_declared_identity(&mut c.factories) + name_by_target(&mut c.factories);
         counts.declared = declared;
         counts.fallback -= declared;
         name_counts = Some(counts);
@@ -633,6 +634,8 @@ pub fn unpack_bun(
         // re-named, so carried and declared names always win.
         if let Some(namer) = options.namer.as_deref_mut() {
             llm_renamed = name_fallback_factories_with_llm(&mut c.factories, code, namer);
+            // An entry file of a module the model has just named.
+            name_by_target(&mut c.factories);
         }
     }
     let helper_name = classification

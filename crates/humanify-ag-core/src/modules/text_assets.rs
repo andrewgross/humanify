@@ -47,6 +47,15 @@ struct ModuleExport {
     /// The value when it is a text: a string literal, or a template
     /// literal with no `${}`.
     text: Option<String>,
+    /// The function called for the value, when it is a call by name without
+    /// arguments.
+    called: Option<String>,
+}
+
+/// The function a factory's module takes its exports from when its WHOLE
+/// body is `<module>.exports = <function>()`.
+pub(super) fn exported_call(function: &Expression<'_>) -> Option<String> {
+    module_export(function)?.called
 }
 
 fn module_export(function: &Expression<'_>) -> Option<ModuleExport> {
@@ -89,6 +98,15 @@ fn module_export(function: &Expression<'_>) -> Option<ModuleExport> {
         ),
         _ => None,
     };
+    let called = match unparen(&assign.right) {
+        Expression::CallExpression(call) if call.arguments.is_empty() => {
+            match unparen(&call.callee) {
+                Expression::Identifier(callee) => Some(callee.name.to_string()),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
     Some(ModuleExport {
         params: params
             .items
@@ -101,6 +119,7 @@ fn module_export(function: &Expression<'_>) -> Option<ModuleExport> {
         has_rest: params.rest.is_some(),
         object: object.span,
         text,
+        called,
     })
 }
 

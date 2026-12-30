@@ -40,6 +40,7 @@ pub(crate) fn rec(structural_hash: &str, name: &str, source: NameSource) -> Fact
         source_path: None,
         object_method: false,
         exported_text: None,
+        hands_on: None,
         carried: None,
         identity: None,
         hints: Vec::new(),
@@ -848,8 +849,8 @@ fn carry_over_honours_per_member_names() {
     let source = r#"var x=(I,A)=>()=>(A||I((A = {exports:{}}).exports, A), A.exports);
 var depOne=x((exports,module)=>{ module.exports=function one(a){return a+1}; });
 var depTwo=x((exports,module)=>{ module.exports=function two(a,b,c){return a*b*c}; });
-var shimOne=x((exports,module)=>{ module.exports=depOne(); });
-var shimTwo=x((exports,module)=>{ module.exports=depTwo(); });
+var shimOne=x((exports,module)=>{ module.exports=depOne().v; });
+var shimTwo=x((exports,module)=>{ module.exports=depTwo().v; });
 var main=shimOne();"#;
     let allocator = oxc_allocator::Allocator::default();
     let ingest = crate::ingest::Ingest::parse(&allocator, source, "input.js");
