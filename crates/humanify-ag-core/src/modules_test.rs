@@ -504,6 +504,49 @@ fn direct_eval_taints_but_local_eval_does_not() {
     assert!(!taint.module_tainted);
 }
 
+/// A bundle whose code builds a text and evaluates it, `site` being the
+/// statement in the function that does.
+fn bundle_with(site: &str) -> String {
+    format!(
+        "(function(){{var a=(b,c)=>()=>(c||b((c={{exports:{{}}}}).exports,c),c.exports);\
+         var d=a((e,f)=>{{f.exports=1}});function g(h){{{site}}}g(d());}})();"
+    )
+}
+
+#[test]
+fn an_eval_does_not_freeze_the_names_the_bundler_gave() {
+    let taint = with_parsed(&bundle_with("return eval(h)"), |_p, s| {
+        crate::modules::soundness::collect_eval_with_taint(s)
+    });
+    assert_eq!(taint.site_count, 1);
+    // `g` holds the call; the wrapper around it holds the bundler's names.
+    assert_eq!(taint.tainted_functions.len(), 1);
+    assert!(!taint.module_tainted);
+    let source = bundle_with("return eval(h)");
+    let span = taint.tainted_functions[0];
+    assert!(source[span.start as usize..].starts_with("function g("));
+}
+
+#[test]
+fn an_eval_in_an_unwrapped_bundle_does_not_freeze_its_top_level() {
+    let wrapped = bundle_with("return eval(h)");
+    let source = &wrapped["(function(){".len()..wrapped.len() - "})();".len()];
+    let taint = with_parsed(source, |_p, s| {
+        crate::modules::soundness::collect_eval_with_taint(s)
+    });
+    assert_eq!(taint.tainted_functions.len(), 1);
+    assert!(!taint.module_tainted);
+}
+
+#[test]
+fn a_with_freezes_the_names_the_bundler_gave_as_well() {
+    let taint = with_parsed(&bundle_with("with(h){return d}"), |_p, s| {
+        crate::modules::soundness::collect_eval_with_taint(s)
+    });
+    assert_eq!(taint.tainted_functions.len(), 2);
+    assert!(taint.module_tainted);
+}
+
 // ── known globals ────────────────────────────────────────────────────
 
 /// The lists equal the committed fixture `test/parity/known-globals.json`
