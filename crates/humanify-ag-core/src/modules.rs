@@ -38,6 +38,7 @@ use crate::hash::serialize::{SymbolTables, canonical_serialize};
 use identity::readers::{BannerInfo, parse_banner};
 
 pub mod app_factories;
+pub mod forwarders;
 pub mod helper_shape;
 pub mod identity;
 pub mod inline_modules;
@@ -434,6 +435,10 @@ pub struct FactoryRecord {
     /// template literal with no `${}`): the text. The shape half of the app
     /// text asset rule ([`text_assets`]); None for anything else.
     pub exported_text: Option<String>,
+    /// The factory whose exports are all this module exports
+    /// ([`forwarders`]).
+    #[serde(skip)]
+    pub hands_on: Option<String>,
     /// What a carry took from the prior release — a content or declared
     /// pair or the exact structural-hash carry:
     /// the prior file and identifier the unpack reuses. None otherwise.
@@ -880,6 +885,7 @@ pub fn classify_bun_modules<'a>(
                 source_path,
                 object_method,
                 exported_text: text_assets::exported_text(factory_fn),
+                hands_on: text_assets::exported_call(factory_fn),
                 carried: None,
                 identity: None,
                 hints: Vec::new(),
@@ -891,6 +897,7 @@ pub fn classify_bun_modules<'a>(
         }
     }
 
+    forwarders::hash_by_target(&mut factories);
     Some(BunModuleClassification {
         helper_var: helper.name,
         factories,

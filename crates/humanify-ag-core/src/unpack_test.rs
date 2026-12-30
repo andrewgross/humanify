@@ -905,8 +905,8 @@ fn keeps_hash_colliding_shims_on_their_own_prior_names() {
         "var x=(I,A)=>()=>(A||I((A={exports:{}}).exports,A),A.exports);\n",
         "var depOne=x((exports,module)=>{ module.exports=function one(a){return a+1}; });\n",
         "var depTwo=x((exports,module)=>{ module.exports=function two(a,b,c){return a*b*c}; });\n",
-        "var shimOne=x((exports,module)=>{ module.exports=depOne(); });\n",
-        "var shimTwo=x((exports,module)=>{ module.exports=depTwo(); });\n",
+        "var shimOne=x((exports,module)=>{ module.exports=depOne().v; });\n",
+        "var shimTwo=x((exports,module)=>{ module.exports=depTwo().v; });\n",
         "var main=shimOne();"
     );
     let first = TempDir::new("shim1");
