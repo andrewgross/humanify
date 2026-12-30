@@ -70,10 +70,6 @@ fn ledger(modules: Vec<FossilLedgerModule>) -> StableSplitLedger {
     }
 }
 
-fn folder_of(f: &str) -> &str {
-    &f[..f.rfind('/').unwrap_or(0)]
-}
-
 #[test]
 fn assigns_each_module_to_one_file_and_the_eager_tail_to_bootstrap() {
     let b = bundle();
@@ -117,140 +113,15 @@ fn throws_loudly_when_the_bundle_records_no_fossils() {
 }
 
 #[test]
-fn a_barrel_module_anchors_a_folder() {
-    let b = body_of(&[
-        ESM,
-        "function leafAlphaThing(x) { return x; }",
-        "var init_a = __esm(() => { leafAlphaThing(1); });",
-        "function leafBetaThing(x) { return x; }",
-        "var init_b = __esm(() => { leafBetaThing(2); });",
-        "var init_bundle = __esm(() => { init_a(); init_b(); });",
-        "function useAll() { return 1; }",
-        "var init_main = __esm(() => { init_bundle(); useAll(); });",
-    ]);
-    let out = assign(&b, None);
-    let a = &out.assignment;
-    assert_eq!(folder_of(&a[1]), folder_of(&a[5]));
-    assert_eq!(folder_of(&a[3]), folder_of(&a[5]));
-}
-
-#[test]
-fn shared_modules_with_identical_importer_sets_group() {
-    let b = body_of(&[
-        ESM,
-        "function sharedOne(x) { return x; }",
-        "var init_s1 = __esm(() => { sharedOne(1); });",
-        "function sharedTwo(x) { return x; }",
-        "var init_s2 = __esm(() => { sharedTwo(2); });",
-        "function sharedThree(x) { return x; }",
-        "var init_s3 = __esm(() => { sharedThree(3); });",
-        "function consumerA() { return 1; }",
-        "var init_ca = __esm(() => { init_s1(); init_s2(); init_s3(); consumerA(); });",
-        "function consumerB() { return 2; }",
-        "var init_cb = __esm(() => { init_s1(); init_s2(); init_s3(); consumerB(); });",
-    ]);
-    let out = assign(&b, None);
-    let a = &out.assignment;
-    assert_eq!(folder_of(&a[1]), folder_of(&a[3]));
-    assert_ne!(folder_of(&a[1]), "src");
-}
-
-#[test]
-fn a_flat_file_whose_importers_agree_moves_in_with_them() {
-    let b = body_of(&[
-        ESM,
-        "function helper(x) { return x; }",
-        "var init_h = __esm(() => { helper(0); });",
-        "function leafA() { return 1; }",
-        "var init_a = __esm(() => { init_h(); leafA(); });",
-        "function leafB() { return 2; }",
-        "var init_b = __esm(() => { init_h(); leafB(); });",
-        "function leafC() { return 3; }",
-        "var init_c = __esm(() => { init_h(); leafC(); });",
-        "function anchor() { return 4; }",
-        "var init_anchor = __esm(() => { init_a(); init_b(); init_c(); anchor(); });",
-    ]);
-    let out = assign(&b, None);
-    let a = &out.assignment;
-    assert_eq!(folder_of(&a[1]), folder_of(&a[3]));
-    assert_ne!(folder_of(&a[1]), "src");
-}
-
-fn hoist_src() -> Body {
-    body_of(&[
-        ESM,
-        "function leafA() { return 1; }",
-        "var init_a = __esm(() => { leafA(); });",
-        "function leafB() { return 2; }",
-        "var init_b = __esm(() => { leafB(); });",
-        "function leafC() { return 3; }",
-        "var init_c = __esm(() => { leafC(); });",
-        "function anchorMod() { return 4; }",
-        "var init_anchor = __esm(() => { init_a(); init_b(); init_c(); anchorMod(); });",
-    ])
-}
-
-#[test]
-fn a_fresh_file_alone_in_its_folder_is_hoisted() {
-    let b = hoist_src();
+fn a_new_file_joins_the_folder_of_the_file_that_uses_it() {
+    let b = bundle();
     let first = assign(&b, None);
-    let carried: Vec<FossilLedgerModule> = first.fossil_modules[..3]
-        .iter()
-        .enumerate()
-        .map(|(i, m)| FossilLedgerModule {
-            file: format!("src/carried/mod-{i}.js"),
-            ..m.clone()
-        })
-        .collect();
-    let out = assign(&b, Some(&ledger(carried)));
-    assert_eq!(out.assignment[7], "src/anchor-mod.js");
-    assert_eq!(out.stats.hoisted_singletons, 1);
-}
-
-#[test]
-fn never_hoists_an_inherited_path() {
-    let b = hoist_src();
-    let first = assign(&b, None);
-    let lonely: Vec<FossilLedgerModule> = first
-        .fossil_modules
-        .iter()
-        .enumerate()
-        .map(|(i, m)| FossilLedgerModule {
-            file: format!("src/lonely-{i}/mod-{i}.js"),
-            ..m.clone()
-        })
-        .collect();
-    let out = assign(&b, Some(&ledger(lonely)));
-    assert_eq!(out.assignment[1], "src/lonely-0/mod-0.js");
-    assert_eq!(out.stats.hoisted_singletons, 0);
-}
-
-#[test]
-fn keeps_the_folder_when_hoisting_would_collide() {
-    let b = hoist_src();
-    let first = assign(&b, None);
-    let modules: Vec<FossilLedgerModule> = first
-        .fossil_modules
-        .iter()
-        .enumerate()
-        .map(|(i, m)| match i {
-            3 => FossilLedgerModule {
-                hashes: vec!["no-match-1".into(), "no-match-2".into()],
-                ..m.clone()
-            },
-            0 => FossilLedgerModule {
-                file: "src/anchor-mod.js".into(),
-                ..m.clone()
-            },
-            _ => FossilLedgerModule {
-                file: format!("src/carried/mod-{i}.js"),
-                ..m.clone()
-            },
-        })
-        .collect();
-    let out = assign(&b, Some(&ledger(modules)));
-    assert_eq!(out.assignment[7], "src/anchor-mod/anchor-mod.js");
-    assert_eq!(out.stats.hoisted_singletons, 0);
+    let mut user = first.fossil_modules[1].clone();
+    user.file = "src/screens/render/beta.js".into();
+    let out = assign(&b, Some(&ledger(vec![user])));
+    assert_eq!(out.assignment[4], "src/screens/render/beta.js");
+    assert_eq!(out.assignment[1], "src/screens/render/alpha-core.js");
+    assert_eq!(out.fossil_modules[0].file, out.assignment[1]);
 }
 
 fn trail_run(b: &Body, prior: &StableSplitLedger) -> PlacementTrail {
@@ -382,11 +253,11 @@ fn module_named_bundle() -> Body {
 }
 
 #[test]
-fn a_module_named_wrapper_names_its_file_and_its_folder() {
+fn a_module_named_wrapper_names_its_file() {
     let b = module_named_bundle();
     let out = assign(&b, None);
-    assert_eq!(out.assignment[1], "src/theme-picker/color-utils.js");
-    assert_eq!(out.assignment[4], "src/theme-picker/theme-picker.js");
+    assert_eq!(out.assignment[1], "src/color-utils.js");
+    assert_eq!(out.assignment[4], "src/theme-picker.js");
     assert_eq!(out.stats.module_named_files, 2);
 }
 
@@ -2738,6 +2609,14 @@ fn a_long_module_without_a_prior_is_laid_out_in_files_of_related_code() {
     let folder = own.strip_suffix(".js").expect("a script");
     assert_eq!(files[1], format!("{folder}/group1-function0.js"));
     assert_eq!(files[2], format!("{folder}/group2-function0.js"));
+}
+
+#[test]
+fn a_few_files_cut_from_a_long_module_stand_beside_it() {
+    let a = assign(&long_module(3), None).assignment;
+    assert_eq!(a[19], "src/group0-function0.js", "the module's own file");
+    assert_eq!(a[1], "src/group0-function0-2.js");
+    assert_eq!(a[7], "src/group1-function0.js");
 }
 
 #[test]

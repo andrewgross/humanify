@@ -3,7 +3,7 @@
 //! placement for the split stage ([`crate::emit::stable_split`]).
 
 use super::assign::cluster::{ClusterNamers, ClusterSizing, assign_clustered};
-use super::assign::fossil::{FossilOptions, FossilSplitError, MIN_FOLDER_FILES, assign_fossil};
+use super::assign::fossil::{FossilOptions, FossilSplitError, assign_fossil};
 use super::assign::namer::{SplitNamer, TreeReviser};
 use super::input::SplitInput;
 use super::ledger::FossilLedgerModule;
@@ -114,7 +114,6 @@ pub fn assign_regime(
                 &input.hashes,
                 prior,
                 FossilOptions {
-                    min_folder_files: MIN_FOLDER_FILES,
                     trail: Some(trail),
                     library: gate.library,
                     library_statements: gate.library_statements,

@@ -6,6 +6,7 @@
 mod bundler_helpers;
 pub mod cluster;
 mod cold_files;
+pub mod folders;
 pub mod fossil;
 pub mod fossil_match;
 pub mod namer;

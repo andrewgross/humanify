@@ -31,6 +31,7 @@ pub const REPLAYED: &[&str] = &[
     "humanify-ag-core/src/place/assign/bundler_helpers",
     "humanify-ag-core/src/place/assign/cluster",
     "humanify-ag-core/src/place/assign/cold_files",
+    "humanify-ag-core/src/place/assign/folders",
     "humanify-ag-core/src/place/assign/fossil",
     "humanify-ag-core/src/place/assign/fossil_match",
     "humanify-ag-core/src/place/assign/tokens",

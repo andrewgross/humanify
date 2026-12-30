@@ -3,8 +3,8 @@
 //! all three regimes, the kill-switch ablations, the namer/reviser
 //! exchanges (requests compared field for field, answers replayed), and
 //! the result compared EXACTLY — the per-statement assignment and every
-//! placement-trail row, the bundler's helpers apart
-//! ([`with_helpers_apart`]). The recorded statement hashes ride along: each
+//! placement-trail row, the bundler's helpers and the fossil regime's
+//! folders apart ([`with_helpers_apart`], [`without_small_folders`]). The recorded statement hashes ride along: each
 //! call runs on the hashes it was recorded with.
 
 use std::collections::HashMap;
@@ -329,6 +329,24 @@ fn with_helpers_apart(row: &Value, assignment: &[String]) -> (Value, Value) {
     (files, trail)
 }
 
+/// The recorded files and trail, with a file in the code root where this
+/// run left it there: the recordings divide even a few files into folders
+/// ([`super::assign::folders`] does not). Its name still has to agree.
+fn without_small_folders(files: &mut Value, trail: &mut Value, assignment: &[String]) {
+    for (s, own) in assignment.iter().enumerate() {
+        let recorded = files[s].as_str().unwrap_or_default().to_string();
+        let name = recorded.rsplit('/').next().unwrap_or_default();
+        if recorded == *own || format!("src/{name}") != *own {
+            continue;
+        }
+        files[s] = json!(own);
+        let rows = trail.as_array_mut().expect("the trail");
+        for entry in rows.iter_mut().filter(|e| e["index"] == json!(s)) {
+            entry["file"] = json!(own);
+        }
+    }
+}
+
 #[test]
 fn every_captured_ts_split_call_replays_exactly() {
     let rows: Vec<Value> = CALLS
@@ -366,7 +384,10 @@ fn every_captured_ts_split_call_replays_exactly() {
                     failures.push(format!("call {k}: TS threw {}, Rust did not", row["error"]));
                     continue;
                 }
-                let (files, rows) = with_helpers_apart(row, &assignment);
+                let (mut files, mut rows) = with_helpers_apart(row, &assignment);
+                if row["fossil"] == true {
+                    without_small_folders(&mut files, &mut rows, &assignment);
+                }
                 if json!(assignment) != files {
                     failures.push(format!("call {k}: assignment differs"));
                 }
