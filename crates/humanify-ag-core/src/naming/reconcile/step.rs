@@ -89,6 +89,7 @@ pub fn run_prior_diff_reconciliation(
     // names into library-placed code (the one churn the mode exists to
     // remove). Empty in every other mode.
     state.hold_library_spans(library_spans);
+    crate::naming::published_names::hold_published(semantic, &mut state);
     let opts = ReconcileOptions::pipeline(ReconcilePass::Bundle, prior_text);
     drop(ph);
     let ph = crate::profiling::phase("reconcile:apply");

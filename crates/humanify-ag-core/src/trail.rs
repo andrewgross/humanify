@@ -54,6 +54,9 @@ pub enum Tier {
     /// (`require("path")` -> `pathModule`, `naming::plumbing::
     /// name_library_imports`): not asked of the model.
     LibraryImport,
+    /// The name the source published a function under
+    /// (`naming::published_names`): not asked of the model.
+    PublishedName,
     /// A lazy-init wrapper named `init<Name>` from its module's name — the
     /// model's answer to "what is this file for?" (`naming::module_names`,
     /// docs/design/module-naming.md), the same name its file takes.
@@ -107,6 +110,7 @@ impl Tier {
             | Tier::CoverageSweep
             | Tier::ToolchainPlumbing
             | Tier::LibraryImport
+            | Tier::PublishedName
             | Tier::ModuleNaming
             | Tier::Restoration
             | Tier::FallbackName => false,
@@ -138,6 +142,7 @@ impl Tier {
             Tier::ReconcileLastResort => "reconcile-last-resort",
             Tier::ToolchainPlumbing => "toolchain-plumbing",
             Tier::LibraryImport => "library-import",
+            Tier::PublishedName => "published-name",
             Tier::ModuleNaming => "module-naming",
             Tier::Restoration => "restoration",
             Tier::ModuleIdentity => "module-identity",

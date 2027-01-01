@@ -292,6 +292,8 @@ pub struct NamingEra {
     /// The names the pipeline chose for the bundler's plumbing
     /// (`naming::plumbing`).
     pub plumbing: crate::naming::plumbing::PlumbingNames,
+    /// The names the source published (`naming::published_names`).
+    pub published: crate::naming::plumbing::PlumbingNames,
     /// The names the pipeline chose for library imports
     /// (`naming::plumbing::name_library_imports`).
     pub library_imports: crate::naming::plumbing::PlumbingNames,
@@ -780,6 +782,13 @@ fn run_era<P: NameProvider>(
         &mut start.rename,
         &mut start.binding_state,
     );
+    // The names the source published, over whatever the transfer carried
+    // and before any prompt shows them.
+    let (published, held) =
+        crate::naming::published_names::name_published(semantic, &mut start.rename, &eligible);
+    for (binding, name) in &held {
+        holds.hold(&mut start, graph, *binding, name);
+    }
     // The library imports the pipeline names from their specifiers
     // (`require("path")` -> `pathModule`), not asked.
     let library_imports = crate::naming::plumbing::name_library_imports(
@@ -932,6 +941,7 @@ fn run_era<P: NameProvider>(
         probe_lines: Vec::new(),
         stems: crate::rename::floor::MinifiedStems::empty(opts.name_profile),
         plumbing,
+        published,
         library_imports,
         module_names,
         // Filled after `era:generate` (the moved modules' spans are

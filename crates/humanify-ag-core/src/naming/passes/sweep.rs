@@ -1418,6 +1418,7 @@ pub fn run_deferred_sweep<P: NameProvider>(
     // bindings): neither asked (the candidate filter reads the hold)
     // nor renamable here.
     state.hold_library_spans(library_spans);
+    crate::naming::published_names::hold_published(semantic, &mut state);
     if let Some(names) = origin.input_names {
         state.set_input_names(names);
     }

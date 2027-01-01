@@ -229,6 +229,9 @@ pub struct NamingOutcome {
     /// The names the pipeline chose for the bundler's plumbing (the
     /// lazy-init helper, `naming::plumbing`) — on the trail too.
     pub plumbing: crate::naming::plumbing::PlumbingNames,
+    /// The names the source published (`naming::published_names`) — on the
+    /// trail too.
+    pub published: crate::naming::plumbing::PlumbingNames,
     /// The names the pipeline chose for library imports
     /// (`naming::plumbing::name_library_imports`) — on the trail too.
     pub library_imports: crate::naming::plumbing::PlumbingNames,
@@ -343,6 +346,7 @@ pub fn run_naming<P: NameProvider>(
         probe_lines,
         stems,
         plumbing,
+        published,
         library_imports,
         module_names,
         library_layout,
@@ -399,6 +403,7 @@ pub fn run_naming<P: NameProvider>(
         capture,
         probe_lines,
         plumbing,
+        published,
         library_imports,
         module_names,
         library_layout,
