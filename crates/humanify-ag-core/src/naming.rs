@@ -41,6 +41,7 @@ pub mod passes;
 pub mod plumbing;
 pub mod private_members;
 pub mod prompts;
+pub mod published_names;
 pub mod reask;
 pub mod reconcile;
 pub mod report;

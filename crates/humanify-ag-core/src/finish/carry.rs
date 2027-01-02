@@ -267,6 +267,7 @@ pub fn carry_renames_into_bundle(
     };
     let targets = resolve_targets(renames, ledger, body.len(), &mut result);
     let mut state = RenameState::for_replay(ingest.semantic(), Anchor::Shipped);
+    crate::naming::published_names::hold_published(ingest.semantic(), &mut state);
     let decls = bundle_declarations(&state, &body);
     let lines = DiffLines::new(bundle);
     let text_lines: Vec<&str> = bundle.split('\n').collect();

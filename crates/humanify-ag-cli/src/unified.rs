@@ -565,6 +565,16 @@ fn pipeline_body(
             outcome.library_imports.named.len(),
             outcome.library_imports.declined.len(),
         ));
+        let published = &outcome.published;
+        let mut refused = std::collections::BTreeMap::<&str, usize>::new();
+        for (_, why) in &published.declined {
+            *refused.entry(why).or_default() += 1;
+        }
+        renderer.message(&format!(
+            "Published names: {} given before the model, {} refused {refused:?}",
+            published.named.len(),
+            published.declined.len(),
+        ));
         // The module step (docs/design/module-naming.md): one name per new
         // module, for its wrapper and its file.
         let m = &outcome.module_names;

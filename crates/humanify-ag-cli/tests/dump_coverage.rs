@@ -13,8 +13,9 @@ use humanify_ag_testkit::stub_server::StubServer;
 
 /// The fixture: a minified Bun app in two releases (so the
 /// prior-version stages run) and a split tree; the second release holds
-/// new code, so the run with a prior still asks the model.
-const FIXTURE: &str = "../../test/e2e/fixtures/bun-lazy/build";
+/// new code, so the run with a prior still asks the model, and functions
+/// no export table names, so their callers still vote.
+const FIXTURE: &str = "../../test/e2e/fixtures/bun-lazy-library/build";
 
 /// Every section a prior-version split run writes.
 const KEPT: [&str; 12] = [

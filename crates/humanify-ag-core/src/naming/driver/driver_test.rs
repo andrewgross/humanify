@@ -1170,6 +1170,47 @@ fn the_plumbing_name_overrides_a_model_name_carried_from_the_prior() {
     assert!(!mentions(&code, "once"), "{code}");
 }
 
+/// An export table says what two of these functions are called; the third
+/// is private and calls one of them.
+const PUBLISHED_BUNDLE: &str = "var r = (e, t) => {\n  for (var n in t) Object.defineProperty(e, n, { get: t[n] });\n};\nvar Ns = {};\nr(Ns, { parseConfig: () => Ap, readConfig: () => Bq });\nfunction Ap(e) {\n  return JSON.parse(e);\n}\nfunction Bq(e) {\n  return Cr(e).length;\n}\nfunction Cr(e) {\n  return Ap(e.trim());\n}\nconsole.log(Ns, Bq(\"1\"));\n";
+
+#[test]
+fn a_published_name_is_given_before_the_model_is_asked() {
+    let old = PUBLISHED_BUNDLE.replace("Ap", "turnTextIntoData");
+    for prior in [None, Some(old.as_str())] {
+        let provider = recording();
+        let out = super::run_naming(
+            &super::NamingInput {
+                fresh: PUBLISHED_BUNDLE,
+                prior,
+                library: None,
+                claimed_regions: &[],
+                prior_modules: &Default::default(),
+                era_bridge: None,
+                restorations: crate::naming::driver::no_restorations(),
+                statement_holds: &[],
+            },
+            &naming_config(),
+            &provider,
+            &gnu_diff,
+            &mut retain_log(),
+        )
+        .expect("the stage runs");
+        let prompts = prompts(&provider);
+        for id in ["Ap", "Bq"] {
+            assert!(!asks_for(&prompts, id), "{id} is never asked: {prompts:#?}");
+        }
+        if prior.is_none() {
+            let private = first_ask(&prompts, "Cr");
+            assert!(private.contains("parseConfig("), "{private}");
+        }
+        let code = out.code.expect("shipped");
+        assert!(code.contains("function parseConfig("), "{code}");
+        assert!(code.contains("function readConfig("), "{code}");
+        assert!(code.contains("parseConfig: () => parseConfig"), "{code}");
+    }
+}
+
 /// The repeated library-import shape (`pathModule → pathUtil →
 /// pathLib` ×31; 46% of the barrier's exhausted re-asks): module bindings
 /// written by exactly one `X = require("<package>")`.

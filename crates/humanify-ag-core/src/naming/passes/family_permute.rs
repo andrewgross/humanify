@@ -428,9 +428,12 @@ fn plan_bucket_moves(
 }
 
 /// `landableMoves`: drop moves whose target is held by a binding that is
-/// not itself moving away, to a fixpoint.
+/// not itself moving away, to a fixpoint. A held binding does not move.
 fn landable_moves(state: &RenameState, plan: &[PlannedMove]) -> Vec<PlannedMove> {
-    let mut live: Vec<PlannedMove> = plan.to_vec();
+    let mut live: Vec<PlannedMove> = (plan.iter())
+        .filter(|m| !state.is_library_held(m.binding))
+        .cloned()
+        .collect();
     loop {
         let moving: HashSet<BindingId> = live.iter().map(|m| m.binding).collect();
         let next: Vec<PlannedMove> = live
@@ -596,6 +599,7 @@ pub fn run_family_permute_with(
     let semantic = ingest.semantic();
     let mut state =
         RenameState::with_trail(semantic, Anchor::Shipped, StrategyTrail::default(), profile);
+    crate::naming::published_names::hold_published(semantic, &mut state);
     let fresh = by_hash(collect_members(semantic, &state, layout)?);
     drop(ph);
     let ph = crate::profiling::phase("permute:plan+apply");
